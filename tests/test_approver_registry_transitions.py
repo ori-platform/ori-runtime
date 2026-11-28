@@ -47,9 +47,10 @@ A recovery within a run is told exactly: `epoch_changed`.
 A revocation's wire bytes reach the socket on one line, so the LFs in the
 model's whitespace variants are sent as spaces, which JSON reads the same.
 
-Scenarios that open or admit a Tier C proposal need the Tier C admission path
-and are listed in `NEEDS_TIER_C_ADMISSION`; the list is held equal to exactly
-those scenarios, so it can neither hide one nor go stale.
+A scenario's `open` and `admit` run the registry's own admission checks,
+`proposal_cutoff` and `admission`, on the store's writer inside a transaction.
+The proposals they open are held here, as the corpus states them: a restart and
+a recovery close every open one.
 """
 
 from __future__ import annotations
@@ -96,40 +97,6 @@ SCENARIOS = {s["name"]: s for s in CORPUS["scenarios"]}
 DEVICE = "edge-1"
 SITE = "site-1"
 
-NEEDS_TIER_C_ADMISSION = frozenset(
-    {
-        "empty_registry_admits_nobody",
-        "local_console_requires_registered_human",
-        "empty_registry_local_seed_requires_site_proofs",
-        "recovery_can_seed_but_closes_old_proposals",
-        "phone_candidate_late_reply_refused",
-        "phone_authorizer_revoked_before_commit",
-        "phone_recovery_before_commit",
-        "one_pending_phone_per_candidate_value",
-        "sms_ingress_unavailable",
-        "whatsapp_candidate_refused_at_issue",
-        "phone_registry_change_before_commit",
-        "phone_site_change_before_commit",
-        "phone_pending_expiry_releases_value",
-        "enrol_and_admit",
-        "enrolled_after_proposal_refused",
-        "replacement_does_not_inherit_cutoff",
-        "unknown_target_makes_revocation_atomic",
-        "approver_revocation_removes_all_credentials",
-        "signed_site_change_locks_admission",
-        "revocation_before_admission",
-        "admission_before_revocation_stands",
-        "device_change_decides_over_site_change",
-        "device_identity_change_locks_admission",
-        "inrun_device_and_site_change_device_decides",
-        "inrun_device_change_locks_admission",
-        "inrun_site_change_locks_admission",
-        "phone_device_change_before_commit",
-        "recovery_binds_the_runtime_device",
-        "recovery_binds_the_runtime_site",
-    }
-)
-
 
 #: The Challenge-table refusals that concern the candidate's state.
 DECIDED_AT_ISSUE = frozenset(
@@ -142,6 +109,7 @@ DECIDED_AT_ISSUE = frozenset(
         "duplicate_value",
         "credential_reused",
         "phone_pending_for_value",
+        "lan_key_required",
     }
 )
 #: (the model's verdict at presentation, the socket's at issue): the same
@@ -160,16 +128,6 @@ REMOVED_PENDING = frozenset(
 NO_CODE = "Tm8gY29kZSB3YXMgc2VudA=="
 
 
-def test_the_tier_c_list_is_exactly_the_scenarios_that_admit() -> None:
-    admitting = {
-        name
-        for name, scenario in SCENARIOS.items()
-        if any(step["op"] in ("open", "admit") for step in scenario["steps"])
-    }
-    assert admitting == NEEDS_TIER_C_ADMISSION
-    assert CORPUS["contract"] == "tier-c-approvers/v1"
-
-
 def _seed(name: str) -> bytes:
     return hashlib.sha256(f"transitions {name}".encode()).digest()
 
@@ -183,6 +141,22 @@ def _sign(name: str, domain: bytes, unsigned: dict[str, Any]) -> dict[str, Any]:
     key = Ed25519PrivateKey.from_private_bytes(_seed(name))
     signature = key.sign(signed_preimage(domain, {**unsigned, "signature": ""}))
     return {**unsigned, "signature": b64(signature)}
+
+
+def _wire(symbolic: str) -> str:
+    """The wire challenge ID for a corpus name: canonical base64 of 16 bytes, as
+    an `ORI-ENROL-V1` text must carry; the corpus names challenges symbolically."""
+    return b64(hashlib.sha256(symbolic.encode()).digest()[:16])
+
+
+def _wire_text(text: str) -> str:
+    """A corpus phone text with its symbolic challenge name in wire form. A text
+    that is not three single-space tokens is sent as it is: its malformation is
+    what it tests."""
+    tokens = text.split(" ")
+    if len(tokens) != 3 or " ".join(tokens) != text:
+        return text
+    return " ".join((tokens[0], _wire(tokens[1]), tokens[2]))
 
 
 def _value(channel: str, symbolic: str) -> str:
@@ -227,6 +201,7 @@ class Site:
         self.refused_at_issue: dict[str, str] = {}
         self.pending_removed: set[str] = set()
         self.key_names: dict[str, str] = {}
+        self.proposals: dict[str, dict[str, Any]] = {}
         self.registry = self._registry()
 
     def _registry(self) -> ApproverRegistry:
@@ -266,7 +241,7 @@ class Site:
         held = await self.store._run_read(
             lambda conn: conn.execute(
                 "SELECT canonical FROM approver_challenges WHERE challenge_id = ?",
-                (challenge_id,),
+                (_wire(challenge_id),),
             ).fetchone()
         )
         assert held is not None, f"no challenge {challenge_id}"
@@ -294,12 +269,74 @@ class Site:
             r[0]: {"approver_id": r[1], "channel": r[2], "value": r[3]} for r in rows
         }
 
+    async def _in_transaction(self, read: Any) -> Any:
+        """*read* on the store's writer inside one transaction, as the Tier C
+        store runs the registry's admission checks."""
+
+        def work() -> Any:
+            conn = self.store._conn
+            assert conn is not None
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                result = read(conn)
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            return result
+
+        return await self.store._run_write(work)
+
     # ─── steps ──────────────────────────────────────────────────────────────
+
+    async def open(self, step: dict[str, Any]) -> str:
+        try:
+            cutoff = await self._in_transaction(self.registry.proposal_cutoff)
+        except RegistryRefusedError as refused:
+            return refused.code
+        if step["proposal"] in self.proposals:
+            return "proposal_exists"
+        self.proposals[step["proposal"]] = {"cutoff": cutoff, "approved": False}
+        return "opened"
+
+    async def admit(self, step: dict[str, Any]) -> str:
+        # The binding is decided before the proposal, as for every operation.
+        try:
+            await self._in_transaction(self.registry.proposal_cutoff)
+        except RegistryRefusedError as refused:
+            return refused.code
+        proposal = self.proposals.get(step["proposal"])
+        if proposal is None:
+            return "proposal_unavailable"
+        if proposal["approved"]:
+            return "already_decided"
+        channel = step.get("channel")
+        credential = step["credential"]
+        if channel in PHONE_CHANNELS:
+            presented = (
+                (await self.active()).get(credential, {}).get("value", credential)
+            )
+        else:
+            presented = credential
+        try:
+            await self._in_transaction(
+                lambda conn: self.registry.admission(
+                    conn,
+                    proposal["cutoff"],
+                    channel=channel or "lan_ed25519",
+                    presented=presented,
+                    authenticated=step.get("authenticated", channel is None) is True,
+                )
+            )
+        except RegistryRefusedError as refused:
+            return refused.code
+        proposal["approved"] = True
+        return "approved"
 
     async def issue(self, step: dict[str, Any]) -> str:
         kind, cid = step["kind"], step["challenge_id"]
         candidate = step["candidate"] or None
-        self.minter.next = {"challenge_id": cid}
+        self.minter.next = {"challenge_id": _wire(cid)}
         if kind == "recover":
             self.minter.next["identity_epoch"] = step["proposed_epoch"]
             request: dict[str, Any] = {"challenge_operation": kind, "candidate": None}
@@ -349,9 +386,11 @@ class Site:
         if self._deferred(step):
             return step["expect"]
         verdict = await self.refused_or(
-            "recover", {"challenge_id": step["challenge_id"]}
+            "recover", {"challenge_id": _wire(step["challenge_id"])}
         )
         if verdict == "recovered":
+            # Recovery closes every open proposal before its epoch is visible.
+            self.proposals.clear()
             header = await self.store._run_read(read_header)
             assert header is not None and header.identity_epoch == step["epoch"]
         return verdict
@@ -361,12 +400,12 @@ class Site:
         try:
             challenge = await self.challenge(cid)
         except AssertionError:
-            return {}, {"challenge_id": cid, "candidate": None}
+            return {}, {"challenge_id": _wire(cid), "candidate": None}
         (candidate,) = challenge["candidates"]
         presented = dict(candidate)
         if "value" in step and step["op"] != "phone_authorize":
             presented["value"] = _value(candidate["channel"], step["value"])
-        return challenge, {"challenge_id": cid, "candidate": presented}
+        return challenge, {"challenge_id": _wire(cid), "candidate": presented}
 
     def _deferred(self, step: dict[str, Any]) -> bool:
         refused = self.refused_at_issue.pop(step["challenge_id"], None)
@@ -452,13 +491,21 @@ class Site:
             "phone_text",
             reply["channel"],
             reply["sender"],
-            reply["text"],
+            _wire_text(reply["text"]),
             reply["authenticated"],
         )
         verdict = outcome.result["outcome"]
         if verdict == "pending_unavailable" and step["expect"] in REMOVED_PENDING:
             assert step["challenge_id"] in self.pending_removed, step
             return str(step["expect"])
+        if (
+            verdict == "ingress_unauthenticated"
+            and step["expect"] == "pending_unavailable"
+            and step["challenge_id"] in self.pending_removed
+        ):
+            # A restart removed the operation, and the text reaches no state
+            # either way: the model names the first, the ingress the second.
+            return "pending_unavailable"
         if verdict == "ingress_unauthenticated":
             assert step["expect"] == "possession_invalid", step
             self.now = self.issued_at[step["challenge_id"]] + 600_001
@@ -500,6 +547,8 @@ class Site:
 
     async def restart(self, step: dict[str, Any]) -> str:
         self.pending_removed |= set(self.issued_at)
+        # tier-c-approval/v1: a restart aborts every open proposal.
+        self.proposals.clear()
         self.run += 1
         if "sms_ingress" in step:
             self.sms = bool(step["sms_ingress"])
@@ -530,12 +579,14 @@ class Site:
         held = await self.store._run_read(
             lambda conn: conn.execute(
                 "SELECT value FROM approver_pending_phone WHERE challenge_id = ?",
-                (step["challenge_id"],),
+                (_wire(step["challenge_id"]),),
             ).fetchone()
         )
         assert held is not None
         self.minter.next = {
-            "challenge_id": f"probe-{step['challenge_id']}-{step['phone_elapsed_ms']}",
+            "challenge_id": _wire(
+                f"probe-{step['challenge_id']}-{step['phone_elapsed_ms']}"
+            ),
             "approver_id": "probe",
             "credential_id": "probe",
         }
@@ -552,7 +603,7 @@ class Site:
         gone = await self.store._run_read(
             lambda conn: conn.execute(
                 "SELECT 1 FROM approver_pending_phone WHERE challenge_id = ?",
-                (step["challenge_id"],),
+                (_wire(step["challenge_id"]),),
             ).fetchone()
         )
         assert gone is None
@@ -571,7 +622,7 @@ async def store(tmp_path: Path):
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 async def test_every_scenario(store: StateStore, name: str) -> None:
-    """A scenario that opens or admits a proposal runs up to that step."""
+    """Every step of the scenario, admission included, against the real store."""
     scenario = SCENARIOS[name]
     assert scenario["initial_mode"] == "locked"
     site = Site(store, scenario)
@@ -588,10 +639,9 @@ async def test_every_scenario(store: StateStore, name: str) -> None:
         "apply_provisioning": site.apply_provisioning,
         "expire": site.expire,
         "expire_phone": site.expire_phone,
+        "open": site.open,
+        "admit": site.admit,
     }
     for index, step in enumerate(scenario["steps"]):
-        if step["op"] in ("open", "admit"):
-            assert name in NEEDS_TIER_C_ADMISSION
-            break
         verdict = await operations[step["op"]](step)
         assert verdict == step["expect"], (index, step["op"], step)

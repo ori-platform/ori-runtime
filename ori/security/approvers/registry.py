@@ -185,6 +185,23 @@ class Header:
     credential_sequence: int
 
 
+@dataclass(frozen=True)
+class Cutoff:
+    """What a Tier C proposal records when it opens: who may answer it."""
+
+    credential_sequence: int
+    identity_epoch: str
+
+
+@dataclass(frozen=True)
+class Admission:
+    """The registry entry that admitted a Tier C reply, as its decision records it."""
+
+    credential_id: str
+    identity_epoch: str
+    registry_revision: int
+
+
 def _verify(key: bytes, signature_b64: str, message: bytes) -> bool:
     signature = canonical_b64(signature_b64, 64)
     if signature is None:
@@ -841,6 +858,67 @@ class ApproverRegistry:
                 "identity_epoch": header.identity_epoch,
                 "registry_revision": header.revision,
             }
+        )
+
+    # ─── Tier C admission ───────────────────────────────────────────────────
+    # On the caller's connection and inside its transaction, which shares the
+    # store's one writer with every registry change, so an admission and a
+    # revocation are ordered (tier-c-approvers/v1, Proposal cutoff and
+    # admission). Neither opens a transaction of its own.
+
+    def _bound_header(self, conn: sqlite3.Connection) -> Header:
+        header = read_header(conn)
+        if header is None:
+            raise RegistryRefusedError("registry_unavailable")
+        self._site_matches(header, self._verified_site())
+        return header
+
+    def proposal_cutoff(self, conn: sqlite3.Connection) -> Cutoff:
+        """The cutoff a proposal opening now records, or the refusal."""
+        header = self._bound_header(conn)
+        return Cutoff(header.credential_sequence, header.identity_epoch)
+
+    def admission(
+        self,
+        conn: sqlite3.Connection,
+        cutoff: Cutoff,
+        *,
+        channel: str,
+        presented: str,
+        authenticated: bool,
+    ) -> Admission:
+        """The active credential that may answer a proposal with *cutoff*.
+
+        *presented* is the sender's canonical value on a phone channel, or the
+        credential ID of a signed LAN reply. The local console is a transport
+        for a LAN key and authenticates nothing itself.
+        """
+        header = self._bound_header(conn)
+        if channel in PHONE_CHANNELS:
+            if channel not in self.context.authenticated_phone_channels:
+                raise RegistryRefusedError("ingress_unauthenticated")
+        elif channel == "local_console" and not authenticated:
+            raise RegistryRefusedError("ingress_unauthenticated")
+        if not authenticated:
+            raise RegistryRefusedError("ingress_unauthenticated")
+        if header.identity_epoch != cutoff.identity_epoch:
+            raise RegistryRefusedError("epoch_changed")
+        wanted = channel if channel in PHONE_CHANNELS else "lan_ed25519"
+        field = "value" if channel in PHONE_CHANNELS else "credential_id"
+        credential = next(
+            (
+                c
+                for c in self._active(conn)
+                if c["channel"] == wanted and c[field] == presented
+            ),
+            None,
+        )
+        if credential is None:
+            raise RegistryRefusedError("credential_unavailable")
+        if credential["sequence"] > cutoff.credential_sequence:
+            raise RegistryRefusedError("enrolled_after_proposal")
+        return Admission(
+            str(credential["credential_id"]), header.identity_epoch, header.revision
         )
 
     # ─── phone ingress ──────────────────────────────────────────────────────
