@@ -105,7 +105,7 @@ from unittest.mock import AsyncMock
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ori.actions.alert_delivery import AlertSendReceipt
+from ori.actions.alert_delivery import AlertSendReceipt, InboundApprovalResponse
 from ori.actions.alert_failover import AlertFailoverSender
 from ori.actions.coap import CoAPAction, coap_backend_available
 from ori.actions.commissioned_actuator import CommissionedActuator
@@ -130,6 +130,7 @@ from ori.security.firmware.confirmation import FirmwareConfirmationCoordinator
 from ori.security.firmware.reconciliation import FirmwareConfirmationReconciler
 from ori.startup_stages import STARTUP_STAGES
 from ori.state.store import StateStore
+from tests.approvers_seed import seed_sms_approver
 from tests.commissioning.signing import (
     EPHEMERAL_SEED,
     local_gpio_binding,
@@ -137,9 +138,17 @@ from tests.commissioning.signing import (
     sign_envelope,
 )
 from tests.conftest import _mark_startup_complete
+from tests.host_tier_c_approver import install
 from tests.package_layout import runtime_methods, runtime_source_paths, runtime_tree
 from tests.store_layout import state_store_classes, state_store_modules
 from tests.waiting import drained, latency_bounds_apply, settle
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -2371,6 +2380,23 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
         return reply if proposed and reply else None
 
     monkeypatch.setattr(dispatcher, "_listen_for_response", _listen)
+    # A governed Tier C reply is an enrolled approver's text, heard from the
+    # store; here the same scripted listener answers as that approver.
+    assert runtime._state_store is not None
+    seeded = await seed_sms_approver(runtime._state_store)
+    monkeypatch.setattr(dispatcher, "_approvers", lambda: seeded)
+
+    async def _approver_reply(*_args: Any, **_kwargs: Any) -> Any:
+        body = await _listen(from_number=(seeded.sms_value,), timeout_seconds=1)
+        if body is None:
+            return None
+        return InboundApprovalResponse(
+            body=body, channel="sms", from_number=seeded.sms_value, received_at_ms=0
+        )
+
+    monkeypatch.setattr(
+        "ori.reasoning.action_dispatcher.next_approver_reply", _approver_reply
+    )
     # Comms available, so a Tier C proposal is sent rather than skipped, and
     # its delivery is compared across sources like any other leaf.
     monkeypatch.setattr(dispatcher, "_tier_c_comms_available", lambda: True)

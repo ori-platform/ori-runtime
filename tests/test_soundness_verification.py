@@ -10,6 +10,13 @@ from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.rule_engine import RuleEngine
 from ori.skills.loader import Skill, SkillLoader, SkillValidationError
+from tests.host_tier_c_approver import APPROVER, install
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
 
 
 def _event(value=10.0, sensor_type="current_clamp") -> OriEvent:
@@ -176,7 +183,8 @@ async def test_sender_keyword_validation():
         assert "alert" in kwargs
         assert "to_number" in kwargs
         assert kwargs["alert"].intent.value == "tier_c_approval"
-        assert kwargs["to_number"] == "+234000"
+        # A Tier C ask goes to the enrolled approver, never operator_contact.
+        assert kwargs["to_number"] == APPROVER
 
 
 @pytest.mark.asyncio

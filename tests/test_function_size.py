@@ -29,7 +29,7 @@ LIMIT = (
 
 OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/reasoning/action_dispatcher.py::ActionDispatcher._run_approval_workflow": 519,
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._run_governed_workflow": 456,
+    "ori/reasoning/action_dispatcher.py::ActionDispatcher._run_governed_workflow": 455,
     "ori/config/_config.py::Config._interpret": 296,
     "ori/config/_gateway.py::parse_gateway": 323,
     "ori/reasoning/elevator.py::IntelligenceElevator.reason_and_dispatch": 336,
@@ -39,7 +39,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/config/_actions.py::parse_actions": 249,
     "ori/gateway/reasoning.py::MqttGatewayReasoner._round_trip": 246,
     "ori/reasoning/rule_engine.py::RuleEngine.evaluate_all": 225,
-    "ori/state/_migrations.py::StoreMigrations._migrate_sync": 209,
+    "ori/state/_migrations.py::StoreMigrations._migrate_sync": 200,
     "ori/installer/linux.py::provision_runtime_config": 198,
     "ori/reasoning/action_dispatcher.py::ActionDispatcher._execute_immediately": 172,
     "ori/state/_firmware.py::FirmwareStore._upsert_firmware_device_anchor_sync": 196,

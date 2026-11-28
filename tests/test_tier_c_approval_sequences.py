@@ -34,6 +34,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning import tier_c_admission as adm
@@ -47,6 +48,7 @@ from ori.security import offline_tokens as offline_tokens_module
 from ori.security.offline_tokens import V2_SIGNATURE_DOMAIN, OfflineTierCTokenVerifier
 from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
+from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
 from tests.waiting import DEADLINE_S, drained, settle, wait_until
 
 VECTORS = Path(__file__).parent / "vectors"
@@ -246,11 +248,23 @@ class Replay:
         monkeypatch.setattr(dispatcher_module, "now_ms", lambda: self.wall_ms)
         monkeypatch.setattr(offline_tokens_module, "now_ms", lambda: self.wall_ms)
         monkeypatch.setattr(dispatcher_module, "_generate_proposal_id", self._next_id)
+        monkeypatch.setattr(dispatcher_module, "next_approver_reply", self._sms_reply)
+        self.seeded: Any = None
 
     # ── the world ──────────────────────────────────────────────────────────
     def _next_id(self, *_: Any) -> str:
         return (
             self.next_ids.pop(0) if self.next_ids else str(self.proposal["proposal_id"])
+        )
+
+    async def _sms_reply(self, *_args: Any, **_kwargs: Any) -> Any:
+        """A reply the harness feeds, as the enrolled approver's text."""
+        body = await self.await_reply(self.listening_for())
+        return InboundApprovalResponse(
+            body=str(body),
+            channel="sms",
+            from_number=APPROVER_PHONE,
+            received_at_ms=self.wall_ms,
         )
 
     async def await_reply(self, proposal_id: str) -> Any:
@@ -347,6 +361,7 @@ class Replay:
         self.phase += " start:open"
         self.store = _Store(self.path, self)
         await self.store.open()
+        self.seeded = await seed_sms_approver(self.store)
         self.phase += " start:opened"
         self.operator = _Operator(self)
 
@@ -391,6 +406,7 @@ class Replay:
             # Resolved per call, so a sequence's later proposal on another
             # zone can swap the facts while it is created.
             authority_facts=lambda zone_id=None: self.facts(zone_id),
+            approvers=lambda: self.seeded,
         )
         self.dispatcher.bind_resource_gate(
             _Gate(),
@@ -724,10 +740,11 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
     ) // 1000
     unrepresented: list[str] = []
     steps = list(sequence["steps"])
-    replay.console_mode = any(
-        s.get("event") == "reply" and s.get("path") in ("console", "offline_token")
-        for s in steps
-    )
+    # The proposal listens on the channel its first reply arrives on: a remote
+    # reply is an enrolled approver's text, and a console reply after it finds
+    # the proposal already closed.
+    first = next((s for s in steps if s.get("event") == "reply"), {})
+    replay.console_mode = first.get("path") in ("console", "offline_token")
     await replay.start(recover=False)
     caplog.set_level(logging.CRITICAL)
     for token_id in sequence.get("consumed_token_ids", []):

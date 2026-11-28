@@ -1,0 +1,129 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""Who is asked to approve a governed Tier C proposal, and whose reply is heard.
+
+Under tier-c-approvers/v1 only an active registry credential may approve, so
+the ask goes to every active `sms` approver and the reply is read from them
+alone. `operator_contact` is an alert recipient, never an approver. The
+registry, not this module, decides admission: these helpers only route.
+"""
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from typing import Any
+
+from ori.actions.alert_delivery import InboundApprovalResponse
+from ori.network.events import ActionTier
+
+logger = logging.getLogger(__name__)
+
+APPROVER_CHANNEL = "sms"
+_POLL_S = 0.25
+
+
+async def sms_approvers(store: Any) -> tuple[str, ...]:
+    """Every active `sms` approver, in a stable order; empty when none can be
+    read, and then nobody is asked and no reply is heard."""
+    reader = getattr(store, "active_approver_values", None)
+    if reader is None:
+        return ()
+    try:
+        return tuple(sorted(await reader(APPROVER_CHANNEL)))
+    except Exception:
+        logger.exception("[tier-c] the enrolled approvers could not be read")
+        return ()
+
+
+def approver_registry(provider: Callable[[], Any] | None) -> Any:
+    """The run's ApproverRegistry, or None: a proposal opened without one
+    records no cutoff, so only an offline token can approve it."""
+    service = provider() if provider is not None else None
+    return getattr(service, "registry", None) if service is not None else None
+
+
+def channel_authenticated(provider: Callable[[], Any] | None) -> bool:
+    """Whether this run's registry counts `sms` replies as authenticated, which
+    it does only when the SMS webhook verifies every request (D1-a)."""
+    registry = approver_registry(provider)
+    context = getattr(registry, "context", None)
+    return APPROVER_CHANNEL in getattr(context, "authenticated_phone_channels", ())
+
+
+async def approval_contacts(
+    tier: str, config: dict[str, Any], store: Any
+) -> str | tuple[str, ...]:
+    """Who a legacy-workflow ask goes to: for Tier C the enrolled approvers,
+    never `operator_contact`; for Tier B, `operator_contact`."""
+    if tier != ActionTier.HARD_PHYSICAL:
+        return str(config.get("operator_contact", "") or "")
+    return await sms_approvers(store)
+
+
+async def may_approve(
+    tier: str,
+    console: bool,
+    inbound: InboundApprovalResponse | None,
+    provider: Callable[[], Any] | None,
+    store: Any,
+) -> bool:
+    """Whether a legacy-workflow affirmative reply may approve. A Tier C one
+    must be an enrolled approver's text on an authenticated channel; the
+    console presents no enrolled key, so it cannot (tier-c-approvers/v1)."""
+    if tier != ActionTier.HARD_PHYSICAL:
+        return True
+    if console or inbound is None or inbound.channel != APPROVER_CHANNEL:
+        return False
+    return channel_authenticated(provider) and inbound.from_number in (
+        await sms_approvers(store)
+    )
+
+
+def admitted_as(
+    provider: Callable[[], Any] | None, inbound: InboundApprovalResponse | None
+) -> dict[str, Any]:
+    """What admission checks a reply against: the registry, and who sent it.
+
+    Only a stored reply is attributed; anything else presents nobody, and
+    the registry refuses it unless it is an offline token.
+    """
+    return {
+        "registry": approver_registry(provider),
+        "presented": inbound.from_number if inbound is not None else "",
+        "authenticated": inbound is not None,
+    }
+
+
+async def next_approver_reply(
+    store: Any,
+    approvers: tuple[str, ...],
+    since_ms: int,
+    timeout_s: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> InboundApprovalResponse | None:
+    """The earliest reply from an approver since *since_ms*, or None once
+    *timeout_s* has passed on *clock*, the proposal deadline's own clock.
+
+    The SMS webhook is the only path that stores an `sms` reply, so the
+    registry's channel check is what decides whether it was authenticated.
+    """
+    reader = getattr(store, "consume_incoming_reply", None)
+    if reader is None or not approvers:
+        return None
+    deadline = clock() + max(0.0, timeout_s)
+    while True:
+        found = await reader(APPROVER_CHANNEL, approvers, since_ms)
+        if found is not None:
+            sender, body, received_at_ms = found
+            return InboundApprovalResponse(
+                body=body,
+                channel=APPROVER_CHANNEL,
+                from_number=sender,
+                received_at_ms=received_at_ms,
+            )
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return None
+        await asyncio.sleep(min(_POLL_S, remaining))

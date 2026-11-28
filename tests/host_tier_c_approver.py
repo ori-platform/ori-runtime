@@ -1,0 +1,49 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+"""An enrolled SMS approver for tests of the legacy approval workflow.
+
+Those tests patch `_listen_for_response` with text replies. Under
+tier-c-approvers/v1 a host-state Tier C reply approves only as an enrolled
+approver's authenticated text, so here a remote text reply stands for that
+approver's text, and the ask goes to them. A console reply is still the
+console, and still cannot approve. `tests/test_host_tier_c_approvers.py`
+drives the real rule through a real store.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from ori.actions.alert_delivery import InboundApprovalResponse
+from ori.reasoning import action_dispatcher as dispatcher_module
+from ori.reasoning import tier_c_approvers
+
+APPROVER = "+2348012345678"
+
+
+def install(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enrol APPROVER on an authenticated `sms` channel for every dispatcher."""
+
+    async def enrolled(_store: Any) -> tuple[str, ...]:
+        return (APPROVER,)
+
+    monkeypatch.setattr(tier_c_approvers, "sms_approvers", enrolled)
+    monkeypatch.setattr(tier_c_approvers, "channel_authenticated", lambda _p: True)
+    real = tier_c_approvers.may_approve
+
+    async def as_approver(
+        tier: str,
+        console: bool,
+        inbound: InboundApprovalResponse | None,
+        provider: Any,
+        store: Any,
+    ) -> bool:
+        if inbound is None and not console:
+            inbound = InboundApprovalResponse(
+                body="", channel="sms", from_number=APPROVER, received_at_ms=0
+            )
+        return await real(tier, console, inbound, provider, store)
+
+    monkeypatch.setattr(dispatcher_module, "may_approve", as_approver)

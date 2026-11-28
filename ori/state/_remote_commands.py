@@ -128,6 +128,45 @@ class RemoteCommandStore(StoreCore):
         self._conn.commit()
         return str(row["message"])
 
+    async def consume_incoming_reply(
+        self, channel: str, senders: tuple[str, ...], since_ms: int
+    ) -> Optional[tuple[str, str, int]]:
+        """The earliest unread reply from any of *senders* since *since_ms*,
+        consumed, as (sender, message, received_at_ms); None when there is none."""
+        if not senders:
+            return None
+        return await self._run_write(
+            self._consume_incoming_reply_sync, channel, tuple(senders), since_ms
+        )
+
+    def _consume_incoming_reply_sync(
+        self, channel: str, senders: tuple[str, ...], since_ms: int
+    ) -> Optional[tuple[str, str, int]]:
+        assert self._conn is not None
+        marks = ",".join("?" for _ in senders)
+        row = self._conn.execute(
+            f"""
+            SELECT id, from_number, message, received_at
+            FROM inbound_messages
+            WHERE channel = ?
+              AND from_number IN ({marks})
+              AND received_at >= ?
+              AND consumed_at IS NULL
+            ORDER BY received_at ASC, id ASC
+            LIMIT 1
+            """,
+            (channel, *senders, since_ms),
+        ).fetchone()
+        if row is None:
+            return None
+        self._conn.execute(
+            "UPDATE inbound_messages SET consumed_at = ? "
+            "WHERE id = ? AND consumed_at IS NULL",
+            (now_ms(), row["id"]),
+        )
+        self._conn.commit()
+        return str(row["from_number"]), str(row["message"]), int(row["received_at"])
+
     # ─── webhook_replay_log ───────────────────────────────────────────────────
 
     async def record_webhook_nonce(

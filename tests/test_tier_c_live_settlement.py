@@ -24,6 +24,7 @@ from ori.reasoning.action_taken import UNRECORDED_SUFFIX
 from ori.reasoning.elevator import SkillContext
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
+from tests.approvers_seed import admitting, seed_sms_approver
 from tests.test_tier_c_governed_approval import (
     DEVICE,
     ZONE,
@@ -52,6 +53,7 @@ class _FailingGate:
 async def _admitted(store: StateStore, proposal_id: str, *, zone: str = ZONE) -> None:
     assert (
         await store.create_tier_c_proposal(
+            registry=(seeded := await seed_sms_approver(store)).registry,
             proposal_id=proposal_id,
             device_id=DEVICE,
             action="trip_relay",
@@ -72,6 +74,7 @@ async def _admitted(store: StateStore, proposal_id: str, *, zone: str = ZONE) ->
             binding_digest=BINDING,
             authority_json="{}",
             reservation_ceiling=64,
+            **admitting(seeded),
         )
         == "committed"
     )
@@ -125,7 +128,7 @@ async def test_a_failure_before_the_act_settles_the_row_and_tells_the_operator(
 ) -> None:
     await _admitted(store, "P1")
     operator, journal = _Operator(), []
-    dispatcher = _dispatcher(store, operator, journal)
+    dispatcher = await _dispatcher(store, operator, journal)
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
 
     result = await _dispatch_admitted(dispatcher, store, "P1")
@@ -146,7 +149,7 @@ async def test_the_settled_outcome_blocks_only_its_own_outcome_and_zone(
     store: StateStore,
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
     await _dispatch_admitted(dispatcher, store, "P1")
 
@@ -177,7 +180,7 @@ async def test_a_marker_that_won_is_reported_as_the_row_holds_it(
         "P1", adm.DISPATCH_STARTED, from_states=(adm.APPROVED_PENDING_DISPATCH,)
     )
     operator = _Operator()
-    dispatcher = _dispatcher(store, operator, [])
+    dispatcher = await _dispatcher(store, operator, [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
 
     result = await _dispatch_admitted(dispatcher, store, "P1")
@@ -193,7 +196,7 @@ async def test_a_queued_marker_that_runs_after_the_settlement_changes_nothing(
 ) -> None:
     """The settlement lands first, then the held marker write runs and loses."""
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     real_advance = store.advance_tier_c_proposal
     settled = asyncio.Event()
     marker: list[bool] = []
@@ -233,7 +236,7 @@ async def test_a_settlement_that_neither_lands_nor_reads_back_is_unrecorded(
 ) -> None:
     await _admitted(store, "P1")
     operator = _Operator()
-    dispatcher = _dispatcher(store, operator, [])
+    dispatcher = await _dispatcher(store, operator, [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
 
     async def fails(*_a: Any, **_k: Any) -> Any:
@@ -254,7 +257,7 @@ async def test_a_raised_write_that_committed_is_confirmed_only_by_reading_back(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
     real = store.advance_tier_c_proposal
 
@@ -272,7 +275,7 @@ async def test_a_raised_write_that_committed_is_confirmed_only_by_reading_back(
 
 async def test_a_failed_notice_keeps_the_settlement(store: StateStore) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
 
     def notice_fails(*_a: Any, **_k: Any) -> None:
@@ -288,7 +291,7 @@ async def test_a_failed_notice_keeps_the_settlement(store: StateStore) -> None:
 
 async def test_a_cancellation_before_the_act_is_not_settled(store: StateStore) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
 
     class _CancellingGate(_FailingGate):
         async def reply_admitted(self, _token: Any) -> bool:
@@ -306,11 +309,11 @@ async def test_a_restart_after_a_live_settlement_settles_nothing_again(
     store: StateStore,
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
     await _dispatch_admitted(dispatcher, store, "P1")
 
-    restarted = _dispatcher(store, _Operator(), [])
+    restarted = await _dispatcher(store, _Operator(), [])
     counts = await restarted.recover_tier_c_at_start(store)
 
     assert counts["dispatch_unproven"] == 0
@@ -326,7 +329,7 @@ async def test_an_outcome_record_that_fails_keeps_the_executor_result(
 ) -> None:
     await _admitted(store, "P1")
     journal: list[str] = []
-    dispatcher = _dispatcher(store, _Operator(), journal)
+    dispatcher = await _dispatcher(store, _Operator(), journal)
 
     def record_fails(*_a: Any, **_k: Any) -> None:
         raise RuntimeError("the outcome could not be recorded")
@@ -343,7 +346,7 @@ async def test_an_outcome_task_that_cannot_be_created_is_held_as_unknown(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     loop = asyncio.get_running_loop()
     real_create = loop.create_task
 
@@ -367,7 +370,7 @@ async def test_a_confirmed_outcome_clears_an_unknown_diagnostic(
     store: StateStore,
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._unknown_live["P1"] = (ZONE, "open_protected_circuit")
 
     await _dispatch_admitted(dispatcher, store, "P1")
@@ -384,7 +387,7 @@ async def test_a_decision_log_failure_after_the_act_keeps_the_result(
     await store.open()
     journal: list[str] = []
     try:
-        dispatcher = _dispatcher(store, _Operator(), journal)
+        dispatcher = await _dispatcher(store, _Operator(), journal)
 
         real_defer = dispatcher._defer_record
 
@@ -408,7 +411,7 @@ async def test_a_failure_after_a_committed_refusal_reports_it_without_a_block(
 ) -> None:
     await _admitted(store, "P1")
     operator = _Operator()
-    dispatcher = _dispatcher(store, operator, [])
+    dispatcher = await _dispatcher(store, operator, [])
 
     class _Contended(_FailingGate):
         async def reply_admitted(self, _token: Any) -> bool:
@@ -435,7 +438,7 @@ async def test_a_cancellation_during_the_settlement_leaves_the_durable_block(
     """The move commits and the task is cancelled: the row blocks at admission,
     and the live block waits for the next start."""
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
     real = store.advance_tier_c_proposal
 
@@ -460,7 +463,7 @@ async def test_a_cancellation_during_the_act_reports_the_outcome_unknown(
         started.set()
         await asyncio.Event().wait()
 
-    dispatcher = _dispatcher(store, _Operator(), [], executor=hangs)
+    dispatcher = await _dispatcher(store, _Operator(), [], executor=hangs)
     task = asyncio.create_task(_dispatch_admitted(dispatcher, store, "P1"))
     await started.wait()
     task.cancel()
@@ -484,7 +487,7 @@ async def test_a_failed_notice_after_the_act_keeps_the_result(
     async def not_performed(*_a: Any, **_k: Any) -> bool:
         return False
 
-    dispatcher = _dispatcher(store, _Operator(), [], executor=not_performed)
+    dispatcher = await _dispatcher(store, _Operator(), [], executor=not_performed)
 
     def notice_fails(*_a: Any, **_k: Any) -> None:
         raise RuntimeError("no channel")
@@ -502,7 +505,7 @@ async def test_an_outcome_task_whose_tracking_fails_still_lands_and_drains(
     store: StateStore,
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     real_track = dispatcher._track_tier_d_task
 
     def track_then_fail(task: asyncio.Task[Any]) -> None:
@@ -527,7 +530,7 @@ async def test_an_outcome_that_cannot_be_serialised_is_held_as_unknown(
     from types import SimpleNamespace
 
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
 
     def dumps(value: Any, **kwargs: Any) -> str:
         if isinstance(value, dict) and "executed" in value:
@@ -551,13 +554,13 @@ async def test_recovery_repeated_over_a_live_settlement_changes_nothing(
     store: StateStore,
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._resource_gate = _FailingGate()  # type: ignore[assignment]
     await _dispatch_admitted(dispatcher, store, "P1")
     records = await store.get_tier_c_proposal_records("P1")
 
     for _ in range(2):
-        restarted = _dispatcher(store, _Operator(), [])
+        restarted = await _dispatcher(store, _Operator(), [])
         counts = await restarted.recover_tier_c_at_start(store)
         assert (counts["dispatch_unproven"], counts["outcome_unknown"]) == (0, 0)
 
@@ -569,7 +572,7 @@ async def test_an_executor_that_raised_keeps_its_result_when_the_record_fails(
 ) -> None:
     await _admitted(store, "P1")
 
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
 
     async def raises(*_a: Any, **_k: Any) -> Any:
         raise RuntimeError("the act's path failed")
@@ -618,7 +621,7 @@ async def test_a_result_construction_failure_after_the_act_keeps_the_act(
         return real_now()
 
     try:
-        dispatcher = _dispatcher(store, _Operator(), journal)
+        dispatcher = await _dispatcher(store, _Operator(), journal)
         monkeypatch.setattr(module, "now_ms", now_ms_once_after_the_act)
         outcome = await _propose(dispatcher, store)
         monkeypatch.undo()
@@ -641,7 +644,7 @@ async def test_an_expiry_whose_notice_fails_keeps_its_completed_safe_default(
     real_admit = store.admit_tier_c_approval
 
     try:
-        dispatcher = _dispatcher(store, _Operator(), journal)
+        dispatcher = await _dispatcher(store, _Operator(), journal)
 
         async def admitted_then_late(*args: Any, **kwargs: Any) -> Any:
             admitted = await real_admit(*args, **kwargs)
@@ -682,7 +685,7 @@ async def test_a_cancellation_during_the_act_propagates_through_dispatch(
         await asyncio.Event().wait()
 
     try:
-        dispatcher = _dispatcher(store, _Operator(), [], executor=hangs)
+        dispatcher = await _dispatcher(store, _Operator(), [], executor=hangs)
         task = asyncio.create_task(_propose(dispatcher, store))
         await started.wait()
         task.cancel()
@@ -701,7 +704,7 @@ async def test_a_contention_whose_notice_fails_keeps_its_completed_safe_default(
 ) -> None:
     await _admitted(store, "P1")
     journal: list[str] = []
-    dispatcher = _dispatcher(store, _Operator(), journal)
+    dispatcher = await _dispatcher(store, _Operator(), journal)
 
     class _Contended(_FailingGate):
         async def reply_admitted(self, _token: Any) -> bool:
@@ -728,7 +731,7 @@ async def test_a_failed_marker_and_outcome_then_a_restart_is_not_proven(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     real_advance = store.advance_tier_c_proposal
 
     async def marker_fails(proposal_id: str, state: str, **kwargs: Any) -> bool:
@@ -753,7 +756,9 @@ async def test_a_failed_marker_and_outcome_then_a_restart_is_not_proven(
     assert "P1" in dispatcher._unknown_live
     assert await _state(store, "P1") == adm.APPROVED_PENDING_DISPATCH
 
-    counts = await _dispatcher(store, _Operator(), []).recover_tier_c_at_start(store)
+    counts = await (await _dispatcher(store, _Operator(), [])).recover_tier_c_at_start(
+        store
+    )
 
     assert counts["dispatch_unproven"] == 1
     assert await _state(store, "P1") == adm.DISPATCH_NOT_PROVEN
@@ -780,7 +785,7 @@ async def test_an_executor_that_raised_reports_unknown_when_the_clock_fails(
     async def raises(*_a: Any, **_k: Any) -> Any:
         raise RuntimeError("the executor failed mid-act")
 
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
     dispatcher._execute_immediately = raises  # type: ignore[method-assign]
     _clock_fails_in(module, monkeypatch, "resolved")
     result = await _dispatch_admitted(dispatcher, store, "P1")
@@ -803,7 +808,7 @@ async def test_a_failing_clock_never_keeps_an_approved_act_from_running(
 
     await _admitted(store, "P1")
     journal: list[str] = []
-    dispatcher = _dispatcher(store, _Operator(), journal)
+    dispatcher = await _dispatcher(store, _Operator(), journal)
     _clock_fails_in(module, monkeypatch, "_dispatch_admitted")
     result = await _dispatch_admitted(dispatcher, store, "P1")
     monkeypatch.undo()
@@ -818,7 +823,7 @@ async def test_a_cancellation_survives_a_failed_outcome_record(
     store: StateStore,
 ) -> None:
     await _admitted(store, "P1")
-    dispatcher = _dispatcher(store, _Operator(), [])
+    dispatcher = await _dispatcher(store, _Operator(), [])
 
     async def cancelled_mid_act(*_a: Any, **_k: Any) -> Any:
         task = asyncio.current_task()
@@ -845,7 +850,7 @@ async def test_a_failed_close_after_the_workflow_fails_keeps_the_result(
     store = await _public(tmp_path, "a.db")
     journal: list[str] = []
     try:
-        dispatcher = _dispatcher(store, _Operator(), journal)
+        dispatcher = await _dispatcher(store, _Operator(), journal)
 
         async def close_fails(*_a: Any, **_k: Any) -> None:
             raise RuntimeError("the close failed")
@@ -875,7 +880,7 @@ async def test_a_failed_tracking_and_an_unlanded_outcome_reconcile_after_shutdow
         return await real_advance(proposal_id, state, **kwargs)
 
     try:
-        dispatcher = _dispatcher(store, _Operator(), journal)
+        dispatcher = await _dispatcher(store, _Operator(), journal)
         real_track = dispatcher._track_tier_d_task
 
         def track_then_fail(task: asyncio.Task[Any]) -> None:
@@ -907,9 +912,9 @@ async def test_a_failed_tracking_and_an_unlanded_outcome_reconcile_after_shutdow
         rows = await store.get_tier_c_proposals()
         assert [row["decision_state"] for row in rows] == [adm.DISPATCH_STARTED]
 
-        counts = await _dispatcher(store, _Operator(), []).recover_tier_c_at_start(
-            store
-        )
+        counts = await (
+            await _dispatcher(store, _Operator(), [])
+        ).recover_tier_c_at_start(store)
         rows = await store.get_tier_c_proposals()
     finally:
         await store.close()
@@ -946,7 +951,7 @@ async def test_an_expiry_keeps_its_safe_default_when_the_clock_fails(
     journal: list[str] = []
     real_admit = store.admit_tier_c_approval
     try:
-        dispatcher = _dispatcher(store, _Operator(), journal)
+        dispatcher = await _dispatcher(store, _Operator(), journal)
 
         async def admitted_then_late(*args: Any, **kwargs: Any) -> Any:
             admitted = await real_admit(*args, **kwargs)
@@ -980,7 +985,7 @@ async def test_a_contention_keeps_its_safe_default_when_the_clock_fails(
 
     await _admitted(store, "P1")
     journal: list[str] = []
-    dispatcher = _dispatcher(store, _Operator(), journal)
+    dispatcher = await _dispatcher(store, _Operator(), journal)
 
     class _Contended(_FailingGate):
         async def reply_admitted(self, _token: Any) -> bool:
@@ -1007,7 +1012,7 @@ async def test_a_safe_default_whose_completion_clock_fails_is_kept_and_not_resen
 
     await _admitted(store, "P1")
     journal: list[str] = []
-    dispatcher = _dispatcher(store, _Operator(), journal)
+    dispatcher = await _dispatcher(store, _Operator(), journal)
     dispatcher._clock = lambda: float("inf")  # type: ignore[method-assign]
     real_now = module.now_ms
     failed: list[bool] = []
@@ -1026,9 +1031,9 @@ async def test_a_safe_default_whose_completion_clock_fails_is_kept_and_not_resen
     result = await _dispatch_admitted(dispatcher, store, "P1")
     monkeypatch.undo()
     await _settle(dispatcher)
-    counts = await _dispatcher(store, _Operator(), journal).recover_tier_c_at_start(
-        store
-    )
+    counts = await (
+        await _dispatcher(store, _Operator(), journal)
+    ).recover_tier_c_at_start(store)
 
     assert failed == [True]
     assert (result.action_taken, result.safe_default_used) == (

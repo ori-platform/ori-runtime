@@ -3,9 +3,10 @@
 
 """The Tier C approver registry, on the store's one writer connection."""
 
+import sqlite3
 from typing import Any
 
-from ori.security.approvers.registry import ApproverRegistry, Outcome
+from ori.security.approvers.registry import ApproverRegistry, Outcome, read_header
 from ori.state._core import StoreCore
 
 #: The registry's operations a caller may run, by name.
@@ -30,6 +31,28 @@ class ApproverStore(StoreCore):
     ) -> Outcome:
         assert self._conn is not None
         return registry.run(self._conn, getattr(registry, operation), *args)
+
+    async def active_approver_values(self, channel: str) -> frozenset[str]:
+        """The values of every active credential on *channel*: who may reply.
+
+        Empty when the registry is locked or cannot be read, so no reply is
+        admitted then (tier-c-approvers/v1).
+        """
+        return await self._run_read(self._active_approver_values_sync, channel)
+
+    @staticmethod
+    def _active_approver_values_sync(
+        conn: sqlite3.Connection, channel: str
+    ) -> frozenset[str]:
+        if read_header(conn) is None:
+            return frozenset()
+        try:
+            rows = conn.execute(
+                "SELECT value FROM approver_credentials WHERE channel = ?", (channel,)
+            ).fetchall()
+        except sqlite3.DatabaseError:
+            return frozenset()
+        return frozenset(str(row[0]) for row in rows)
 
     async def retire_approver_runs(self, run_id: str) -> None:
         """Delete every other run's challenges and phone state.

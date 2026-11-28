@@ -108,9 +108,11 @@ class _ApprovalIngress:
     """Who may leave an approval reply, and how fast.
 
     The allowlist is decided first, so a refused sender costs a set lookup and
-    holds no state. Each allowlisted sender then has its own bucket, and one
-    bucket over all of them backs the store; the allowlist is fixed, so so is
-    the state. Every refusal is counted by reason.
+    holds no state: the configured contacts, and the enrolled Tier C approvers
+    read when the reply arrives. Each allowlisted sender then has its own
+    bucket, and one bucket over all of them backs the store; buckets exist only
+    for senders that were allowlisted, so the state is bounded by the contacts
+    and the registry. Every refusal is counted by reason.
     """
 
     def __init__(
@@ -150,15 +152,19 @@ class _ApprovalIngress:
         count, self._unlogged[reason] = self._unlogged[reason], 0
         return count
 
-    def refusal(self, from_number: str, message: str) -> str | None:
+    def refusal(
+        self, from_number: str, message: str, approvers: frozenset[str] = frozenset()
+    ) -> str | None:
         """None when the reply may be stored; otherwise why it is refused."""
-        if from_number not in self._allowed:
+        if from_number not in self._allowed and from_number not in approvers:
             reason = "unlisted_sender"
         elif len(message) > MAX_APPROVAL_MESSAGE_CHARS:
             reason = "message_too_long"
         else:
             now = self._clock()
-            sender = self._senders[from_number]
+            sender = self._senders.setdefault(
+                from_number, _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+            )
             # Both are checked before either is spent, so a reply refused by
             # one bucket costs nothing from the other: an operator retrying
             # while the shared bucket is empty keeps their own allowance.
@@ -722,7 +728,9 @@ class SMSAction:
                     )
                 return True
 
-            refusal = self._approval_ingress.refusal(from_number, message)
+            refusal = self._approval_ingress.refusal(
+                from_number, message, await self._enrolled_approvers()
+            )
             if refusal is not None:
                 count = self._approval_ingress.take_log_line(refusal)
                 if count:
@@ -751,6 +759,18 @@ class SMSAction:
                 "SMSAction.ingest_incoming_webhook: failed to store inbound SMS"
             )
             return False
+
+    async def _enrolled_approvers(self) -> frozenset[str]:
+        """The active `sms` approvers, whose replies may be stored; none when
+        the registry cannot be read (tier-c-approvers/v1)."""
+        reader = getattr(self._state_store, "active_approver_values", None)
+        if reader is None:
+            return frozenset()
+        try:
+            return frozenset(await reader("sms"))
+        except Exception:
+            logger.exception("SMSAction: the enrolled approvers could not be read")
+            return frozenset()
 
     async def listen_for_response(
         self,

@@ -26,6 +26,7 @@ from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
+from tests.approvers_seed import admitting, answering_approver, seed_sms_approver
 from tests.waiting import drained, settle
 
 DEVICE = "dev-01"
@@ -248,7 +249,7 @@ class _Operator:
         return f"{self.reply}-{self.proposals[-1]}"
 
 
-def _governed(
+async def _governed(
     store: StateStore,
     journal: list[str],
     end: str,
@@ -258,9 +259,12 @@ def _governed(
     evidence_attestor: Any = None,
 ) -> ActionDispatcher:
     held = facts
+    operator = _Operator(reply)
+    seeded = await answering_approver(store, operator)
     dispatcher = ActionDispatcher(
         state_store=store,
-        alert_sender=_Operator(reply),
+        alert_sender=operator,
+        approvers=lambda: seeded,
         evidence_attestor=evidence_attestor,
         config={"operator_contact": "+2348000000000", "relay_enabled": True},
         authority_facts=lambda zone_id=None: held,
@@ -314,7 +318,7 @@ class TestGovernedRefusalsBeforeAProposal:
         store = await _open(tmp_path)
         journal: list[str] = []
         try:
-            dispatcher = _governed(store, journal, end, facts=None)
+            dispatcher = await _governed(store, journal, end, facts=None)
             outcome = await _propose(dispatcher, store)
             decisions, actions = await _rows(store, "trip_relay")
         finally:
@@ -333,7 +337,7 @@ class TestGovernedRefusalsBeforeAProposal:
         store = await _open(tmp_path)
         journal: list[str] = []
         try:
-            dispatcher = _governed(store, journal, end, facts=_facts())
+            dispatcher = await _governed(store, journal, end, facts=_facts())
             dispatcher.mark_tier_c_recovery_failed("store_unreadable")
             outcome = await _propose(dispatcher, store)
             decisions, actions = await _rows(store, "trip_relay")
@@ -354,7 +358,7 @@ class TestGovernedRefusalsBeforeAProposal:
         store = await _open(tmp_path)
         journal: list[str] = []
         try:
-            dispatcher = _governed(store, journal, end, facts=_facts())
+            dispatcher = await _governed(store, journal, end, facts=_facts())
             with patch.object(dispatcher, "permits_relay_action", return_value=False):
                 outcome = await dispatcher._governed_approval_workflow(  # type: ignore[attr-defined]
                     "trip_relay",
@@ -403,6 +407,7 @@ class TestNoProposalWasCreated:
         """An earlier approval of the same outcome on the same zone, unresolved."""
         assert (
             await store.create_tier_c_proposal(
+                registry=(seeded := await seed_sms_approver(store)).registry,
                 proposal_id="P1",
                 device_id=DEVICE,
                 action="trip_relay",
@@ -423,6 +428,7 @@ class TestNoProposalWasCreated:
                 binding_digest="sha256:" + "b" * 64,
                 authority_json="{}",
                 reservation_ceiling=64,
+                **admitting(seeded),
             )
             == "committed"
         )
@@ -446,7 +452,7 @@ class TestNoProposalWasCreated:
 
         store.create_tier_c_proposal = refuse  # type: ignore[method-assign]
         try:
-            dispatcher = _governed(
+            dispatcher = await _governed(
                 store, journal, end, facts=_facts(), evidence_attestor=attestor
             )
             with caplog.at_level(logging.CRITICAL):
@@ -488,7 +494,7 @@ class TestNoProposalWasCreated:
         try:
             if held == "durably":
                 await self._uncertain(store)
-            dispatcher = _governed(
+            dispatcher = await _governed(
                 store, journal, end, facts=_facts(), evidence_attestor=attestor
             )
             with (
@@ -541,7 +547,9 @@ class TestGovernedRejectionAndExpiry:
         store = await _open(tmp_path)
         journal: list[str] = []
         try:
-            dispatcher = _governed(store, journal, end, reply=reply, facts=_facts())
+            dispatcher = await _governed(
+                store, journal, end, reply=reply, facts=_facts()
+            )
             outcome = await _propose(dispatcher, store, timeout=timeout)
             decisions, actions = await _rows(store, "trip_relay")
             intents = await store.get_tier_c_safe_default_intents()
@@ -568,7 +576,7 @@ class TestGovernedRejectionAndExpiry:
 
         store.ensure_tier_c_safe_default_intent = already  # type: ignore[method-assign]
         try:
-            dispatcher = _governed(store, journal, "executed", facts=_facts())
+            dispatcher = await _governed(store, journal, "executed", facts=_facts())
             outcome = await _propose(dispatcher, store)
             decisions, actions = await _rows(store, "trip_relay")
         finally:
@@ -592,6 +600,7 @@ class TestGovernedAfterApproval:
     async def _admitted(self, store: StateStore) -> None:
         assert (
             await store.create_tier_c_proposal(
+                registry=(seeded := await seed_sms_approver(store)).registry,
                 proposal_id="P9",
                 device_id=DEVICE,
                 action="trip_relay",
@@ -612,6 +621,7 @@ class TestGovernedAfterApproval:
                 binding_digest="sha256:" + "b" * 64,
                 authority_json="{}",
                 reservation_ceiling=64,
+                **admitting(seeded),
             )
             == "committed"
         )
@@ -625,7 +635,7 @@ class TestGovernedAfterApproval:
         journal: list[str] = []
         try:
             await self._admitted(store)
-            dispatcher = _governed(store, journal, end, facts=_facts())
+            dispatcher = await _governed(store, journal, end, facts=_facts())
             dispatcher._resource_gate = _RefusingGate()  # type: ignore[assignment]
             loop_now = asyncio.get_running_loop().time()
             outcome = await dispatcher._dispatch_admitted(  # type: ignore[attr-defined]
@@ -668,7 +678,7 @@ class TestGovernedAfterApproval:
 
         store.admit_tier_c_approval = slow  # type: ignore[method-assign]
         try:
-            dispatcher = _governed(
+            dispatcher = await _governed(
                 store, journal, "raised", reply="YES", facts=_facts()
             )
             outcome = await _propose(dispatcher, store, timeout=1)
@@ -692,6 +702,7 @@ class TestAResumedIntent:
         try:
             assert (
                 await store.create_tier_c_proposal(
+                    registry=(await seed_sms_approver(store)).registry,
                     proposal_id="P1",
                     device_id=DEVICE,
                     action="trip_relay",
@@ -715,7 +726,7 @@ class TestAResumedIntent:
             )
             pending = await store.get_tier_c_safe_default_intents("P1")
             assert [i["outcome"] for i in pending] == ["pending"]
-            dispatcher = _governed(store, journal, end, facts=_facts())
+            dispatcher = await _governed(store, journal, end, facts=_facts())
             counts = await dispatcher.recover_tier_c_at_start(store)
             intents = await store.get_tier_c_safe_default_intents("P1")
         finally:

@@ -23,6 +23,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.network.events import ActionTier, OriEvent, ReasoningResult, SensorReading
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
@@ -48,7 +49,16 @@ from ori.security.evidence.registration import (
 )
 from ori.state import store as state_store_module
 from ori.state.store import StateStore
+from tests.approvers_seed import seed_sms_approver
+from tests.host_tier_c_approver import install
 from tests.waiting import drained, latency_bounds_apply
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
+
 
 DEVICE = "dev-01"
 REFERENCE = "sha256:" + "ab" * 32
@@ -256,9 +266,11 @@ async def _dispatch(state: str, tier: str, tmp_path: Path) -> dict[str, Any]:
         assert (references is None) is (state == "pending_authorisation")
         order: list[str] = []
         executor = AsyncMock(side_effect=lambda *_a, **_k: order.append("executed"))
+        seeded = await seed_sms_approver(store)
         dispatcher = ActionDispatcher(
             state_store=store,
             alert_sender=AsyncMock(),
+            approvers=lambda: seeded,
             evidence_attestor=attestor,
             # Relay use is permitted, so policy withholds nothing here: what
             # this compares is registration state, and every protected-circuit
@@ -296,6 +308,17 @@ async def _dispatch(state: str, tier: str, tmp_path: Path) -> dict[str, Any]:
                 dispatcher,
                 "_listen_for_response",
                 new=AsyncMock(return_value="YES-AB12CD34"),
+            ),
+            patch(
+                "ori.reasoning.action_dispatcher.next_approver_reply",
+                new=AsyncMock(
+                    return_value=InboundApprovalResponse(
+                        body="YES-AB12CD34",
+                        channel="sms",
+                        from_number=seeded.sms_value,
+                        received_at_ms=0,
+                    )
+                ),
             ),
         ):
             started = time.monotonic()

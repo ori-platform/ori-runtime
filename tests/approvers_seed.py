@@ -9,7 +9,9 @@ text. Nothing is written to the store directly.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
+from typing import Any
 
 from ori.security.approvers.forms import b64
 from ori.security.approvers.registry import ApproverRegistry
@@ -31,8 +33,21 @@ async def seed_sms_approver(
     store: StateStore, value: str = APPROVER_PHONE
 ) -> SeededRegistry:
     site = Site(store)
+    if await store.active_approver_values("sms"):
+        # A restart of the same store: the registry it recovered is kept.
+        return SeededRegistry(site.registry, "", "", value)
     owner = await site.seeded()
     return await _enrol_sms(site, owner, value)
+
+
+def admitting(seeded: SeededRegistry) -> dict[str, Any]:
+    """What an admission of a reply from *seeded*'s SMS approver presents."""
+    return {
+        "registry": seeded.registry,
+        "presented": seeded.sms_value,
+        "authenticated": True,
+        "ingress_channel": "sms",
+    }
 
 
 async def enrol_sms_approver(
@@ -67,3 +82,52 @@ async def _enrol_sms(site: Site, owner: str, value: str) -> SeededRegistry:
     )
     assert outcome.result["outcome"] == "enrolled", outcome.result
     return SeededRegistry(site.registry, owner, str(candidate["credential_id"]), value)
+
+
+async def answering_approver(
+    store: StateStore, operator: Any, value: str = APPROVER_PHONE
+) -> SeededRegistry:
+    """Seed *value* as the SMS approver, and relay *operator*'s answers as texts
+    from it, as the SMS webhook stores them.
+
+    *operator* keeps the `listen_for_response` shape the dispatcher once
+    called: each answer it gives is stored once the previous one was read, so
+    the dispatcher hears one reply per listen, as before.
+    """
+    seeded = await seed_sms_approver(store, value)
+    task = asyncio.get_running_loop().create_task(_relay(store, operator, value))
+    _RELAYS.add(task)
+    task.add_done_callback(_RELAYS.discard)
+    return seeded
+
+
+_RELAYS: set[asyncio.Task[None]] = set()
+
+
+async def _relay(store: StateStore, operator: Any, value: str) -> None:
+    try:
+        while True:
+            reply = await operator.listen_for_response(
+                from_number=value, timeout_seconds=3600
+            )
+            if reply is None:
+                await asyncio.sleep(0.01)
+                continue
+            body = reply.body if hasattr(reply, "body") else str(reply)
+            await store.store_incoming_message("sms", value, body)
+            while await _unread(store, value):
+                await asyncio.sleep(0.01)
+    except Exception:
+        return
+
+
+async def _unread(store: StateStore, value: str) -> bool:
+    def read(conn: Any) -> bool:
+        row = conn.execute(
+            "SELECT 1 FROM inbound_messages WHERE channel = 'sms' "
+            "AND from_number = ? AND consumed_at IS NULL LIMIT 1",
+            (value,),
+        ).fetchone()
+        return row is not None
+
+    return bool(await store._run_read(read))

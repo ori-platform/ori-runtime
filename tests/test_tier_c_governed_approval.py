@@ -29,6 +29,7 @@ from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
+from tests.approvers_seed import admitting, answering_approver, seed_sms_approver
 from tests.waiting import drained, settle, wait_until
 
 DEVICE = "energy-monitor-ikeja-01"
@@ -144,7 +145,7 @@ class _Operator:
         return f"{self.reply}-{self.proposals[-1]}"
 
 
-def _dispatcher(
+async def _dispatcher(
     store: Any,
     operator: Any,
     journal: list[str],
@@ -153,11 +154,13 @@ def _dispatcher(
     executor: Any = None,
 ) -> ActionDispatcher:
     holder = {"facts": facts if facts is not None else _facts()}
+    seeded = await answering_approver(store, operator)
     dispatcher = ActionDispatcher(
         state_store=store,
         alert_sender=operator,
         config={"operator_contact": "+2348000000000", "relay_enabled": True},
         authority_facts=lambda zone_id=None: holder["facts"],
+        approvers=lambda: seeded,
     )
     dispatcher.facts_holder = holder  # type: ignore[attr-defined]
 
@@ -212,7 +215,7 @@ class TestTheProposalIsCommittedBeforeTheAsk:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             outcome = await _propose(dispatcher, store)
             await _settle(dispatcher)
             records = await store.get_tier_c_proposal_records(outcome.proposal_id)
@@ -242,7 +245,7 @@ class TestTheProposalIsCommittedBeforeTheAsk:
 
         store.create_tier_c_proposal = refuse  # type: ignore[method-assign]
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             with caplog.at_level(logging.CRITICAL):
                 outcome = await _propose(dispatcher, store)
             await _settle(dispatcher)
@@ -268,7 +271,7 @@ class TestTheProposalIsCommittedBeforeTheAsk:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             dispatcher.facts_holder["facts"] = None  # type: ignore[attr-defined]
             outcome = await _propose(dispatcher, store)
             await _settle(dispatcher)
@@ -288,7 +291,7 @@ class TestLiveImmediateDispatch:
         store = _recording_store(str(tmp_path / "s.db"), journal)
         await store.open()
         try:
-            dispatcher = _dispatcher(store, _Operator(), journal)
+            dispatcher = await _dispatcher(store, _Operator(), journal)
             outcome = await _propose(dispatcher, store)
             await _settle(dispatcher)
             states = await _states(store)
@@ -321,7 +324,7 @@ class TestLiveImmediateDispatch:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             outcome = await asyncio.wait_for(_propose(dispatcher, store), 10)
             await _settle(dispatcher)
         finally:
@@ -334,7 +337,7 @@ class TestLiveImmediateDispatch:
         store = StateStore(str(tmp_path / "s.db"))
         await store.open()
         try:
-            dispatcher = _dispatcher(store, _Operator(), journal)
+            dispatcher = await _dispatcher(store, _Operator(), journal)
             outcome = await _propose(dispatcher, store)
             await _settle(dispatcher)
             again = await store.admit_tier_c_approval(
@@ -363,7 +366,9 @@ class TestLiveImmediateDispatch:
                 return _answer
 
             try:
-                dispatcher = _dispatcher(store, _Operator(), journal, executor=executor)
+                dispatcher = await _dispatcher(
+                    store, _Operator(), journal, executor=executor
+                )
                 outcome = await _propose(dispatcher, store)
                 await _settle(dispatcher)
                 states = await _states(store)
@@ -388,7 +393,9 @@ class TestLiveImmediateDispatch:
             raise RuntimeError("driver lost")
 
         try:
-            dispatcher = _dispatcher(store, _Operator(), journal, executor=executor)
+            dispatcher = await _dispatcher(
+                store, _Operator(), journal, executor=executor
+            )
             outcome = await _propose(dispatcher, store)
             await _settle(dispatcher)
             states = await _states(store)
@@ -407,7 +414,7 @@ class TestExpiry:
         await store.open()
         operator = _Operator(delay_s=1.3)
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             outcome = await _propose(dispatcher, store, timeout=1)
             await _settle(dispatcher)
             states = await _states(store)
@@ -429,7 +436,7 @@ class TestExpiry:
         )
         await store.open()
         try:
-            dispatcher = _dispatcher(store, _Operator(), journal)
+            dispatcher = await _dispatcher(store, _Operator(), journal)
             with caplog.at_level(logging.CRITICAL):
                 outcome = await _propose(dispatcher, store, timeout=1)
             await _settle(dispatcher)
@@ -450,6 +457,7 @@ class TestRestart:
         try:
             assert (
                 await store.create_tier_c_proposal(
+                    registry=(seeded := await seed_sms_approver(store)).registry,
                     proposal_id="P1",
                     device_id=DEVICE,
                     action="trip_relay",
@@ -471,6 +479,7 @@ class TestRestart:
                         binding_digest="sha256:" + "b" * 64,
                         authority_json="{}",
                         reservation_ceiling=64,
+                        **admitting(seeded),
                     )
                     == "committed"
                 )
@@ -499,7 +508,7 @@ class TestRestart:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             with caplog.at_level(logging.WARNING):
                 counts = await dispatcher.recover_tier_c_at_start(store)
             await _settle(dispatcher)
@@ -547,7 +556,7 @@ class TestRestart:
             store = StateStore(path)
             await store.open()
             try:
-                dispatcher = _dispatcher(store, _Operator(), journal)
+                dispatcher = await _dispatcher(store, _Operator(), journal)
                 await dispatcher.recover_tier_c_at_start(store)
                 await _settle(dispatcher)
                 intents = await store.get_tier_c_safe_default_intents()
@@ -565,7 +574,7 @@ class TestRestart:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             await dispatcher.recover_tier_c_at_start(store)
             refused = await _propose(dispatcher, store)
             await _settle(dispatcher)
@@ -601,7 +610,7 @@ class TestRestart:
         store = StateStore(str(tmp_path / "s.db"))
         await store.open()
         try:
-            dispatcher = _dispatcher(store, _Operator(), [])
+            dispatcher = await _dispatcher(store, _Operator(), [])
             base: dict[str, Any] = dict(
                 proposal_id="P1",
                 device_id=DEVICE,
@@ -641,7 +650,7 @@ class TestGracefulStop:
         await store.open()
         operator = _Operator(reply=None)
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             task = asyncio.create_task(_propose(dispatcher, store, timeout=300))
             await wait_until(lambda: operator.proposals, what="operator.proposals")
             assert operator.proposals
@@ -673,7 +682,7 @@ class TestGracefulStop:
         store = StateStore(path)
         await store.open()
         try:
-            dispatcher = _dispatcher(store, _Operator(), [])
+            dispatcher = await _dispatcher(store, _Operator(), [])
             await dispatcher.close_open_proposals(store, reason="graceful_shutdown")
             late = await store.admit_tier_c_approval(
                 "P1",
@@ -697,7 +706,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             with patch.object(
                 dispatcher, "_format_approval_message", side_effect=RuntimeError("x")
             ):
@@ -723,7 +732,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             with patch.object(
                 dispatcher, "_governed_listen", side_effect=RuntimeError("x")
             ):
@@ -743,7 +752,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
         await store.open()
         operator = _Operator(reply=None)
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             with patch.object(
                 dispatcher, "_escalate_to_secondary", side_effect=RuntimeError("x")
             ):
@@ -781,7 +790,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
             return await read(proposal_id)
 
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             store.get_tier_c_proposal = read_once_failing  # type: ignore[method-assign]
             with patch.object(dispatcher, failing, side_effect=RuntimeError("x")):
                 await _propose(dispatcher, store, timeout=timeout)
@@ -818,7 +827,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
 
         store.create_tier_c_proposal = collide_then_fail  # type: ignore[method-assign]
         try:
-            dispatcher = _dispatcher(store, _Operator(), [])
+            dispatcher = await _dispatcher(store, _Operator(), [])
             with patch(
                 "ori.reasoning.action_dispatcher._generate_proposal_id",
                 side_effect=["AAAA0001", "BBBB0002", "CCCC0003", "DDDD0004"],
@@ -850,7 +859,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
 
         store.create_tier_c_proposal = first_in_use  # type: ignore[method-assign]
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             with patch(
                 "ori.reasoning.action_dispatcher._generate_proposal_id",
                 side_effect=["AAAA0001", "BBBB0002"],
@@ -873,7 +882,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
         await store.open()
         operator = _Operator(reply=None)
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             with patch(
                 "ori.reasoning.action_dispatcher._generate_proposal_id",
                 side_effect=["AAAA0001", "AAAA0001", "BBBB0002"],
@@ -907,7 +916,7 @@ class TestBindingAndBlocking:
         await store.open()
         operator = _Operator(delay_s=0.05)
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             task = asyncio.create_task(_propose(dispatcher, store))
             await wait_until(lambda: operator.proposals, what="operator.proposals")
             dispatcher.facts_holder["facts"] = _facts(binding="sha256:" + "c" * 64)  # type: ignore[attr-defined]
@@ -943,6 +952,7 @@ class TestBindingAndBlocking:
             # An admitted approval, as the store holds one when dispatch begins.
             assert (
                 await store.create_tier_c_proposal(
+                    registry=(seeded := await seed_sms_approver(store)).registry,
                     proposal_id="P9",
                     device_id=DEVICE,
                     action="trip_relay",
@@ -963,10 +973,11 @@ class TestBindingAndBlocking:
                     binding_digest="sha256:" + "b" * 64,
                     authority_json="{}",
                     reservation_ceiling=64,
+                    **admitting(seeded),
                 )
                 == "committed"
             )
-            dispatcher = _dispatcher(store, _Operator(), journal)
+            dispatcher = await _dispatcher(store, _Operator(), journal)
             dispatcher._resource_gate = _Gate()  # type: ignore[assignment]
             # The gate is consulted through the token the admission handed out;
             # here the refusal is driven directly.
@@ -1032,7 +1043,7 @@ class TestOfflineTokensV2:
             ) -> bool:  # pragma: no cover
                 return True
 
-        dispatcher = _dispatcher(store, Console(), journal)
+        dispatcher = await _dispatcher(store, Console(), journal)
         dispatcher._offline_token_verifier = OfflineTierCTokenVerifier(
             public_key_b64=public
         )
@@ -1088,7 +1099,7 @@ class TestHealth:
         store = StateStore(str(tmp_path / "s.db"))
         await store.open()
         try:
-            dispatcher = _dispatcher(store, _Operator(), journal)
+            dispatcher = await _dispatcher(store, _Operator(), journal)
             assert dispatcher.action_records() == {
                 "pending": 0,
                 "outcome_unknown": 0,
@@ -1140,7 +1151,7 @@ class TestRelayPolicyIsDecidedByClass:
             await store.open()
             operator = _Operator()
             try:
-                dispatcher = _dispatcher(store, operator, journal)
+                dispatcher = await _dispatcher(store, operator, journal)
                 if withheld_by == "relay_enabled":
                     dispatcher._relay_b_c_enabled = False
                 else:
@@ -1194,7 +1205,7 @@ class TestRelayPolicyIsDecidedByClass:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             dispatcher._relay_b_c_enabled = False
             outcome = await dispatcher._governed_approval_workflow(  # type: ignore[attr-defined]
                 "trip_relay",
@@ -1245,7 +1256,7 @@ class TestNoiseNeverClosesAProposal:
 
         operator = Noisy()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             dispatcher._clock = lambda: clock["now"]
             from ori.reasoning import action_dispatcher as module
 
@@ -1395,6 +1406,7 @@ class TestSafeDefaultIntentsAreObligations:
         try:
             assert (
                 await store.create_tier_c_proposal(
+                    registry=(await seed_sms_approver(store)).registry,
                     proposal_id="P1",
                     device_id=DEVICE,
                     action="trip_relay",
@@ -1435,7 +1447,7 @@ class TestSafeDefaultIntentsAreObligations:
             store = StateStore(path)
             await store.open()
             try:
-                dispatcher = _dispatcher(store, _Operator(), journal)
+                dispatcher = await _dispatcher(store, _Operator(), journal)
                 counts = await dispatcher.recover_tier_c_at_start(store)
                 await _settle(dispatcher)
                 intents = await store.get_tier_c_safe_default_intents("P1")
@@ -1464,7 +1476,7 @@ class TestSafeDefaultIntentsAreObligations:
             raise sqlite3.OperationalError("intents table unavailable")
 
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             monkeypatch.setattr(
                 StateStore, "_insert_tier_c_intent", staticmethod(_refuse)
             )
@@ -1508,7 +1520,7 @@ class TestTerminalDecisionsAreDurableBeforeTheyAreReported:
         await store.open()
         operator = _Operator(reply="NO")
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             task = asyncio.create_task(_propose(dispatcher, store))
             await wait_until(lambda: held, what="held")
             assert held, "the rejection never reached the store"
@@ -1539,7 +1551,7 @@ class TestRecoveryThatDidNotComplete:
         await store.open()
         operator = _Operator()
         try:
-            dispatcher = _dispatcher(store, operator, journal)
+            dispatcher = await _dispatcher(store, operator, journal)
             assert not dispatcher.action_records_degrade_health()
             dispatcher.mark_tier_c_recovery_failed("OperationalError: locked")
             outcome = await _propose(dispatcher, store)
@@ -1558,7 +1570,7 @@ class TestRecoveryThatDidNotComplete:
 class TestARefusedTransitionIsNeverReportedAsRecorded:
     async def _rejected_through(self, store: Any) -> tuple[Any, ActionDispatcher, list]:
         journal: list[str] = []
-        dispatcher = _dispatcher(store, _Operator(reply="NO"), journal)
+        dispatcher = await _dispatcher(store, _Operator(reply="NO"), journal)
         outcome = await _propose(dispatcher, store)
         await _settle(dispatcher)
         return outcome, dispatcher, journal
@@ -1660,7 +1672,7 @@ class TestAJoinedContributorReportsTheProposedAct:
                 journal.append("act:trip_relay")
                 return executor_succeeds
 
-            dispatcher = _dispatcher(store, operator, journal, executor=act)
+            dispatcher = await _dispatcher(store, operator, journal, executor=act)
             dispatcher.bind_resource_gate(
                 ResourceGate(),
                 BindingView(

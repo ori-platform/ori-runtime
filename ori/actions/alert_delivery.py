@@ -192,6 +192,34 @@ class WhatsAppSessionReply:
     in_reply_to: InboundWhatsAppMessage
 
 
+def coerce_alert_send_receipt(
+    value: object,
+    *,
+    fallback_channel: str,
+) -> AlertSendReceipt:
+    """A sender's answer as a receipt: True is accepted with no provider record."""
+    if isinstance(value, AlertSendReceipt):
+        return value
+    if value is True:
+        return AlertSendReceipt.accepted_without_provider_receipt(
+            channel=fallback_channel
+        )
+    return AlertSendReceipt.refused(channel=fallback_channel, error="sender_refused")
+
+
+def receipt_audit_fields(receipt: AlertSendReceipt) -> dict[str, object]:
+    """A receipt's fields as the audit record carries them."""
+    return {
+        "accepted": receipt.accepted,
+        "channel": receipt.channel,
+        "provider_message_id": receipt.provider_message_id,
+        "provider_status": receipt.provider_status,
+        "accepted_at_ms": receipt.accepted_at_ms,
+        "delivered_at_ms": receipt.delivered_at_ms,
+        "error": receipt.error,
+    }
+
+
 def _bound_template_value(value: object, limit: int) -> str:
     compact = " ".join(str(value or "").split())
     safe = "".join(ch for ch in compact if not _unsafe_character(ch)).strip()

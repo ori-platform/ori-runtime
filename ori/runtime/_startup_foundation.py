@@ -556,8 +556,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
         self._firmware_reading_age = firmware_reading_age(context.config)
         reading_age = self._firmware_reading_age
         context.dispatcher = ActionDispatcher(
-            # What Measured may say is decided here, off the action path: the
-            # dispatcher composes the line and never reads a reading's provenance.
+            # What Measured may say is decided here, off the action path.
             measured_time=(
                 None
                 if reading_age is None
@@ -571,6 +570,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
             evidence_attestor=context.evidence_attestor,
             binding_seq_in_force=self._binding_seq_in_force,
             authority_facts=self._tier_c_authority_facts,
+            approvers=lambda: self._approver_registry,
             config={
                 "operator_contact": context.operator_contact,
                 "secondary_contact": context.secondary_contact,
