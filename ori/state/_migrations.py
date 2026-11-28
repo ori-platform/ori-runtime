@@ -487,7 +487,15 @@ CREATE TABLE IF NOT EXISTS tier_c_proposals (
     offline_token_id     TEXT    NOT NULL DEFAULT '',
     committed_at_ms      INTEGER,
     outcome_json         TEXT,
-    updated_at_ms        INTEGER NOT NULL
+    updated_at_ms        INTEGER NOT NULL,
+    -- tier-c-approvers/v1: who may answer, fixed when the proposal opened
+    -- (NULL when the registry could not be read then: no reply but a token
+    -- can approve), and the credential that did.
+    cutoff_credential_sequence  INTEGER,
+    cutoff_identity_epoch       TEXT,
+    admitted_credential_id      TEXT,
+    admitted_identity_epoch     TEXT,
+    admitted_registry_revision  INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_tier_c_proposals_zone_outcome
@@ -1227,6 +1235,18 @@ class StoreMigrations:
             "attestation_reason",
             "TEXT    NOT NULL DEFAULT ''",
         )
+        # A proposal opened before admission checked the registry has no
+        # cutoff, and so admits no reply but a token.
+        for column, typedef in (
+            ("cutoff_credential_sequence", "INTEGER"),
+            ("cutoff_identity_epoch", "TEXT"),
+            ("admitted_credential_id", "TEXT"),
+            ("admitted_identity_epoch", "TEXT"),
+            ("admitted_registry_revision", "INTEGER"),
+        ):
+            self._add_column_if_missing_on_conn(
+                conn, "tier_c_proposals", column, typedef
+            )
         # A bench device commissioned on an earlier build of this branch holds
         # the proof table with `executed` and none of the facts that replaced
         # it. `CREATE TABLE IF NOT EXISTS` leaves such a row set untouched, and
