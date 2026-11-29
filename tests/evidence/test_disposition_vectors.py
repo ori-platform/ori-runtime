@@ -160,9 +160,10 @@ async def test_restart_cases(device, case) -> None:
     # The courier copy's handoff, then every re-offer before the case's
     # attempt: attempt n is due with n - 1 re-offers made, as in due_cases.
     for index in range(case["attempt"]):
-        await _attempted_offer(
-            device, previous, row["artifact_digest"], first=index == 0
-        )
+        # A drain hands the courier copy off before the last re-offer, so a
+        # schedule that lost the re-offer's time falls back to an earlier one.
+        at = previous - _ms(1) if index == 0 and case["attempt"] > 1 else previous
+        await _attempted_offer(device, at, row["artifact_digest"], first=index == 0)
     assert int(device.obligations()[0]["offers"]) == case["attempt"] - 1
     await _restart(device)
     assert _reoffer_due_at(device, T0 + _ms(case["now_s"])) is case["expected_due"]

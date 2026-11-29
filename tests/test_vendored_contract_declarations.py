@@ -68,14 +68,7 @@ _WIRE_SCHEMA_ONLY = (
 
 #: Claims whose contract adds no file to the set, so its corpus is an earlier
 #: version's files: (set, claimed version) -> (highest version shown, reason).
-CLAIMS_CARRIED_BY_EARLIER_FILES: dict[tuple[str, int], tuple[int, str]] = {
-    ("evidence_exchange", 3): (
-        2,
-        "evidence-exchange/v3 is wire-identical to v2 and names v2's wire "
-        "corpora as its own (v3.md, Test vectors); only its receiver-state "
-        "corpus is new.",
-    ),
-}
+CLAIMS_CARRIED_BY_EARLIER_FILES: dict[tuple[str, int], tuple[int, str]] = {}
 
 #: Corpora that declare no contract at all. The file-name rule still applies.
 UNDECLARED = {
