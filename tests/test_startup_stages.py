@@ -68,7 +68,12 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"_load_remote_command_lockout_state"},
     ),
     "actions": (
-        {"_handle_remote_command", "_handle_remote_command_incident", "_state_store"},
+        {
+            "_approver_registry",
+            "_handle_remote_command",
+            "_handle_remote_command_incident",
+            "_state_store",
+        },
         {"_sms_action"},
         set(),
     ),
@@ -114,6 +119,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
     ),
     "dispatcher": (
         {
+            "_approver_registry",
             "_binding_seq_in_force",
             "_commissioned_actuator",
             "_firmware_reading_age",
@@ -222,6 +228,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_firmware_profile_library",
         },
         {
+            "_prepare_approver_registry",
             "_evidence_registration_loop",
             "_start_evidence_outbound",
             "_start_gateway_export_responder_if_enabled",

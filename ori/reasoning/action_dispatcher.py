@@ -39,6 +39,8 @@ from ori.actions.alert_delivery import (
     InboundApprovalResponse,
     OutboundAlert,
     build_outbound_alert,
+    coerce_alert_send_receipt,
+    receipt_audit_fields,
 )
 from ori.actions.logger import LoggerAction
 from ori.network.events import (
@@ -102,6 +104,14 @@ from ori.reasoning.tier_c_admission import (
     governed_outcome,
     safe_default_admitted,
     snapshot_bytes,
+)
+from ori.reasoning.tier_c_approvers import (
+    admitted_as,
+    approval_contacts,
+    approver_registry,
+    may_approve,
+    next_approver_reply,
+    sms_approvers,
 )
 from ori.reasoning.tier_c_settlement import (
     kept_after,
@@ -201,32 +211,6 @@ def _action_taken(
 def _generate_proposal_id(length: int = 8) -> str:
     """Generate a short human-readable identifier for a Tier C proposal."""
     return "".join(secrets.choice(_PROPOSAL_ID_ALPHABET) for _ in range(length))
-
-
-def _coerce_alert_send_receipt(
-    value: object,
-    *,
-    fallback_channel: str,
-) -> AlertSendReceipt:
-    if isinstance(value, AlertSendReceipt):
-        return value
-    if value is True:
-        return AlertSendReceipt.accepted_without_provider_receipt(
-            channel=fallback_channel
-        )
-    return AlertSendReceipt.refused(channel=fallback_channel, error="sender_refused")
-
-
-def _receipt_audit_fields(receipt: AlertSendReceipt) -> dict[str, object]:
-    return {
-        "accepted": receipt.accepted,
-        "channel": receipt.channel,
-        "provider_message_id": receipt.provider_message_id,
-        "provider_status": receipt.provider_status,
-        "accepted_at_ms": receipt.accepted_at_ms,
-        "delivered_at_ms": receipt.delivered_at_ms,
-        "error": receipt.error,
-    }
 
 
 def _input_attestation_evidence(context: Any) -> tuple[str, str]:
@@ -460,8 +444,11 @@ class ActionDispatcher:
         binding_seq_in_force: Callable[[], int | None] | None = None,
         authority_facts: Callable[[str | None], Any] | None = None,
         measured_time: Callable[[Any, str], str | None] | None = None,
+        approvers: Callable[[], Any] | None = None,
     ) -> None:
         self._state_store = state_store
+        # The run's approver registry service; while it is None, none approves.
+        self._approvers = approvers
         # What the approval request's Measured line may say about a reading,
         # given the device timezone: None keeps the reading's own timestamp.
         # Supplied by the runtime, so nothing here reads where a reading came from.
@@ -1490,7 +1477,7 @@ class ActionDispatcher:
     async def _ask_operator(
         self,
         approval_alert: Any,
-        operator_contact: str,
+        recipients: str | tuple[str, ...],
         has_comms: bool,
         action: str,
         gate_token: Any,
@@ -1504,12 +1491,15 @@ class ActionDispatcher:
         receipt = AlertSendReceipt.refused(
             channel=channel, error="approval_not_submitted"
         )
-        if has_comms and self._alert_sender is not None and operator_contact:
+        if isinstance(recipients, str):
+            recipients = (recipients,) if recipients else ()
+        sender = self._alert_sender if has_comms else None
+        for to_number in recipients:
+            if sender is None:
+                break
             try:
-                receipt = _coerce_alert_send_receipt(
-                    await self._alert_sender.send(
-                        alert=approval_alert, to_number=operator_contact
-                    ),
+                sent = coerce_alert_send_receipt(
+                    await sender.send(alert=approval_alert, to_number=to_number),
                     fallback_channel=channel,
                 )
             except Exception:
@@ -1517,9 +1507,8 @@ class ActionDispatcher:
                     "ActionDispatcher: failed to send approval request for action=%r",
                     action,
                 )
-                receipt = AlertSendReceipt.refused(
-                    channel=channel, error="sender_raised"
-                )
+                sent = AlertSendReceipt.refused(channel=channel, error="sender_raised")
+            receipt = receipt if receipt.accepted else sent
         console = bool(not has_comms and self._local_console_enabled)
         if (
             gate_token is not None
@@ -2122,6 +2111,7 @@ class ActionDispatcher:
         safe_default_action: str | None = None,
         outcome_json: dict[str, Any] | None = None,
         if_still_open: bool = False,
+        closed_elsewhere: list[str] | None = None,
     ) -> bool:
         """Move the proposal row forward before the decision is reported.
 
@@ -2131,6 +2121,8 @@ class ActionDispatcher:
         close it will not take is a lost decision record, reported CRITICAL and
         counted for health, and the row is left for the next start to settle.
         With *if_still_open*, a row already moved on needed no close: not lost.
+        A row recovery closed under the caller is recorded, its state put in
+        *closed_elsewhere*.
         """
         if store is None or not hasattr(store, "advance_tier_c_proposal"):
             self._note_decision_lost()
@@ -2166,6 +2158,9 @@ class ActionDispatcher:
                     return True
                 if if_still_open and held is not None:
                     return False
+                if closed_elsewhere is not None and held == APPROVAL_BINDING_CHANGED:
+                    closed_elsewhere.append(held)
+                    return True
                 logger.critical(
                     "ActionDispatcher: the decision %s of proposal %s was not recorded; "
                     "the row holds %s",
@@ -2191,6 +2186,30 @@ class ActionDispatcher:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 0.5)
         return False
+
+    async def _close_unapproved(
+        self,
+        store: Any,
+        proposal_id: str,
+        state: str,
+        reason: str,
+        safe_default_action: str,
+    ) -> tuple[str, bool]:
+        """Record a rejection or expiry; the state the row holds, and whether
+        it is recorded. A row recovery closed first keeps recovery's close."""
+        if state not in (REJECTED, PROPOSAL_EXPIRED):
+            return state, True
+        elsewhere: list[str] = []
+        recorded = await self._close_now(
+            store,
+            proposal_id,
+            state,
+            from_states=(PROPOSED,),
+            reason=reason,
+            safe_default_action=safe_default_action,
+            closed_elsewhere=elsewhere,
+        )
+        return (elsewhere[0] if elsewhere else state), recorded
 
     async def _safe_default_intent(
         self,
@@ -2545,13 +2564,13 @@ class ActionDispatcher:
         try:
             # 2. Ask the operator.
             has_comms = self._tier_c_comms_available()
-            operator_contact = str(self._config.get("operator_contact", "") or "")
+            approvers = await self._approvers_asked(store, action, context, proposal_id)
             approval_alert = self._governed_approval_alert(
                 context, result, action, device_id, proposal_id, lifetime_s
             )
             approval_receipt, local_console_mode = await self._ask_operator(
                 approval_alert,
-                operator_contact,
+                approvers,
                 has_comms,
                 action,
                 gate_token,
@@ -2585,7 +2604,7 @@ class ActionDispatcher:
                 window = max(1, int(remaining))
                 reply, inbound, ended = await self._governed_listen(
                     store,
-                    operator_contact,
+                    (approvers, int(row["created_at_ms"])),
                     window,
                     proposal_id,
                     local_console_mode,
@@ -2708,9 +2727,7 @@ class ActionDispatcher:
                                     )
                                 ),
                                 ingress_from=(
-                                    inbound.from_number
-                                    if inbound is not None
-                                    else operator_contact
+                                    inbound.from_number if inbound is not None else ""
                                 ),
                                 ingress_message_id=(
                                     inbound.provider_message_id
@@ -2719,6 +2736,7 @@ class ActionDispatcher:
                                 ),
                                 operator_response=str(operator_response or ""),
                                 offline_token_id=token_id,
+                                **admitted_as(self._approvers, inbound),
                             )
                         )
                     except Exception:
@@ -2767,11 +2785,9 @@ class ActionDispatcher:
                         f"proposal {proposal_id} refused: an earlier outcome is unresolved",
                     )
                     break
-                if admission == "duplicate":
-                    logger.info(
-                        "ActionDispatcher: proposal %s was already admitted",
-                        proposal_id,
-                    )
+                if admission == "duplicate" or admission.startswith("refused:"):
+                    # Already admitted, or refused: either way it approves nothing.
+                    logger.info("ActionDispatcher: %s reply %s", proposal_id, admission)
                     continue
                 if admission == "token_replayed":
                     self._governed_notify(
@@ -2808,22 +2824,15 @@ class ActionDispatcher:
                     decision_state = PROPOSAL_EXPIRED
                     if not approval_end:
                         approval_end = APPROVAL_WINDOW_ELAPSED
-                terminal_from = (PROPOSED,)
-                already_closed = decision_state not in (REJECTED, PROPOSAL_EXPIRED)
-                recorded = True
-                if not already_closed:
-                    recorded = await self._close_now(
-                        store,
-                        proposal_id,
-                        decision_state,
-                        from_states=terminal_from,
-                        reason=(
-                            state_reason or _APPROVAL_END_DECISION.get(approval_end, "")
-                            if decision_state == PROPOSAL_EXPIRED
-                            else state_reason
-                        ),
-                        safe_default_action=safe_default_action,
-                    )
+                decision_state, recorded = await self._close_unapproved(
+                    store,
+                    proposal_id,
+                    decision_state,
+                    state_reason or _APPROVAL_END_DECISION.get(approval_end, "")
+                    if decision_state == PROPOSAL_EXPIRED
+                    else state_reason,
+                    safe_default_action,
+                )
                 safe = await self._safe_default_intent(
                     store,
                     proposal_id,
@@ -2926,7 +2935,11 @@ class ActionDispatcher:
             elif store is not None and hasattr(store, "create_tier_c_proposal"):
                 for _attempt in range(3):
                     try:
-                        creation = str(await store.create_tier_c_proposal(**row))
+                        creation = str(
+                            await store.create_tier_c_proposal(
+                                registry=approver_registry(self._approvers), **row
+                            )
+                        )
                     except Exception:
                         logger.exception(
                             "ActionDispatcher: the proposal row for %r could not be committed",
@@ -2945,6 +2958,17 @@ class ActionDispatcher:
             if creation != "committed":
                 self._proposal_deadlines.pop(proposal_id, None)
         return creation, row
+
+    async def _approvers_asked(
+        self, store: Any, action: str, context: SkillContext, proposal_id: str
+    ) -> tuple[str, ...]:
+        """Every enrolled SMS approver; with none, the operator is told so."""
+        approvers = await sms_approvers(store, self._approvers)
+        if not approvers and self._tier_c_comms_available():
+            self._governed_notify(
+                action, context, f"no approver is enrolled for proposal {proposal_id}"
+            )
+        return approvers
 
     def _governed_approval_alert(
         self,
@@ -2987,19 +3011,21 @@ class ActionDispatcher:
     async def _governed_listen(
         self,
         store: Any,
-        operator_contact: str,
+        approvers: tuple[tuple[str, ...], int],
         window_seconds: int,
         proposal_id: str,
         local_console_mode: bool,
         approval_receipt: AlertSendReceipt,
     ) -> tuple[str | None, InboundApprovalResponse | None, str]:
-        """One reply, or None with why the wait ended."""
+        """One reply, or None with why the wait ended: from the local console,
+        or from an enrolled approver (*approvers*: who, and since when)."""
         listen_started = time.monotonic()
         if local_console_mode:
             try:
+                contact = str(self._config.get("operator_contact", "") or "")
                 reply = await self._listen_for_local_console_response(
                     store=store,
-                    from_number=operator_contact or "local-operator",
+                    from_number=contact or "local-operator",
                     timeout_seconds=window_seconds,
                     proposal_id=proposal_id,
                 )
@@ -3016,9 +3042,7 @@ class ActionDispatcher:
                 )
             return reply, None, ""
         listen_task = asyncio.create_task(
-            self._listen_for_response(
-                from_number=operator_contact, timeout_seconds=window_seconds
-            ),
+            next_approver_reply(store, *approvers, window_seconds, self._clock),
             name=f"approval:{proposal_id}",
         )
         try:
@@ -3597,9 +3621,10 @@ class ActionDispatcher:
             )
 
             # Send approval request (best-effort only when comms are available).
-            contact = self._config.get("operator_contact", "")
+            store = self._resolve_state_store(context)
+            asked = await approval_contacts(tier, self._config, store, self._approvers)
             approval_receipt, local_console_mode = await self._ask_operator(
-                approval_alert, contact, has_comms, action, gate_token, proposal_id
+                approval_alert, asked, has_comms, action, gate_token, proposal_id
             )
             progress.approval_receipt = approval_receipt
 
@@ -3611,9 +3636,10 @@ class ActionDispatcher:
             # Why an unanswered approval ended, for every record and message that
             # reports it: only a window that ran out is a timeout.
             approval_end = ""
-            store = self._resolve_state_store(context)
             if local_console_mode:
-                local_from_number = contact or "local-operator"
+                local_from_number = (
+                    self._config.get("operator_contact") or "local-operator"
+                )
                 listen_started = time.monotonic()
                 try:
                     operator_response = await self._listen_for_local_console_response(
@@ -3652,15 +3678,11 @@ class ActionDispatcher:
                         safe_default_action,
                     )
             else:
-                try:
-                    listen_coro = self._listen_for_response(
-                        from_number=contact,
-                        timeout_seconds=approval_timeout_seconds,
-                    )
-                except TypeError:
-                    # Backward compatibility for older test doubles/overrides that
-                    # patched _listen_for_response with a no-arg coroutine.
-                    listen_coro = self._listen_for_response()  # type: ignore[call-arg]
+                listen_coro = self._listen_for_response(
+                    from_number=asked,
+                    timeout_seconds=approval_timeout_seconds,
+                    store=store,
+                )
                 listen_started = time.monotonic()
                 listen_task = asyncio.create_task(
                     listen_coro,
@@ -3772,7 +3794,9 @@ class ActionDispatcher:
                     action,
                     parsed_operator_response,
                 )
-            approved = response_kind == "approve"
+            approved = response_kind == "approve" and await may_approve(
+                tier, local_console_mode, inbound_response, self._approvers, store
+            )
             if (
                 local_console_mode
                 and parsed_operator_response is not None
@@ -4143,8 +4167,8 @@ class ActionDispatcher:
                     ),
                     "proposal_id": action_result.proposal_id,
                     "timestamp": action_result.timestamp,
-                    "approval_delivery": _receipt_audit_fields(approval_receipt),
-                    "escalation_delivery": _receipt_audit_fields(escalation_receipt),
+                    "approval_delivery": receipt_audit_fields(approval_receipt),
+                    "escalation_delivery": receipt_audit_fields(escalation_receipt),
                 },
                 proposal_id=action_result.proposal_id,
                 later_outcome=None,
@@ -4333,43 +4357,36 @@ class ActionDispatcher:
             )
 
     async def _listen_for_response(
-        self, from_number: str, timeout_seconds: int
+        self,
+        from_number: str | tuple[str, ...],
+        timeout_seconds: int,
+        store: Any = None,
     ) -> str | InboundApprovalResponse | None:
-        """Delegate operator response listening to the configured alert sender.
-
-        Returns:
-            Operator reply text, or ``None`` when no reply is received or
-            when no compatible listener is configured.
-        """
-        if not self._alert_sender or not from_number:
-            return None
-
+        """A reply, or None: from the enrolled approvers when *from_number* is
+        theirs (a Tier C ask), else through the configured alert sender."""
+        if isinstance(from_number, tuple):
+            held = store or self._state_store
+            return await next_approver_reply(
+                held, from_number, now_ms(), timeout_seconds, self._clock
+            )
         listener = getattr(self._alert_sender, "listen_for_response", None)
-        if listener is None:
-            logger.warning(
-                "ActionDispatcher: alert_sender has no listen_for_response() method"
-            )
+        if not from_number or listener is None:
             return None
-
         try:
-            response = await listener(
-                from_number=from_number,
-                timeout_seconds=timeout_seconds,
-            )
-            if isinstance(response, (str, InboundApprovalResponse)):
-                return response
-            return str(response) if response is not None else None
-        except TypeError:
-            # Compatibility with listeners that only accept positional args.
-            response = await listener(from_number, timeout_seconds)
-            if isinstance(response, (str, InboundApprovalResponse)):
-                return response
-            return str(response) if response is not None else None
+            try:
+                response = await listener(
+                    from_number=from_number, timeout_seconds=timeout_seconds
+                )
+            except TypeError:  # a listener taking positional arguments only
+                response = await listener(from_number, timeout_seconds)
         except Exception:
             logger.exception(
                 "ActionDispatcher: failed while listening for operator response"
             )
             return None
+        if isinstance(response, (str, InboundApprovalResponse)):
+            return response
+        return str(response) if response is not None else None
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -4537,7 +4554,7 @@ class ActionDispatcher:
             ),
         )
         try:
-            return _coerce_alert_send_receipt(
+            return coerce_alert_send_receipt(
                 await self._alert_sender.send(alert=alert, to_number=secondary),
                 fallback_channel=str(self._config.get("primary_alert_channel", "sms")),
             )

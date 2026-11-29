@@ -196,7 +196,11 @@ class OperatorServices(HealthSnapshot):
             reconcile=self._reconcile_from_operator,
             commission=self._commission_from_operator,
             operator_uid=installed_operator_uid(sys.prefix),
-            registry=await self._prepare_approver_registry(),
+            registry=(
+                self._approver_registry
+                if self._approver_registry is not None
+                else await self._prepare_approver_registry()
+            ),
             device_key=lambda: posture_key_readback(self),
         )
         try:

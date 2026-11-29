@@ -33,7 +33,15 @@ from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.elevator import SkillContext
 from ori.security.offline_tokens import TokenVerificationResult
 from ori.state.store import StateStore
+from tests.host_tier_c_approver import APPROVER, install
 from tests.waiting import drained, settle, wait_until
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
+
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -768,7 +776,7 @@ class TestTierC:
         d = ActionDispatcher()
         ctx = _context()
 
-        async def slow_listen():
+        async def slow_listen(**_kwargs: Any) -> None:
             await asyncio.sleep(999)
             return None  # pragma: no cover
 
@@ -827,7 +835,7 @@ class TestTierC:
         )
         ctx = _context()
 
-        async def slow_listen():
+        async def slow_listen(**_kwargs: Any) -> None:
             await asyncio.sleep(999)
             return None  # pragma: no cover
 
@@ -1082,8 +1090,8 @@ class TestTierC:
         dispatcher = ActionDispatcher()
         response = InboundApprovalResponse(
             body="YES-AB12CD34",
-            channel="whatsapp",
-            from_number="whatsapp:+234111",
+            channel="sms",
+            from_number=APPROVER,
             received_at_ms=12_345,
             provider_message_id="SM" + "c" * 32,
         )
@@ -1111,9 +1119,9 @@ class TestTierC:
         await drained(dispatcher)
         fields = store.log_tier_c_decision.await_args.kwargs
         assert fields["operator_response"] == "YES-AB12CD34"
-        assert fields["operator_response_channel"] == "whatsapp"
+        assert fields["operator_response_channel"] == "sms"
         assert fields["operator_response_provider_message_id"] == "SM" + "c" * 32
-        assert fields["operator_response_from_number"] == "whatsapp:+234111"
+        assert fields["operator_response_from_number"] == APPROVER
         assert fields["operator_response_received_at_ms"] == 12_345
         assert (
             fields["final_action_result"]["operator_response_provider_message_id"]
@@ -1170,9 +1178,11 @@ class TestTierC:
 
         local_listener.assert_awaited_once()
         remote_listener.assert_not_awaited()
-        assert result.approved is True
+        # The console is heard, but presents no enrolled key, so it cannot
+        # approve Tier C (tier-c-approvers/v1): the safe default runs.
+        assert result.approved is False
         assert result.operator_response == "LOCAL:YES-AB12CD34"
-        assert result.action_taken == "terminate_process"
+        assert result.action_taken != "terminate_process"
 
     async def test_tier_c_local_console_no_response_runs_safe_default(self):
         d = ActionDispatcher(
@@ -1267,10 +1277,12 @@ class TestTierC:
                     approval_timeout_seconds=1,
                 )
 
-            assert result.approved is True
+            # Heard after the ignored command, and still no approval: the
+            # console cannot approve Tier C (tier-c-approvers/v1).
+            assert result.approved is False
             assert result.operator_response == "LOCAL:YES-AB12CD34"
             assert result.proposal_id == "AB12CD34"
-            exec_mock.assert_awaited_once()
+            exec_mock.assert_not_awaited()
             command_rows = await store.get_remote_command_log()
             assert command_rows[0]["command_id"] == "local-ignored-command"
             assert command_rows[0]["channel"] == "local_console"
@@ -2573,13 +2585,16 @@ class TestOfflineTokenApproval:
     async def test_an_approval_is_recorded_whatever_its_provider_fields(
         self, tmp_path, overrides
     ):
+        # The enrolled approver's text; a sender or channel that is not theirs
+        # is refused, and its decision is still recorded.
         fields = {
             "body": "YES-P0000001",
-            "channel": "whatsapp",
-            "from_number": "+2348000000000",
+            "channel": "sms",
+            "from_number": APPROVER,
             "received_at_ms": 1,
             "provider_message_id": "m1",
         } | overrides
+        theirs = not ({"from_number", "channel"} & set(overrides))
         result, action, _, decisions = await self._remote_dispatch(
             tmp_path,
             reply=InboundApprovalResponse(**fields),
@@ -2590,8 +2605,8 @@ class TestOfflineTokenApproval:
                 ),
             ),
         )
-        assert result.approved is True
-        action.assert_awaited_once()
+        assert result.approved is theirs
+        assert action.await_count == int(theirs)
         assert decisions == 1
 
     @pytest.mark.parametrize("mode", ["local console", "remote"])
@@ -3159,15 +3174,23 @@ class TestAnUnansweredApprovalSaysWhyItEnded:
         )
         context = _context(trigger_name="critical_fault")
         context.state_store = store
+
+        async def approver_reply(_store, _approvers, _since, timeout_s, _clock):
+            # The enrolled approver's reply channel behaves as *sender*'s does.
+            return await sender.listen_for_response(None, timeout_s)
+
         try:
-            outcome = await dispatcher.dispatch(
-                "terminate_process",
-                "C",
-                context,
-                _result(action_tier="C"),
-                safe_default_action="log_to_dashboard",
-                approval_timeout_seconds=timeout,
-            )
+            with patch(
+                "ori.reasoning.action_dispatcher.next_approver_reply", approver_reply
+            ):
+                outcome = await dispatcher.dispatch(
+                    "terminate_process",
+                    "C",
+                    context,
+                    _result(action_tier="C"),
+                    safe_default_action="log_to_dashboard",
+                    approval_timeout_seconds=timeout,
+                )
             await drained(dispatcher)
 
             def records(conn):

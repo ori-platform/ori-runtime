@@ -97,7 +97,7 @@ Optional but recommended:
 
 | Field                           | Description                                     |
 | ------------------------------- | ----------------------------------------------- |
-| `actions.operator_contact`      | Phone number for Tier C approval requests       |
+| `actions.operator_contact`      | Phone number for alerts and Tier D failure notices; Tier C approvals go to enrolled approvers |
 | `actions.primary_alert_channel` | `sms` (Africa's Talking) or `whatsapp` (Twilio) |
 
 ---
@@ -255,7 +255,7 @@ pytest tests/ -v -m "not hardware"
 | `Environment variable not set: ${...}`                                                  | Set required vars in `.env` and export `ORI_AUTOLOAD_DOTENV=true`, or replace `${VAR}` with literal values in `ori.yaml` |
 | `Failed to create llama_context`                                                        | Reinstall llama-cpp-python: `pip install --no-cache-dir --force-reinstall llama-cpp-python`                              |
 | `ori-runtime: command not found`                                                        | Install entrypoint: `pip install -e .`, or use `python -m ori.runtime`                                                   |
-| `operator_contact is not configured — Tier C approval requests will not reach operator` | A **warning** in development. Staging, production and `enforce_production_posture: true` refuse to start without it when SMS or WhatsApp is enabled. Set `actions.operator_contact` to a phone number |
+| `notice not sent: operator_contact is not configured` | A **warning** in development. Staging, production and `enforce_production_posture: true` refuse to start without it when SMS or WhatsApp is enabled. Set `actions.operator_contact` to a phone number |
 
 ---
 

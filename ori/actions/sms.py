@@ -31,6 +31,8 @@ from typing import Any, cast
 
 from ori.actions.alert_delivery import AlertSendReceipt, OutboundAlert
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
+from ori.reasoning.tier_c_approvers import approver_registry
+from ori.security.approvers.forms import is_e164
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -108,9 +110,11 @@ class _ApprovalIngress:
     """Who may leave an approval reply, and how fast.
 
     The allowlist is decided first, so a refused sender costs a set lookup and
-    holds no state. Each allowlisted sender then has its own bucket, and one
-    bucket over all of them backs the store; the allowlist is fixed, so so is
-    the state. Every refusal is counted by reason.
+    holds no state: the configured contacts, and the enrolled Tier C approvers
+    read when the reply arrives. Each allowlisted sender then has its own
+    bucket, and one bucket over all of them backs the store; buckets exist only
+    for senders that were allowlisted, so the state is bounded by the contacts
+    and the registry. Every refusal is counted by reason.
     """
 
     def __init__(
@@ -150,15 +154,19 @@ class _ApprovalIngress:
         count, self._unlogged[reason] = self._unlogged[reason], 0
         return count
 
-    def refusal(self, from_number: str, message: str) -> str | None:
+    def refusal(
+        self, from_number: str, message: str, approvers: frozenset[str] = frozenset()
+    ) -> str | None:
         """None when the reply may be stored; otherwise why it is refused."""
-        if from_number not in self._allowed:
+        if from_number not in self._allowed and from_number not in approvers:
             reason = "unlisted_sender"
         elif len(message) > MAX_APPROVAL_MESSAGE_CHARS:
             reason = "message_too_long"
         else:
             now = self._clock()
-            sender = self._senders[from_number]
+            sender = self._senders.setdefault(
+                from_number, _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+            )
             # Both are checked before either is spent, so a reply refused by
             # one bucket costs nothing from the other: an operator retrying
             # while the shared bucket is empty keeps their own allowance.
@@ -213,8 +221,11 @@ class SMSAction:
         ]
         | None = None,
         allowed_senders: set[str] | frozenset[str] | None = None,
+        approvers: Callable[[], Any] | None = None,
     ) -> None:
         sms_cfg = config if isinstance(config, dict) else {}
+        # The run's approver registry, once prepared; none admits no approver.
+        self._approvers = approvers
 
         self._transport = str(sms_cfg.get("transport", "hybrid")).strip().lower()
         if self._transport not in {"ip", "gsm", "hybrid"}:
@@ -722,7 +733,16 @@ class SMSAction:
                     )
                 return True
 
-            refusal = self._approval_ingress.refusal(from_number, message)
+            approvers = await self._enrolled_approvers()
+            if from_number in approvers and not is_e164(raw_from):
+                # An approver's number counts only as sent: never coerced from
+                # another channel's prefix or punctuation (tier-c-approvers/v1).
+                self._approval_ingress.refusals["unlisted_sender"] += 1
+                refusal: str | None = "unlisted_sender"
+            else:
+                refusal = self._approval_ingress.refusal(
+                    from_number, message, approvers
+                )
             if refusal is not None:
                 count = self._approval_ingress.take_log_line(refusal)
                 if count:
@@ -751,6 +771,18 @@ class SMSAction:
                 "SMSAction.ingest_incoming_webhook: failed to store inbound SMS"
             )
             return False
+
+    async def _enrolled_approvers(self) -> frozenset[str]:
+        """The active `sms` approvers, whose replies may be stored; none when
+        the registry cannot be read (tier-c-approvers/v1)."""
+        reader = getattr(self._state_store, "active_approver_values", None)
+        if reader is None:
+            return frozenset()
+        try:
+            return frozenset(await reader("sms", approver_registry(self._approvers)))
+        except Exception:
+            logger.exception("SMSAction: the enrolled approvers could not be read")
+            return frozenset()
 
     async def listen_for_response(
         self,

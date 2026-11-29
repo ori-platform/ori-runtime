@@ -3224,12 +3224,15 @@ class TestTierCProposalsAcrossTheProcess:
     async def _seed_proposal(db_path, state: str) -> None:
         from ori.reasoning import tier_c_admission as adm
         from ori.state.store import StateStore
+        from tests.approvers_seed import admitting, seed_sms_approver
 
         store = StateStore(str(db_path))
         await store.open()
         try:
+            seeded = await seed_sms_approver(store)
             assert (
                 await store.create_tier_c_proposal(
+                    registry=seeded.registry,
                     proposal_id="P1",
                     device_id="test-device-01",
                     action="trip_relay",
@@ -3251,6 +3254,7 @@ class TestTierCProposalsAcrossTheProcess:
                         binding_digest="sha256:" + "b" * 64,
                         authority_json="{}",
                         reservation_ceiling=64,
+                        **admitting(seeded),
                     )
                     == "committed"
                 )
@@ -4620,6 +4624,8 @@ class TestWebhookServerStartup:
         runtime = OriRuntime(config_path=str(cfg))
 
         class _FakeServer:
+            authenticates_each_request = False
+
             def __init__(self, *args, **kwargs):
                 self.args = args
                 self.kwargs = kwargs
@@ -4723,6 +4729,8 @@ class TestWebhookServerStartup:
         runtime = OriRuntime(config_path=str(cfg))
 
         class _FakeServer:
+            authenticates_each_request = False
+
             def __init__(self, *args, **kwargs):
                 self.args = args
                 self.kwargs = kwargs

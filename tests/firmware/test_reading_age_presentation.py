@@ -43,8 +43,16 @@ from tests.firmware.test_telemetry import (
     provision_and_approve,
     signed_envelope,
 )
+from tests.host_tier_c_approver import install
 from tests.test_action_dispatcher import FakeSkill, _result
 from tests.waiting import drained
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
+
 
 DEVICE = "ori-fw-7c9f2b3a"
 SECOND = 1_000_000_000

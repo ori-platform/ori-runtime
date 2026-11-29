@@ -35,9 +35,17 @@ from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.skills.loader import SkillLoader, SkillValidationError
 from ori.state.store import StateStore
+from tests.host_tier_c_approver import install
 from tests.store_layout import freeze_store_clock, state_store_modules
 from tests.test_action_dispatcher import FakeSkill, _result
 from tests.waiting import drained
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = 2_000_000_000_000

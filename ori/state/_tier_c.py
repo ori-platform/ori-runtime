@@ -8,6 +8,12 @@ import logging
 import sqlite3
 from typing import Any
 
+from ori.security.approvers.registry import (
+    Admission,
+    ApproverRegistry,
+    Cutoff,
+    RegistryRefusedError,
+)
 from ori.state._core import (
     EXPORT_FETCH_MAX,
     StoreCore,
@@ -117,16 +123,20 @@ class TierCStore(StoreCore):
 
     # ─── tier_c_proposals ──────────────────────────────────────────────────────
 
-    async def create_tier_c_proposal(self, **row: Any) -> str:
+    async def create_tier_c_proposal(
+        self, *, registry: ApproverRegistry | None = None, **row: Any
+    ) -> str:
         """Commit a proposal row; only then does a proposal exist.
 
         ``committed``, ``blocked`` when an unresolved approval already commands
         the same outcome on the same zone, or ``duplicate``. Raises when the
         store cannot take it, and then no proposal exists.
         """
-        return await self._run_write(self._create_tier_c_proposal_sync, row)
+        return await self._run_write(self._create_tier_c_proposal_sync, row, registry)
 
-    def _create_tier_c_proposal_sync(self, row: dict[str, Any]) -> str:
+    def _create_tier_c_proposal_sync(
+        self, row: dict[str, Any], registry: ApproverRegistry | None = None
+    ) -> str:
         assert self._conn is not None
         conn = self._conn
         now = now_ms()
@@ -137,14 +147,16 @@ class TierCStore(StoreCore):
             ):
                 conn.rollback()
                 return "blocked"
+            cutoff = _cutoff_or_none(registry, conn)
             inserted = conn.execute(
                 """
                 INSERT INTO tier_c_proposals
                     (proposal_id, device_id, action, target, zone_id, outcome,
                      event_id, skill_name, trigger_name, safe_default_action,
                      binding_digest, authority_json, created_at_ms, expires_at_ms,
-                     decision_state, updated_at_ms)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?)
+                     decision_state, updated_at_ms, cutoff_credential_sequence,
+                     cutoff_identity_epoch)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?, ?)
                 ON CONFLICT(proposal_id) DO NOTHING
                 """,
                 (
@@ -163,6 +175,8 @@ class TierCStore(StoreCore):
                     int(row["created_at_ms"]),
                     int(row["expires_at_ms"]),
                     now,
+                    None if cutoff is None else cutoff.credential_sequence,
+                    None if cutoff is None else cutoff.identity_epoch,
                 ),
             )
             if int(inserted.rowcount) == 0:
@@ -222,6 +236,24 @@ class TierCStore(StoreCore):
             (proposal_id, state, reason, at_ms),
         )
 
+    @staticmethod
+    def close_open_tier_c_proposals(
+        conn: sqlite3.Connection, state: str, reason: str
+    ) -> int:
+        """Close every open proposal as *state*, each with its safe-default
+        intent, in the caller's transaction; how many closed."""
+        now = now_ms()
+        rows = conn.execute(
+            "SELECT proposal_id, safe_default_action FROM tier_c_proposals"
+            " WHERE decision_state = 'proposed'"
+        ).fetchall()
+        for proposal_id, safe_default in rows:
+            TierCStore._move_tier_c(conn, str(proposal_id), state, reason, now)
+            TierCStore._insert_tier_c_intent(
+                conn, str(proposal_id), str(safe_default or ""), reason, now
+            )
+        return len(rows)
+
     async def admit_tier_c_approval(
         self,
         proposal_id: str,
@@ -234,6 +266,9 @@ class TierCStore(StoreCore):
         ingress_message_id: str = "",
         operator_response: str = "",
         offline_token_id: str = "",
+        registry: ApproverRegistry | None = None,
+        presented: str = "",
+        authenticated: bool = False,
     ) -> str:
         """Admit an operator's affirmative reply; one transaction, one answer.
 
@@ -244,7 +279,11 @@ class TierCStore(StoreCore):
         (closed so). ``reservation_unavailable`` when the pending-outcome
         ceiling leaves no room for this approval's terminal record; the proposal
         stays open. ``token_replayed`` when the token was already claimed.
-        ``closed:<state>`` when the proposal is no longer open. Raises when the
+        ``closed:<state>`` when the proposal is no longer open.
+        ``refused:<code>`` when the reply is not from an active registry
+        credential within the proposal's cutoff (tier-c-approvers/v1): nothing
+        changes, and the proposal stays open. A token reply is the frozen
+        exception and is not checked against the registry. Raises when the
         store cannot answer, and the reply is then not an approval.
         """
         return await self._run_write(
@@ -260,6 +299,9 @@ class TierCStore(StoreCore):
                 "operator_response": operator_response,
                 "offline_token_id": offline_token_id,
             },
+            registry,
+            presented,
+            bool(authenticated),
         )
 
     def _admit_tier_c_approval_sync(
@@ -269,6 +311,9 @@ class TierCStore(StoreCore):
         authority_json: str,
         ceiling: int,
         ingress: dict[str, str],
+        registry: ApproverRegistry | None = None,
+        presented: str = "",
+        authenticated: bool = False,
     ) -> str:
         assert self._conn is not None
         conn = self._conn
@@ -298,6 +343,18 @@ class TierCStore(StoreCore):
                     "reconciled_not_executed",
                 )
                 return "duplicate" if state in admitted else f"closed:{state}"
+            # Before anything that can close the proposal: a reply that is not
+            # an approver's changes nothing.
+            token_id = str(ingress.get("offline_token_id") or "")
+            admitted_by = None
+            if not token_id:
+                try:
+                    admitted_by = _admission(
+                        registry, conn, row, ingress, presented, authenticated
+                    )
+                except RegistryRefusedError as refused:
+                    conn.rollback()
+                    return f"refused:{refused.code}"
             if str(row["binding_digest"]) != str(binding_digest) or str(
                 row["authority_json"]
             ) != str(authority_json):
@@ -337,7 +394,6 @@ class TierCStore(StoreCore):
             if int(reserved) >= ceiling:
                 conn.rollback()
                 return "reservation_unavailable"
-            token_id = str(ingress.get("offline_token_id") or "")
             if token_id:
                 claimed = conn.execute(
                     """
@@ -357,7 +413,9 @@ class TierCStore(StoreCore):
                    SET decision_state = 'approved_pending_dispatch', state_reason = '',
                        ingress_channel = ?, ingress_from = ?, ingress_message_id = ?,
                        operator_response = ?, offline_token_id = ?,
-                       committed_at_ms = ?, updated_at_ms = ?
+                       committed_at_ms = ?, updated_at_ms = ?,
+                       admitted_credential_id = ?, admitted_identity_epoch = ?,
+                       admitted_registry_revision = ?
                  WHERE proposal_id = ? AND decision_state = 'proposed'
                 """,
                 (
@@ -368,6 +426,9 @@ class TierCStore(StoreCore):
                     token_id,
                     now,
                     now,
+                    None if admitted_by is None else admitted_by.credential_id,
+                    None if admitted_by is None else admitted_by.identity_epoch,
+                    None if admitted_by is None else admitted_by.registry_revision,
                     proposal_id,
                 ),
             )
@@ -978,3 +1039,38 @@ class TierCStore(StoreCore):
         item["final_action_result"] = json.loads(item.pop("final_action_result_json"))
         item["later_outcome"] = json.loads(item.pop("later_outcome_json"))
         return item
+
+
+def _cutoff_or_none(
+    registry: ApproverRegistry | None, conn: sqlite3.Connection
+) -> Cutoff | None:
+    """The registry's cutoff for a proposal opening now, or None when it has
+    none to give: such a proposal admits no reply but a token."""
+    if registry is None:
+        return None
+    try:
+        return registry.proposal_cutoff(conn)
+    except RegistryRefusedError:
+        return None
+
+
+def _admission(
+    registry: ApproverRegistry | None,
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    ingress: dict[str, str],
+    presented: str,
+    authenticated: bool,
+) -> Admission:
+    """The registry credential that may answer *row*, or the refusal."""
+    sequence = row["cutoff_credential_sequence"]
+    epoch = row["cutoff_identity_epoch"]
+    if registry is None or sequence is None or epoch is None:
+        raise RegistryRefusedError("registry_unavailable")
+    return registry.admission(
+        conn,
+        Cutoff(int(sequence), str(epoch)),
+        channel=str(ingress.get("ingress_channel") or ""),
+        presented=presented,
+        authenticated=authenticated,
+    )

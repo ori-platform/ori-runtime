@@ -567,6 +567,9 @@ class StartupStages(
         webhook_task = await self._start_sms_webhook_if_enabled(context.config)
         if webhook_task is not None:
             self._background_tasks.append(webhook_task)
+        # Once the webhook is known: whether `sms` authenticates is fixed here,
+        # and Tier C admission needs the registry whether or not a socket binds.
+        await self._prepare_approver_registry()
 
         telemetry_export_task = self._start_telemetry_export_if_enabled(
             context.config,

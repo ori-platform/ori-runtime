@@ -87,6 +87,7 @@ from ori.security.evidence.ingest import RECEIPT_DOMAIN
 from ori.security.evidence.registration import CONFIRMATION_OVERDUE_MS
 from ori.skills.loader import Trigger
 from ori.state.store import StateStore
+from tests.approvers_seed import answering_approver
 from tests.supervised_process import Supervised
 from tests.waiting import drained, latency_bounds_apply, settle, wait_until
 
@@ -199,7 +200,6 @@ class _Phone:
 
     def __init__(self) -> None:
         self.proposals: list[str] = []
-        self.replied_at: list[float] = []
 
     async def send(self, *, alert: Any, to_number: str) -> bool:
         await asyncio.to_thread(self.record, alert)
@@ -214,7 +214,6 @@ class _Phone:
     ) -> str | None:
         while not self.proposals:
             await asyncio.sleep(0.002)
-        self.replied_at.append(time.monotonic())
         return f"YES-{self.proposals[-1]}"
 
 
@@ -356,6 +355,8 @@ class _Site:
         self._flood: threading.Thread | None = None
         self.dispatching: asyncio.Task[Any] | None = None
         self._dispatches: list[asyncio.Task[Any]] = []
+        #: When the dispatcher read each approver reply from the store.
+        self.heard_at: list[float] = []
 
     async def open(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -368,10 +369,21 @@ class _Site:
             return await original(*args, **kwargs)
 
         self.store.avg_last_hours = spied  # type: ignore[method-assign]
+        consume = self.store.consume_incoming_reply
+
+        async def heard(*args: Any, **kwargs: Any) -> Any:
+            found = await consume(*args, **kwargs)
+            if found is not None:
+                self.heard_at.append(time.monotonic())
+            return found
+
+        self.store.consume_incoming_reply = heard  # type: ignore[method-assign]
+        seeded = await answering_approver(self.store, self.phone)
         self.dispatcher = ActionDispatcher(
             state_store=self.store,
             alert_sender=self.phone,
             evidence_attestor=self.attestor,
+            approvers=lambda: seeded,
             config={"operator_contact": "+234800000000", "relay_enabled": True},
             authority_facts=lambda zone_id=None: TierCAuthorityFacts(
                 zone_id="zone-a",
@@ -501,12 +513,14 @@ class _Site:
         self._dispatch("current")
         await wait_until(lambda: len(ran) > before, what="len(ran) > before")
         executed = ran[before] if len(ran) > before else None
+        # Timed from the read of the reply the act followed; hearing it is the
+        # round's share, bounded by _APPROVAL_ROUND_BOUND_S.
+        heard = [t for t in self.heard_at if executed is not None and t <= executed]
+        after_reply = executed - heard[-1] if executed is not None and heard else None
         return {
             "ran": len(ran) - before,
             "after_s": executed - started if executed is not None else None,
-            "after_reply_s": executed - self.phone.replied_at[-1]
-            if executed is not None and self.phone.replied_at
-            else None,
+            "after_reply_s": after_reply,
             "safe_default_ran": len(self.acts.ran["log_to_dashboard"]),
         }
 

@@ -519,7 +519,7 @@ actions:
   # For UK/EU:   use whatsapp as primary
   primary_alert_channel: sms
   approval_require_scoped_replies: true # Tier C replies must be YES-<proposal_id> / NO-<proposal_id>
-  operator_contact: "${OWNER_PHONE_NUMBER}"          # Unified: WHO to contact for Tier-C Approvals
+  operator_contact: "${OWNER_PHONE_NUMBER}"          # WHO receives alerts; Tier C asks enrolled approvers
   secondary_contact: ""                              # Optional escalation contact
   setup_notifications:
     enabled: true                    # send a notification-only Tier A status after startup

@@ -1297,7 +1297,9 @@ class TestTierDDoesNotWaitOnAnApproval:
         assert _token(trip) is not _token(holder)
         assert _token(holder).invalidated is True
 
-    async def test_the_dispatcher_admits_a_tier_c_action_as_a_proposal(self, tmp_path):
+    async def test_the_dispatcher_admits_a_tier_c_action_as_a_proposal(
+        self, tmp_path, monkeypatch
+    ):
         """Driven through the real dispatcher, not the gate alone.
 
         A governed proposal needs a store to commit its row and a commissioned
@@ -1331,11 +1333,13 @@ class TestTierDDoesNotWaitOnAnApproval:
         dispatcher.bind_resource_gate(gate, BOUND)
         seen: list[str] = []
 
-        async def watch_state(**_kwargs):
+        async def watch_state(*_args, **_kwargs):
             seen.append(gate.state_of(ZONE))
             return None
 
-        dispatcher._listen_for_response = watch_state  # type: ignore[method-assign]
+        from ori.reasoning import action_dispatcher as dispatcher_module
+
+        monkeypatch.setattr(dispatcher_module, "next_approver_reply", watch_state)
 
         skill = FakeSkill(triggers=[], actions={})
         context = SkillContext(
@@ -2421,10 +2425,15 @@ class TestATriggerInFlightDoesNotMatchAgain:
         assert coordinator._in_flight == set()
 
     @pytest.mark.parametrize("reply", ["NO", None])
-    async def test_a_real_refusal_or_timeout_opens_one_proposal_per_window(self, reply):
+    async def test_a_real_refusal_or_timeout_opens_one_proposal_per_window(
+        self, reply, monkeypatch
+    ):
         """Through the real dispatcher: a NO or an unanswered window is
         `proposal_opened`, which consumes, so the next reading proposes nothing."""
         from ori.reasoning.action_dispatcher import ActionDispatcher
+        from tests import host_tier_c_approver
+
+        host_tier_c_approver.install(monkeypatch)
 
         class _Operator:
             def __init__(self) -> None:

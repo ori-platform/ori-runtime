@@ -17,6 +17,7 @@ import pytest
 
 from ori.reasoning import tier_c_admission as adm
 from ori.state.store import StateStore
+from tests.approvers_seed import enrol_sms_approver, seed_sms_approver
 
 PROPOSAL: dict[str, Any] = {
     "proposal_id": "AB12CD34",
@@ -34,14 +35,24 @@ PROPOSAL: dict[str, Any] = {
 CEILING = 4
 
 
+def _create(store: StateStore, **row: Any) -> Any:
+    """Open a proposal with the registry the store was seeded with."""
+    return store.create_tier_c_proposal(registry=store._seeded.registry, **row)  # type: ignore[attr-defined]
+
+
 def _admit(store: StateStore, proposal_id: str = "AB12CD34", **over: Any) -> Any:
+    """An approval from the seeded SMS approver, unless *over* says otherwise."""
+    seeded = store._seeded  # type: ignore[attr-defined]
     fields: dict[str, Any] = {
         "binding_digest": PROPOSAL["binding_digest"],
         "authority_json": PROPOSAL["authority_json"],
         "reservation_ceiling": CEILING,
         "ingress_channel": "sms",
-        "ingress_from": "+234",
+        "ingress_from": seeded.sms_value,
         "operator_response": "YES-AB12CD34",
+        "registry": seeded.registry,
+        "presented": seeded.sms_value,
+        "authenticated": True,
     }
     fields.update(over)
     return store.admit_tier_c_approval(proposal_id, **fields)
@@ -51,6 +62,7 @@ def _admit(store: StateStore, proposal_id: str = "AB12CD34", **over: Any) -> Any
 async def store(tmp_path: Any) -> Any:
     s = StateStore(str(tmp_path / "s.db"))
     await s.open()
+    s._seeded = await seed_sms_approver(s)  # type: ignore[attr-defined]
     try:
         yield s
     finally:
@@ -58,8 +70,8 @@ async def store(tmp_path: Any) -> Any:
 
 
 async def test_a_proposal_is_a_committed_row_with_its_first_record(store: Any) -> None:
-    assert await store.create_tier_c_proposal(**PROPOSAL) == "committed"
-    assert await store.create_tier_c_proposal(**PROPOSAL) == "duplicate"
+    assert await _create(store, **PROPOSAL) == "committed"
+    assert await _create(store, **PROPOSAL) == "duplicate"
     row = await store.get_tier_c_proposal("AB12CD34")
     assert row["decision_state"] == adm.PROPOSED
     assert await store.get_tier_c_proposal_records("AB12CD34") == [adm.PROPOSED]
@@ -68,7 +80,7 @@ async def test_a_proposal_is_a_committed_row_with_its_first_record(store: Any) -
 async def test_admission_is_one_forward_step_and_a_repeat_is_idempotent(
     store: Any,
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     assert await _admit(store) == "committed"
     assert await _admit(store) == "duplicate"
     row = await store.get_tier_c_proposal("AB12CD34")
@@ -83,7 +95,7 @@ async def test_admission_is_one_forward_step_and_a_repeat_is_idempotent(
 async def test_a_reply_to_a_closed_proposal_says_which_state_closed_it(
     store: Any,
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     assert await store.advance_tier_c_proposal(
         "AB12CD34", adm.PROPOSAL_EXPIRED, from_states=(adm.PROPOSED,)
     )
@@ -99,8 +111,9 @@ async def test_a_reply_to_a_proposal_no_longer_open_answers_from_its_state(
     path = str(tmp_path / "s.db")
     store = StateStore(path)
     await store.open()
+    store._seeded = await seed_sms_approver(store)  # type: ignore[attr-defined]
     try:
-        await store.create_tier_c_proposal(**PROPOSAL)
+        await _create(store, **PROPOSAL)
         if state is not None:
             with sqlite3.connect(path) as conn:
                 conn.execute(
@@ -131,7 +144,7 @@ async def test_a_reply_to_a_proposal_no_longer_open_answers_from_its_state(
 
 
 async def test_a_changed_binding_or_authority_closes_the_proposal(store: Any) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     assert await _admit(store, binding_digest="sha256:" + "c" * 64) == "binding_changed"
     row = await store.get_tier_c_proposal("AB12CD34")
     assert row["decision_state"] == adm.APPROVAL_BINDING_CHANGED
@@ -139,14 +152,14 @@ async def test_a_changed_binding_or_authority_closes_the_proposal(store: Any) ->
     assert await _admit(store) == f"closed:{adm.APPROVAL_BINDING_CHANGED}"
 
     second = {**PROPOSAL, "proposal_id": "P2"}
-    await store.create_tier_c_proposal(**second)
+    await _create(store, **second)
     assert await _admit(store, "P2", authority_json='{"v":2}') == "binding_changed"
 
 
 async def test_an_unresolved_approval_blocks_only_the_same_outcome_on_the_same_zone(
     store: Any,
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     assert await _admit(store) == "committed"
     assert await store.advance_tier_c_proposal(
         "AB12CD34",
@@ -154,15 +167,15 @@ async def test_an_unresolved_approval_blocks_only_the_same_outcome_on_the_same_z
         from_states=(adm.APPROVED_PENDING_DISPATCH,),
     )
     same = {**PROPOSAL, "proposal_id": "P2"}
-    assert await store.create_tier_c_proposal(**same) == "blocked"
+    assert await _create(store, **same) == "blocked"
     other_outcome = {
         **PROPOSAL,
         "proposal_id": "P3",
         "outcome": "close_protected_circuit",
     }
-    assert await store.create_tier_c_proposal(**other_outcome) == "committed"
+    assert await _create(store, **other_outcome) == "committed"
     other_zone = {**PROPOSAL, "proposal_id": "P4", "zone_id": "zone-b"}
-    assert await store.create_tier_c_proposal(**other_zone) == "committed"
+    assert await _create(store, **other_zone) == "committed"
     assert await store.tier_c_outcome_blocked("zone-feeder-a", "open_protected_circuit")
     assert not await store.tier_c_outcome_blocked(
         "zone-feeder-a", "close_protected_circuit"
@@ -172,9 +185,9 @@ async def test_an_unresolved_approval_blocks_only_the_same_outcome_on_the_same_z
 async def test_an_uncertainty_arising_after_creation_blocks_the_reply_inside_the_commit(
     store: Any,
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     later = {**PROPOSAL, "proposal_id": "P2"}
-    await store.create_tier_c_proposal(**later)
+    await _create(store, **later)
     assert await _admit(store) == "committed"
     assert await store.advance_tier_c_proposal(
         "AB12CD34", adm.DISPATCH_STARTED, from_states=(adm.APPROVED_PENDING_DISPATCH,)
@@ -187,7 +200,7 @@ async def test_an_uncertainty_arising_after_creation_blocks_the_reply_inside_the
         "AB12CD34", adm.EXECUTED, from_states=(adm.DISPATCH_STARTED,)
     )
     fresh = {**PROPOSAL, "proposal_id": "P3"}
-    assert await store.create_tier_c_proposal(**fresh) == "committed"
+    assert await _create(store, **fresh) == "committed"
     assert await _admit(store, "P3") == "committed"
 
 
@@ -198,10 +211,10 @@ async def test_the_reservation_ceiling_leaves_the_proposal_open(store: Any) -> N
             "proposal_id": f"P{index}",
             "zone_id": f"zone-{index}",
         }
-        await store.create_tier_c_proposal(**row)
+        await _create(store, **row)
         assert await _admit(store, f"P{index}") == "committed"
     over = {**PROPOSAL, "proposal_id": "OVER", "zone_id": "zone-x"}
-    await store.create_tier_c_proposal(**over)
+    await _create(store, **over)
     assert await _admit(store, "OVER") == "reservation_unavailable"
     assert (await store.get_tier_c_proposal("OVER"))["decision_state"] == adm.PROPOSED
     assert await store.advance_tier_c_proposal(
@@ -213,9 +226,9 @@ async def test_the_reservation_ceiling_leaves_the_proposal_open(store: Any) -> N
 async def test_the_token_claim_and_the_approval_commit_are_one_transaction(
     store: Any, tmp_path: Any
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     other = {**PROPOSAL, "proposal_id": "P2", "zone_id": "zone-b"}
-    await store.create_tier_c_proposal(**other)
+    await _create(store, **other)
     # A commit refused for another reason leaves the token unclaimed.
     assert (
         await _admit(
@@ -230,7 +243,7 @@ async def test_the_token_claim_and_the_approval_commit_are_one_transaction(
     assert claimed == []
     assert await _admit(store, "P2", offline_token_id="tok-1") == "committed"
     third = {**PROPOSAL, "proposal_id": "P3", "zone_id": "zone-c"}
-    await store.create_tier_c_proposal(**third)
+    await _create(store, **third)
     assert await _admit(store, "P3", offline_token_id="tok-1") == "token_replayed"
     assert (await store.get_tier_c_proposal("P3"))["decision_state"] == adm.PROPOSED
     with sqlite3.connect(str(tmp_path / "s.db")) as reader:
@@ -241,7 +254,7 @@ async def test_the_token_claim_and_the_approval_commit_are_one_transaction(
 
 
 async def test_an_advance_never_moves_back_and_records_each_step(store: Any) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     assert not await store.advance_tier_c_proposal(
         "AB12CD34", adm.EXECUTED, from_states=(adm.DISPATCH_STARTED,)
     )
@@ -301,7 +314,7 @@ def _reconcile(store: Any, **over: Any) -> Any:
 async def test_reconciliation_refuses_in_the_contracts_order_and_appends_once(
     store: Any, tmp_path: Any
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     await _admit(store)
     assert (await _reconcile(store, device_id="other"))["error"] == "device_mismatch"
     assert (await _reconcile(store, proposal_id="nope"))["error"] == "unknown_proposal"
@@ -351,7 +364,7 @@ async def test_the_store_refuses_a_target_outside_the_closed_states(store: Any) 
     from ori.state.store import _TIER_C_DECISION_STATES
 
     assert _TIER_C_DECISION_STATES == adm.DECISION_STATES
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     await _admit(store)
     assert not await store.advance_tier_c_proposal(
         "AB12CD34",
@@ -373,7 +386,7 @@ async def test_the_store_refuses_a_target_outside_the_closed_states(store: Any) 
 async def test_the_store_refuses_a_reconcile_outcome_it_does_not_define(
     store: Any,
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     await _admit(store)
     await store.advance_tier_c_proposal(
         "AB12CD34",
@@ -390,7 +403,7 @@ async def test_the_store_refuses_a_reconcile_outcome_it_does_not_define(
 async def test_a_close_that_applies_a_safe_default_creates_its_intent_in_one_transaction(
     store: Any, monkeypatch: Any
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     assert await store.advance_tier_c_proposal(
         "AB12CD34",
         adm.REJECTED,
@@ -403,7 +416,7 @@ async def test_a_close_that_applies_a_safe_default_creates_its_intent_in_one_tra
         ("log_to_dashboard", "pending", "operator_no")
     ]
     # The intent is the obligation; a close that cannot record it does not land.
-    await store.create_tier_c_proposal(**{**PROPOSAL, "proposal_id": "EF56GH78"})
+    await _create(store, **{**PROPOSAL, "proposal_id": "EF56GH78"})
 
     def _refuse(*_a: Any, **_k: Any) -> bool:
         raise sqlite3.OperationalError("intents table unavailable")
@@ -426,13 +439,17 @@ async def test_a_close_that_applies_a_safe_default_creates_its_intent_in_one_tra
 async def test_a_refusing_admission_carries_the_intent_and_a_pending_intent_is_read_back(
     store: Any,
 ) -> None:
-    await store.create_tier_c_proposal(**PROPOSAL)
+    await _create(store, **PROPOSAL)
     assert (
         await store.admit_tier_c_approval(
             "AB12CD34",
             binding_digest="sha256:" + "c" * 64,
             authority_json=PROPOSAL["authority_json"],
             reservation_ceiling=64,
+            ingress_channel="sms",
+            registry=store._seeded.registry,
+            presented=store._seeded.sms_value,
+            authenticated=True,
         )
         == "binding_changed"
     )
@@ -456,7 +473,7 @@ async def test_a_refusing_admission_carries_the_intent_and_a_pending_intent_is_r
     )
     assert await store.get_pending_tier_c_safe_default_intents() == []
     # A proposal with no intent yet: ensuring creates it, once.
-    await store.create_tier_c_proposal(**{**PROPOSAL, "proposal_id": "EF56GH78"})
+    await _create(store, **{**PROPOSAL, "proposal_id": "EF56GH78"})
     assert (
         await store.ensure_tier_c_safe_default_intent(
             "EF56GH78", "alert_sms", reason="expired"
@@ -464,3 +481,44 @@ async def test_a_refusing_admission_carries_the_intent_and_a_pending_intent_is_r
         == "pending"
     )
     assert len(await store.get_tier_c_safe_default_intents("EF56GH78")) == 1
+
+
+async def test_a_reply_from_no_approver_changes_nothing(store: Any) -> None:
+    """Refused before the binding check: such a reply cannot close a proposal."""
+    await _create(store, **PROPOSAL)
+    unregistered = _admit(
+        store,
+        binding_digest="sha256:" + "c" * 64,
+        presented="+2348000000999",
+        ingress_from="+2348000000999",
+    )
+    assert await unregistered == "refused:credential_unavailable"
+    row = await store.get_tier_c_proposal("AB12CD34")
+    assert row["decision_state"] == adm.PROPOSED
+    assert await _admit(store) == "committed"
+    row = await store.get_tier_c_proposal("AB12CD34")
+    assert row["admitted_credential_id"] == store._seeded.sms_credential
+    assert row["admitted_identity_epoch"] and row["admitted_registry_revision"]
+
+
+async def test_a_proposal_opened_with_no_registry_admits_only_a_token(
+    store: Any,
+) -> None:
+    await store.create_tier_c_proposal(**PROPOSAL)  # no registry: no cutoff
+    assert await _admit(store) == "refused:registry_unavailable"
+    token = _admit(store, offline_token_id="tok-1", registry=None, presented="")
+    assert await token == "committed"
+
+
+async def test_an_enrolment_after_the_proposal_cannot_answer_it(
+    store: Any, tmp_path: Any
+) -> None:
+    await _create(store, **PROPOSAL)
+    later = await enrol_sms_approver(store, store._seeded, "+2348011111111")
+    refused = _admit(
+        store,
+        registry=later.registry,
+        presented="+2348011111111",
+        ingress_from="+2348011111111",
+    )
+    assert await refused == "refused:enrolled_after_proposal"

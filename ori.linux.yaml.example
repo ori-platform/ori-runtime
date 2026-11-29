@@ -79,7 +79,7 @@ gateway:
 
 actions:
   primary_alert_channel: sms           # 'sms' | 'whatsapp'
-  operator_contact: ""                 # phone number for Tier C approvals
+  operator_contact: ""                 # phone number for alerts; Tier C asks enrolled approvers
   secondary_contact: ""                # optional escalation contact
   setup_notifications:
     enabled: false                     # set true after SMS/WhatsApp credentials are provisioned

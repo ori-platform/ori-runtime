@@ -26,7 +26,15 @@ from ori.reasoning.elevator import SkillContext, _record_planned_outcome
 from ori.reasoning.resource_gate import Contributor, ResourceGate
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from ori.state.store import StateStore
+from tests.host_tier_c_approver import install
 from tests.waiting import drained
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
+
 
 PROPOSAL = "P0000001"
 TARGET = "pid:4242"

@@ -28,10 +28,18 @@ from ori.state._tier_c import (
     _exported_final_action_result,
 )
 from ori.state.store import StateStore
+from tests.host_tier_c_approver import APPROVER, install
 from tests.waiting import drained
 
+
+@pytest.fixture(autouse=True)
+def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Host-state Tier C replies here come from an enrolled SMS approver."""
+    install(monkeypatch)
+
+
 DEVICE = "dev-01"
-FROM_NUMBER = "whatsapp:+2348011112222"
+FROM_NUMBER = APPROVER  # an enrolled approver: only their text approves Tier C
 REPLY_PROVIDER_ID = "SM" + "c" * 32
 APPROVAL_PROVIDER_ID = "SM" + "a" * 32
 
@@ -81,7 +89,7 @@ async def _approved_decision(store: StateStore) -> None:
     dispatcher.register_executor("terminate_process", AsyncMock(return_value=True))
     reply = InboundApprovalResponse(
         body="YES-AB12CD34",
-        channel="whatsapp",
+        channel="sms",
         from_number=FROM_NUMBER,
         received_at_ms=12_345,
         provider_message_id=REPLY_PROVIDER_ID,
@@ -145,7 +153,7 @@ async def test_an_exported_decision_carries_its_table_and_no_identifier(
         assert response is not None and response.error is None
         (item,) = response.items
         assert set(item) == CONTRACT_MEMBERS
-        assert item["operator_response_channel"] == "whatsapp"
+        assert item["operator_response_channel"] == "sms"
         assert item["operator_response_received_at_ms"] == 12_345
         text = json.dumps(item)
         for identifier in (FROM_NUMBER, "2348011112222", REPLY_PROVIDER_ID):

@@ -12,6 +12,7 @@ from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import IntelligenceElevator, SkillContext
 from ori.state.store import StateStore
+from tests.host_tier_c_approver import install
 from tests.store_layout import freeze_store_clock
 from tests.waiting import drained
 
@@ -338,7 +339,8 @@ class TestRejectionMemory:
         store.store_rejection.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_no_response_creates_rejection_record(self, store):
+    async def test_no_response_creates_rejection_record(self, store, monkeypatch):
+        install(monkeypatch)
         mock_sender = AsyncMock()
         mock_sender.send = AsyncMock(return_value=True)
         mock_sender.listen_for_response = AsyncMock(return_value="NO")
