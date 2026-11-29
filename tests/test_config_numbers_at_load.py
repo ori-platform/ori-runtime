@@ -102,7 +102,7 @@ def test_the_coap_timeout_defaults_at_load(tmp_path: Path) -> None:
         ("abc", False),
         (None, False),
         ([1], False),
-        (0, False),
+        (0, True),
         (65536, False),
         (-1, False),
         (1, True),

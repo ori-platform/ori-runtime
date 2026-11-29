@@ -85,9 +85,10 @@ def _validate_sms_incoming_webhook(sms: dict) -> None:
                 raise ConfigValidationError(
                     "actions.sms.incoming_webhook.port must be an integer."
                 ) from exc
-            if not 1 <= port <= 65535:
+            # The range the server's bind accepts; 0 asks for any free port.
+            if not 0 <= port <= 65535:
                 raise ConfigValidationError(
-                    "actions.sms.incoming_webhook.port must be between 1 and 65535."
+                    "actions.sms.incoming_webhook.port must be between 0 and 65535."
                 )
             signature_cfg = incoming.get("signature") or {}
             if signature_cfg and not isinstance(signature_cfg, dict):
