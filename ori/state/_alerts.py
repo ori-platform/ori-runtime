@@ -63,11 +63,18 @@ class AlertOutboxStore(StoreCore):
         notice_kind: str,
     ) -> bool:
         assert self._conn is not None
-        # Held from before the row is visible, so no summary reads this alert
-        # as found at start; a duplicate keeps the existing row's hold.
-        with self._alert_hold_lock:
-            earlier = self._alert_held_since.get(alert_id)
-            self._alert_held_since[alert_id] = monotonic_ms()
+        # A new row is held from before it is visible, so no summary reads it
+        # as found at start; an existing row's hold is never touched. This is
+        # the only writer, so the row cannot appear between the two steps.
+        new_row = (
+            self._conn.execute(
+                "SELECT 1 FROM alert_outbox WHERE alert_id = ?", (alert_id,)
+            ).fetchone()
+            is None
+        )
+        if new_row:
+            with self._alert_hold_lock:
+                self._alert_held_since[alert_id] = monotonic_ms()
         inserted = False
         try:
             cur = self._conn.execute(
@@ -97,12 +104,9 @@ class AlertOutboxStore(StoreCore):
             self._conn.commit()
             inserted = int(cur.rowcount) > 0
         finally:
-            if not inserted:
+            if new_row and not inserted:
                 with self._alert_hold_lock:
-                    if earlier is None:
-                        self._alert_held_since.pop(alert_id, None)
-                    else:
-                        self._alert_held_since[alert_id] = earlier
+                    self._alert_held_since.pop(alert_id, None)
         return inserted
 
     async def get_retryable_alerts(
@@ -278,8 +282,7 @@ class AlertOutboxStore(StoreCore):
         if resolved:
             with self._alert_hold_lock:
                 for alert_id in resolved:
-                    if self._alert_held_since.get(alert_id) == held[alert_id]:
-                        del self._alert_held_since[alert_id]
+                    self._alert_held_since.pop(alert_id, None)
 
     async def mark_alert_accepted(
         self,

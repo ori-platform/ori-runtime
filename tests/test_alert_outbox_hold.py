@@ -219,3 +219,132 @@ async def test_an_optional_notice_alone_ages_the_non_tier_d_member(
         await store.close()
     assert block["oldest_non_tier_d_age_ms"] == 3_600_000
     assert alert_outbox_conditions(block) == ["alert_delivery_overdue"]
+
+
+async def test_a_duplicate_never_moves_a_hold_even_while_a_summary_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clocks = _Clocks(monkeypatch)
+    store = await _store(tmp_path / "s.db")
+    seen: list[int | None] = []
+    try:
+        assert await _queue(store, "a1")
+        clocks.mono += 600_000
+        real = store._conn
+        assert real is not None
+
+        class _Reading:
+            """The writer connection, reading the holds as the insert runs."""
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(real, name)
+
+            def execute(self, sql: str, *args: Any) -> Any:
+                if "INSERT INTO alert_outbox" in sql:
+                    seen.append(store._alert_holds_sync(real)["tier_d_held_ms"])
+                return real.execute(sql, *args)
+
+        store._conn = _Reading()  # type: ignore[assignment]
+        try:
+            assert not await _queue(store, "a1")
+        finally:
+            store._conn = real
+    finally:
+        await store.close()
+    assert seen == [600_000]
+
+
+async def test_a_duplicate_of_an_alert_found_queued_keeps_the_start_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clocks = _Clocks(monkeypatch)
+    earlier = await _store(tmp_path / "s.db")
+    try:
+        assert await _queue(earlier, "a1")
+    finally:
+        await earlier.close()
+    clocks.mono = 50_000
+    store = await _store(tmp_path / "s.db")
+    try:
+        clocks.mono += 700
+        assert not await _queue(store, "a1")
+        clocks.mono += 300
+        clocks.wall = QUEUED_WALL - 86_400_000
+        block = await _block(store, clocks)
+    finally:
+        await store.close()
+    assert block["tier_d_oldest_age_ms"] == 1_000
+
+
+async def test_pruning_forgets_only_resolved_alerts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clocks = _Clocks(monkeypatch)
+    store = await _store(tmp_path / "s.db")
+    try:
+        assert await _queue(store, "a1")
+        clocks.mono += 500
+        assert await _queue(store, "a2")
+        await store.mark_alert_accepted(
+            "a1",
+            accepted_channel="sms",
+            provider_message_id="m1",
+            provider_status="Success",
+            accepted_at_ms=clocks.wall,
+        )
+        await _block(store, clocks)  # prunes a1
+        clocks.mono += 100
+        clocks.wall = QUEUED_WALL - 86_400_000
+        block = await _block(store, clocks)
+        held = dict(store._alert_held_since)
+    finally:
+        await store.close()
+    # a2 keeps its own hold, not the store's start.
+    assert block["tier_d_oldest_age_ms"] == 100
+    assert set(held) == {"a2"}
+
+
+async def test_an_accepted_alert_retried_ages_no_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clocks = _Clocks(monkeypatch)
+    store = await _store(tmp_path / "s.db")
+    try:
+        assert await _queue(store, "a1")
+        await store.mark_alert_accepted(
+            "a1",
+            accepted_channel="sms",
+            provider_message_id="m1",
+            provider_status="Success",
+            accepted_at_ms=clocks.wall,
+        )
+        await store.mark_alert_attempt_failed("a1")
+        clocks.mono += TIER_D_AGE_BOUND_MS
+        summary = await store.get_alert_outbox_summary()
+    finally:
+        await store.close()
+    assert summary["tier_d_held_ms"] is None
+    assert summary["non_tier_d_held_ms"] is None
+
+
+async def test_a_row_with_no_notice_kind_ages_the_non_tier_d_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clocks = _Clocks(monkeypatch)
+    store = await _store(tmp_path / "s.db")
+    try:
+        assert await _queue(store, "legacy", "optional")
+
+        def legacy() -> None:
+            assert store._conn is not None
+            store._conn.execute(
+                "UPDATE alert_outbox SET notice_kind = NULL WHERE alert_id = 'legacy'"
+            )
+            store._conn.commit()
+
+        await store._run_write(legacy)
+        clocks.mono += 1_000
+        summary = await store.get_alert_outbox_summary()
+    finally:
+        await store.close()
+    assert summary["non_tier_d_held_ms"] == 1_000
