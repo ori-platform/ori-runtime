@@ -23,6 +23,24 @@ class ReasoningConfig:
     context_enricher: dict = field(default_factory=dict)
 
 
+_ENERGY_THRESHOLDS = ("critical_threshold_percent", "throttle_threshold_percent")
+
+
+def _cast_present(
+    section: dict[str, Any], name: str, cast: Any, keys: tuple[str, ...]
+) -> None:
+    """Cast each present key as its runtime reader does, refusing at load the
+    values that reader would fail on; an absent key keeps its reader's default."""
+    for key in keys:
+        if key in section:
+            try:
+                section[key] = cast(section[key])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ConfigValidationError(
+                    f"reasoning.{name}.{key} must be a number."
+                ) from exc
+
+
 def parse_reasoning(data: Any) -> ReasoningConfig:
     if not isinstance(data, dict):
         raise ConfigValidationError("'reasoning' section must be a mapping.")
@@ -46,6 +64,8 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
         **causal_memory,
         "enabled": is_truthy(causal_memory.get("enabled", False)),
     }
+    _cast_present(energy_aware, "energy_aware_reasoning", float, _ENERGY_THRESHOLDS)
+    _cast_present(causal_memory, "causal_memory", int, ("rejection_expiry_days",))
     capability_posture = data.get("capability_posture") or {}
     if not isinstance(capability_posture, dict):
         raise ConfigValidationError(

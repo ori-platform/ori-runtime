@@ -309,6 +309,8 @@ def test_a_loadable_flag_is_stored_as_the_bool_is_truthy_reads(
         [1],
         {"enabled": False, "baud": "fast"},
         {"enabled": False, "timeout_s": "slow"},
+        {"enabled": False, "command_timeout_s": "slow"},
+        {"enabled": False, "write_timeout_s": "slow"},
     ],
 )
 def test_the_modem_block_is_checked_as_the_sms_action_reads_it(
@@ -323,6 +325,49 @@ def test_the_modem_block_is_checked_as_the_sms_action_reads_it(
             _load(tmp_path, doc)
     else:
         _load(tmp_path, doc)
+
+
+def test_a_modem_block_that_is_not_a_mapping_is_refused_while_sms_is_on(
+    tmp_path: Path,
+) -> None:
+    doc = copy.deepcopy(_BASE)
+    _set(
+        doc,
+        "actions.sms",
+        {
+            "enabled": True,
+            "transport": "ip",
+            "AT_API_KEY": "key",
+            "AT_USERNAME": "user",
+            "gsm": [1],
+        },
+    )
+    with pytest.raises(ConfigValidationError, match="actions.sms.gsm"):
+        _load(tmp_path, doc)
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "loads"),
+    [
+        ("reasoning.energy_aware_reasoning.critical_threshold_percent", "abc", False),
+        ("reasoning.energy_aware_reasoning.critical_threshold_percent", None, False),
+        ("reasoning.energy_aware_reasoning.throttle_threshold_percent", "abc", False),
+        ("reasoning.energy_aware_reasoning.throttle_threshold_percent", "15", True),
+        ("reasoning.causal_memory.rejection_expiry_days", "abc", False),
+        ("reasoning.causal_memory.rejection_expiry_days", None, False),
+        ("reasoning.causal_memory.rejection_expiry_days", 7, True),
+    ],
+)
+def test_a_reasoning_number_is_refused_at_load_where_its_reader_would_fail(
+    tmp_path: Path, path: str, value: Any, loads: bool
+) -> None:
+    doc = copy.deepcopy(_BASE)
+    _set(doc, path, value)
+    if loads:
+        _load(tmp_path, doc)
+    else:
+        with pytest.raises(ConfigValidationError, match=path.split(".")[-1]):
+            _load(tmp_path, doc)
 
 
 _VALIDATED = [f for f in _FLAGS if f[2] is not None] + [
