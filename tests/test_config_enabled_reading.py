@@ -190,6 +190,32 @@ _LOADABLE: list[tuple[str, Any, dict[str, Any]]] = [
         },
     ),
     (
+        "gateway.auth.enabled",
+        lambda c: c.gateway.auth["enabled"],
+        {"gateway.auth.shared_secret_env": "GATEWAY_SECRET"},
+    ),
+    (
+        "gateway.encryption.enabled",
+        lambda c: c.gateway.encryption["enabled"],
+        {
+            "gateway.auth.enabled": True,
+            "gateway.auth.shared_secret_env": "GATEWAY_SECRET",
+        },
+    ),
+    (
+        "gateway.firmware_commands.enabled",
+        lambda c: c.gateway.firmware_commands["enabled"],
+        {
+            "gateway.firmware_commands.runtime_command_key_env": "RUNTIME_KEY",
+            "gateway.firmware_commands.provisioner_key_env": "PROVISIONER_KEY",
+        },
+    ),
+    (
+        "reasoning.energy_aware_reasoning.alert_on_throttle",
+        lambda c: c.reasoning.energy_aware_reasoning["alert_on_throttle"],
+        {},
+    ),
+    (
         "actions.setup_notifications.enabled",
         lambda c: c.actions.setup_notifications["enabled"],
         {},
@@ -275,11 +301,35 @@ def test_a_loadable_flag_is_stored_as_the_bool_is_truthy_reads(
     assert stored is is_truthy(value), f"{flag}={value!r} stored as {stored!r}"
 
 
+@pytest.mark.parametrize(
+    "gsm",
+    [
+        True,
+        "on",
+        [1],
+        {"enabled": False, "baud": "fast"},
+        {"enabled": False, "timeout_s": "slow"},
+    ],
+)
+def test_the_modem_block_is_checked_as_the_sms_action_reads_it(
+    tmp_path: Path, gsm: Any
+) -> None:
+    """With SMS off, a block the action ignores loads; one it would fail to
+    parse at start is refused at load."""
+    doc = copy.deepcopy(_BASE)
+    _set(doc, "actions.sms", {"enabled": False, "gsm": gsm})
+    if isinstance(gsm, dict):
+        with pytest.raises(ConfigValidationError):
+            _load(tmp_path, doc)
+    else:
+        _load(tmp_path, doc)
+
+
 _VALIDATED = [f for f in _FLAGS if f[2] is not None] + [
     (
         "actions.sms.gsm.enabled",
         None,
-        {"actions.sms.gsm.port": "/dev/ttyUSB0", "actions.sms.gsm.baud": "fast"},
+        {},
     )
 ]
 
@@ -316,7 +366,9 @@ def test_hardened_posture_is_declared_as_the_loaded_posture_reads_it(
 #: Three readings of a flag that disagreed with `is_truthy`: the strict
 #: `== "true"`, an exact `is True`, and `bool()`, which reads "false" as on.
 _OTHER_READINGS = re.compile(
-    r'\.lower\(\) == "true"|\.get\([^)]*\) is True|\bbool\([\w.\[\]"]+\.get\('
+    r"""\.lower\(\)\s*(==\s*["']true["']|in\b)"""
+    r"|\)\s*(is|==)\s*True\b"
+    r"""|\bbool\(\s*[\w.\[\]"']+\.get\("""
 )
 
 
@@ -328,4 +380,6 @@ def test_no_config_module_reads_a_flag_another_way() -> None:
         for n, line in enumerate(p.read_text().splitlines(), 1)
         if _OTHER_READINGS.search(line)
     ]
+    # Lines only: a phrasing split across lines, or a bare truthiness test, is
+    # not seen. A presence check reads `is not None` or `!= ""`, never bool().
     assert offenders == []

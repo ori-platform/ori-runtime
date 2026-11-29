@@ -40,6 +40,7 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
     energy_aware = {
         **energy_aware,
         "enabled": is_truthy(energy_aware.get("enabled", False)),
+        "alert_on_throttle": is_truthy(energy_aware.get("alert_on_throttle", True)),
     }
     causal_memory = {
         **causal_memory,

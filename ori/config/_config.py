@@ -140,6 +140,44 @@ def _validate_sms_incoming_webhook(sms: dict) -> None:
                             )
 
 
+def _check_gsm(sms: dict, sms_enabled: bool) -> tuple[bool, str]:
+    """Validate the modem block as the SMS action reads it; (enabled, port).
+
+    The action parses the block whether or not SMS is on, so its flag is
+    stored as a bool and its numbers are checked whenever it is a mapping.
+    """
+    gsm_cfg = sms.get("gsm") or {}
+    if not isinstance(gsm_cfg, dict):
+        if sms_enabled:
+            raise ConfigValidationError("actions.sms.gsm must be a mapping.")
+        return False, ""
+    gsm_enabled = is_truthy(gsm_cfg.get("enabled", False))
+    if gsm_cfg:
+        gsm_cfg["enabled"] = gsm_enabled
+    gsm_port = str(gsm_cfg.get("port", "")).strip()
+    if gsm_enabled and not gsm_port:
+        raise ConfigValidationError(
+            "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
+        )
+    try:
+        baud = int(gsm_cfg.get("baud", 115200))
+    except (TypeError, ValueError) as exc:
+        raise ConfigValidationError(
+            "actions.sms.gsm.baud must be a valid integer."
+        ) from exc
+    if gsm_enabled and baud <= 0:
+        raise ConfigValidationError("actions.sms.gsm.baud must be > 0.")
+    for key in ("timeout_s", "command_timeout_s", "write_timeout_s"):
+        if key in gsm_cfg:
+            try:
+                float(gsm_cfg[key])
+            except (TypeError, ValueError) as exc:
+                raise ConfigValidationError(
+                    f"actions.sms.gsm.{key} must be a number."
+                ) from exc
+    return gsm_enabled, gsm_port
+
+
 @dataclass
 class Config:
     device: DeviceConfig
@@ -364,34 +402,9 @@ class Config:
                         "characters."
                     )
 
-        # The SMS action reads the modem block whether or not SMS is on.
-        gsm_cfg = actions.sms.get("gsm") or {}
-        if gsm_cfg and not isinstance(gsm_cfg, dict):
-            raise ConfigValidationError("actions.sms.gsm must be a mapping.")
-        if not isinstance(gsm_cfg, dict):
-            gsm_cfg = {}
-
-        gsm_enabled = is_truthy(gsm_cfg.get("enabled", False))
-        if gsm_cfg:
-            gsm_cfg["enabled"] = gsm_enabled
-        gsm_port = str(gsm_cfg.get("port", "")).strip()
-        if gsm_enabled and not gsm_port:
-            raise ConfigValidationError(
-                "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
-            )
-
-        if gsm_enabled:
-            try:
-                baud = int(gsm_cfg.get("baud", 115200))
-            except (TypeError, ValueError) as exc:
-                raise ConfigValidationError(
-                    "actions.sms.gsm.baud must be a valid integer."
-                ) from exc
-            if baud <= 0:
-                raise ConfigValidationError("actions.sms.gsm.baud must be > 0.")
-
         sms_enabled = is_truthy(actions.sms.get("enabled", False))
         actions.sms["enabled"] = sms_enabled
+        gsm_enabled, gsm_port = _check_gsm(actions.sms, sms_enabled)
         if sms_enabled:
             sms_transport = str(actions.sms.get("transport", "hybrid")).strip().lower()
             if sms_transport not in {"ip", "gsm", "hybrid"}:
