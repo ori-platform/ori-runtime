@@ -19,6 +19,7 @@ from typing import Any, Callable, Concatenate, Optional, ParamSpec, TypeVar
 from ori.state._migrations import StoreMigrations
 from ori.state.deferred_writer import DeferredWriter
 from ori.utils.sqlite_utils import closed_on_failure
+from ori.utils.time_utils import monotonic_ms
 
 _P = ParamSpec("_P")
 
@@ -183,6 +184,11 @@ class StoreCore(StoreMigrations):
         # order, so every row at or below it was committed before it was read.
         self._history_frontier = 0
         self._history_writer = self._new_history_writer()
+        # When this process began holding each alert it queued, on the
+        # monotonic clock; an alert found already queued is held from here.
+        self._alert_hold_origin_ms = monotonic_ms()
+        self._alert_held_since: dict[str, int] = {}
+        self._alert_hold_lock = threading.Lock()
         # The store's own threads. On the loop's default executor, anything
         # else that blocks a thread there -- a gateway route, a library call --
         # would queue an approval commit or a history read behind it. Writes

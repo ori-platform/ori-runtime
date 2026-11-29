@@ -7,7 +7,7 @@ import json
 import sqlite3
 
 from ori.state._core import StoreCore
-from ori.utils.time_utils import now_ms
+from ori.utils.time_utils import monotonic_ms, now_ms
 
 
 class AlertOutboxStore(StoreCore):
@@ -63,32 +63,47 @@ class AlertOutboxStore(StoreCore):
         notice_kind: str,
     ) -> bool:
         assert self._conn is not None
-        cur = self._conn.execute(
-            """
-            INSERT INTO alert_outbox
-                (alert_id, channel, recipient, message, intent,
-                 template_variables_json, action_tier, trigger_name, original_ts,
-                 queued_at_ms, notice_kind, retry_seq, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    (SELECT COALESCE(MAX(retry_seq), 0) + 1 FROM alert_outbox), 'pending')
-            ON CONFLICT(alert_id) DO NOTHING
-            """,
-            (
-                alert_id,
-                channel,
-                recipient,
-                message,
-                intent,
-                json.dumps(list(template_variables), separators=(",", ":")),
-                action_tier,
-                trigger_name,
-                original_ts,
-                now_ms(),
-                notice_kind,
-            ),
-        )
-        self._conn.commit()
-        return int(cur.rowcount) > 0
+        # Held from before the row is visible, so no summary reads this alert
+        # as found at start; a duplicate keeps the existing row's hold.
+        with self._alert_hold_lock:
+            earlier = self._alert_held_since.get(alert_id)
+            self._alert_held_since[alert_id] = monotonic_ms()
+        inserted = False
+        try:
+            cur = self._conn.execute(
+                """
+                INSERT INTO alert_outbox
+                    (alert_id, channel, recipient, message, intent,
+                     template_variables_json, action_tier, trigger_name, original_ts,
+                     queued_at_ms, notice_kind, retry_seq, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        (SELECT COALESCE(MAX(retry_seq), 0) + 1 FROM alert_outbox), 'pending')
+                ON CONFLICT(alert_id) DO NOTHING
+                """,
+                (
+                    alert_id,
+                    channel,
+                    recipient,
+                    message,
+                    intent,
+                    json.dumps(list(template_variables), separators=(",", ":")),
+                    action_tier,
+                    trigger_name,
+                    original_ts,
+                    now_ms(),
+                    notice_kind,
+                ),
+            )
+            self._conn.commit()
+            inserted = int(cur.rowcount) > 0
+        finally:
+            if not inserted:
+                with self._alert_hold_lock:
+                    if earlier is None:
+                        self._alert_held_since.pop(alert_id, None)
+                    else:
+                        self._alert_held_since[alert_id] = earlier
+        return inserted
 
     async def get_retryable_alerts(
         self,
@@ -210,7 +225,61 @@ class AlertOutboxStore(StoreCore):
             """
         ).fetchone()
         summary["oldest_non_tier_d_queued_at_ms"] = row["oldest"]
+        summary.update(self._alert_holds_sync(conn))
         return summary
+
+    def _alert_holds_sync(self, conn: sqlite3.Connection) -> dict[str, int | None]:
+        """How long this process has held the longest-held unresolved alert of
+        each age member, on the monotonic clock; None when it covers none."""
+        unresolved = conn.execute(
+            "SELECT alert_id, notice_kind FROM alert_outbox"
+            " WHERE status IN ('pending', 'failed') AND accepted_at_ms IS NULL"
+        ).fetchall()
+        now = monotonic_ms()
+        with self._alert_hold_lock:
+            held = dict(self._alert_held_since)
+        origin = self._alert_hold_origin_ms
+        starts: dict[str, list[int]] = {
+            "tier_d": [],
+            "protection_degraded": [],
+            "non_tier_d": [],
+        }
+        for alert_id, kind in unresolved:
+            start = held.get(str(alert_id), origin)
+            if kind in ("tier_d", "protection_degraded"):
+                starts[kind].append(start)
+            if kind != "tier_d":
+                starts["non_tier_d"].append(start)
+        self._prune_alert_holds(conn, held)
+        return {
+            f"{member}_held_ms": max(0, now - min(found)) if found else None
+            for member, found in starts.items()
+        }
+
+    def _prune_alert_holds(
+        self, conn: sqlite3.Connection, held: dict[str, int]
+    ) -> None:
+        # Only a row the store shows resolved is forgotten: one queued but not
+        # yet visible to this read keeps its hold.
+        ids = list(held)
+        resolved: set[str] = set()
+        for chunk in range(0, len(ids), 500):
+            part = ids[chunk : chunk + 500]
+            marks = ",".join("?" for _ in part)
+            resolved.update(
+                str(row[0])
+                for row in conn.execute(
+                    f"SELECT alert_id FROM alert_outbox WHERE alert_id IN ({marks})"  # noqa: S608
+                    " AND (accepted_at_ms IS NOT NULL"
+                    " OR status NOT IN ('pending', 'failed'))",
+                    part,
+                )
+            )
+        if resolved:
+            with self._alert_hold_lock:
+                for alert_id in resolved:
+                    if self._alert_held_since.get(alert_id) == held[alert_id]:
+                        del self._alert_held_since[alert_id]
 
     async def mark_alert_accepted(
         self,

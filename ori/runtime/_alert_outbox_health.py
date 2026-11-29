@@ -26,6 +26,20 @@ def _age(now: int, queued_at_ms: object) -> int | None:
     return None if queued_at_ms is None else max(0, now - int(str(queued_at_ms)))
 
 
+def _deciding_age(now: int, queued_at_ms: object, held_ms: object) -> int | None:
+    """The greater of the wall interval and this process's monotonic hold, so
+    a wall clock stepped back never lowers an age that decides a condition."""
+    ages = [
+        age
+        for age in (
+            _age(now, queued_at_ms),
+            None if held_ms is None else int(str(held_ms)),
+        )
+        if age is not None
+    ]
+    return max(ages) if ages else None
+
+
 def alert_outbox_block(
     summary: dict[str, Any] | None,
     *,
@@ -58,11 +72,15 @@ def alert_outbox_block(
             summary.get(f"{kind}_unresolved_count") or 0
         )
         block[f"{kind}_max_attempts"] = summary.get(f"{kind}_max_attempts")
-        block[f"{kind}_oldest_age_ms"] = _age(
-            now, summary.get(f"{kind}_oldest_queued_at_ms")
+        block[f"{kind}_oldest_age_ms"] = _deciding_age(
+            now,
+            summary.get(f"{kind}_oldest_queued_at_ms"),
+            summary.get(f"{kind}_held_ms"),
         )
-    block["oldest_non_tier_d_age_ms"] = _age(
-        now, summary.get("oldest_non_tier_d_queued_at_ms")
+    block["oldest_non_tier_d_age_ms"] = _deciding_age(
+        now,
+        summary.get("oldest_non_tier_d_queued_at_ms"),
+        summary.get("non_tier_d_held_ms"),
     )
     return block
 

@@ -23,4 +23,7 @@ class EmptyOutboxStore:
             "protection_degraded_max_attempts": None,
             "protection_degraded_oldest_queued_at_ms": None,
             "oldest_non_tier_d_queued_at_ms": None,
+            "tier_d_held_ms": None,
+            "protection_degraded_held_ms": None,
+            "non_tier_d_held_ms": None,
         }
