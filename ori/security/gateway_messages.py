@@ -24,6 +24,7 @@ dispatch never consult the floor.
 from __future__ import annotations
 
 import asyncio
+import errno
 import fcntl
 import functools
 import heapq
@@ -200,8 +201,18 @@ def _own_replay_store(path: str) -> Any | None:
     if not os.path.isdir(directory):
         return None
     try:
-        # Created here if new, so the lock can be named by the file itself.
-        os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+        # Created here only if new, so the lock can be named by the file
+        # itself. An existing store is never opened here: closing any
+        # descriptor on it releases every POSIX lock this process holds on it,
+        # SQLite's included (fcntl(2)).
+        try:
+            os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
+        except FileExistsError:
+            effective = os.access in os.supports_effective_ids
+            if not os.access(path, os.R_OK | os.W_OK, effective_ids=effective):
+                raise PermissionError(
+                    errno.EACCES, os.strerror(errno.EACCES), path
+                ) from None
         identity = os.stat(path)
         lock_path = os.path.join(
             directory,
