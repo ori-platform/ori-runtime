@@ -82,17 +82,21 @@ INBOUND_IN_FLIGHT_BOUND = 16
 EVIDENCE_INBOUND_MESSAGE_TYPE = "evidence_inbound"
 EVIDENCE_INBOUND_ACK_MESSAGE_TYPE = "evidence_inbound_ack"
 
-#: The sender names the artifact. The three have disjoint field sets, but
-#: inferring the type from which verifier succeeds is trial verification by
-#: another name.
+#: The sender names the artifact (gateway-evidence-carriage/v1's four). Their
+#: field sets are disjoint, but inferring the type from which verifier succeeds
+#: is trial verification by another name.
 ARTIFACT_CUSTODY = "custody_acknowledgement"
 ARTIFACT_RECEIPT = "delivery_receipt"
 ARTIFACT_EPOCH = "epoch_confirmation"
-ARTIFACT_TYPES = frozenset({ARTIFACT_CUSTODY, ARTIFACT_RECEIPT, ARTIFACT_EPOCH})
+ARTIFACT_DISPOSITION = "evidence_disposition"
+ARTIFACT_TYPES = frozenset(
+    {ARTIFACT_CUSTODY, ARTIFACT_RECEIPT, ARTIFACT_EPOCH, ARTIFACT_DISPOSITION}
+)
 _INGEST_KIND = {
     ARTIFACT_CUSTODY: "custody",
     ARTIFACT_RECEIPT: "receipt",
     ARTIFACT_EPOCH: "epoch",
+    ARTIFACT_DISPOSITION: "disposition",
 }
 
 #: Transport vocabulary, kept disjoint from the contract's rejection reasons.
@@ -197,6 +201,8 @@ class EvidenceInboundRouter:
                 outcome = ingest.accept_custody(artifact)
             elif artifact_type == ARTIFACT_RECEIPT:
                 outcome = ingest.accept_receipt(artifact)
+            elif artifact_type == ARTIFACT_DISPOSITION:
+                outcome = ingest.accept_disposition(artifact)
             else:
                 outcome = ingest.accept_epoch_confirmation(artifact)
         except Exception:

@@ -20,6 +20,7 @@ import pytest
 
 from ori.gateway.evidence_inbound import (
     ARTIFACT_CUSTODY,
+    ARTIFACT_DISPOSITION,
     ARTIFACT_RECEIPT,
     REFUSE_ENVELOPE_UNAUTHENTICATED,
     REFUSE_UNADMISSIBLE,
@@ -647,3 +648,32 @@ def test_a_member_nested_past_the_recursion_limit_is_refused_inbound(sealed):
     assert isinstance(routed.outcome, InboundRefusal)
     assert routed.outcome.reason == REFUSE_UNKNOWN_ARTIFACT_TYPE
     assert routed.acknowledgement is None
+
+
+def test_a_disposition_is_answered_and_kept_while_none_can_verify(sealed):
+    """gateway-evidence-carriage/v1's fourth inbound type reaches its verifier.
+
+    This release installs no disposition key, so each is refused as
+    `unknown_key`: an acknowledged refusal the courier keeps and offers again
+    when the device's state changes, never one that retires the artifact.
+    """
+    attestor, router, _base = sealed
+    disposition = {"v": 1, "device_id": DEVICE}
+    routed = _route(
+        router, json.dumps(_envelope(ARTIFACT_DISPOSITION, disposition)).encode()
+    )
+    assert (routed.outcome.state, routed.outcome.reason) == (REJECTED, "unknown_key")
+    assert routed.ack["artifact_type"] == ARTIFACT_DISPOSITION
+    assert (routed.ack["outcome"], routed.ack["reason"]) == ("refused", "unknown_key")
+    kept = next(c for c in RETIREMENT["cases"] if c["name"] == "refused_unknown_key")
+    assert kept["retire"] is False
+
+
+def test_a_disposition_takes_the_same_answer_on_the_subscribers_path(sealed):
+    """`route`, which the MQTT subscriber awaits, reaches the same verifier."""
+    _attestor, router, _base = sealed
+    disposition = {"v": 1, "device_id": DEVICE}
+    payload = json.dumps(_envelope(ARTIFACT_DISPOSITION, disposition)).encode()
+    routed = _Answer(asyncio.run(router.route(payload)))
+    assert (routed.outcome.state, routed.outcome.reason) == (REJECTED, "unknown_key")
+    assert (routed.ack["outcome"], routed.ack["reason"]) == ("refused", "unknown_key")

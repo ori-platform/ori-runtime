@@ -23,6 +23,7 @@ import pytest
 
 from ori.gateway.evidence_inbound import (
     ARTIFACT_CUSTODY,
+    ARTIFACT_DISPOSITION,
     ARTIFACT_EPOCH,
     ARTIFACT_RECEIPT,
     EVIDENCE_INBOUND_ACK_MESSAGE_TYPE,
@@ -83,11 +84,16 @@ class _RecordingIngest(BoundIngestService):
         self.calls.append((ARTIFACT_EPOCH, artifact))
         return self._outcome
 
+    def accept_disposition(self, artifact: object) -> IngestOutcome:
+        self.calls.append((ARTIFACT_DISPOSITION, artifact))
+        return self._outcome
+
     async def accept_async(self, artifact_type: str, artifact: object) -> IngestOutcome:
         return {
             "custody": self.accept_custody,
             "receipt": self.accept_receipt,
             "epoch": self.accept_epoch_confirmation,
+            "disposition": self.accept_disposition,
         }[artifact_type](artifact)
 
 
@@ -262,15 +268,28 @@ def test_a_signed_envelope_reaches_ingest():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "artifact_type", [ARTIFACT_CUSTODY, ARTIFACT_RECEIPT, ARTIFACT_EPOCH]
-)
+_FOUR = [ARTIFACT_CUSTODY, ARTIFACT_RECEIPT, ARTIFACT_EPOCH, ARTIFACT_DISPOSITION]
+
+
+@pytest.mark.parametrize("artifact_type", _FOUR)
 def test_each_artifact_reaches_its_own_verifier_and_no_other(artifact_type):
     ingest = _RecordingIngest()
     router = EvidenceInboundRouter(device_id=DEVICE, ingest=ingest)
     artifact = {"v": 1, "marker": artifact_type}
 
     router.handle_payload(json.dumps(_envelope(artifact_type, artifact)).encode())
+
+    assert ingest.calls == [(artifact_type, artifact)]
+
+
+@pytest.mark.parametrize("artifact_type", _FOUR)
+def test_each_artifact_reaches_its_own_verifier_off_the_loop_too(artifact_type):
+    """The subscriber's path, `route`, hands each type to the same verifier."""
+    ingest = _RecordingIngest()
+    router = EvidenceInboundRouter(device_id=DEVICE, ingest=ingest)
+    artifact = {"v": 1, "marker": artifact_type}
+
+    asyncio.run(router.route(json.dumps(_envelope(artifact_type, artifact)).encode()))
 
     assert ingest.calls == [(artifact_type, artifact)]
 
