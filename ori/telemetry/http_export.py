@@ -11,13 +11,14 @@ Android payload can reach the same verdict from the same bytes.
 """
 
 import asyncio
+import copy
 import hmac
 import json
 import logging
 import os
 from collections import deque
 from collections.abc import AsyncIterator
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 from ori.config import TelemetryExportConfig
@@ -703,9 +704,21 @@ def _serialize_event(event: OriEvent) -> dict[str, Any]:
     }
 
 
+#: runtime-telemetry/v2's reading, member for member. Named rather than taken
+#: from the dataclass, so a field the runtime adds never reaches the wire.
+READING_MEMBERS = (
+    "sensor_id",
+    "sensor_type",
+    "value",
+    "unit",
+    "timestamp",
+    "quality",
+    "metadata",
+)
+
+
 def _serialize_reading(reading: SensorReading) -> dict[str, Any]:
-    data = asdict(reading)
-    data.pop("raw", None)
+    data = {name: copy.deepcopy(getattr(reading, name)) for name in READING_MEMBERS}
     # _json_safe is Any-in/Any-out by design; a dict in yields a dict out.
     safe: dict[str, Any] = _json_safe(data)
     return safe

@@ -1248,3 +1248,44 @@ async def test_the_exporter_reads_raw_responses_through_its_real_client(
 
     assert receiver.requests == 1
     assert exporter.export_suspended is suspended
+
+
+# runtime-telemetry/v2's reading object, member for member (v2.md, the batch
+# example): a receiver refuses any other member.
+_V2_READING_MEMBERS = {
+    "sensor_id",
+    "sensor_type",
+    "value",
+    "unit",
+    "timestamp",
+    "quality",
+    "metadata",
+}
+#: Reading fields the runtime keeps that runtime-telemetry/v2 has no member
+#: for; `producer_time` waits for runtime-telemetry/v3.
+_NOT_ON_THE_V2_WIRE = {"raw", "producer_time"}
+
+
+def test_an_exported_reading_carries_exactly_runtime_telemetry_v2s_members() -> None:
+    from ori.telemetry.http_export import _serialize_reading
+
+    reading = SensorReading(
+        sensor_id="s",
+        sensor_type="current",
+        value=1.5,
+        unit="ampere",
+        timestamp=1,
+        quality=0.5,
+        metadata={"label": "Mains"},
+        raw=b"\x00",
+        producer_time="reported",
+    )
+    assert set(_serialize_reading(reading)) == _V2_READING_MEMBERS
+
+
+def test_every_reading_field_is_placed_on_or_off_the_v2_wire() -> None:
+    """A field added to SensorReading must be decided here, never leak."""
+    import dataclasses
+
+    fields = {f.name for f in dataclasses.fields(SensorReading)}
+    assert fields == _V2_READING_MEMBERS | _NOT_ON_THE_V2_WIRE
