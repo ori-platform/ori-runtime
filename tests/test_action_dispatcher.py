@@ -601,7 +601,10 @@ class TestTierBWithoutApproval:
 
     async def test_requires_approval_false_executes_immediately(self):
         d = ActionDispatcher()
-        ctx = _context(skill_config={"requires_approval": False})
+        ctx = _context(
+            triggers=[{"name": "soft", "requires_approval": False}],
+            trigger_name="soft",
+        )
         result = await d.dispatch(
             "coap_command", ActionTier.SOFT_PHYSICAL, ctx, _result()
         )
@@ -620,9 +623,18 @@ class TestTierBWithoutApproval:
 
 
 class TestTierBWithApproval:
-    async def test_calls_approval_workflow_when_configured(self):
+    async def test_a_skill_config_flag_does_not_ask_for_approval(self):
+        """skills-package/v3 declares approval on a trigger; config confers none."""
         d = ActionDispatcher()
         ctx = _context(skill_config={"requires_approval": True})
+        assert d._tier_b_requires_approval(ctx) is False
+
+    async def test_calls_approval_workflow_when_configured(self):
+        d = ActionDispatcher()
+        ctx = _context(
+            triggers=[{"name": "soft", "requires_approval": True}],
+            trigger_name="soft",
+        )
 
         with patch.object(
             d,
@@ -2233,7 +2245,10 @@ class TestOfflineTokenApproval:
             result = await d.dispatch(
                 "terminate_process",
                 ActionTier.SOFT_PHYSICAL,
-                _context(skill_config={"requires_approval": True}),
+                _context(
+                    triggers=[{"name": "soft", "requires_approval": True}],
+                    trigger_name="soft",
+                ),
                 _result(action_tier="B"),
             )
         assert result.approved is False

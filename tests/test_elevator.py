@@ -1850,9 +1850,7 @@ class TestReasonAndDispatch:
         finally:
             await store.close()
 
-    @pytest.mark.parametrize(
-        "source", ["trigger", "rule_result", "skill_trigger_only", "skill_config"]
-    )
+    @pytest.mark.parametrize("source", ["trigger", "rule_result", "skill_trigger_only"])
     async def test_tier_b_post_action_with_approval_dispatches_nothing(self, source):
         skill = _tier_b_post_action_skill()
         event = _event(value=5.0)
@@ -1866,20 +1864,11 @@ class TestReasonAndDispatch:
                 reasoning_policy="post_action",
                 requires_approval=True,
             )
-        elif source == "skill_trigger_only":
+        else:
             skill.triggers[0]["requires_approval"] = True
             event.context["__rule_result"] = RuleResult(
                 matched=True,
                 rule_name="soft_switch",
-                action_tier="B",
-                reasoning_policy="post_action",
-                requires_approval=False,
-            )
-        else:
-            skill.config["requires_approval"] = True
-            event.context["__rule_result"] = RuleResult(
-                matched=True,
-                rule_name="undeclared_trigger",
                 action_tier="B",
                 reasoning_policy="post_action",
                 requires_approval=False,
@@ -2184,3 +2173,17 @@ class TestSkillContext:
         assert ctx.skill is skill
         assert ctx.event is event
         assert ctx.state_store is None
+
+
+def test_a_skill_config_flag_does_not_route_a_post_action_trigger_to_approval() -> None:
+    """skills-package/v3 declares approval on a trigger; config confers none."""
+    skill = _tier_b_post_action_skill()
+    skill.config["requires_approval"] = True
+    result = RuleResult(
+        matched=True,
+        rule_name="undeclared_trigger",
+        action_tier="B",
+        reasoning_policy="post_action",
+        requires_approval=False,
+    )
+    assert IntelligenceElevator._post_action_requires_approval(skill, result) is False
