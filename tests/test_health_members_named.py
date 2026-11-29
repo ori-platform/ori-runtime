@@ -48,3 +48,15 @@ def test_every_dataclass_field_is_decided_for_the_health_snapshot() -> None:
 def test_a_verdict_serialises_exactly_its_v4_members() -> None:
     verdict = Verdict(stage="load", reason="ok", binding_seq=None, at_ms=1)
     assert set(verdict.as_dict()) == _V4_VERDICT
+
+
+async def test_a_member_a_lockout_state_lacks_stays_absent_from_the_snapshot() -> None:
+    from ori.runtime import OriRuntime
+
+    runtime = OriRuntime(config_path="ori.yaml")
+    runtime._remote_command_lockout_states = {
+        "sms:+2348012345678": {"channel": "sms", "from_number": "+2348012345678"}
+    }
+    snapshot = await runtime._build_health_snapshot()
+    (sender,) = snapshot["remote_command_lockout"]["senders"]
+    assert set(sender) == {"channel", "from_number", "stale"}

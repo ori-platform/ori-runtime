@@ -277,7 +277,10 @@ class HealthSnapshot(Commissioning):
         )
         remote_command_lockout_senders: list[dict[str, Any]] = []
         for state in self._remote_command_lockout_states.values():
-            item = {name: state.get(name) for name in SENDER_HEALTH_MEMBERS}
+            # A member the state lacks stays absent: v4's null never means unknown.
+            item = {
+                name: state[name] for name in SENDER_HEALTH_MEMBERS if name in state
+            }
             checked_at_ms = int(item.get("checked_at_ms") or 0)
             item["stale"] = checked_at_ms <= 0 or (
                 now - checked_at_ms > lockout_stale_after_ms
