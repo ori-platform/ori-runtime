@@ -22,7 +22,6 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/state/_migrations.py": 1876,
     "ori/state/_firmware.py": 2097,
     "ori/cli_bridge.py": 1854,
-    "ori/security/gateway_messages.py": 1529,
 }
 
 

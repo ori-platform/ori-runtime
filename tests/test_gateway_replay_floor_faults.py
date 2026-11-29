@@ -19,6 +19,7 @@ import pytest
 
 from ori.security import gateway_messages
 from ori.security.gateway_messages import GatewayReplayCache
+from ori.security.replay_ownership import own_replay_store
 from tests.waiting import wait_until
 
 
@@ -699,7 +700,7 @@ def test_owning_the_store_keeps_every_sqlite_lock_this_process_holds(
         reader.execute("BEGIN")
         reader.execute("SELECT * FROM t").fetchall()
         assert other_process() == "refused"
-        ownership = gateway_messages._own_replay_store(str(db))
+        ownership = own_replay_store(str(db))
         assert ownership is not None
         try:
             assert other_process() == "refused"
