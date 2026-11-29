@@ -44,7 +44,8 @@ def test_the_signed_payload_spells_each_float_as_the_contract_does(
         },
     }
     payload = canonical_config_signature_payload(raw).decode("utf-8")
-    assert f'"value":{case["canonical"]}' in payload
+    # Anchored on both sides: a longer spelling of the same prefix is not it.
+    assert payload.startswith(f'{{"config":{{"value":{case["canonical"]}}},"schema"')
 
 
 def test_the_corpus_states_the_canonical_payload_clause() -> None:
