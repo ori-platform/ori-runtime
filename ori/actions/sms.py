@@ -32,6 +32,7 @@ from typing import Any, cast
 from ori.actions.alert_delivery import AlertSendReceipt, OutboundAlert
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.tier_c_approvers import approver_registry
+from ori.security.approvers.forms import is_e164
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -732,9 +733,16 @@ class SMSAction:
                     )
                 return True
 
-            refusal = self._approval_ingress.refusal(
-                from_number, message, await self._enrolled_approvers()
-            )
+            approvers = await self._enrolled_approvers()
+            if from_number in approvers and not is_e164(raw_from):
+                # An approver's number counts only as sent: never coerced from
+                # another channel's prefix or punctuation (tier-c-approvers/v1).
+                self._approval_ingress.refusals["unlisted_sender"] += 1
+                refusal: str | None = "unlisted_sender"
+            else:
+                refusal = self._approval_ingress.refusal(
+                    from_number, message, approvers
+                )
             if refusal is not None:
                 count = self._approval_ingress.take_log_line(refusal)
                 if count:

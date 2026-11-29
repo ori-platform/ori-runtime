@@ -45,7 +45,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/state/_firmware.py::FirmwareStore._upsert_firmware_device_anchor_sync": 196,
     "ori/security/commissioning/proof_operation.py::ProofOperation._command": 194,
     "ori/reasoning/action_dispatcher.py::ActionDispatcher._governed_approval_workflow": 193,
-    "ori/config/_posture.py::validate_production_security_posture": 187,
+    "ori/config/_posture.py::validate_production_security_posture": 186,
     "ori/runtime/_startup_foundation.py::StartupFoundation._stage_safety_envelope": 187,
     "ori/reasoning/elevator.py::IntelligenceElevator._reason_with_rule_result": 184,
     "ori/state/_history.py::HistoryStore._compact_sync": 184,

@@ -9,6 +9,7 @@ registry counts as authenticated, approves a Tier C proposal; the console and
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -19,6 +20,7 @@ from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.actions.sms import SMSAction
 from ori.network.events import ActionTier
 from ori.reasoning.tier_c_approvers import approval_contacts, may_approve
+from ori.security.approvers.registry import ApproverRegistry
 from ori.state.store import StateStore
 from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
 from tests.test_approver_registry_engine import _rebind_device
@@ -93,13 +95,20 @@ async def test_no_reply_approves_tier_c(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_an_unauthenticated_channel_approves_nobody(tmp_path: Path) -> None:
     store, provider = await _seeded(tmp_path)
+    registry = provider().registry
+    # The same, readable registry: only its authenticated channels differ.
+    unauthenticated_registry = ApproverRegistry(
+        dataclasses.replace(registry.context, authenticated_phone_channels=frozenset()),
+        clock=lambda: 1_000_000,
+    )
     unauthenticated = lambda: SimpleNamespace(  # noqa: E731
-        registry=SimpleNamespace(
-            context=SimpleNamespace(authenticated_phone_channels=frozenset())
-        )
+        registry=unauthenticated_registry
     )
     try:
         assert await may_approve(C, False, _reply(APPROVER_PHONE), provider, store)
+        assert await approval_contacts(
+            C, {"operator_contact": CONTACT}, store, unauthenticated
+        ) == (APPROVER_PHONE,)
         assert not await may_approve(
             C, False, _reply(APPROVER_PHONE), unauthenticated, store
         )
@@ -187,3 +196,36 @@ async def test_a_registry_bound_elsewhere_has_no_approver(
     assert contacts == ()
     assert not approved
     assert not stored
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sent_as",
+    [
+        "whatsapp:" + APPROVER_PHONE,
+        "tel:" + APPROVER_PHONE,
+        " +234 (801) 234-5678 ",
+        "x" + APPROVER_PHONE + "ext",
+    ],
+)
+@pytest.mark.parametrize("also_a_contact", [False, True])
+async def test_an_approvers_number_counts_only_as_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sent_as: str, also_a_contact: bool
+) -> None:
+    """A sender coerced into an approver's E.164 number is not that approver,
+    even when the number is also a configured contact (tier-c-approvers/v1)."""
+    monkeypatch.delenv("AT_API_KEY", raising=False)
+    store, provider = await _seeded(tmp_path)
+    allowed = {CONTACT, APPROVER_PHONE} if also_a_contact else {CONTACT}
+    try:
+        action = SMSAction(
+            state_store=store, allowed_senders=allowed, approvers=provider
+        )
+        ok = await action.ingest_incoming_webhook(
+            {"from": sent_as, "text": "YES-AB12CD34"}
+        )
+        found = await store.consume_incoming_reply("sms", (APPROVER_PHONE,), 0)
+    finally:
+        await store.close()
+    assert not ok
+    assert found is None

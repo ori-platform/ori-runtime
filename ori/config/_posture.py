@@ -102,9 +102,8 @@ def validate_production_security_posture(
             "production posture requires security.skills.require_signed: true"
         )
 
-    # A Tier C proposal goes to operator_contact over SMS or WhatsApp. Without
-    # one, every proposal falls to its safe default with no operator ever
-    # asked, which a hardened deployment must not do quietly.
+    # Alerts and Tier D failure reports go to operator_contact over SMS or
+    # WhatsApp; without one a hardened deployment would act with nobody told.
     approval_channels = [
         name
         for name in ("sms", "whatsapp")
@@ -121,8 +120,8 @@ def validate_production_security_posture(
         raise ConfigValidationError(
             "production posture requires actions.operator_contact, a phone "
             f"number, when {' or '.join(approval_channels)} is enabled: without "
-            "it no Tier C proposal reaches an operator and no Tier D failure "
-            "is reported to one"
+            "it no alert reaches an operator and no Tier D failure is "
+            "reported to one"
         )
 
     remote = security.get("remote_commands") or {}
