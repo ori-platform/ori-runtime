@@ -363,6 +363,7 @@ def test_a_reasoning_number_is_refused_at_load_where_its_reader_would_fail(
     tmp_path: Path, path: str, value: Any, loads: bool
 ) -> None:
     doc = copy.deepcopy(_BASE)
+    _set(doc, "reasoning.energy_aware_reasoning.enabled", True)
     _set(doc, path, value)
     if loads:
         _load(tmp_path, doc)
@@ -371,8 +372,18 @@ def test_a_reasoning_number_is_refused_at_load_where_its_reader_would_fail(
             _load(tmp_path, doc)
 
 
+def test_a_threshold_is_not_read_while_energy_aware_reasoning_is_off(
+    tmp_path: Path,
+) -> None:
+    doc = copy.deepcopy(_BASE)
+    _set(doc, "reasoning.energy_aware_reasoning.enabled", "false")
+    _set(doc, "reasoning.energy_aware_reasoning.critical_threshold_percent", "abc")
+    _load(tmp_path, doc)
+
+
 def test_a_reasoning_number_is_stored_as_its_reader_casts_it(tmp_path: Path) -> None:
     doc = copy.deepcopy(_BASE)
+    _set(doc, "reasoning.energy_aware_reasoning.enabled", True)
     _set(doc, "reasoning.energy_aware_reasoning.critical_threshold_percent", 7.9)
     _set(doc, "reasoning.causal_memory.rejection_expiry_days", 7.9)
     reasoning = _load(tmp_path, doc).reasoning

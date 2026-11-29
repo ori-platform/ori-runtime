@@ -60,7 +60,9 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
     causal_memory = dict(causal_memory)
     _cast_present(energy_aware, "energy_aware_reasoning", is_truthy, _ENERGY_FLAGS)
     _cast_present(causal_memory, "causal_memory", is_truthy, ("enabled",))
-    _cast_present(energy_aware, "energy_aware_reasoning", float, _ENERGY_THRESHOLDS)
+    # The thresholds are read only while energy-aware reasoning is on.
+    if is_truthy(energy_aware.get("enabled", False)):
+        _cast_present(energy_aware, "energy_aware_reasoning", float, _ENERGY_THRESHOLDS)
     _cast_present(causal_memory, "causal_memory", int, ("rejection_expiry_days",))
     capability_posture = data.get("capability_posture") or {}
     if not isinstance(capability_posture, dict):
