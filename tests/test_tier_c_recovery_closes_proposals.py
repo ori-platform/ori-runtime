@@ -137,15 +137,20 @@ async def test_a_waiting_listener_applies_the_safe_default_and_loses_nothing(
     await store.open()
     journal: list[str] = []
     try:
-        dispatcher = await _dispatcher(store, _Operator(reply=None), journal)
-        dispatch = asyncio.ensure_future(_propose(dispatcher, store, timeout=2))
-
-        async def opened() -> bool:
-            return bool(await store.get_tier_c_proposals(adm.PROPOSED))
-
-        await wait_until(opened, what="the proposal to open")
+        operator = _Operator(reply=None)
+        dispatcher = await _dispatcher(store, operator, journal)
+        # The window runs on the dispatcher's clock, held until the recovery
+        # has committed, and is long enough that its wall-clock backstop
+        # cannot end the listener first on a loaded host.
+        clock = {"now": 0.0}
+        dispatcher._clock = lambda: clock["now"]  # type: ignore[method-assign]
+        dispatch = asyncio.ensure_future(_propose(dispatcher, store, timeout=30))
+        # The ask reads the enrolled approvers after the proposal commits, so
+        # the registry is lost only once the ask has gone out.
+        await wait_until(lambda: operator.proposals, what="the approval ask")
         await _lose_registry(store)
         await _recover(store)
+        clock["now"] = float("inf")
         outcome = await dispatch
         await _settle(dispatcher)
         (row,) = await store.get_tier_c_proposals()
