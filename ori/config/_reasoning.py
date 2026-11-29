@@ -8,6 +8,7 @@ from typing import Any
 
 from ori.config._fields import ConfigValidationError
 from ori.reasoning.capability_posture import GATEWAY_HEARTBEAT_TTL_MIN_SECONDS
+from ori.utils.bool_utils import is_truthy
 
 
 @dataclass
@@ -20,6 +21,25 @@ class ReasoningConfig:
     capability_posture: dict = field(default_factory=dict)
     causal_memory: dict = field(default_factory=dict)
     context_enricher: dict = field(default_factory=dict)
+
+
+_ENERGY_THRESHOLDS = ("critical_threshold_percent", "throttle_threshold_percent")
+_ENERGY_FLAGS = ("enabled", "alert_on_throttle")
+
+
+def _cast_present(
+    section: dict[str, Any], name: str, cast: Any, keys: tuple[str, ...]
+) -> None:
+    """Cast each present key as its runtime reader does, refusing at load the
+    values that reader would fail on; an absent key keeps its reader's default."""
+    for key in keys:
+        if key in section:
+            try:
+                section[key] = cast(section[key])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ConfigValidationError(
+                    f"reasoning.{name}.{key} must be a number."
+                ) from exc
 
 
 def parse_reasoning(data: Any) -> ReasoningConfig:
@@ -36,6 +56,14 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
         raise ConfigValidationError(
             "'reasoning.causal_memory' must be a mapping when provided."
         )
+    energy_aware = dict(energy_aware)
+    causal_memory = dict(causal_memory)
+    _cast_present(energy_aware, "energy_aware_reasoning", is_truthy, _ENERGY_FLAGS)
+    _cast_present(causal_memory, "causal_memory", is_truthy, ("enabled",))
+    # The thresholds are read only while energy-aware reasoning is on.
+    if is_truthy(energy_aware.get("enabled", False)):
+        _cast_present(energy_aware, "energy_aware_reasoning", float, _ENERGY_THRESHOLDS)
+    _cast_present(causal_memory, "causal_memory", int, ("rejection_expiry_days",))
     capability_posture = data.get("capability_posture") or {}
     if not isinstance(capability_posture, dict):
         raise ConfigValidationError(
@@ -89,10 +117,7 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
         )
 
     capability_posture_cfg = {
-        "enabled": (
-            str(capability_posture.get("enabled", "true")).strip().lower() == "true"
-            or capability_posture.get("enabled") is True
-        ),
+        "enabled": is_truthy(capability_posture.get("enabled", True)),
         "probe_interval_seconds": probe_interval_seconds,
         "gateway_heartbeat_ttl_seconds": gateway_heartbeat_ttl_seconds,
         "internet_probe_timeout_ms": internet_probe_timeout_ms,
@@ -136,10 +161,7 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
                 "reasoning.context_enricher.include_sources must be a list of strings."
             )
         context_enricher = {
-            "enabled": (
-                str(context_enricher.get("enabled", "false")).strip().lower() == "true"
-                or context_enricher.get("enabled") is True
-            ),
+            "enabled": is_truthy(context_enricher.get("enabled", False)),
             "staleness_window_ms": ce_staleness,
             "max_entries": ce_max_entries,
             "include_sources": list(ce_sources),

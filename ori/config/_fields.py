@@ -10,6 +10,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ori.utils.bool_utils import is_truthy
+
 
 class ConfigValidationError(Exception):
     pass
@@ -106,3 +108,12 @@ def checked_site_id(value: Any) -> str:
             f"'_' and '-', got: {site_id!r}"
         )
     return site_id
+
+
+def read_flag(section: dict, key: str, default: bool = False) -> bool:
+    """*key* of *section* read as the runtime reads it, and stored back as that
+    bool where present; an absent key is left for its reader's default."""
+    value = is_truthy(section.get(key, default))
+    if key in section:
+        section[key] = value
+    return value

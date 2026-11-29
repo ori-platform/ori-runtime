@@ -9,6 +9,7 @@ from typing import Any
 
 from ori.config._actions import _VALID_BCM_PINS
 from ori.config._fields import ConfigValidationError
+from ori.utils.bool_utils import is_truthy
 
 logger = logging.getLogger("ori.config")
 
@@ -97,7 +98,7 @@ def parse_hal(data: Any) -> HalConfig:
     else:
         try:
             ew_out = {
-                "enabled": bool(ew_data.get("enabled", False)),
+                "enabled": is_truthy(ew_data.get("enabled", False)),
                 "gpio_pin": int(ew_data.get("gpio_pin", 17)),
                 "ping_interval_s": int(ew_data.get("ping_interval_s", 30)),
             }
@@ -128,7 +129,7 @@ def parse_hal(data: Any) -> HalConfig:
     else:
         try:
             ss_out = {
-                "enabled": bool(ss_data.get("enabled", False)),
+                "enabled": is_truthy(ss_data.get("enabled", False)),
                 "power_led_pin": int(ss_data.get("power_led_pin", 17)),
                 "relay_led_pin": int(ss_data.get("relay_led_pin", 27)),
                 "network_led_pin": int(ss_data.get("network_led_pin", 22)),
@@ -169,7 +170,7 @@ def parse_hal(data: Any) -> HalConfig:
     if int(ss_out["tick_ms"]) < 50:
         raise ConfigValidationError("hal.status_signaling.tick_ms must be >= 50.")
 
-    if bool(ss_out.get("enabled")) and bool(ew_out.get("enabled")):
+    if is_truthy(ss_out.get("enabled")) and is_truthy(ew_out.get("enabled")):
         ew_pin = int(ew_out["gpio_pin"])
         for key in (
             "power_led_pin",

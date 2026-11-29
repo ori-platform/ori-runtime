@@ -47,7 +47,7 @@ def hardened_posture_declared(config_path: str) -> bool:
     enforce_raw = ""
     enforce = False
     if isinstance(security, dict):
-        enforce = security.get("enforce_production_posture") is True
+        enforce = is_truthy(security.get("enforce_production_posture", False))
         enforce_raw = str(security.get("enforce_production_posture", "") or "")
     # A field that is itself expanded says nothing yet about the posture, and
     # what it expands to is exactly what the caller is deciding whether to
@@ -69,7 +69,7 @@ def requires_production_posture(
     """
     return bool(
         device.deployment_profile in {"staging", "production"}
-        or security.get("enforce_production_posture") is True
+        or is_truthy(security.get("enforce_production_posture", False))
     )
 
 

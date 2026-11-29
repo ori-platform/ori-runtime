@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from ori.config._fields import ConfigValidationError
+from ori.utils.bool_utils import is_truthy
 
 logger = logging.getLogger("ori.config")
 
@@ -28,8 +29,8 @@ def parse_os_sandbox(data: Any) -> dict:
         return defaults
 
     out = dict(defaults)
-    out["enabled"] = bool(data.get("enabled", True))
-    out["require_for_community"] = bool(data.get("require_for_community", False))
+    out["enabled"] = is_truthy(data.get("enabled", True))
+    out["require_for_community"] = is_truthy(data.get("require_for_community", False))
     try:
         out["exec_timeout_ms"] = int(data.get("exec_timeout_ms", 2000))
         out["max_output_bytes"] = int(data.get("max_output_bytes", 65536))

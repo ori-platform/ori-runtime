@@ -17,7 +17,7 @@ from ori.config._device import DeviceConfig, parse_device
 from ori.config._device_policy import parse_device_policy
 from ori.config._document import _load_config_document, _read_config_text
 from ori.config._evidence import EvidenceConfig, parse_evidence
-from ori.config._fields import ConfigValidationError
+from ori.config._fields import ConfigValidationError, read_flag
 from ori.config._fields import checked_device_endpoint as _checked_device_endpoint
 from ori.config._firmware_mqtt_provisioning import parse_firmware_mqtt_provisioning
 from ori.config._gateway import (
@@ -138,6 +138,42 @@ def _validate_sms_incoming_webhook(sms: dict) -> None:
                             raise ConfigValidationError(
                                 f"actions.sms.incoming_webhook.signature.{key} must be >= 0."
                             )
+
+
+def _check_gsm(sms: dict, sms_enabled: bool) -> tuple[bool, str]:
+    """Validate the modem block as the SMS action reads it; (enabled, port).
+
+    The action parses the block whether or not SMS is on, so its flag is
+    stored as a bool and its numbers are checked whenever it is a mapping.
+    """
+    gsm_cfg = sms.get("gsm") or {}
+    if not isinstance(gsm_cfg, dict):
+        if sms_enabled:
+            raise ConfigValidationError("actions.sms.gsm must be a mapping.")
+        return False, ""
+    gsm_enabled = read_flag(gsm_cfg, "enabled")
+    gsm_port = str(gsm_cfg.get("port", "")).strip()
+    if gsm_enabled and not gsm_port:
+        raise ConfigValidationError(
+            "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
+        )
+    try:
+        baud = int(gsm_cfg.get("baud", 115200))
+    except (TypeError, ValueError) as exc:
+        raise ConfigValidationError(
+            "actions.sms.gsm.baud must be a valid integer."
+        ) from exc
+    if gsm_enabled and baud <= 0:
+        raise ConfigValidationError("actions.sms.gsm.baud must be > 0.")
+    for key in ("timeout_s", "command_timeout_s", "write_timeout_s"):
+        if key in gsm_cfg:
+            try:
+                float(gsm_cfg[key])
+            except (TypeError, ValueError) as exc:
+                raise ConfigValidationError(
+                    f"actions.sms.gsm.{key} must be a number."
+                ) from exc
+    return gsm_enabled, gsm_port
 
 
 @dataclass
@@ -328,10 +364,7 @@ class Config:
                 "[config] actions.secondary_contact contains uninterpolated variable. Escalations may fail."
             )
 
-        whatsapp_enabled = (
-            str(actions.whatsapp.get("enabled", "")).lower() == "true"
-            or actions.whatsapp.get("enabled") is True
-        )
+        whatsapp_enabled = read_flag(actions.whatsapp, "enabled")
         if whatsapp_enabled:
             for v in (
                 "TWILIO_ACCOUNT_SID",
@@ -366,10 +399,8 @@ class Config:
                         "characters."
                     )
 
-        sms_enabled = (
-            str(actions.sms.get("enabled", "")).lower() == "true"
-            or actions.sms.get("enabled") is True
-        )
+        sms_enabled = read_flag(actions.sms, "enabled")
+        gsm_enabled, gsm_port = _check_gsm(actions.sms, sms_enabled)
         if sms_enabled:
             sms_transport = str(actions.sms.get("transport", "hybrid")).strip().lower()
             if sms_transport not in {"ip", "gsm", "hybrid"}:
@@ -386,31 +417,6 @@ class Config:
                 and "${" not in at_username
             )
 
-            gsm_cfg = actions.sms.get("gsm") or {}
-            if gsm_cfg and not isinstance(gsm_cfg, dict):
-                raise ConfigValidationError("actions.sms.gsm must be a mapping.")
-            if not isinstance(gsm_cfg, dict):
-                gsm_cfg = {}
-
-            gsm_enabled = (
-                str(gsm_cfg.get("enabled", "")).lower() == "true"
-                or gsm_cfg.get("enabled") is True
-            )
-            gsm_port = str(gsm_cfg.get("port", "")).strip()
-            if gsm_enabled and not gsm_port:
-                raise ConfigValidationError(
-                    "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
-                )
-
-            if gsm_enabled:
-                try:
-                    baud = int(gsm_cfg.get("baud", 115200))
-                except (TypeError, ValueError) as exc:
-                    raise ConfigValidationError(
-                        "actions.sms.gsm.baud must be a valid integer."
-                    ) from exc
-                if baud <= 0:
-                    raise ConfigValidationError("actions.sms.gsm.baud must be > 0.")
             gsm_configured = bool(gsm_enabled and gsm_port)
 
             if sms_transport == "ip":
@@ -454,7 +460,7 @@ class Config:
             logger.info(
                 "[config] phone deployment mode enabled — no GPIO/relay hardware path is expected on this target."
             )
-            if bool(actions.relay.get("enabled", False)):
+            if is_truthy(actions.relay.get("enabled", False)):
                 logger.warning(
                     "[config] deployment_type=phone with actions.relay.enabled=true. "
                     "Relay actions are not supported on phone gateways."
@@ -463,7 +469,7 @@ class Config:
         status_cfg = (
             hal.status_signaling if isinstance(hal.status_signaling, dict) else {}
         )
-        if bool(status_cfg.get("enabled", False)):
+        if is_truthy(status_cfg.get("enabled", False)):
             relay_pin = actions.relay.get("gpio_pin")
             if relay_pin is not None and int(
                 status_cfg.get("relay_led_pin", 27)
