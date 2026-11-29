@@ -356,6 +356,7 @@ def test_a_modem_block_that_is_not_a_mapping_is_refused_while_sms_is_on(
         ("reasoning.causal_memory.rejection_expiry_days", "abc", False),
         ("reasoning.causal_memory.rejection_expiry_days", None, False),
         ("reasoning.causal_memory.rejection_expiry_days", 7, True),
+        ("reasoning.causal_memory.rejection_expiry_days", float("inf"), False),
     ],
 )
 def test_a_reasoning_number_is_refused_at_load_where_its_reader_would_fail(
@@ -368,6 +369,37 @@ def test_a_reasoning_number_is_refused_at_load_where_its_reader_would_fail(
     else:
         with pytest.raises(ConfigValidationError, match=path.split(".")[-1]):
             _load(tmp_path, doc)
+
+
+def test_a_reasoning_number_is_stored_as_its_reader_casts_it(tmp_path: Path) -> None:
+    doc = copy.deepcopy(_BASE)
+    _set(doc, "reasoning.energy_aware_reasoning.critical_threshold_percent", 7.9)
+    _set(doc, "reasoning.causal_memory.rejection_expiry_days", 7.9)
+    reasoning = _load(tmp_path, doc).reasoning
+    threshold = reasoning.energy_aware_reasoning["critical_threshold_percent"]
+    assert type(threshold) is float and threshold == 7.9
+    expiry = reasoning.causal_memory["rejection_expiry_days"]
+    assert type(expiry) is int and expiry == 7
+
+
+def test_an_absent_key_is_left_for_its_reader_s_default(tmp_path: Path) -> None:
+    """A reader that tells an unconfigured section by its emptiness, as the
+    elevator's rejection lookup does, still sees it empty."""
+    doc = copy.deepcopy(_BASE)
+    _set(doc, "actions.relay", {})
+    _set(doc, "actions.coap", {})
+    _set(doc, "actions.sms", {})
+    _set(doc, "actions.whatsapp", {})
+    config = _load(tmp_path, doc)
+    assert config.reasoning.causal_memory == {}
+    assert config.reasoning.energy_aware_reasoning == {}
+    for section in (
+        config.actions.relay,
+        config.actions.coap,
+        config.actions.sms,
+        config.actions.whatsapp,
+    ):
+        assert "enabled" not in section
 
 
 _VALIDATED = [f for f in _FLAGS if f[2] is not None] + [

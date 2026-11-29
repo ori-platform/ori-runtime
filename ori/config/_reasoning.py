@@ -24,6 +24,7 @@ class ReasoningConfig:
 
 
 _ENERGY_THRESHOLDS = ("critical_threshold_percent", "throttle_threshold_percent")
+_ENERGY_FLAGS = ("enabled", "alert_on_throttle")
 
 
 def _cast_present(
@@ -55,15 +56,10 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
         raise ConfigValidationError(
             "'reasoning.causal_memory' must be a mapping when provided."
         )
-    energy_aware = {
-        **energy_aware,
-        "enabled": is_truthy(energy_aware.get("enabled", False)),
-        "alert_on_throttle": is_truthy(energy_aware.get("alert_on_throttle", True)),
-    }
-    causal_memory = {
-        **causal_memory,
-        "enabled": is_truthy(causal_memory.get("enabled", False)),
-    }
+    energy_aware = dict(energy_aware)
+    causal_memory = dict(causal_memory)
+    _cast_present(energy_aware, "energy_aware_reasoning", is_truthy, _ENERGY_FLAGS)
+    _cast_present(causal_memory, "causal_memory", is_truthy, ("enabled",))
     _cast_present(energy_aware, "energy_aware_reasoning", float, _ENERGY_THRESHOLDS)
     _cast_present(causal_memory, "causal_memory", int, ("rejection_expiry_days",))
     capability_posture = data.get("capability_posture") or {}

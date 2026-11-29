@@ -17,7 +17,7 @@ from ori.config._device import DeviceConfig, parse_device
 from ori.config._device_policy import parse_device_policy
 from ori.config._document import _load_config_document, _read_config_text
 from ori.config._evidence import EvidenceConfig, parse_evidence
-from ori.config._fields import ConfigValidationError
+from ori.config._fields import ConfigValidationError, read_flag
 from ori.config._fields import checked_device_endpoint as _checked_device_endpoint
 from ori.config._firmware_mqtt_provisioning import parse_firmware_mqtt_provisioning
 from ori.config._gateway import (
@@ -151,9 +151,7 @@ def _check_gsm(sms: dict, sms_enabled: bool) -> tuple[bool, str]:
         if sms_enabled:
             raise ConfigValidationError("actions.sms.gsm must be a mapping.")
         return False, ""
-    gsm_enabled = is_truthy(gsm_cfg.get("enabled", False))
-    if gsm_cfg:
-        gsm_cfg["enabled"] = gsm_enabled
+    gsm_enabled = read_flag(gsm_cfg, "enabled")
     gsm_port = str(gsm_cfg.get("port", "")).strip()
     if gsm_enabled and not gsm_port:
         raise ConfigValidationError(
@@ -366,8 +364,7 @@ class Config:
                 "[config] actions.secondary_contact contains uninterpolated variable. Escalations may fail."
             )
 
-        whatsapp_enabled = is_truthy(actions.whatsapp.get("enabled", False))
-        actions.whatsapp["enabled"] = whatsapp_enabled
+        whatsapp_enabled = read_flag(actions.whatsapp, "enabled")
         if whatsapp_enabled:
             for v in (
                 "TWILIO_ACCOUNT_SID",
@@ -402,8 +399,7 @@ class Config:
                         "characters."
                     )
 
-        sms_enabled = is_truthy(actions.sms.get("enabled", False))
-        actions.sms["enabled"] = sms_enabled
+        sms_enabled = read_flag(actions.sms, "enabled")
         gsm_enabled, gsm_port = _check_gsm(actions.sms, sms_enabled)
         if sms_enabled:
             sms_transport = str(actions.sms.get("transport", "hybrid")).strip().lower()

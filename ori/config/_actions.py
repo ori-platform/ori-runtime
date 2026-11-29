@@ -6,7 +6,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from ori.config._fields import ConfigValidationError
+from ori.config._fields import ConfigValidationError, read_flag
 from ori.security.remote_commands.commands import configured_sender_is_ascii
 from ori.utils.bool_utils import is_truthy
 
@@ -68,8 +68,7 @@ def parse_actions(data: Any) -> ActionChannelConfig:
             "Remove the key."
         )
 
-    relay_enabled = is_truthy(relay.get("enabled", False))
-    relay["enabled"] = relay_enabled
+    relay_enabled = read_flag(relay, "enabled")
 
     if relay_enabled and "gpio_pin" not in relay:
         raise ConfigValidationError(
@@ -93,8 +92,7 @@ def parse_actions(data: Any) -> ActionChannelConfig:
     coap = dict(coap_raw)
     coap.setdefault("timeout_s", 2.0)
 
-    coap_enabled = is_truthy(coap.get("enabled", False))
-    coap["enabled"] = coap_enabled
+    coap_enabled = read_flag(coap, "enabled")
     if coap_enabled:
         commands = coap.get("commands") or {}
         if not isinstance(commands, dict):
