@@ -348,3 +348,37 @@ async def test_a_row_with_no_notice_kind_ages_the_non_tier_d_member(
     finally:
         await store.close()
     assert summary["non_tier_d_held_ms"] == 1_000
+
+
+async def test_a_new_alert_is_held_before_any_read_can_see_its_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clocks = _Clocks(monkeypatch)
+    store = await _store(tmp_path / "s.db")
+    seen: list[int | None] = []
+    try:
+        clocks.mono += 900_000  # long after the store opened
+        real = store._conn
+        assert real is not None
+
+        class _Reading:
+            """The writer connection, reading the holds just after the insert."""
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(real, name)
+
+            def execute(self, sql: str, *args: Any) -> Any:
+                result = real.execute(sql, *args)
+                if "INSERT INTO alert_outbox" in sql:
+                    seen.append(store._alert_holds_sync(real)["tier_d_held_ms"])
+                return result
+
+        store._conn = _Reading()  # type: ignore[assignment]
+        try:
+            assert await _queue(store, "a1")
+        finally:
+            store._conn = real
+    finally:
+        await store.close()
+    # Held from its own queueing, never from the store's start.
+    assert seen == [0]
