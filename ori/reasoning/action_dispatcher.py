@@ -1493,8 +1493,10 @@ class ActionDispatcher:
         )
         if isinstance(recipients, str):
             recipients = (recipients,) if recipients else ()
-        sender: Any = self._alert_sender if has_comms else None
-        for to_number in recipients if sender is not None else ():
+        sender = self._alert_sender if has_comms else None
+        for to_number in recipients:
+            if sender is None:
+                break
             try:
                 sent = coerce_alert_send_receipt(
                     await sender.send(alert=approval_alert, to_number=to_number),

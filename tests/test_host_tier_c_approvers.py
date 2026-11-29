@@ -1,0 +1,153 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+"""Host-state Tier C asks and approvals, and SMS ingress, against a real registry.
+
+Under tier-c-approvers/v1 only an enrolled `sms` approver, on a channel the
+registry counts as authenticated, approves a Tier C proposal; the console and
+`operator_contact` never do, and Tier B is unchanged.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from ori.actions.alert_delivery import InboundApprovalResponse
+from ori.actions.sms import SMSAction
+from ori.network.events import ActionTier
+from ori.reasoning.tier_c_approvers import approval_contacts, may_approve
+from ori.state.store import StateStore
+from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
+
+CONTACT = "+2348000000000"
+STRANGER = "+2348111111111"
+C = ActionTier.HARD_PHYSICAL
+B = ActionTier.SOFT_PHYSICAL
+
+
+def _reply(sender: str, channel: str = "sms") -> InboundApprovalResponse:
+    return InboundApprovalResponse(
+        body="YES", channel=channel, from_number=sender, received_at_ms=0
+    )
+
+
+async def _store(tmp_path: Path) -> StateStore:
+    store = StateStore(str(tmp_path / "s.db"))
+    await store.open()
+    return store
+
+
+async def _seeded(tmp_path: Path) -> tuple[StateStore, Any]:
+    store = await _store(tmp_path)
+    seeded = await seed_sms_approver(store)
+    return store, (lambda: SimpleNamespace(registry=seeded.registry))
+
+
+@pytest.mark.asyncio
+async def test_the_enrolled_approver_approves_tier_c(tmp_path: Path) -> None:
+    store, provider = await _seeded(tmp_path)
+    try:
+        assert await may_approve(C, False, _reply(APPROVER_PHONE), provider, store)
+        assert await approval_contacts(C, {"operator_contact": CONTACT}, store) == (
+            APPROVER_PHONE,
+        )
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("console", "sender", "channel"),
+    [
+        (True, APPROVER_PHONE, "sms"),  # the console presents no enrolled key
+        (False, CONTACT, "sms"),  # operator_contact is not an approver
+        (False, STRANGER, "sms"),
+        (False, APPROVER_PHONE, "whatsapp"),  # no authenticated WhatsApp ingress
+    ],
+)
+async def test_nobody_else_approves_tier_c(
+    tmp_path: Path, console: bool, sender: str, channel: str
+) -> None:
+    store, provider = await _seeded(tmp_path)
+    try:
+        assert not await may_approve(
+            C, console, _reply(sender, channel), provider, store
+        )
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_no_reply_approves_tier_c(tmp_path: Path) -> None:
+    store, provider = await _seeded(tmp_path)
+    try:
+        assert not await may_approve(C, False, None, provider, store)
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_an_unauthenticated_channel_approves_nobody(tmp_path: Path) -> None:
+    store, provider = await _seeded(tmp_path)
+    unauthenticated = lambda: SimpleNamespace(  # noqa: E731
+        registry=SimpleNamespace(
+            context=SimpleNamespace(authenticated_phone_channels=frozenset())
+        )
+    )
+    try:
+        assert await may_approve(C, False, _reply(APPROVER_PHONE), provider, store)
+        assert not await may_approve(
+            C, False, _reply(APPROVER_PHONE), unauthenticated, store
+        )
+        assert not await may_approve(C, False, _reply(APPROVER_PHONE), None, store)
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_with_no_approver_nobody_is_asked_or_approves(tmp_path: Path) -> None:
+    store = await _store(tmp_path)
+    try:
+        assert await approval_contacts(C, {"operator_contact": CONTACT}, store) == ()
+        assert not await may_approve(C, False, _reply(CONTACT), lambda: None, store)
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_tier_b_stays_on_operator_contact(tmp_path: Path) -> None:
+    store = await _store(tmp_path)
+    try:
+        assert (
+            await approval_contacts(B, {"operator_contact": CONTACT}, store) == CONTACT
+        )
+        assert await may_approve(B, True, None, None, store)
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sender", "stored"), [(APPROVER_PHONE, True), (STRANGER, False)]
+)
+async def test_sms_ingress_stores_an_enrolled_approvers_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sender: str, stored: bool
+) -> None:
+    monkeypatch.delenv("AT_API_KEY", raising=False)
+    store, _provider = await _seeded(tmp_path)
+    try:
+        # The approver is not a configured contact: only enrolment admits it.
+        action = SMSAction(state_store=store, allowed_senders={CONTACT})
+        ok = await action.ingest_incoming_webhook(
+            {"from": sender, "text": "YES-AB12CD34"}
+        )
+        found = await store.consume_incoming_reply("sms", (sender,), 0)
+    finally:
+        await store.close()
+    assert ok is stored
+    assert (found is not None) is stored
+    if found is not None:
+        assert found[:2] == (sender, "YES-AB12CD34")
