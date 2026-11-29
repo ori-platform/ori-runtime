@@ -34,9 +34,10 @@ class ActionChannelConfig:
     setup_notifications: dict = field(default_factory=dict)
 
 
-def _check_coap_numbers(coap: dict) -> None:
-    """Default and check the numbers the CoAP action casts when it is built,
-    which it is whether or not CoAP is on."""
+def _check_coap_reads(coap: dict) -> None:
+    """Default and check what the CoAP action reads when it is built, which it
+    is whether or not CoAP is on: two numbers it casts, and the host list it
+    iterates."""
     coap.setdefault("timeout_s", 2.0)
     for key, cast in (("timeout_s", float), ("retries", int)):
         if key in coap:
@@ -46,6 +47,12 @@ def _check_coap_numbers(coap: dict) -> None:
                 raise ConfigValidationError(
                     f"actions.coap.{key} must be a number."
                 ) from exc
+    try:
+        iter(coap.get("allowed_hosts") or [])
+    except TypeError as exc:
+        raise ConfigValidationError(
+            "actions.coap.allowed_hosts must be a list of hosts."
+        ) from exc
 
 
 def parse_actions(data: Any) -> ActionChannelConfig:
@@ -106,7 +113,7 @@ def parse_actions(data: Any) -> ActionChannelConfig:
     if not isinstance(coap_raw, dict):
         raise ConfigValidationError("'actions.coap' must be a mapping when provided.")
     coap = dict(coap_raw)
-    _check_coap_numbers(coap)
+    _check_coap_reads(coap)
 
     coap_enabled = (
         str(coap.get("enabled", "")).lower() == "true" or coap.get("enabled") is True

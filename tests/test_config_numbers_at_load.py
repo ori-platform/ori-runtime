@@ -44,6 +44,12 @@ _COAP_VALUES = [
     3,
     float("inf"),
     float("nan"),
+    True,
+    False,
+    10**400,
+    "nan",
+    "inf",
+    "1e400",
 ]
 
 
@@ -72,6 +78,24 @@ def test_a_coap_number_loads_only_if_the_action_can_be_built_with_it(
     CoAPAction(config=_load(tmp_path, {"coap": coap}).actions.coap)
 
 
+@pytest.mark.parametrize("hosts", [5, True, 1.5, "abc", ["127.0.0.1"], {}, None, 0])
+def test_coap_hosts_load_only_if_the_action_can_be_built_with_them(
+    tmp_path: Path, hosts: Any
+) -> None:
+    coap = {"allowed_hosts": hosts}
+    try:
+        CoAPAction(config=coap)
+    except TypeError:
+        with pytest.raises(ConfigValidationError, match="actions.coap.allowed_hosts"):
+            _load(tmp_path, {"coap": coap})
+        return
+    CoAPAction(config=_load(tmp_path, {"coap": coap}).actions.coap)
+
+
+def test_the_coap_timeout_defaults_at_load(tmp_path: Path) -> None:
+    assert _load(tmp_path, {"coap": {}}).actions.coap["timeout_s"] == 2.0
+
+
 @pytest.mark.parametrize(
     ("port", "loads"),
     [
@@ -85,6 +109,8 @@ def test_a_coap_number_loads_only_if_the_action_can_be_built_with_it(
         (8080, True),
         ("8081", True),
         (65535, True),
+        (float("inf"), False),
+        (10**400, False),
     ],
 )
 def test_the_webhook_port_is_checked_whenever_the_webhook_would_start(
@@ -96,6 +122,10 @@ def test_the_webhook_port_is_checked_whenever_the_webhook_would_start(
     else:
         with pytest.raises(ConfigValidationError, match="incoming_webhook.port"):
             _load(tmp_path, {"sms": sms})
+
+
+def test_an_absent_port_takes_the_runtime_s_default(tmp_path: Path) -> None:
+    _load(tmp_path, {"sms": {"incoming_webhook": {"enabled": True, "token": "tok"}}})
 
 
 def test_a_port_is_not_read_while_the_webhook_is_off(tmp_path: Path) -> None:
