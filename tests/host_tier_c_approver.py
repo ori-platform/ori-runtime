@@ -57,9 +57,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> Any:
         # The sender's reply to the ask stands for the approver's stored text.
         sender = getattr(self, "_alert_sender", None)
-        if isinstance(from_number, tuple) and callable(
-            getattr(sender, "listen_for_response", None)
-        ):
+        if isinstance(from_number, tuple) and sender is not None:
             return await sender.listen_for_response(
                 from_number=APPROVER, timeout_seconds=timeout_seconds
             )

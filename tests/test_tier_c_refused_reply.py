@@ -37,7 +37,9 @@ async def test_a_refused_reply_is_not_an_approval_and_asks_for_none_again(
     operator = _Operator()
     try:
         dispatcher = await _dispatcher(store, operator, journal)
-        seeded = dispatcher._approvers()
+        approvers = dispatcher._approvers
+        assert approvers is not None
+        seeded = approvers()
         assert seeded is not None
         # The same registry, no longer counting `sms` as authenticated.
         unauthenticated = ApproverRegistry(

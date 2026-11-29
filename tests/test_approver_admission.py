@@ -40,6 +40,7 @@ async def store(tmp_path: Path) -> Any:
 async def _admission(site: Site, cutoff: Cutoff, credential: str) -> Any:
     def check() -> Any:
         conn = site.store._conn
+        assert conn is not None
         conn.execute("BEGIN IMMEDIATE")
         try:
             return site.registry.admission(
@@ -56,9 +57,12 @@ async def _admission(site: Site, cutoff: Cutoff, credential: str) -> Any:
 
 
 async def _cutoff(site: Site) -> Cutoff:
-    return await site.store._run_write(
-        lambda: site.registry.proposal_cutoff(site.store._conn)
-    )
+    def read() -> Cutoff:
+        conn = site.store._conn
+        assert conn is not None
+        return site.registry.proposal_cutoff(conn)
+
+    return await site.store._run_write(read)
 
 
 async def test_a_seeded_approver_is_admitted_and_its_record_named(
@@ -95,6 +99,7 @@ async def _phone_admission(
 ) -> Any:
     def check() -> Any:
         conn = store._conn
+        assert conn is not None
         conn.execute("BEGIN IMMEDIATE")
         try:
             cutoff = registry.proposal_cutoff(conn)
