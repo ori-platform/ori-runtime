@@ -21,6 +21,7 @@ from ori.network.events import ActionTier
 from ori.reasoning.tier_c_approvers import approval_contacts, may_approve
 from ori.state.store import StateStore
 from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
+from tests.test_approver_registry_engine import _rebind_device
 
 CONTACT = "+2348000000000"
 STRANGER = "+2348111111111"
@@ -51,9 +52,9 @@ async def test_the_enrolled_approver_approves_tier_c(tmp_path: Path) -> None:
     store, provider = await _seeded(tmp_path)
     try:
         assert await may_approve(C, False, _reply(APPROVER_PHONE), provider, store)
-        assert await approval_contacts(C, {"operator_contact": CONTACT}, store) == (
-            APPROVER_PHONE,
-        )
+        assert await approval_contacts(
+            C, {"operator_contact": CONTACT}, store, provider
+        ) == (APPROVER_PHONE,)
     finally:
         await store.close()
 
@@ -111,7 +112,12 @@ async def test_an_unauthenticated_channel_approves_nobody(tmp_path: Path) -> Non
 async def test_with_no_approver_nobody_is_asked_or_approves(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     try:
-        assert await approval_contacts(C, {"operator_contact": CONTACT}, store) == ()
+        assert (
+            await approval_contacts(
+                C, {"operator_contact": CONTACT}, store, lambda: None
+            )
+            == ()
+        )
         assert not await may_approve(C, False, _reply(CONTACT), lambda: None, store)
     finally:
         await store.close()
@@ -122,7 +128,8 @@ async def test_tier_b_stays_on_operator_contact(tmp_path: Path) -> None:
     store = await _store(tmp_path)
     try:
         assert (
-            await approval_contacts(B, {"operator_contact": CONTACT}, store) == CONTACT
+            await approval_contacts(B, {"operator_contact": CONTACT}, store, None)
+            == CONTACT
         )
         assert await may_approve(B, True, None, None, store)
     finally:
@@ -137,10 +144,12 @@ async def test_sms_ingress_stores_an_enrolled_approvers_reply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sender: str, stored: bool
 ) -> None:
     monkeypatch.delenv("AT_API_KEY", raising=False)
-    store, _provider = await _seeded(tmp_path)
+    store, provider = await _seeded(tmp_path)
     try:
         # The approver is not a configured contact: only enrolment admits it.
-        action = SMSAction(state_store=store, allowed_senders={CONTACT})
+        action = SMSAction(
+            state_store=store, allowed_senders={CONTACT}, approvers=provider
+        )
         ok = await action.ingest_incoming_webhook(
             {"from": sender, "text": "YES-AB12CD34"}
         )
@@ -151,3 +160,30 @@ async def test_sms_ingress_stores_an_enrolled_approvers_reply(
     assert (found is not None) is stored
     if found is not None:
         assert found[:2] == (sender, "YES-AB12CD34")
+
+
+@pytest.mark.asyncio
+async def test_a_registry_bound_elsewhere_has_no_approver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A device or site mismatch locks Tier C: nobody is asked, no reply
+    approves, and ingress stores no approver's text (tier-c-approvers/v1)."""
+    monkeypatch.delenv("AT_API_KEY", raising=False)
+    store, provider = await _seeded(tmp_path)
+    try:
+        await _rebind_device(store, "edge-OTHER")
+        contacts = await approval_contacts(
+            C, {"operator_contact": CONTACT}, store, provider
+        )
+        approved = await may_approve(C, False, _reply(APPROVER_PHONE), provider, store)
+        action = SMSAction(
+            state_store=store, allowed_senders={CONTACT}, approvers=provider
+        )
+        stored = await action.ingest_incoming_webhook(
+            {"from": APPROVER_PHONE, "text": "YES-AB12CD34"}
+        )
+    finally:
+        await store.close()
+    assert contacts == ()
+    assert not approved
+    assert not stored

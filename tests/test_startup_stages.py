@@ -68,7 +68,12 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"_load_remote_command_lockout_state"},
     ),
     "actions": (
-        {"_handle_remote_command", "_handle_remote_command_incident", "_state_store"},
+        {
+            "_approver_registry",
+            "_handle_remote_command",
+            "_handle_remote_command_incident",
+            "_state_store",
+        },
         {"_sms_action"},
         set(),
     ),

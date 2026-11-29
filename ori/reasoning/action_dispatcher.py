@@ -2785,11 +2785,9 @@ class ActionDispatcher:
                         f"proposal {proposal_id} refused: an earlier outcome is unresolved",
                     )
                     break
-                if admission == "duplicate":
-                    logger.info(
-                        "ActionDispatcher: proposal %s was already admitted",
-                        proposal_id,
-                    )
+                if admission == "duplicate" or admission.startswith("refused:"):
+                    # Already admitted, or refused: either way it approves nothing.
+                    logger.info("ActionDispatcher: %s reply %s", proposal_id, admission)
                     continue
                 if admission == "token_replayed":
                     self._governed_notify(
@@ -2965,7 +2963,7 @@ class ActionDispatcher:
         self, store: Any, action: str, context: SkillContext, proposal_id: str
     ) -> tuple[str, ...]:
         """Every enrolled SMS approver; with none, the operator is told so."""
-        approvers = await sms_approvers(store)
+        approvers = await sms_approvers(store, self._approvers)
         if not approvers and self._tier_c_comms_available():
             self._governed_notify(
                 action, context, f"no approver is enrolled for proposal {proposal_id}"
@@ -3624,7 +3622,7 @@ class ActionDispatcher:
 
             # Send approval request (best-effort only when comms are available).
             store = self._resolve_state_store(context)
-            asked = await approval_contacts(tier, self._config, store)
+            asked = await approval_contacts(tier, self._config, store, self._approvers)
             approval_receipt, local_console_mode = await self._ask_operator(
                 approval_alert, asked, has_comms, action, gate_token, proposal_id
             )

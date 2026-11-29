@@ -33,7 +33,7 @@ async def seed_sms_approver(
     store: StateStore, value: str = APPROVER_PHONE
 ) -> SeededRegistry:
     site = Site(store)
-    if await store.active_approver_values("sms"):
+    if await store.active_approver_values("sms", site.registry):
         # A restart of the same store: the registry it recovered is kept.
         return SeededRegistry(site.registry, "", "", value)
     owner = await site.seeded()

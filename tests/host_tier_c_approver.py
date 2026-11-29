@@ -26,7 +26,7 @@ APPROVER = "+2348012345678"
 def install(monkeypatch: pytest.MonkeyPatch) -> None:
     """Enrol APPROVER on an authenticated `sms` channel for every dispatcher."""
 
-    async def enrolled(_store: Any) -> tuple[str, ...]:
+    async def enrolled(_store: Any, _provider: Any) -> tuple[str, ...]:
         return (APPROVER,)
 
     monkeypatch.setattr(tier_c_approvers, "sms_approvers", enrolled)

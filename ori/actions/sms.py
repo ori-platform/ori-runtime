@@ -31,6 +31,7 @@ from typing import Any, cast
 
 from ori.actions.alert_delivery import AlertSendReceipt, OutboundAlert
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
+from ori.reasoning.tier_c_approvers import approver_registry
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -219,8 +220,11 @@ class SMSAction:
         ]
         | None = None,
         allowed_senders: set[str] | frozenset[str] | None = None,
+        approvers: Callable[[], Any] | None = None,
     ) -> None:
         sms_cfg = config if isinstance(config, dict) else {}
+        # The run's approver registry, once prepared; none admits no approver.
+        self._approvers = approvers
 
         self._transport = str(sms_cfg.get("transport", "hybrid")).strip().lower()
         if self._transport not in {"ip", "gsm", "hybrid"}:
@@ -767,7 +771,7 @@ class SMSAction:
         if reader is None:
             return frozenset()
         try:
-            return frozenset(await reader("sms"))
+            return frozenset(await reader("sms", approver_registry(self._approvers)))
         except Exception:
             logger.exception("SMSAction: the enrolled approvers could not be read")
             return frozenset()

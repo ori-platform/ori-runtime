@@ -24,14 +24,19 @@ APPROVER_CHANNEL = "sms"
 _POLL_S = 0.25
 
 
-async def sms_approvers(store: Any) -> tuple[str, ...]:
+async def sms_approvers(
+    store: Any, provider: Callable[[], Any] | None
+) -> tuple[str, ...]:
     """Every active `sms` approver, in a stable order; empty when none can be
-    read, and then nobody is asked and no reply is heard."""
+    read or the registry is locked, and then nobody is asked and no reply is
+    heard."""
     reader = getattr(store, "active_approver_values", None)
     if reader is None:
         return ()
     try:
-        return tuple(sorted(await reader(APPROVER_CHANNEL)))
+        return tuple(
+            sorted(await reader(APPROVER_CHANNEL, approver_registry(provider)))
+        )
     except Exception:
         logger.exception("[tier-c] the enrolled approvers could not be read")
         return ()
@@ -53,13 +58,16 @@ def channel_authenticated(provider: Callable[[], Any] | None) -> bool:
 
 
 async def approval_contacts(
-    tier: str, config: dict[str, Any], store: Any
+    tier: str,
+    config: dict[str, Any],
+    store: Any,
+    provider: Callable[[], Any] | None,
 ) -> str | tuple[str, ...]:
     """Who a legacy-workflow ask goes to: for Tier C the enrolled approvers,
     never `operator_contact`; for Tier B, `operator_contact`."""
     if tier != ActionTier.HARD_PHYSICAL:
         return str(config.get("operator_contact", "") or "")
-    return await sms_approvers(store)
+    return await sms_approvers(store, provider)
 
 
 async def may_approve(
@@ -77,7 +85,7 @@ async def may_approve(
     if console or inbound is None or inbound.channel != APPROVER_CHANNEL:
         return False
     return channel_authenticated(provider) and inbound.from_number in (
-        await sms_approvers(store)
+        await sms_approvers(store, provider)
     )
 
 

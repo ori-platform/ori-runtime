@@ -9,13 +9,21 @@ checks stand on their own here: the Tier C store calls `admission` itself.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ori.security.approvers.registry import Cutoff, RegistryRefusedError
+from ori.reasoning.tier_c_approvers import next_approver_reply
+from ori.security.approvers.registry import (
+    ApproverRegistry,
+    Cutoff,
+    RegistryRefusedError,
+)
 from ori.state.store import StateStore
+from ori.utils.time_utils import now_ms
+from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
 from tests.test_approver_registry_engine import Site, _rebind_device
 
 
@@ -80,3 +88,66 @@ async def test_admission_decides_the_device_binding_itself(store: StateStore) ->
     with pytest.raises(RegistryRefusedError) as refused:
         await _admission(site, cutoff, owner)
     assert refused.value.code == "device_binding_mismatch"
+
+
+async def _phone_admission(
+    registry: Any, store: StateStore, channel: str, presented: str
+) -> Any:
+    def check() -> Any:
+        conn = store._conn
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            cutoff = registry.proposal_cutoff(conn)
+            return registry.admission(
+                conn, cutoff, channel=channel, presented=presented, authenticated=True
+            )
+        finally:
+            conn.rollback()
+
+    return await store._run_write(check)
+
+
+def _counting(registry: Any, channels: frozenset[str]) -> Any:
+    """The same registry, counting only *channels* as authenticated."""
+    return ApproverRegistry(
+        dataclasses.replace(registry.context, authenticated_phone_channels=channels),
+        clock=lambda: 1_000_000,
+    )
+
+
+async def test_an_sms_approver_is_admitted_on_an_authenticated_sms_channel(
+    store: StateStore,
+) -> None:
+    seeded = await seed_sms_approver(store)
+    admitted = await _phone_admission(seeded.registry, store, "sms", APPROVER_PHONE)
+    assert admitted.credential_id == seeded.sms_credential
+
+
+async def test_an_sms_reply_the_registry_does_not_count_authenticated_is_refused(
+    store: StateStore,
+) -> None:
+    seeded = await seed_sms_approver(store)
+    unauthenticated = _counting(seeded.registry, frozenset())
+    with pytest.raises(RegistryRefusedError) as refused:
+        await _phone_admission(unauthenticated, store, "sms", APPROVER_PHONE)
+    assert refused.value.code == "ingress_unauthenticated"
+
+
+async def test_an_sms_credential_never_answers_on_another_phone_channel(
+    store: StateStore,
+) -> None:
+    seeded = await seed_sms_approver(store)
+    both = _counting(seeded.registry, frozenset({"sms", "whatsapp"}))
+    with pytest.raises(RegistryRefusedError) as refused:
+        await _phone_admission(both, store, "whatsapp", APPROVER_PHONE)
+    assert refused.value.code == "credential_unavailable"
+
+
+async def test_a_reply_stored_before_the_proposal_opened_is_not_heard(
+    store: StateStore,
+) -> None:
+    await store.store_incoming_message("sms", APPROVER_PHONE, "YES-AB12CD34")
+    opened = now_ms() + 1
+    heard = await next_approver_reply(store, (APPROVER_PHONE,), opened, 0.3)
+    assert heard is None
+    assert (await next_approver_reply(store, (APPROVER_PHONE,), 0, 0.3)) is not None

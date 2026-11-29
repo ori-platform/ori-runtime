@@ -230,6 +230,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
             remote_command_handler=self._handle_remote_command,
             remote_command_incident_handler=self._handle_remote_command_incident,
             allowed_senders=build_sms_allowed_senders(context.config),
+            approvers=lambda: self._approver_registry,
         )
         context.coap_action = CoAPAction(config=context.config.actions.coap)
         self._sms_action = context.sms_action

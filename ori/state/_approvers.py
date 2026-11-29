@@ -7,7 +7,11 @@ import functools
 import sqlite3
 from typing import Any
 
-from ori.security.approvers.registry import ApproverRegistry, Outcome, read_header
+from ori.security.approvers.registry import (
+    ApproverRegistry,
+    Outcome,
+    RegistryRefusedError,
+)
 from ori.state._core import StoreCore
 from ori.state._tier_c import TierCStore
 
@@ -37,19 +41,29 @@ class ApproverStore(StoreCore):
             run = functools.partial(_recover_closing_proposals, run)
         return registry.run(self._conn, run, *args)
 
-    async def active_approver_values(self, channel: str) -> frozenset[str]:
+    async def active_approver_values(
+        self, channel: str, registry: ApproverRegistry | None
+    ) -> frozenset[str]:
         """The values of every active credential on *channel*: who may reply.
 
-        Empty when the registry is locked or cannot be read, so no reply is
-        admitted then (tier-c-approvers/v1).
+        Empty without *registry*, or when it is locked: absent, unreadable, or
+        bound to another device or site, so no reply is admitted then
+        (tier-c-approvers/v1).
         """
-        return await self._run_read(self._active_approver_values_sync, channel)
+        if registry is None:
+            return frozenset()
+        return await self._run_read(
+            self._active_approver_values_sync, channel, registry
+        )
 
     @staticmethod
     def _active_approver_values_sync(
-        conn: sqlite3.Connection, channel: str
+        conn: sqlite3.Connection, channel: str, registry: ApproverRegistry
     ) -> frozenset[str]:
-        if read_header(conn) is None:
+        try:
+            # The check a proposal opening makes: bound to this device and site.
+            registry.proposal_cutoff(conn)
+        except (RegistryRefusedError, sqlite3.DatabaseError):
             return frozenset()
         try:
             rows = conn.execute(
