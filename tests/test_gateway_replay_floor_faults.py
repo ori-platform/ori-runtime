@@ -19,6 +19,7 @@ import pytest
 
 from ori.security import gateway_messages
 from ori.security.gateway_messages import GatewayReplayCache
+from ori.security.replay_ownership import own_replay_store
 from tests.waiting import wait_until
 
 
@@ -665,3 +666,45 @@ def test_another_owner_still_refuses_the_start(tmp_path: Path) -> None:
             _cache(db)
     finally:
         owner.close()
+
+
+def test_owning_the_store_keeps_every_sqlite_lock_this_process_holds(
+    tmp_path: Path,
+) -> None:
+    """Closing any descriptor on a file releases every POSIX lock the process
+    holds on it, so owning an existing store must not open it."""
+    import subprocess
+    import sys
+
+    db = tmp_path / "state.db"
+    reader = sqlite3.connect(db, isolation_level=None)
+    probe = (
+        "import sqlite3, sys\n"
+        "c = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)\n"
+        "try:\n"
+        "    c.execute('BEGIN EXCLUSIVE'); print('taken')\n"
+        "except sqlite3.OperationalError:\n"
+        "    print('refused')\n"
+    )
+
+    def other_process() -> str:
+        return subprocess.run(
+            [sys.executable, "-c", probe, str(db)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    try:
+        reader.execute("CREATE TABLE t (x)")
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM t").fetchall()
+        assert other_process() == "refused"
+        ownership = own_replay_store(str(db))
+        assert ownership is not None
+        try:
+            assert other_process() == "refused"
+        finally:
+            ownership.close()
+    finally:
+        reader.close()
