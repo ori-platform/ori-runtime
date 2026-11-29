@@ -170,7 +170,7 @@ def parse_hal(data: Any) -> HalConfig:
     if int(ss_out["tick_ms"]) < 50:
         raise ConfigValidationError("hal.status_signaling.tick_ms must be >= 50.")
 
-    if bool(ss_out.get("enabled")) and bool(ew_out.get("enabled")):
+    if is_truthy(ss_out.get("enabled")) and is_truthy(ew_out.get("enabled")):
         ew_pin = int(ew_out["gpio_pin"])
         for key in (
             "power_led_pin",

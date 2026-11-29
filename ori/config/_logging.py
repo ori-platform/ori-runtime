@@ -7,6 +7,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from ori.utils.bool_utils import is_truthy
+
 logger = logging.getLogger("ori.config")
 
 
@@ -40,6 +42,6 @@ def parse_logging(data: Any) -> LoggingConfig:
         file=str(data.get("file", "ori.log")),
         max_bytes=max_bytes,
         backup_count=backup_count,
-        log_action_decisions=bool(data.get("log_action_decisions", True)),
-        log_approval_workflow=bool(data.get("log_approval_workflow", True)),
+        log_action_decisions=is_truthy(data.get("log_action_decisions", True)),
+        log_approval_workflow=is_truthy(data.get("log_approval_workflow", True)),
     )

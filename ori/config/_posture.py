@@ -69,7 +69,7 @@ def requires_production_posture(
     """
     return bool(
         device.deployment_profile in {"staging", "production"}
-        or security.get("enforce_production_posture") is True
+        or is_truthy(security.get("enforce_production_posture", False))
     )
 
 

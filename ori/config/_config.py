@@ -364,6 +364,32 @@ class Config:
                         "characters."
                     )
 
+        # The SMS action reads the modem block whether or not SMS is on.
+        gsm_cfg = actions.sms.get("gsm") or {}
+        if gsm_cfg and not isinstance(gsm_cfg, dict):
+            raise ConfigValidationError("actions.sms.gsm must be a mapping.")
+        if not isinstance(gsm_cfg, dict):
+            gsm_cfg = {}
+
+        gsm_enabled = is_truthy(gsm_cfg.get("enabled", False))
+        if gsm_cfg:
+            gsm_cfg["enabled"] = gsm_enabled
+        gsm_port = str(gsm_cfg.get("port", "")).strip()
+        if gsm_enabled and not gsm_port:
+            raise ConfigValidationError(
+                "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
+            )
+
+        if gsm_enabled:
+            try:
+                baud = int(gsm_cfg.get("baud", 115200))
+            except (TypeError, ValueError) as exc:
+                raise ConfigValidationError(
+                    "actions.sms.gsm.baud must be a valid integer."
+                ) from exc
+            if baud <= 0:
+                raise ConfigValidationError("actions.sms.gsm.baud must be > 0.")
+
         sms_enabled = is_truthy(actions.sms.get("enabled", False))
         actions.sms["enabled"] = sms_enabled
         if sms_enabled:
@@ -382,30 +408,6 @@ class Config:
                 and "${" not in at_username
             )
 
-            gsm_cfg = actions.sms.get("gsm") or {}
-            if gsm_cfg and not isinstance(gsm_cfg, dict):
-                raise ConfigValidationError("actions.sms.gsm must be a mapping.")
-            if not isinstance(gsm_cfg, dict):
-                gsm_cfg = {}
-
-            gsm_enabled = is_truthy(gsm_cfg.get("enabled", False))
-            if gsm_cfg:
-                gsm_cfg["enabled"] = gsm_enabled
-            gsm_port = str(gsm_cfg.get("port", "")).strip()
-            if gsm_enabled and not gsm_port:
-                raise ConfigValidationError(
-                    "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
-                )
-
-            if gsm_enabled:
-                try:
-                    baud = int(gsm_cfg.get("baud", 115200))
-                except (TypeError, ValueError) as exc:
-                    raise ConfigValidationError(
-                        "actions.sms.gsm.baud must be a valid integer."
-                    ) from exc
-                if baud <= 0:
-                    raise ConfigValidationError("actions.sms.gsm.baud must be > 0.")
             gsm_configured = bool(gsm_enabled and gsm_port)
 
             if sms_transport == "ip":

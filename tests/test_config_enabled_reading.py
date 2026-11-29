@@ -10,6 +10,7 @@ start a feature is one that validation checked the feature's settings for.
 
 import copy
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -146,6 +147,76 @@ _FLAGS: list[tuple[str, Any, dict[str, Any] | None]] = [
 ]
 
 
+# (flag path, how the runtime reads the parsed flag, settings under which the
+# feature loads whether it reads as on or off), so the stored bool is checked
+# for every value, the ones that turn the feature on included.
+_LOADABLE: list[tuple[str, Any, dict[str, Any]]] = [
+    (
+        "actions.relay.enabled",
+        lambda c: c.actions.relay["enabled"],
+        {"actions.relay.gpio_pin": 26},
+    ),
+    (
+        "actions.coap.enabled",
+        lambda c: c.actions.coap["enabled"],
+        {"actions.coap.commands": {}, "actions.coap.allowed_hosts": ["127.0.0.1"]},
+    ),
+    (
+        "actions.sms.enabled",
+        lambda c: c.actions.sms["enabled"],
+        {
+            "actions.sms.transport": "ip",
+            "actions.sms.AT_API_KEY": "key",
+            "actions.sms.AT_USERNAME": "user",
+        },
+    ),
+    (
+        "actions.sms.gsm.enabled",
+        lambda c: c.actions.sms["gsm"]["enabled"],
+        {"actions.sms.gsm.port": "/dev/ttyUSB0"},
+    ),
+    (
+        "actions.offline_tokens.enabled",
+        lambda c: c.actions.offline_tokens["enabled"],
+        {"actions.offline_tokens.public_key_b64": "AAAA"},
+    ),
+    (
+        "device_policy.enabled",
+        lambda c: c.device_policy["enabled"],
+        {
+            "device_policy.url": "https://policy.example",
+            "device_policy.auth_token": "token",
+            "device_policy.public_key_b64": "AAAA",
+        },
+    ),
+    (
+        "actions.setup_notifications.enabled",
+        lambda c: c.actions.setup_notifications["enabled"],
+        {},
+    ),
+    (
+        "actions.approval_require_scoped_replies",
+        lambda c: c.actions.approval_require_scoped_replies,
+        {},
+    ),
+    (
+        "logging.log_action_decisions",
+        lambda c: c.logging.log_action_decisions,
+        {},
+    ),
+    (
+        "logging.log_approval_workflow",
+        lambda c: c.logging.log_approval_workflow,
+        {},
+    ),
+    (
+        "os_sandbox.require_for_community",
+        lambda c: c.os_sandbox["require_for_community"],
+        {},
+    ),
+]
+
+
 def _set(doc: dict[str, Any], path: str, value: Any) -> None:
     *parents, leaf = path.split(".")
     node = doc
@@ -188,7 +259,29 @@ def test_a_flag_is_stored_as_the_bool_is_truthy_reads(
     assert stored is is_truthy(value), f"{flag}={value!r} stored as {stored!r}"
 
 
-_VALIDATED = [f for f in _FLAGS if f[2] is not None]
+@pytest.mark.parametrize("value", _VALUES)
+@pytest.mark.parametrize(
+    ("flag", "read", "setup"), _LOADABLE, ids=[f[0] for f in _LOADABLE]
+)
+def test_a_loadable_flag_is_stored_as_the_bool_is_truthy_reads(
+    tmp_path: Path, flag: str, read: Any, setup: dict[str, Any], value: str
+) -> None:
+    doc = copy.deepcopy(_BASE)
+    for path, setting in setup.items():
+        _set(doc, path, setting)
+    _set(doc, flag, value)
+    stored = read(_load(tmp_path, doc))
+    assert type(stored) is bool, f"{flag}={value!r} stored as {stored!r}"
+    assert stored is is_truthy(value), f"{flag}={value!r} stored as {stored!r}"
+
+
+_VALIDATED = [f for f in _FLAGS if f[2] is not None] + [
+    (
+        "actions.sms.gsm.enabled",
+        None,
+        {"actions.sms.gsm.port": "/dev/ttyUSB0", "actions.sms.gsm.baud": "fast"},
+    )
+]
 
 
 @pytest.mark.parametrize("value", _VALUES)
@@ -220,13 +313,19 @@ def test_hardened_posture_is_declared_as_the_loaded_posture_reads_it(
     assert hardened_posture_declared(str(path)) is is_truthy(value)
 
 
-def test_no_config_module_reads_a_flag_strictly() -> None:
-    """The strict `== "true"` idiom read fewer values as on than the runtime."""
+#: Three readings of a flag that disagreed with `is_truthy`: the strict
+#: `== "true"`, an exact `is True`, and `bool()`, which reads "false" as on.
+_OTHER_READINGS = re.compile(
+    r'\.lower\(\) == "true"|\.get\([^)]*\) is True|\bbool\([\w.\[\]"]+\.get\('
+)
+
+
+def test_no_config_module_reads_a_flag_another_way() -> None:
     root = Path(__file__).resolve().parents[1] / "ori" / "config"
     offenders = [
-        f"{p.name}:{n}"
+        f"{p.name}:{n}: {line.strip()}"
         for p in sorted(root.glob("*.py"))
         for n, line in enumerate(p.read_text().splitlines(), 1)
-        if '.lower() == "true"' in line
+        if _OTHER_READINGS.search(line)
     ]
     assert offenders == []
