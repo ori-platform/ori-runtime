@@ -40,10 +40,7 @@ def _parse_node_heartbeat(data: dict[str, Any]) -> dict[str, Any]:
             "'gateway.node_heartbeat' section must be a mapping."
         )
     node_heartbeat = dict(node_heartbeat_raw)
-    node_heartbeat["enabled"] = (
-        str(node_heartbeat.get("enabled", "true")).strip().lower() == "true"
-        or node_heartbeat.get("enabled") is True
-    )
+    node_heartbeat["enabled"] = is_truthy(node_heartbeat.get("enabled", True))
     raw_interval = node_heartbeat.get("interval_seconds", 30)
     # runtime-config/v2 types it `number`: a YAML string or boolean is not one.
     if isinstance(raw_interval, bool) or not isinstance(raw_interval, (int, float)):
@@ -75,10 +72,7 @@ def parse_gateway(data: Any) -> GatewayConfig:
     if not isinstance(reasoning_raw, dict):
         raise ConfigValidationError("'gateway.reasoning' section must be a mapping.")
     reasoning = dict(reasoning_raw)
-    reasoning["enabled"] = (
-        str(reasoning.get("enabled", "true")).strip().lower() == "true"
-        or reasoning.get("enabled") is True
-    )
+    reasoning["enabled"] = is_truthy(reasoning.get("enabled", True))
     try:
         timeout_ms = int(reasoning.get("timeout_ms", 10_000))
     except (TypeError, ValueError) as exc:
@@ -95,10 +89,7 @@ def parse_gateway(data: Any) -> GatewayConfig:
             "'gateway.firmware_telemetry' section must be a mapping."
         )
     firmware_telemetry = dict(firmware_telemetry_raw)
-    firmware_telemetry["enabled"] = (
-        str(firmware_telemetry.get("enabled", "false")).strip().lower() == "true"
-        or firmware_telemetry.get("enabled") is True
-    )
+    firmware_telemetry["enabled"] = is_truthy(firmware_telemetry.get("enabled", False))
     topic = str(firmware_telemetry.get("topic", "ori/fw/+/telemetry") or "").strip()
     if firmware_telemetry["enabled"] and not topic:
         raise ConfigValidationError(
@@ -136,10 +127,7 @@ def parse_gateway(data: Any) -> GatewayConfig:
             "'gateway.firmware_commands' section must be a mapping."
         )
     firmware_commands = dict(firmware_commands_raw)
-    firmware_commands["enabled"] = (
-        str(firmware_commands.get("enabled", "false")).strip().lower() == "true"
-        or firmware_commands.get("enabled") is True
-    )
+    firmware_commands["enabled"] = is_truthy(firmware_commands.get("enabled", False))
     try:
         command_qos = int(firmware_commands.get("qos", 1))
     except (TypeError, ValueError) as exc:
@@ -271,10 +259,7 @@ def parse_gateway(data: Any) -> GatewayConfig:
     if not isinstance(auth_raw, dict):
         raise ConfigValidationError("'gateway.auth' section must be a mapping.")
     auth = dict(auth_raw)
-    auth["enabled"] = (
-        str(auth.get("enabled", "false")).strip().lower() == "true"
-        or auth.get("enabled") is True
-    )
+    auth["enabled"] = is_truthy(auth.get("enabled", False))
     shared_secret_env = str(auth.get("shared_secret_env", "") or "").strip()
     if auth["enabled"] and not shared_secret_env:
         raise ConfigValidationError(
@@ -318,10 +303,7 @@ def parse_gateway(data: Any) -> GatewayConfig:
         raise ConfigValidationError(
             "gateway.tls.insecure_skip_verify is not supported; configure ca_certfile for self-signed brokers"
         )
-    tls["enabled"] = (
-        str(tls.get("enabled", "false")).strip().lower() == "true"
-        or tls.get("enabled") is True
-    )
+    tls["enabled"] = is_truthy(tls.get("enabled", False))
     for key in ("ca_certfile", "certfile", "keyfile", "keyfile_password_env"):
         tls[key] = str(tls.get(key, "") or "").strip()
     if tls["keyfile"] and not tls["certfile"]:
@@ -337,10 +319,7 @@ def parse_gateway(data: Any) -> GatewayConfig:
     if not isinstance(encryption_raw, dict):
         raise ConfigValidationError("'gateway.encryption' section must be a mapping.")
     encryption = dict(encryption_raw)
-    encryption["enabled"] = (
-        str(encryption.get("enabled", "false")).strip().lower() == "true"
-        or encryption.get("enabled") is True
-    )
+    encryption["enabled"] = is_truthy(encryption.get("enabled", False))
     if encryption["enabled"] and not auth["enabled"]:
         raise ConfigValidationError(
             "gateway.encryption.enabled requires gateway.auth.enabled"
@@ -348,7 +327,7 @@ def parse_gateway(data: Any) -> GatewayConfig:
 
     broker_posture = _parse_gateway_broker_posture(data.get("broker_posture"))
 
-    enabled = bool(data.get("enabled", False))
+    enabled = is_truthy(data.get("enabled", False))
     broker_url = str(data.get("broker_url", ""))
     if enabled and "${" in broker_url:
         # `expand_env_vars` deliberately leaves `${VAR}` literal when the

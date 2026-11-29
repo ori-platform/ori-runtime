@@ -1,0 +1,232 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""One reading of every enabled-style flag, in validation and at runtime.
+
+Each flag is parsed once with `is_truthy` and stored as a bool, so the
+runtime's readers see the value validation decided on. A value that would
+start a feature is one that validation checked the feature's settings for.
+"""
+
+import copy
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from ori.config import Config, ConfigValidationError
+from ori.config._posture import hardened_posture_declared
+from ori.utils.bool_utils import is_truthy
+
+_VALUES = ["on", "yes", "1", "true", "TRUE", "false", "no", "0", "off", ""]
+
+_BASE: dict[str, Any] = {
+    "device": {
+        "id": "bench-01",
+        "name": "Bench",
+        "location": "Lagos",
+        "rated_capacity_amps": 10.0,
+        "timezone": "UTC",
+    },
+    "database": {"path": ":memory:"},
+    "sensors": [],
+    "skills": [],
+    "reasoning": {"default_tier": "rule"},
+    "gateway": {"enabled": False, "broker_url": "mqtt://localhost"},
+    "actions": {"primary_alert_channel": "sms", "operator_contact": "+2348000000000"},
+}
+
+# (flag path, how the runtime reads the parsed flag, settings that are valid
+# only while the feature is off, or None where there are none to give).
+_FLAGS: list[tuple[str, Any, dict[str, Any] | None]] = [
+    ("actions.relay.enabled", lambda c: c.actions.relay["enabled"], {}),
+    (
+        "actions.coap.enabled",
+        lambda c: c.actions.coap["enabled"],
+        {"actions.coap.commands": "not-a-mapping"},
+    ),
+    (
+        "actions.whatsapp.enabled",
+        lambda c: c.actions.whatsapp["enabled"],
+        {},
+    ),
+    (
+        "actions.sms.enabled",
+        lambda c: c.actions.sms["enabled"],
+        {"actions.sms.transport": "carrier-pigeon"},
+    ),
+    (
+        "actions.local_console.enabled",
+        lambda c: c.actions.local_console["enabled"],
+        None,
+    ),
+    (
+        "actions.offline_tokens.enabled",
+        lambda c: c.actions.offline_tokens["enabled"],
+        {},
+    ),
+    (
+        "security.remote_commands.enabled",
+        lambda c: c.security["remote_commands"]["enabled"],
+        {"security.remote_commands.hmac_secret_env": ""},
+    ),
+    (
+        "security.remote_commands.allow_unlisted_senders",
+        lambda c: c.security["remote_commands"]["allow_unlisted_senders"],
+        None,
+    ),
+    ("gateway.enabled", lambda c: c.gateway.enabled, None),
+    (
+        "gateway.auth.enabled",
+        lambda c: c.gateway.auth["enabled"],
+        {"gateway.auth.shared_secret_env": ""},
+    ),
+    ("gateway.tls.enabled", lambda c: c.gateway.tls["enabled"], None),
+    (
+        "gateway.encryption.enabled",
+        lambda c: c.gateway.encryption["enabled"],
+        {},
+    ),
+    (
+        "gateway.firmware_telemetry.enabled",
+        lambda c: c.gateway.firmware_telemetry["enabled"],
+        {"gateway.firmware_telemetry.topic": ""},
+    ),
+    (
+        "gateway.firmware_commands.enabled",
+        lambda c: c.gateway.firmware_commands["enabled"],
+        {"gateway.firmware_commands.runtime_command_key_env": ""},
+    ),
+    (
+        "gateway.node_heartbeat.enabled",
+        lambda c: c.gateway.node_heartbeat["enabled"],
+        None,
+    ),
+    ("gateway.reasoning.enabled", lambda c: c.gateway.reasoning["enabled"], None),
+    (
+        "reasoning.capability_posture.enabled",
+        lambda c: c.reasoning.capability_posture["enabled"],
+        None,
+    ),
+    (
+        "reasoning.context_enricher.enabled",
+        lambda c: c.reasoning.context_enricher["enabled"],
+        None,
+    ),
+    (
+        "reasoning.energy_aware_reasoning.enabled",
+        lambda c: c.reasoning.energy_aware_reasoning["enabled"],
+        None,
+    ),
+    (
+        "reasoning.causal_memory.enabled",
+        lambda c: c.reasoning.causal_memory["enabled"],
+        None,
+    ),
+    ("device_policy.enabled", lambda c: c.device_policy["enabled"], {}),
+    (
+        "device_policy.refresh_enabled",
+        lambda c: c.device_policy["refresh_enabled"],
+        None,
+    ),
+    (
+        "hal.external_watchdog.enabled",
+        lambda c: c.hal.external_watchdog["enabled"],
+        None,
+    ),
+    (
+        "hal.status_signaling.enabled",
+        lambda c: c.hal.status_signaling["enabled"],
+        None,
+    ),
+    ("os_sandbox.enabled", lambda c: c.os_sandbox["enabled"], None),
+    ("health_socket.enabled", lambda c: c.health_socket["enabled"], None),
+]
+
+
+def _set(doc: dict[str, Any], path: str, value: Any) -> None:
+    *parents, leaf = path.split(".")
+    node = doc
+    for key in parents:
+        node = node.setdefault(key, {})
+    node[leaf] = value
+
+
+def _load(tmp_path: Path, doc: dict[str, Any]) -> Config:
+    path = tmp_path / "ori.yaml"
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    return Config.load(str(path))
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.startswith(("TWILIO_", "AT_", "ORI_")):
+            monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.parametrize("value", _VALUES)
+@pytest.mark.parametrize(
+    ("flag", "read", "_invalid"), _FLAGS, ids=[f[0] for f in _FLAGS]
+)
+def test_a_flag_is_stored_as_the_bool_is_truthy_reads(
+    tmp_path: Path, flag: str, read: Any, _invalid: Any, value: str
+) -> None:
+    doc = copy.deepcopy(_BASE)
+    _set(doc, flag, value)
+    try:
+        config = _load(tmp_path, doc)
+    except ConfigValidationError:
+        # Refused only because the feature reads as on and its settings are
+        # incomplete: a feature read as off is never validated into refusal.
+        assert is_truthy(value), f"{flag}={value!r} was refused while off"
+        return
+    stored = read(config)
+    assert type(stored) is bool, f"{flag}={value!r} stored as {stored!r}"
+    assert stored is is_truthy(value), f"{flag}={value!r} stored as {stored!r}"
+
+
+_VALIDATED = [f for f in _FLAGS if f[2] is not None]
+
+
+@pytest.mark.parametrize("value", _VALUES)
+@pytest.mark.parametrize(
+    ("flag", "_read", "invalid"), _VALIDATED, ids=[f[0] for f in _VALIDATED]
+)
+def test_a_flag_that_reads_as_on_has_its_settings_validated(
+    tmp_path: Path, flag: str, _read: Any, invalid: dict[str, Any], value: str
+) -> None:
+    doc = copy.deepcopy(_BASE)
+    _set(doc, flag, value)
+    for path, setting in invalid.items():
+        _set(doc, path, setting)
+    if is_truthy(value):
+        with pytest.raises(ConfigValidationError):
+            _load(tmp_path, doc)
+    else:
+        _load(tmp_path, doc)
+
+
+@pytest.mark.parametrize("value", _VALUES)
+def test_hardened_posture_is_declared_as_the_loaded_posture_reads_it(
+    tmp_path: Path, value: str
+) -> None:
+    doc = copy.deepcopy(_BASE)
+    doc["security"] = {"enforce_production_posture": value}
+    path = tmp_path / "ori.yaml"
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    assert hardened_posture_declared(str(path)) is is_truthy(value)
+
+
+def test_no_config_module_reads_a_flag_strictly() -> None:
+    """The strict `== "true"` idiom read fewer values as on than the runtime."""
+    root = Path(__file__).resolve().parents[1] / "ori" / "config"
+    offenders = [
+        f"{p.name}:{n}"
+        for p in sorted(root.glob("*.py"))
+        for n, line in enumerate(p.read_text().splitlines(), 1)
+        if '.lower() == "true"' in line
+    ]
+    assert offenders == []

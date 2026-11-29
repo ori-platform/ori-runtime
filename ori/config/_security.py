@@ -47,10 +47,7 @@ def parse_security(data: Any) -> dict:
             "security.remote_commands.max_skew_seconds must be >= 0."
         )
 
-    enabled = (
-        str(remote.get("enabled", "")).strip().lower() == "true"
-        or remote.get("enabled") is True
-    )
+    enabled = is_truthy(remote.get("enabled", False))
     hmac_secret_env = str(
         remote.get("hmac_secret_env", "ORI_REMOTE_COMMAND_HMAC_SECRET")
     ).strip()
@@ -73,10 +70,7 @@ def parse_security(data: Any) -> dict:
     allowed_senders = _parse_remote_command_allowed_senders(
         remote.get("allowed_senders")
     )
-    allow_unlisted_senders = (
-        str(remote.get("allow_unlisted_senders", "")).strip().lower() == "true"
-        or remote.get("allow_unlisted_senders") is True
-    )
+    allow_unlisted_senders = is_truthy(remote.get("allow_unlisted_senders", False))
     if enabled and not allow_unlisted_senders and not any(allowed_senders.values()):
         logger.warning(
             "[config] remote commands are enabled without allowed_senders; "

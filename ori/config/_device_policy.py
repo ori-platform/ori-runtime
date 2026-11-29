@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from ori.config._fields import ConfigValidationError
+from ori.utils.bool_utils import is_truthy
 
 logger = logging.getLogger("ori.config")
 
@@ -34,13 +35,13 @@ def parse_device_policy(data: Any) -> dict:
         return default_policy
 
     try:
-        enabled = bool(data.get("enabled", False))
+        enabled = is_truthy(data.get("enabled", False))
         url = str(data.get("url", "") or "").strip()
         auth_token = str(data.get("auth_token", "") or "").strip()
         public_key_b64 = str(data.get("public_key_b64", "") or "").strip()
         request_timeout_ms = int(data.get("request_timeout_ms", 3000))
         max_clock_skew_s = int(data.get("max_clock_skew_s", 300))
-        refresh_enabled = bool(data.get("refresh_enabled", False))
+        refresh_enabled = is_truthy(data.get("refresh_enabled", False))
         refresh_interval_s = int(data.get("refresh_interval_s", 21600))
     except (TypeError, ValueError):
         logger.warning(

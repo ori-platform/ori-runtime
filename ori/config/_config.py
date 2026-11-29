@@ -328,10 +328,8 @@ class Config:
                 "[config] actions.secondary_contact contains uninterpolated variable. Escalations may fail."
             )
 
-        whatsapp_enabled = (
-            str(actions.whatsapp.get("enabled", "")).lower() == "true"
-            or actions.whatsapp.get("enabled") is True
-        )
+        whatsapp_enabled = is_truthy(actions.whatsapp.get("enabled", False))
+        actions.whatsapp["enabled"] = whatsapp_enabled
         if whatsapp_enabled:
             for v in (
                 "TWILIO_ACCOUNT_SID",
@@ -366,10 +364,8 @@ class Config:
                         "characters."
                     )
 
-        sms_enabled = (
-            str(actions.sms.get("enabled", "")).lower() == "true"
-            or actions.sms.get("enabled") is True
-        )
+        sms_enabled = is_truthy(actions.sms.get("enabled", False))
+        actions.sms["enabled"] = sms_enabled
         if sms_enabled:
             sms_transport = str(actions.sms.get("transport", "hybrid")).strip().lower()
             if sms_transport not in {"ip", "gsm", "hybrid"}:
@@ -392,10 +388,9 @@ class Config:
             if not isinstance(gsm_cfg, dict):
                 gsm_cfg = {}
 
-            gsm_enabled = (
-                str(gsm_cfg.get("enabled", "")).lower() == "true"
-                or gsm_cfg.get("enabled") is True
-            )
+            gsm_enabled = is_truthy(gsm_cfg.get("enabled", False))
+            if gsm_cfg:
+                gsm_cfg["enabled"] = gsm_enabled
             gsm_port = str(gsm_cfg.get("port", "")).strip()
             if gsm_enabled and not gsm_port:
                 raise ConfigValidationError(
@@ -454,7 +449,7 @@ class Config:
             logger.info(
                 "[config] phone deployment mode enabled — no GPIO/relay hardware path is expected on this target."
             )
-            if bool(actions.relay.get("enabled", False)):
+            if is_truthy(actions.relay.get("enabled", False)):
                 logger.warning(
                     "[config] deployment_type=phone with actions.relay.enabled=true. "
                     "Relay actions are not supported on phone gateways."
@@ -463,7 +458,7 @@ class Config:
         status_cfg = (
             hal.status_signaling if isinstance(hal.status_signaling, dict) else {}
         )
-        if bool(status_cfg.get("enabled", False)):
+        if is_truthy(status_cfg.get("enabled", False)):
             relay_pin = actions.relay.get("gpio_pin")
             if relay_pin is not None and int(
                 status_cfg.get("relay_led_pin", 27)

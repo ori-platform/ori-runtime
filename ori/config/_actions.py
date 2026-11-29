@@ -68,9 +68,8 @@ def parse_actions(data: Any) -> ActionChannelConfig:
             "Remove the key."
         )
 
-    relay_enabled = (
-        str(relay.get("enabled", "")).lower() == "true" or relay.get("enabled") is True
-    )
+    relay_enabled = is_truthy(relay.get("enabled", False))
+    relay["enabled"] = relay_enabled
 
     if relay_enabled and "gpio_pin" not in relay:
         raise ConfigValidationError(
@@ -94,9 +93,8 @@ def parse_actions(data: Any) -> ActionChannelConfig:
     coap = dict(coap_raw)
     coap.setdefault("timeout_s", 2.0)
 
-    coap_enabled = (
-        str(coap.get("enabled", "")).lower() == "true" or coap.get("enabled") is True
-    )
+    coap_enabled = is_truthy(coap.get("enabled", False))
+    coap["enabled"] = coap_enabled
     if coap_enabled:
         commands = coap.get("commands") or {}
         if not isinstance(commands, dict):
@@ -138,7 +136,7 @@ def parse_actions(data: Any) -> ActionChannelConfig:
         raise ConfigValidationError(
             "'actions.local_console' must be a mapping when provided."
         )
-    local_console_enabled = bool(local_console_raw.get("enabled", False))
+    local_console_enabled = is_truthy(local_console_raw.get("enabled", False))
     local_console_poll_interval_ms = int(
         local_console_raw.get("poll_interval_ms", 1000)
     )
@@ -160,7 +158,7 @@ def parse_actions(data: Any) -> ActionChannelConfig:
         raise ConfigValidationError(
             "'actions.offline_tokens' must be a mapping when provided."
         )
-    offline_tokens_enabled = bool(offline_tokens_raw.get("enabled", False))
+    offline_tokens_enabled = is_truthy(offline_tokens_raw.get("enabled", False))
     offline_tokens_public_key_b64 = str(offline_tokens_raw.get("public_key_b64", ""))
     offline_tokens_max_clock_skew_s = int(
         offline_tokens_raw.get("max_clock_skew_s", 300)

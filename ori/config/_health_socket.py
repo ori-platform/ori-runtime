@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from ori.config._fields import ConfigValidationError
+from ori.utils.bool_utils import is_truthy
 
 logger = logging.getLogger("ori.config")
 
@@ -29,7 +30,7 @@ def parse_health_socket(data: Any) -> dict:
         return default_socket
 
     out = dict(default_socket)
-    out["enabled"] = bool(data.get("enabled", default_socket["enabled"]))
+    out["enabled"] = is_truthy(data.get("enabled", default_socket["enabled"]))
 
     path = str(data.get("path", default_socket["path"]) or "").strip()
     if not path:

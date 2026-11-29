@@ -8,6 +8,7 @@ from typing import Any
 
 from ori.config._fields import ConfigValidationError
 from ori.reasoning.capability_posture import GATEWAY_HEARTBEAT_TTL_MIN_SECONDS
+from ori.utils.bool_utils import is_truthy
 
 
 @dataclass
@@ -36,6 +37,14 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
         raise ConfigValidationError(
             "'reasoning.causal_memory' must be a mapping when provided."
         )
+    energy_aware = {
+        **energy_aware,
+        "enabled": is_truthy(energy_aware.get("enabled", False)),
+    }
+    causal_memory = {
+        **causal_memory,
+        "enabled": is_truthy(causal_memory.get("enabled", False)),
+    }
     capability_posture = data.get("capability_posture") or {}
     if not isinstance(capability_posture, dict):
         raise ConfigValidationError(
@@ -89,10 +98,7 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
         )
 
     capability_posture_cfg = {
-        "enabled": (
-            str(capability_posture.get("enabled", "true")).strip().lower() == "true"
-            or capability_posture.get("enabled") is True
-        ),
+        "enabled": is_truthy(capability_posture.get("enabled", True)),
         "probe_interval_seconds": probe_interval_seconds,
         "gateway_heartbeat_ttl_seconds": gateway_heartbeat_ttl_seconds,
         "internet_probe_timeout_ms": internet_probe_timeout_ms,
@@ -136,10 +142,7 @@ def parse_reasoning(data: Any) -> ReasoningConfig:
                 "reasoning.context_enricher.include_sources must be a list of strings."
             )
         context_enricher = {
-            "enabled": (
-                str(context_enricher.get("enabled", "false")).strip().lower() == "true"
-                or context_enricher.get("enabled") is True
-            ),
+            "enabled": is_truthy(context_enricher.get("enabled", False)),
             "staleness_window_ms": ce_staleness,
             "max_entries": ce_max_entries,
             "include_sources": list(ce_sources),
