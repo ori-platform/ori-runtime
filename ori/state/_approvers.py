@@ -3,11 +3,13 @@
 
 """The Tier C approver registry, on the store's one writer connection."""
 
+import functools
 import sqlite3
 from typing import Any
 
 from ori.security.approvers.registry import ApproverRegistry, Outcome, read_header
 from ori.state._core import StoreCore
+from ori.state._tier_c import TierCStore
 
 #: The registry's operations a caller may run, by name.
 APPROVER_OPERATIONS = frozenset(
@@ -30,7 +32,10 @@ class ApproverStore(StoreCore):
         self, registry: ApproverRegistry, operation: str, args: tuple[Any, ...]
     ) -> Outcome:
         assert self._conn is not None
-        return registry.run(self._conn, getattr(registry, operation), *args)
+        run = getattr(registry, operation)
+        if operation == "recover":
+            run = functools.partial(_recover_closing_proposals, run)
+        return registry.run(self._conn, run, *args)
 
     async def active_approver_values(self, channel: str) -> frozenset[str]:
         """The values of every active credential on *channel*: who may reply.
@@ -82,3 +87,18 @@ class ApproverStore(StoreCore):
             if conn.in_transaction:
                 conn.rollback()
             raise
+
+
+def _recover_closing_proposals(
+    recover: Any, conn: sqlite3.Connection, *args: Any
+) -> Outcome:
+    """Recovery, and the close of every open proposal, in one transaction.
+
+    No old cutoff crosses into the new epoch (tier-c-approvers/v1); a refused
+    recovery rolls back and closes nothing.
+    """
+    outcome: Outcome = recover(conn, *args)
+    TierCStore.close_open_tier_c_proposals(
+        conn, "approval_binding_changed", "identity_recovery"
+    )
+    return outcome

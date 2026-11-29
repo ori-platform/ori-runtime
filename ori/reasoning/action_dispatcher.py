@@ -2111,6 +2111,7 @@ class ActionDispatcher:
         safe_default_action: str | None = None,
         outcome_json: dict[str, Any] | None = None,
         if_still_open: bool = False,
+        closed_elsewhere: list[str] | None = None,
     ) -> bool:
         """Move the proposal row forward before the decision is reported.
 
@@ -2120,6 +2121,8 @@ class ActionDispatcher:
         close it will not take is a lost decision record, reported CRITICAL and
         counted for health, and the row is left for the next start to settle.
         With *if_still_open*, a row already moved on needed no close: not lost.
+        A row recovery closed under the caller is recorded, its state put in
+        *closed_elsewhere*.
         """
         if store is None or not hasattr(store, "advance_tier_c_proposal"):
             self._note_decision_lost()
@@ -2155,6 +2158,9 @@ class ActionDispatcher:
                     return True
                 if if_still_open and held is not None:
                     return False
+                if closed_elsewhere is not None and held == APPROVAL_BINDING_CHANGED:
+                    closed_elsewhere.append(held)
+                    return True
                 logger.critical(
                     "ActionDispatcher: the decision %s of proposal %s was not recorded; "
                     "the row holds %s",
@@ -2180,6 +2186,30 @@ class ActionDispatcher:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 0.5)
         return False
+
+    async def _close_unapproved(
+        self,
+        store: Any,
+        proposal_id: str,
+        state: str,
+        reason: str,
+        safe_default_action: str,
+    ) -> tuple[str, bool]:
+        """Record a rejection or expiry; the state the row holds, and whether
+        it is recorded. A row recovery closed first keeps recovery's close."""
+        if state not in (REJECTED, PROPOSAL_EXPIRED):
+            return state, True
+        elsewhere: list[str] = []
+        recorded = await self._close_now(
+            store,
+            proposal_id,
+            state,
+            from_states=(PROPOSED,),
+            reason=reason,
+            safe_default_action=safe_default_action,
+            closed_elsewhere=elsewhere,
+        )
+        return (elsewhere[0] if elsewhere else state), recorded
 
     async def _safe_default_intent(
         self,
@@ -2796,22 +2826,15 @@ class ActionDispatcher:
                     decision_state = PROPOSAL_EXPIRED
                     if not approval_end:
                         approval_end = APPROVAL_WINDOW_ELAPSED
-                terminal_from = (PROPOSED,)
-                already_closed = decision_state not in (REJECTED, PROPOSAL_EXPIRED)
-                recorded = True
-                if not already_closed:
-                    recorded = await self._close_now(
-                        store,
-                        proposal_id,
-                        decision_state,
-                        from_states=terminal_from,
-                        reason=(
-                            state_reason or _APPROVAL_END_DECISION.get(approval_end, "")
-                            if decision_state == PROPOSAL_EXPIRED
-                            else state_reason
-                        ),
-                        safe_default_action=safe_default_action,
-                    )
+                decision_state, recorded = await self._close_unapproved(
+                    store,
+                    proposal_id,
+                    decision_state,
+                    state_reason or _APPROVAL_END_DECISION.get(approval_end, "")
+                    if decision_state == PROPOSAL_EXPIRED
+                    else state_reason,
+                    safe_default_action,
+                )
                 safe = await self._safe_default_intent(
                     store,
                     proposal_id,

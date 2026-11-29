@@ -236,6 +236,24 @@ class TierCStore(StoreCore):
             (proposal_id, state, reason, at_ms),
         )
 
+    @staticmethod
+    def close_open_tier_c_proposals(
+        conn: sqlite3.Connection, state: str, reason: str
+    ) -> int:
+        """Close every open proposal as *state*, each with its safe-default
+        intent, in the caller's transaction; how many closed."""
+        now = now_ms()
+        rows = conn.execute(
+            "SELECT proposal_id, safe_default_action FROM tier_c_proposals"
+            " WHERE decision_state = 'proposed'"
+        ).fetchall()
+        for proposal_id, safe_default in rows:
+            TierCStore._move_tier_c(conn, str(proposal_id), state, reason, now)
+            TierCStore._insert_tier_c_intent(
+                conn, str(proposal_id), str(safe_default or ""), reason, now
+            )
+        return len(rows)
+
     async def admit_tier_c_approval(
         self,
         proposal_id: str,
