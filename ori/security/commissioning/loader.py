@@ -112,7 +112,12 @@ class Verdict:
     at_ms: int
 
     def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        """runtime-health/v4 ``commissioning.last_verdict``, member by member,
+        so a field the verdict gains never reaches the health snapshot."""
+        return {name: getattr(self, name) for name in VERDICT_HEALTH_MEMBERS}
+
+
+VERDICT_HEALTH_MEMBERS = ("stage", "reason", "binding_seq", "at_ms")
 
 
 @dataclass

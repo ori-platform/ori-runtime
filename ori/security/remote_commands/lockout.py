@@ -46,6 +46,23 @@ class RemoteCommandLockoutState:
         return asdict(self)
 
 
+#: runtime-health/v4 ``senders[]``, member for member, without the snapshot's
+#: own ``stale``. Named rather than taken from the dataclass, so a field the
+#: runtime adds never reaches the health snapshot.
+SENDER_HEALTH_MEMBERS = (
+    "channel",
+    "from_number",
+    "risk_level",
+    "locked_out",
+    "enforcement_enabled",
+    "incident_count",
+    "rejection_count",
+    "window_ms",
+    "checked_at_ms",
+    "reason",
+)
+
+
 async def evaluate_remote_command_lockout(
     *,
     state_store: Any,
