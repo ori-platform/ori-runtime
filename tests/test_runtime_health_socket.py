@@ -573,6 +573,8 @@ async def test_runtime_health_snapshot_shape():
             "window_ms": 3_600_000,
             "checked_at_ms": now,
             "reason": "critical_incident_volume",
+            # Not a runtime-health/v4 sender member: never in the snapshot.
+            "internal_note": "kept by the runtime only",
         },
         "whatsapp:whatsapp:+2348099999999": {
             "channel": "whatsapp",
@@ -634,6 +636,19 @@ async def test_runtime_health_snapshot_shape():
         for item in snapshot["remote_command_lockout"]["senders"]
     }
     assert senders["+2348012345678"]["risk_level"] == "critical"
+    assert set(senders["+2348012345678"]) == {
+        "channel",
+        "from_number",
+        "risk_level",
+        "locked_out",
+        "enforcement_enabled",
+        "incident_count",
+        "rejection_count",
+        "window_ms",
+        "checked_at_ms",
+        "reason",
+        "stale",
+    }
     assert senders["+2348012345678"]["stale"] is False
     assert senders["whatsapp:+2348099999999"]["risk_level"] == "elevated"
     assert senders["whatsapp:+2348099999999"]["stale"] is True

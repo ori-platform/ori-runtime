@@ -24,6 +24,7 @@ from ori.runtime._health_status import (
 )
 from ori.security.evidence.chain import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from ori.security.evidence.registration import RegistrationOffer, RegistrationStatus
+from ori.security.remote_commands.lockout import SENDER_HEALTH_MEMBERS
 from ori.utils.bool_utils import is_truthy
 from ori.utils.path_utils import path_is_relative_to
 from ori.utils.time_utils import now_ms
@@ -276,7 +277,10 @@ class HealthSnapshot(Commissioning):
         )
         remote_command_lockout_senders: list[dict[str, Any]] = []
         for state in self._remote_command_lockout_states.values():
-            item = dict(state)
+            # A member the state lacks stays absent: v4's null never means unknown.
+            item = {
+                name: state[name] for name in SENDER_HEALTH_MEMBERS if name in state
+            }
             checked_at_ms = int(item.get("checked_at_ms") or 0)
             item["stale"] = checked_at_ms <= 0 or (
                 now - checked_at_ms > lockout_stale_after_ms
