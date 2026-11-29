@@ -429,6 +429,10 @@ VECTOR_CONSUMERS = {
         "test_revision_rule_mutation_adequacy.py"
         "::test_the_corpus_refuses_every_misreading_of_the_rule",
     ),
+    ("runtime_config_signing", "float-spelling-v1"): (
+        "test_config_signature_float_spelling.py"
+        "::test_the_signed_payload_spells_each_float_as_the_contract_does",
+    ),
     ("safety_profile", "profiles"): (
         "commissioning/test_profiles.py::test_the_shipped_profile_set_is_the_vendored_one",
     ),

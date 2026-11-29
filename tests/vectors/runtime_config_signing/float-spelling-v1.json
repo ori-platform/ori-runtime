@@ -1,0 +1,117 @@
+{
+  "contract": "runtime-config-signing/v1",
+  "section": "Canonical Signed Payload",
+  "clause": "json.dumps(envelope, sort_keys=True, separators=(\",\", \":\"), ensure_ascii=False).encode(\"utf-8\")",
+  "cases": [
+    {
+      "id": "exponent_minus_five",
+      "value_hex": "0x1.4f8b588e368f1p-17",
+      "canonical": "1e-05"
+    },
+    {
+      "id": "exponent_minus_five_fraction",
+      "value_hex": "0x1.421f5f40d8376p-23",
+      "canonical": "1.5e-07"
+    },
+    {
+      "id": "exponent_minus_four",
+      "value_hex": "0x1.a36e2eb1c432dp-14",
+      "canonical": "0.0001"
+    },
+    {
+      "id": "tenth",
+      "value_hex": "0x1.999999999999ap-4",
+      "canonical": "0.1"
+    },
+    {
+      "id": "one_and_a_half",
+      "value_hex": "0x1.8000000000000p+0",
+      "canonical": "1.5"
+    },
+    {
+      "id": "integral",
+      "value_hex": "0x1.9000000000000p+6",
+      "canonical": "100.0"
+    },
+    {
+      "id": "exponent_fifteen_integral",
+      "value_hex": "0x1.c6bf526340000p+49",
+      "canonical": "1000000000000000.0"
+    },
+    {
+      "id": "exponent_sixteen",
+      "value_hex": "0x1.1c37937e08000p+53",
+      "canonical": "1e+16"
+    },
+    {
+      "id": "exponent_seventeen_fraction",
+      "value_hex": "0x1.b69b4ba630f35p+56",
+      "canonical": "1.2345678901234568e+17"
+    },
+    {
+      "id": "seventeen_digits",
+      "value_hex": "0x1.3333333333334p-2",
+      "canonical": "0.30000000000000004"
+    },
+    {
+      "id": "negative_exponent_form",
+      "value_hex": "-0x1.4f8b588e368f1p-19",
+      "canonical": "-2.5e-06"
+    },
+    {
+      "id": "negative_positional",
+      "value_hex": "-0x1.5100000000000p+5",
+      "canonical": "-42.125"
+    },
+    {
+      "id": "negative_zero",
+      "value_hex": "-0x0.0p+0",
+      "canonical": "-0.0"
+    },
+    {
+      "id": "zero",
+      "value_hex": "0x0.0p+0",
+      "canonical": "0.0"
+    },
+    {
+      "id": "three_digit_exponent",
+      "value_hex": "0x1.ddd4baa009303p+997",
+      "canonical": "2.5e+300"
+    },
+    {
+      "id": "smallest_subnormal",
+      "value_hex": "0x0.0000000000001p-1022",
+      "canonical": "5e-324"
+    },
+    {
+      "id": "largest_finite",
+      "value_hex": "0x1.fffffffffffffp+1023",
+      "canonical": "1.7976931348623157e+308"
+    },
+    {
+      "id": "exponent_twenty_two",
+      "value_hex": "0x1.0f0cf064dd592p+73",
+      "canonical": "1e+22"
+    },
+    {
+      "id": "exponent_twenty_three",
+      "value_hex": "0x1.52d02c7e14af6p+76",
+      "canonical": "1e+23"
+    },
+    {
+      "id": "positive_infinity",
+      "value_hex": "inf",
+      "canonical": "Infinity"
+    },
+    {
+      "id": "negative_infinity",
+      "value_hex": "-inf",
+      "canonical": "-Infinity"
+    },
+    {
+      "id": "not_a_number",
+      "value_hex": "nan",
+      "canonical": "NaN"
+    }
+  ]
+}
