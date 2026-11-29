@@ -229,3 +229,56 @@ async def test_an_approvers_number_counts_only_as_sent(
         await store.close()
     assert not ok
     assert found is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("registered", [True, False])
+async def test_the_dispatcher_asks_the_enrolled_approver_through_its_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registered: bool
+) -> None:
+    """Host-state Tier C through the real dispatcher and registry, no stand-ins:
+    the ask goes to the enrolled approver, and to nobody without a registry."""
+    from ori.network.events import ReasoningResult
+    from ori.reasoning.action_dispatcher import ActionDispatcher
+    from ori.reasoning.elevator import SkillContext
+    from tests.test_tier_c_governed_approval import _event, _HostSkill
+
+    monkeypatch.delenv("AT_API_KEY", raising=False)
+    store, provider = await _seeded(tmp_path)
+    asked: list[str] = []
+
+    class _Sender:
+        async def send(self, *, alert: Any, to_number: str) -> bool:
+            if alert.intent.value == "tier_c_approval":
+                asked.append(to_number)
+            return True
+
+    try:
+        dispatcher = ActionDispatcher(
+            state_store=store,
+            alert_sender=_Sender(),
+            config={"operator_contact": CONTACT},
+            approvers=provider if registered else None,
+        )
+        ran: list[str] = []
+
+        async def terminate(*_args: Any, **_kwargs: Any) -> bool:
+            ran.append("terminate_process")
+            return True
+
+        dispatcher.register_executor("terminate_process", terminate)
+        outcome = await dispatcher.dispatch(
+            action="terminate_process",
+            tier="C",
+            context=SkillContext(
+                skill=_HostSkill(), event=_event(), state_store=store, trigger_name="t"
+            ),
+            result=ReasoningResult(
+                text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            ),
+            approval_timeout=1,
+        )
+    finally:
+        await store.close()
+    assert asked == ([APPROVER_PHONE] if registered else [])
+    assert ran == [] and not outcome.approved
