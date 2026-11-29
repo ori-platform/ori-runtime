@@ -703,9 +703,23 @@ def _serialize_event(event: OriEvent) -> dict[str, Any]:
     }
 
 
+#: runtime-telemetry/v2's reading, member for member. Named rather than taken
+#: from the dataclass, so a field the runtime adds never reaches the wire.
+READING_MEMBERS = (
+    "sensor_id",
+    "sensor_type",
+    "value",
+    "unit",
+    "timestamp",
+    "quality",
+    "metadata",
+)
+
+
 def _serialize_reading(reading: SensorReading) -> dict[str, Any]:
-    data = asdict(reading)
-    data.pop("raw", None)
+    # asdict copies deeply, so a queued batch never shares a producer's dicts.
+    every = asdict(reading)
+    data = {name: every[name] for name in READING_MEMBERS}
     # _json_safe is Any-in/Any-out by design; a dict in yields a dict out.
     safe: dict[str, Any] = _json_safe(data)
     return safe
