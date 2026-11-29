@@ -90,12 +90,14 @@ class BoundIngestService:
     async def accept_async(self, artifact_type: str, artifact: object) -> IngestOutcome:
         """Apply one artifact without holding a thread outside the evidence worker.
 
-        *artifact_type* is one of ``custody``, ``receipt`` or ``epoch``.
+        *artifact_type* is one of ``custody``, ``receipt``, ``epoch`` or
+        ``disposition``.
         """
         handler = {
             "custody": self._service.accept_custody,
             "receipt": self._service.accept_receipt,
             "epoch": self._service.accept_epoch_confirmation,
+            "disposition": self._service.accept_disposition,
         }[artifact_type]
         return await self._executor.run_async(handler, artifact)
 
