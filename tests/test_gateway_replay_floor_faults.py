@@ -8,6 +8,7 @@ Every fault here is real: another connection holds the store's lock.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import sqlite3
 import threading
@@ -18,6 +19,7 @@ import pytest
 
 from ori.security import gateway_messages
 from ori.security.gateway_messages import GatewayReplayCache
+from tests.waiting import wait_until
 
 
 @pytest.fixture(autouse=True)
@@ -465,7 +467,9 @@ def test_the_runtime_builder_reads_a_stored_floor_and_writes_only_when_storing(
             auth={
                 "enabled": True,
                 "shared_secret_env": "GATEWAY_SHARED_SECRET",
-                "max_clock_skew_ms": 300,
+                # A 30 s reservation: the signing clock's first claim on this
+                # store is then its only write while the test runs.
+                "max_clock_skew_ms": 300_000,
                 "persistent_replay_cache": persistent,
             },
         ),
@@ -478,7 +482,16 @@ def test_the_runtime_builder_reads_a_stored_floor_and_writes_only_when_storing(
     assert state is not None
     cache = state.replay_cache
     try:
+        # The clock claims on the same file from its own thread; an admit
+        # racing that commit tests the store's lock, not this builder.
+        asyncio.run(
+            wait_until(
+                lambda: not state.signing_clock.refusing(),
+                what="the signing clock's first claim",
+            )
+        )
         assert cache.persistent is persistent and not cache.unreadable
+        assert cache.max_skew_ms == 300_000
         assert cache.floor_ms() == ahead + 1
         assert _admit(cache, "b", ahead + 1) is None
     finally:
