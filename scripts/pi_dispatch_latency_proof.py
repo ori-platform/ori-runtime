@@ -46,6 +46,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
 from ori.gateway.evidence_inbound import (
     ARTIFACT_RECEIPT,
     EvidenceInboundRouter,
@@ -64,6 +67,15 @@ from ori.reasoning.dispatch_plan import (
 from ori.reasoning.elevator import IntelligenceElevator
 from ori.reasoning.resource_gate import ResourceGate
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
+from ori.security.approvers.forms import (
+    ENROL_DOMAIN,
+    POSSESSION_DOMAIN,
+    b64,
+    canonical,
+    sha256_hex,
+    signed_preimage,
+)
+from ori.security.approvers.registry import Anchors, ApproverRegistry, RunContext
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from ori.skills.loader import SkillLoader, Trigger
 from ori.state.store import StateStore
@@ -234,6 +246,112 @@ class _Isolator:
         return []
 
 
+APPROVER_PHONE = "+10000000001"
+
+
+def _raw(key: Ed25519PrivateKey) -> bytes:
+    return key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+def _signed(domain: bytes, key: Ed25519PrivateKey, unsigned: dict[str, Any]) -> dict:
+    signature = key.sign(signed_preimage(domain, {**unsigned, "signature": ""}))
+    return {**unsigned, "signature": b64(signature)}
+
+
+async def _enrolled_approver(store: StateStore) -> ApproverRegistry:
+    """A registry whose one SMS approver is APPROVER_PHONE, made through the
+    registry's own operations with keys minted for this run only."""
+    owner = Ed25519PrivateKey.generate()
+    registry = ApproverRegistry(
+        RunContext(
+            device_id=DEVICE,
+            verified_site_id="latency-proof-site",
+            authenticated_phone_channels=frozenset({"sms"}),
+            anchors=Anchors(current=_raw(Ed25519PrivateKey.generate())),
+            run_id="latency-proof",
+        ),
+        clock=lambda: int(time.monotonic() * 1000),
+    )
+
+    async def op(name: str, *args: Any) -> Any:
+        return await store.run_approver_operation(registry, name, *args)
+
+    async def issue(operation: str, candidate: Any) -> Any:
+        return await op(
+            "issue", {"challenge_operation": operation, "candidate": candidate}
+        )
+
+    def proof(challenge: dict[str, Any], **member: str) -> dict[str, Any]:
+        return {
+            "v": 1,
+            "challenge_id": challenge["challenge_id"],
+            "challenge_sha256": sha256_hex(canonical(challenge)),
+            **member,
+        }
+
+    challenge = (await issue("recover", None)).result["challenge"]
+    await op("recover", {"challenge_id": challenge["challenge_id"]})
+    lan = "ed25519:" + b64(_raw(owner))
+    challenge = await issue("local_seed", {"channel": "lan_ed25519", "value": lan})
+    challenge = challenge.result["challenge"]
+    (seed,) = challenge["candidates"]
+    await op(
+        "local_seed",
+        {
+            "challenge_id": challenge["challenge_id"],
+            "candidate": seed,
+            "possession": _signed(
+                POSSESSION_DOMAIN,
+                owner,
+                proof(challenge, candidate_credential_id=seed["credential_id"]),
+            ),
+        },
+    )
+    issued = await issue(
+        "enrol", {"approver_id": None, "channel": "sms", "value": APPROVER_PHONE}
+    )
+    challenge = issued.result["challenge"]
+    (candidate,) = challenge["candidates"]
+    await op(
+        "enrol",
+        {
+            "challenge_id": challenge["challenge_id"],
+            "candidate": candidate,
+            "authorization": _signed(
+                ENROL_DOMAIN,
+                owner,
+                proof(challenge, authorizer_credential_id=seed["credential_id"]),
+            ),
+            "possession": None,
+        },
+    )
+    channel, to, text = issued.possession_message
+    outcome = await op("phone_text", channel, to, text, True)
+    if outcome.result.get("outcome") != "enrolled":
+        raise SystemExit(f"the proof's approver did not enrol: {outcome.result}")
+    return registry
+
+
+async def _relay(store: StateStore, phone: _Phone) -> None:
+    """Store each of the phone's answers as the approver's text, as the SMS
+    webhook does, once the previous one was read."""
+    while True:
+        reply = await phone.listen_for_response(
+            from_number=APPROVER_PHONE, timeout_seconds=3600
+        )
+        if reply is None:
+            continue
+        await store.store_incoming_message("sms", APPROVER_PHONE, reply)
+        while await store._run_read(
+            lambda conn: conn.execute(
+                "SELECT 1 FROM inbound_messages WHERE channel = 'sms' AND "
+                "from_number = ? AND consumed_at IS NULL LIMIT 1",
+                (APPROVER_PHONE,),
+            ).fetchone()
+        ):
+            await asyncio.sleep(0.001)
+
+
 def _event(sensor_id: str, sensor_type: str, value: float) -> OriEvent:
     return OriEvent.from_reading(
         SensorReading(
@@ -297,10 +415,13 @@ async def _prove(data: Path, readings: int, notice_readings: int = 3) -> dict[st
     store._admit_tier_c_approval_sync = timed_admit  # type: ignore[method-assign, assignment]
 
     phone = _Phone()
+    registry = await _enrolled_approver(store)
+    relay = asyncio.create_task(_relay(store, phone))
     dispatcher = ActionDispatcher(
         state_store=store,
         alert_sender=phone,
         evidence_attestor=attestor,
+        approvers=lambda: SimpleNamespace(registry=registry),
         config={"operator_contact": "+10000000000", "relay_enabled": True},
         authority_facts=_authority_facts,
     )
@@ -470,6 +591,8 @@ async def _prove(data: Path, readings: int, notice_readings: int = 3) -> dict[st
         await asyncio.wait({serving}, timeout=10.0)
         await coordinator.drain(timeout=10.0)
         await dispatcher.drain_records(timeout=10.0)
+        relay.cancel()
+        await asyncio.gather(relay, return_exceptions=True)
         await store.close()
         attestor.close()
 

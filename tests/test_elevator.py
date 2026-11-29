@@ -31,6 +31,7 @@ from ori.reasoning.local_llm import (
 from ori.reasoning.rule_engine import RuleResult
 from ori.skills.loader import Skill, SkillLoader, Trigger
 from ori.state.store import StateStore
+from tests.host_tier_c_approver import install
 from tests.waiting import drained
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -1364,7 +1365,10 @@ class TestReasonAndDispatch:
         assert proposed.action_tier == "A"
         assert proposed.proposed_action == "log_to_dashboard"
 
-    async def test_reason_and_dispatch_populates_tier_c_decision_log(self, tmp_path):
+    async def test_reason_and_dispatch_populates_tier_c_decision_log(
+        self, tmp_path, monkeypatch
+    ):
+        install(monkeypatch)
         store = StateStore(db_path=str(tmp_path / "tier-c-flow.db"))
         await store.open()
         try:

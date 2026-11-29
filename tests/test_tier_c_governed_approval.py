@@ -30,6 +30,7 @@ from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.approvers_seed import admitting, answering_approver, seed_sms_approver
+from tests.host_tier_c_approver import install
 from tests.waiting import drained, settle, wait_until
 
 DEVICE = "energy-monitor-ikeja-01"
@@ -137,7 +138,7 @@ class _Operator:
         self, *, from_number: str, timeout_seconds: int
     ) -> str | None:
         while not self.proposals:
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.002)
         await asyncio.sleep(self.delay_s)
         if self.reply is None:
             await asyncio.sleep(timeout_seconds + 2)
@@ -1246,7 +1247,7 @@ class TestNoiseNeverClosesAProposal:
                 self, *, from_number: str, timeout_seconds: int
             ) -> str | None:
                 while not self.proposals:
-                    await asyncio.sleep(0)
+                    await asyncio.sleep(0.002)
                 self.heard += 1
                 if self.heard > 24:
                     # The channel goes quiet; the deadline then passes.
@@ -1685,8 +1686,7 @@ class TestAJoinedContributorReportsTheProposedAct:
                 ),
             )
             holder_task = asyncio.create_task(_propose(dispatcher, store, timeout=1))
-            while not operator.proposals:
-                await asyncio.sleep(0)
+            await wait_until(lambda: operator.proposals, what="the approval ask")
             joiner = await asyncio.wait_for(_propose(dispatcher, store, timeout=1), 10)
             holder = await asyncio.wait_for(holder_task, 10)
             await _settle(dispatcher)
@@ -1785,10 +1785,12 @@ class _HostSkill:
 
 
 async def test_a_joiner_on_the_host_state_workflow_is_not_executed_after_a_no(
-    tmp_path: Any,
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The same rule on the other approval workflow a joiner can wait on."""
     from ori.reasoning.resource_gate import ResourceGate
+
+    install(monkeypatch)
 
     store = StateStore(str(tmp_path / "s.db"))
     await store.open()
@@ -1828,8 +1830,7 @@ async def test_a_joiner_on_the_host_state_workflow_is_not_executed_after_a_no(
             )
 
         holder_task = asyncio.create_task(propose())
-        while not operator.proposals:
-            await asyncio.sleep(0)
+        await wait_until(lambda: operator.proposals, what="the approval ask")
         joiner = await asyncio.wait_for(propose(), 10)
         holder = await asyncio.wait_for(holder_task, 10)
         await _settle(dispatcher)

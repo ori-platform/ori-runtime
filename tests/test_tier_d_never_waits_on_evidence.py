@@ -30,7 +30,15 @@ from ori.reasoning.resource_gate import ResourceGate
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
+from tests.host_tier_c_approver import install
 from tests.waiting import drained, latency_bounds_apply, settle
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A legacy-workflow Tier C ask goes to an enrolled approver."""
+    install(monkeypatch)
+
 
 ZONE = ("local_gpio", "pin:26")
 BOUND = BindingView(
@@ -197,7 +205,7 @@ class _Approver:
         self, *, from_number: str, timeout_seconds: int
     ) -> str | None:
         while not self.proposals:
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.002)
         return f"YES-{self.proposals[-1]}"
 
 
@@ -845,7 +853,7 @@ class _Replying:
         self, *, from_number: str, timeout_seconds: int
     ) -> str | None:
         while not self.proposals:
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.002)
         return f"{self.reply}-{self.proposals[-1]}"
 
 

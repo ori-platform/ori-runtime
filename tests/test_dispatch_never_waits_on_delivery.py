@@ -87,6 +87,7 @@ from ori.security.evidence.ingest import RECEIPT_DOMAIN
 from ori.security.evidence.registration import CONFIRMATION_OVERDUE_MS
 from ori.skills.loader import Trigger
 from ori.state.store import StateStore
+from tests.approvers_seed import answering_approver
 from tests.supervised_process import Supervised
 from tests.waiting import drained, latency_bounds_apply, settle, wait_until
 
@@ -368,10 +369,12 @@ class _Site:
             return await original(*args, **kwargs)
 
         self.store.avg_last_hours = spied  # type: ignore[method-assign]
+        seeded = await answering_approver(self.store, self.phone)
         self.dispatcher = ActionDispatcher(
             state_store=self.store,
             alert_sender=self.phone,
             evidence_attestor=self.attestor,
+            approvers=lambda: seeded,
             config={"operator_contact": "+234800000000", "relay_enabled": True},
             authority_facts=lambda zone_id=None: TierCAuthorityFacts(
                 zone_id="zone-a",

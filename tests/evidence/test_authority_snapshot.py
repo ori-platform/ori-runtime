@@ -29,7 +29,15 @@ from ori.security.evidence.first_party import (
     AuthorityUnavailableError,
     _action_payload,
 )
+from tests.host_tier_c_approver import install
 from tests.waiting import drained
+
+
+@pytest.fixture(autouse=True)
+def _enrolled_approver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A legacy-workflow Tier C ask goes to an enrolled approver."""
+    install(monkeypatch)
+
 
 LEGACY_SKILL = {
     "kind": "tier_d_legacy_skill",

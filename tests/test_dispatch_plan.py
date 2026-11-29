@@ -2425,10 +2425,15 @@ class TestATriggerInFlightDoesNotMatchAgain:
         assert coordinator._in_flight == set()
 
     @pytest.mark.parametrize("reply", ["NO", None])
-    async def test_a_real_refusal_or_timeout_opens_one_proposal_per_window(self, reply):
+    async def test_a_real_refusal_or_timeout_opens_one_proposal_per_window(
+        self, reply, monkeypatch
+    ):
         """Through the real dispatcher: a NO or an unanswered window is
         `proposal_opened`, which consumes, so the next reading proposes nothing."""
         from ori.reasoning.action_dispatcher import ActionDispatcher
+        from tests import host_tier_c_approver
+
+        host_tier_c_approver.install(monkeypatch)
 
         class _Operator:
             def __init__(self) -> None:

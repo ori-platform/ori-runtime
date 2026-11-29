@@ -242,7 +242,7 @@ class _Operator:
         self, *, from_number: str, timeout_seconds: int
     ) -> str | None:
         while not self.proposals:
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.002)
         if self.reply is None:
             await asyncio.sleep(timeout_seconds + 2)
             return None

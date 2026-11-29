@@ -47,3 +47,24 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
         return await real(tier, console, inbound, provider, store)
 
     monkeypatch.setattr(dispatcher_module, "may_approve", as_approver)
+    listen = dispatcher_module.ActionDispatcher._listen_for_response
+
+    async def from_approver(
+        self: Any,
+        from_number: str | tuple[str, ...],
+        timeout_seconds: int,
+        store: Any = None,
+    ) -> Any:
+        # The sender's reply to the ask stands for the approver's stored text.
+        sender = getattr(self, "_alert_sender", None)
+        if isinstance(from_number, tuple) and callable(
+            getattr(sender, "listen_for_response", None)
+        ):
+            return await sender.listen_for_response(
+                from_number=APPROVER, timeout_seconds=timeout_seconds
+            )
+        return await listen(self, from_number, timeout_seconds, store)
+
+    monkeypatch.setattr(
+        dispatcher_module.ActionDispatcher, "_listen_for_response", from_approver
+    )
