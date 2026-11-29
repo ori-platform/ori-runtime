@@ -1552,9 +1552,8 @@ class ActionDispatcher:
                     if isinstance(trigger, dict)
                     else getattr(trigger, "requires_approval", False)
                 )
-
-        if hasattr(context, "skill") and hasattr(context.skill, "config"):
-            return bool(context.skill.config.get("requires_approval", False))
+        # skills-package/v3 declares approval on a trigger only; a skill's
+        # config is its own data and confers none.
         return False
 
     # ── Built-in executors ────────────────────────────────────────────────────

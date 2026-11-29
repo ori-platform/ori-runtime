@@ -1423,9 +1423,6 @@ class IntelligenceElevator:
                     return bool(trigger.get("requires_approval", False))
             elif getattr(trigger, "name", None) == trigger_name:
                 return bool(getattr(trigger, "requires_approval", False))
-        config = getattr(skill, "config", None)
-        if isinstance(config, dict):
-            return bool(config.get("requires_approval", False))
         return False
 
     async def _post_action_enrichment_result(

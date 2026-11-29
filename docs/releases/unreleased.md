@@ -5,6 +5,12 @@ release is cut.
 
 ## Upgrade notes
 
+- A skill's `config.requires_approval` no longer asks for Tier B approval.
+  skills-package/v3 declares `requires_approval` on a trigger only; the
+  elevator and the dispatcher had also read it from the skill's config when no
+  trigger matched. A skill that relied on it declares `requires_approval: true`
+  on each Tier B trigger instead. No bundled skill used it.
+
 - Every paged gateway export (`action_log`, `reasoning_log`,
   `tier_c_decision_log`, `sensor_history`) now pages by position under
   gateway-api/v2 *Page Order*. `next_page_token` is an opaque token bound to
