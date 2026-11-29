@@ -1,0 +1,23 @@
+{
+  "contract": "evidence-exchange/v3",
+  "vector_set": "evidence-exchange/v3 re-offer schedule across a restart",
+  "comment": "Restart cases for the re-offer schedule of evidence-exchange/v3's Registration status at the runtime, which keeps v2's schedule unchanged. A runtime that forgets its offer count or the time of its previous attempted offer at restart, and so re-offers at once, passes every restart case of evidence-disposition-v2.json; it fails the case here one second before the delay. Checked by scripts/check-evidence-disposition-vectors.",
+  "restart_cases": [
+    {
+      "name": "a restart leaves the ninth re-offer not due one second before its ceiling delay",
+      "attempt": 9,
+      "previous_offer_s": 0,
+      "restart_s": 1000,
+      "now_s": 3599,
+      "expected_due": false
+    },
+    {
+      "name": "a restart leaves the ninth re-offer due at its ceiling delay",
+      "attempt": 9,
+      "previous_offer_s": 0,
+      "restart_s": 1000,
+      "now_s": 3600,
+      "expected_due": true
+    }
+  ]
+}
