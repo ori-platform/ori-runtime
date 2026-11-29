@@ -1,0 +1,102 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""Numbers a runtime reader casts are checked at load, the way it casts them.
+
+A value that loads must not fail where the runtime reads it: the CoAP action
+is built at start whether or not CoAP is on, and the SMS webhook binds its
+port when it starts.
+"""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from ori.actions.coap import CoAPAction
+from ori.config import Config, ConfigValidationError
+
+_BASE: dict[str, Any] = {
+    "device": {
+        "id": "bench-01",
+        "name": "Bench",
+        "location": "Lagos",
+        "timezone": "UTC",
+    },
+    "database": {"path": ":memory:"},
+    "sensors": [],
+    "skills": [],
+    "reasoning": {"default_tier": "rule"},
+    "gateway": {"enabled": False, "broker_url": "mqtt://localhost"},
+    "actions": {"primary_alert_channel": "sms", "operator_contact": "+2348000000000"},
+}
+
+_COAP_VALUES = [
+    "abc",
+    None,
+    [1],
+    {},
+    "",
+    "1.5",
+    1.5,
+    "3",
+    3,
+    float("inf"),
+    float("nan"),
+]
+
+
+def _load(tmp_path: Path, actions: dict[str, Any]) -> Config:
+    doc = {**_BASE, "actions": {**_BASE["actions"], **actions}}
+    path = tmp_path / "ori.yaml"
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    return Config.load(str(path))
+
+
+@pytest.mark.parametrize("value", _COAP_VALUES)
+@pytest.mark.parametrize("key", ["timeout_s", "retries"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_a_coap_number_loads_only_if_the_action_can_be_built_with_it(
+    tmp_path: Path, key: str, value: Any, enabled: bool
+) -> None:
+    coap: dict[str, Any] = {key: value}
+    if enabled:
+        coap.update(enabled=True, commands={}, allowed_hosts=["127.0.0.1"])
+    try:
+        CoAPAction(config=coap)
+    except (TypeError, ValueError, OverflowError):
+        with pytest.raises(ConfigValidationError, match=f"actions.coap.{key}"):
+            _load(tmp_path, {"coap": coap})
+        return
+    CoAPAction(config=_load(tmp_path, {"coap": coap}).actions.coap)
+
+
+@pytest.mark.parametrize(
+    ("port", "loads"),
+    [
+        ("abc", False),
+        (None, False),
+        ([1], False),
+        (0, False),
+        (65536, False),
+        (-1, False),
+        (1, True),
+        (8080, True),
+        ("8081", True),
+        (65535, True),
+    ],
+)
+def test_the_webhook_port_is_checked_whenever_the_webhook_would_start(
+    tmp_path: Path, port: Any, loads: bool
+) -> None:
+    sms = {"incoming_webhook": {"enabled": True, "token": "tok", "port": port}}
+    if loads:
+        _load(tmp_path, {"sms": sms})
+    else:
+        with pytest.raises(ConfigValidationError, match="incoming_webhook.port"):
+            _load(tmp_path, {"sms": sms})
+
+
+def test_a_port_is_not_read_while_the_webhook_is_off(tmp_path: Path) -> None:
+    _load(tmp_path, {"sms": {"incoming_webhook": {"enabled": False, "port": "abc"}}})

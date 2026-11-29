@@ -79,6 +79,16 @@ def _validate_sms_incoming_webhook(sms: dict) -> None:
         webhook_enabled = is_truthy(incoming.get("enabled", False))
         if webhook_enabled:
             validate_sms_webhook_source_cidrs(incoming.get("allowed_source_cidrs"))
+            try:
+                port = int(incoming.get("port", 8080))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ConfigValidationError(
+                    "actions.sms.incoming_webhook.port must be an integer."
+                ) from exc
+            if not 1 <= port <= 65535:
+                raise ConfigValidationError(
+                    "actions.sms.incoming_webhook.port must be between 1 and 65535."
+                )
             signature_cfg = incoming.get("signature") or {}
             if signature_cfg and not isinstance(signature_cfg, dict):
                 raise ConfigValidationError(
