@@ -491,6 +491,7 @@ def test_the_runtime_builder_reads_a_stored_floor_and_writes_only_when_storing(
             )
         )
         assert cache.persistent is persistent and not cache.unreadable
+        assert cache.max_skew_ms == 300_000
         assert cache.floor_ms() == ahead + 1
         assert _admit(cache, "b", ahead + 1) is None
     finally:
