@@ -41,15 +41,17 @@ from .test_registration_obligation import (
     _retire_copy,
 )
 
-VECTOR = json.loads(
-    (
-        pathlib.Path(__file__).resolve().parent.parent
-        / "vectors"
-        / "evidence_exchange"
-        / "evidence-disposition-v2.json"
-    ).read_text()
+_VECTORS = (
+    pathlib.Path(__file__).resolve().parent.parent / "vectors" / "evidence_exchange"
 )
+VECTOR = json.loads((_VECTORS / "evidence-disposition-v2.json").read_text())
 SCHEDULE = VECTOR["reoffer_schedule"]
+#: evidence-exchange/v3 keeps v2's schedule and adds restart cases either side
+#: of the ceiling delay, so a schedule reset at restart fails one of them.
+RESTART_CASES = (
+    SCHEDULE["restart_cases"]
+    + json.loads((_VECTORS / "reoffer-restart-v3.json").read_text())["restart_cases"]
+)
 T0 = 1_787_000_000_000
 
 
@@ -150,35 +152,20 @@ async def test_anchor_cases(device, case) -> None:
     assert _reoffer_due_at(device, T0 + _ms(case["now_s"])) is case["expected_due"]
 
 
-@pytest.mark.parametrize(
-    "case", SCHEDULE["restart_cases"], ids=_ids(SCHEDULE["restart_cases"])
-)
+@pytest.mark.parametrize("case", RESTART_CASES, ids=_ids(RESTART_CASES))
 async def test_restart_cases(device, case) -> None:
     """A restart measures from the persisted offer and never extends the ceiling."""
     row = await _seal_at(device, T0 - 1)
     previous = T0 + _ms(case["previous_offer_s"])
-    for index in range(case["attempt"] - 1):
+    # The courier copy's handoff, then every re-offer before the case's
+    # attempt: attempt n is due with n - 1 re-offers made, as in due_cases.
+    for index in range(case["attempt"]):
         await _attempted_offer(
             device, previous, row["artifact_digest"], first=index == 0
         )
-    assert int(device.obligations()[0]["offers"]) == case["attempt"] - 2
+    assert int(device.obligations()[0]["offers"]) == case["attempt"] - 1
     await _restart(device)
     assert _reoffer_due_at(device, T0 + _ms(case["now_s"])) is case["expected_due"]
-
-
-async def test_a_restart_does_not_bring_a_reoffer_forward(device) -> None:
-    """The corpus restart cases all expect `due`, so a reset schedule passes them.
-
-    A runtime that forgot its offers on restart would re-offer at once; this
-    holds the persisted count and time from the other side of the bound.
-    """
-    row = await _seal_at(device, T0 - 1)
-    for index in range(8):
-        await _attempted_offer(device, T0, row["artifact_digest"], first=index == 0)
-    await _restart(device)
-    assert _reoffer_due_at(device, T0 + _ms(3599)) is False
-    assert _reoffer_due_at(device, T0 + _ms(3600)) is True
-    assert int(device.obligations()[0]["offers"]) == 7
 
 
 @pytest.mark.parametrize(

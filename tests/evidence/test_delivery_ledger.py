@@ -863,6 +863,10 @@ COURIER_PROJECTIONS = {"routing-projection-v2.json"}
 # `test_authority_key_registry_vectors.py`.
 LOADED_FROM_THE_RELEASE = {"authority-key-registry-v2.json"}
 
+# Not an artifact: the runtime's own re-offer schedule across a restart, held
+# to through the ledger in `test_disposition_vectors.py`.
+RUNTIME_SCHEDULES = {"reoffer-restart-v3.json"}
+
 
 def test_every_exchange_vector_is_claimed_by_an_owner():
     present = {p.name for p in EXCHANGE.glob("*.json")} - {"MANIFEST.json"}
@@ -874,6 +878,7 @@ def test_every_exchange_vector_is_claimed_by_an_owner():
         | RECEIVED_BEHIND_A_SEAM
         | COURIER_PROJECTIONS
         | LOADED_FROM_THE_RELEASE
+        | RUNTIME_SCHEDULES
     )
     assert present == claimed, (
         f"an exchange vector has no recorded owner: {sorted(present ^ claimed)}"
@@ -890,6 +895,7 @@ def test_the_owner_sets_do_not_overlap():
         RECEIVED_BEHIND_A_SEAM,
         COURIER_PROJECTIONS,
         LOADED_FROM_THE_RELEASE,
+        RUNTIME_SCHEDULES,
     ]
     seen: set[str] = set()
     for group in sets:

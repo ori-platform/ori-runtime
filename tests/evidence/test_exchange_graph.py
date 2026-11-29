@@ -485,6 +485,9 @@ VECTOR_CONSUMERS = {
         "evidence/test_disposition_vectors.py"
         "::test_the_runtime_canonical_form_reproduces_each_dispositions_bytes",
     ),
+    ("evidence_exchange", "reoffer-restart-v3"): (
+        "evidence/test_disposition_vectors.py::test_restart_cases",
+    ),
     ("evidence_exchange_receiver_state", "custody-key-purpose"): (
         "evidence/test_ingest.py::test_a_key_id_held_for_another_purpose_is_refused_as_such",
         "evidence/test_ingest.py::test_the_same_artifact_is_unknown_key_when_no_purpose_holds_it",
