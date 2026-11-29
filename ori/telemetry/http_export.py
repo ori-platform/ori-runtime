@@ -11,14 +11,13 @@ Android payload can reach the same verdict from the same bytes.
 """
 
 import asyncio
-import copy
 import hmac
 import json
 import logging
 import os
 from collections import deque
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ori.config import TelemetryExportConfig
@@ -718,7 +717,9 @@ READING_MEMBERS = (
 
 
 def _serialize_reading(reading: SensorReading) -> dict[str, Any]:
-    data = {name: copy.deepcopy(getattr(reading, name)) for name in READING_MEMBERS}
+    # asdict copies deeply, so a queued batch never shares a producer's dicts.
+    every = asdict(reading)
+    data = {name: every[name] for name in READING_MEMBERS}
     # _json_safe is Any-in/Any-out by design; a dict in yields a dict out.
     safe: dict[str, Any] = _json_safe(data)
     return safe
