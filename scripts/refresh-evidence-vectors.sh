@@ -57,6 +57,10 @@ SETS=(
   # retirement corpus is the runtime's; the return-path and site-health
   # corpora are the courier's and travel with the directory.
   "gateway-evidence-carriage/vectors:tests/vectors/gateway_evidence_carriage:v1"
+  # runtime-config-signing/v1's canonical payload spells a float as Python's
+  # repr does and a non-finite one as json.dumps does; held to by the config
+  # signature canonicaliser.
+  "runtime-config-signing/vectors:tests/vectors/runtime_config_signing:v1"
   # runtime-health/v4. The runtime serves v3 and carries v4's
   # application-storage fault signal into it; that row is what is consumed.
   "runtime-health:tests/vectors/runtime_health:v4"
