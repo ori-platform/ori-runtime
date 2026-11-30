@@ -2369,7 +2369,10 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
         window = _WINDOW.get()
         label = window["label"] if window else ""
         hits.append(
-            (label, f"listen{sorted([*enumerate(args), *kwargs.items()], key=str)}")
+            (
+                label,
+                _norm(f"listen{sorted([*enumerate(args), *kwargs.items()], key=str)}"),
+            )
         )
         proposed = any(
             seen == label and APPROVAL_INTENT in leaf

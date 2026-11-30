@@ -4,7 +4,8 @@
 """Inbound messages, webhook nonces, remote commands and offline tokens."""
 
 import sqlite3
-from typing import Optional
+from collections.abc import Callable
+from typing import Any, Optional
 
 from ori.state._core import (
     StoreCore,
@@ -89,74 +90,61 @@ class RemoteCommandStore(StoreCore):
         channel: str,
         from_number: str,
         since_ms: int,
+        leave: Callable[[str], bool] | None = None,
     ) -> Optional[str]:
-        return await self._run_write(
-            self._consume_incoming_message_sync, channel, from_number, since_ms
-        )
-
-    def _consume_incoming_message_sync(
-        self,
-        channel: str,
-        from_number: str,
-        since_ms: int,
-    ) -> Optional[str]:
-        assert self._conn is not None
-        row = self._conn.execute(
-            """
-            SELECT id, message
-            FROM inbound_messages
-            WHERE channel = ?
-              AND from_number = ?
-              AND received_at >= ?
-              AND consumed_at IS NULL
-            ORDER BY received_at ASC, id ASC
-            LIMIT 1
-            """,
+        """The earliest unread message from *from_number* since *since_ms*,
+        consumed; a message *leave* matches stays unread for another listener."""
+        found = await self._run_write(
+            self._consume_first,
+            "channel = ? AND from_number = ?",
             (channel, from_number, since_ms),
-        ).fetchone()
-        if row is None:
-            return None
-
-        self._conn.execute(
-            """
-            UPDATE inbound_messages
-            SET consumed_at = ?
-            WHERE id = ? AND consumed_at IS NULL
-            """,
-            (now_ms(), row["id"]),
+            leave,
         )
-        self._conn.commit()
-        return str(row["message"])
+        return found[1] if found is not None else None
 
     async def consume_incoming_reply(
-        self, channel: str, senders: tuple[str, ...], since_ms: int
+        self,
+        channel: str,
+        senders: tuple[str, ...],
+        since_ms: int,
+        leave: Callable[[str], bool] | None = None,
     ) -> Optional[tuple[str, str, int]]:
         """The earliest unread reply from any of *senders* since *since_ms*,
-        consumed, as (sender, message, received_at_ms); None when there is none."""
+        consumed, as (sender, message, received_at_ms); None when there is none.
+        A reply *leave* matches stays unread for another listener."""
         if not senders:
             return None
+        marks = ",".join("?" for _ in senders)
         return await self._run_write(
-            self._consume_incoming_reply_sync, channel, tuple(senders), since_ms
+            self._consume_first,
+            f"channel = ? AND from_number IN ({marks})",
+            (channel, *senders, since_ms),
+            leave,
         )
 
-    def _consume_incoming_reply_sync(
-        self, channel: str, senders: tuple[str, ...], since_ms: int
+    def _consume_first(
+        self,
+        match: str,
+        params: tuple[Any, ...],
+        leave: Callable[[str], bool] | None,
     ) -> Optional[tuple[str, str, int]]:
         assert self._conn is not None
-        marks = ",".join("?" for _ in senders)
-        row = self._conn.execute(
+        rows = self._conn.execute(
             f"""
             SELECT id, from_number, message, received_at
             FROM inbound_messages
-            WHERE channel = ?
-              AND from_number IN ({marks})
+            WHERE {match}
               AND received_at >= ?
               AND consumed_at IS NULL
             ORDER BY received_at ASC, id ASC
-            LIMIT 1
             """,
-            (channel, *senders, since_ms),
-        ).fetchone()
+            params,
+        )
+        row = next(
+            (r for r in rows if leave is None or not leave(str(r["message"]))),
+            None,
+        )
+        rows.close()
         if row is None:
             return None
         self._conn.execute(

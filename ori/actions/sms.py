@@ -31,6 +31,7 @@ from typing import Any, cast
 
 from ori.actions.alert_delivery import AlertSendReceipt, OutboundAlert
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
+from ori.reasoning.approval_replies import names_another_proposal
 from ori.reasoning.tier_c_approvers import approver_registry
 from ori.security.approvers.forms import is_e164
 from ori.security.remote_commands.commands import (
@@ -788,8 +789,10 @@ class SMSAction:
         self,
         from_number: str,
         timeout_seconds: int,
+        proposal_id: str | None = None,
     ) -> str | None:
-        """Poll StateStore for inbound SMS approval responses.
+        """Poll StateStore for inbound SMS approval responses. A reply naming
+        a proposal other than *proposal_id* is left unread for its own listener.
 
         Returns:
             The first matching SMS body, or ``None`` on timeout / misconfig.
@@ -814,6 +817,7 @@ class SMSAction:
                     channel="sms",
                     from_number=normalized_from,
                     since_ms=since_ms,
+                    leave=lambda reply: names_another_proposal(reply, proposal_id),
                 )
             except Exception:
                 logger.exception(

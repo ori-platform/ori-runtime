@@ -54,6 +54,8 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
         from_number: str | tuple[str, ...],
         timeout_seconds: int,
         store: Any = None,
+        *,
+        proposal_id: str,
     ) -> Any:
         # The sender's reply to the ask stands for the approver's stored text.
         sender = getattr(self, "_alert_sender", None)
@@ -61,7 +63,9 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
             return await sender.listen_for_response(
                 from_number=APPROVER, timeout_seconds=timeout_seconds
             )
-        return await listen(self, from_number, timeout_seconds, store)
+        return await listen(
+            self, from_number, timeout_seconds, store, proposal_id=proposal_id
+        )
 
     monkeypatch.setattr(
         dispatcher_module.ActionDispatcher, "_listen_for_response", from_approver
