@@ -73,6 +73,7 @@ from ori.reasoning.dispatch_plan import (
 from ori.reasoning.elevator import IntelligenceElevator
 from ori.reasoning.resource_gate import ResourceGate
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
+from ori.reasoning.tier_c_approvers import REPLY_POLL_S
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.security.evidence import first_party
 from ori.security.evidence.authority_keys import (
@@ -111,6 +112,10 @@ _TRIP_BOUND_S = 0.25
 _APPROVED_BOUND_S = 0.25
 #: Reading to executor for the whole approval round, the reply instant.
 _APPROVAL_ROUND_BOUND_S = 1.0
+#: The same round while notice rows hold the store's write lock: a reply poll
+#: is a write, so one that runs before the reply is stored waits behind a row
+#: and the reply waits for the next poll, one REPLY_POLL_S (0.25 s) later.
+_BACKLOGGED_ROUND_BOUND_S = 1.25
 #: How long a test waits for something that should already have happened.
 _PROMPT_S = 5.0
 #: A Raspberry Pi 4's default executor: min(32, cpus + 4) threads.
@@ -2016,6 +2021,8 @@ class TestABacklogOfNoticesCannotHoldAnApproval:
             approved = await site.approve()
             await asyncio.gather(*notices)
             assert approved["ran"] == 1, approved
+            # A slower reply poll is a slower approval, never a wider budget.
+            assert REPLY_POLL_S <= 0.25, REPLY_POLL_S
             if latency_bounds_apply():
-                assert approved["after_s"] < _APPROVAL_ROUND_BOUND_S, approved
+                assert approved["after_s"] < _BACKLOGGED_ROUND_BOUND_S, approved
             assert await site.decided() == _DECIDED
