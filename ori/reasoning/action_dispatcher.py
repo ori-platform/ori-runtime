@@ -507,9 +507,11 @@ class ActionDispatcher:
         )
         scoped_replies = self._config.get("approval_require_scoped_replies", True)
         self._approval_require_scoped_replies = is_truthy(scoped_replies)
-        self._policy: DevicePolicy | None = DevicePolicy.unrestricted()
+        self._policy_source = is_truthy(self._config.get("device_policy_enabled"))
+        self._policy: DevicePolicy | None = self._no_policy()
         self._capability_posture: CapabilityPosture | None = None
         self._status_indicator = status_indicator
+        self._sync_policy_led_state()
         self._logger_action = LoggerAction()
         self._inflight_tier_d_tasks: set[asyncio.Task[Any]] = set()
         # Records of acts, written after the act and never ahead of the next
@@ -620,12 +622,17 @@ class ActionDispatcher:
         self._executors[action_name] = executor
 
     def update_policy(self, policy: DevicePolicy | None) -> None:
-        """Update the active DevicePolicy.
-
-        ``None`` resets to unrestricted self-hosted behaviour.
-        """
-        self._policy = policy if policy is not None else DevicePolicy.unrestricted()
+        """Update the active DevicePolicy; ``None`` holds none (`_no_policy`)."""
+        self._policy = policy if policy is not None else self._no_policy()
         self._sync_policy_led_state()
+
+    def _no_policy(self) -> DevicePolicy | None:
+        """None held with a policy source configured; else self-hosted."""
+        return None if self._policy_source else DevicePolicy.unrestricted()
+
+    def _active_policy(self) -> DevicePolicy:
+        """What decides: the held policy, or an expired lease with none held."""
+        return self._policy if self._policy is not None else DevicePolicy.none_held()
 
     def update_capability_posture(self, posture: CapabilityPosture | None) -> None:
         self._capability_posture = posture
@@ -671,9 +678,7 @@ class ActionDispatcher:
             return True  # Invariant 10: Tier D is never blocked
         if action_tier == ActionTier.INFORMATIONAL:
             return True  # Tier A informational always permitted
-        active_policy = (
-            self._policy if self._policy is not None else DevicePolicy.unrestricted()
-        )
+        active_policy = self._active_policy()
         return self._relay_b_c_enabled and active_policy.permits_action(action_tier)
 
     def permits_external_alert(
@@ -683,9 +688,7 @@ class ActionDispatcher:
         action_tier: str,
         current_month_count: int,
     ) -> bool:
-        active_policy = (
-            self._policy if self._policy is not None else DevicePolicy.unrestricted()
-        )
+        active_policy = self._active_policy()
         return active_policy.permits_external_alert(
             channel=channel,
             action_tier=str(action_tier).upper(),
@@ -696,9 +699,7 @@ class ActionDispatcher:
         self, alert_class: str | None, *, action_tier: str = "A"
     ) -> bool:
         """Whether a customer preference leaves this alert class switched on."""
-        active_policy = (
-            self._policy if self._policy is not None else DevicePolicy.unrestricted()
-        )
+        active_policy = self._active_policy()
         return active_policy.permits_alert_class(
             alert_class, action_tier=str(action_tier).upper()
         )
@@ -2062,9 +2063,7 @@ class ActionDispatcher:
         return snapshot_bytes(snapshot), snapshot["binding_digest"]
 
     def _policy_inputs(self) -> dict[str, Any]:
-        policy = (
-            self._policy if self._policy is not None else DevicePolicy.unrestricted()
-        )
+        policy = self._active_policy()
         return {
             "tier": policy.tier,
             "relay_c_enabled": bool(policy.relay_c_enabled),

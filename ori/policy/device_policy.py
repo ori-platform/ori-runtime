@@ -108,6 +108,25 @@ class DevicePolicy:
         return int(time.time()) > self.valid_until
 
     @classmethod
+    def none_held(cls) -> "DevicePolicy":
+        """What a host configured with a policy source may do while it holds no
+        verified policy: Tier B and C relay actions refused, as under an expired
+        lease, but with no alert cap, since none is known. Used only to decide,
+        never reported as a held policy."""
+        return cls(
+            tier="none_held",
+            relay_b_enabled=False,
+            relay_c_enabled=False,
+            cloud_llm_enabled=False,
+            valid_until=0,
+            policy_version=0,
+            issued_at=0,
+            signature="",
+            alert_sms_monthly_cap=None,
+            alert_whatsapp_monthly_cap=None,
+        )
+
+    @classmethod
     def unrestricted(cls) -> "DevicePolicy":
         """
         Default policy for self-hosted / no ori-cloud deployments.

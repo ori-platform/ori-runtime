@@ -3,13 +3,10 @@
 
 """The ``device_policy`` section."""
 
-import logging
 from typing import Any
 
 from ori.config._fields import ConfigValidationError
 from ori.utils.bool_utils import is_truthy
-
-logger = logging.getLogger("ori.config")
 
 
 def parse_device_policy(data: Any) -> dict:
@@ -28,11 +25,10 @@ def parse_device_policy(data: Any) -> dict:
     if data is None:
         return default_policy
 
+    # Its default is the unrestricted self-hosted host, so a section that does
+    # not parse is refused rather than read as no policy source.
     if not isinstance(data, dict):
-        logger.warning(
-            "[config] 'device_policy' is not a mapping. Falling back to defaults."
-        )
-        return default_policy
+        raise ConfigValidationError("device_policy must be a mapping.")
 
     try:
         enabled = is_truthy(data.get("enabled", False))
@@ -43,11 +39,8 @@ def parse_device_policy(data: Any) -> dict:
         max_clock_skew_s = int(data.get("max_clock_skew_s", 300))
         refresh_enabled = is_truthy(data.get("refresh_enabled", False))
         refresh_interval_s = int(data.get("refresh_interval_s", 21600))
-    except (TypeError, ValueError):
-        logger.warning(
-            "[config] 'device_policy' has invalid types. Falling back to defaults."
-        )
-        return default_policy
+    except (TypeError, ValueError) as exc:
+        raise ConfigValidationError(f"device_policy has invalid types: {exc}") from exc
 
     if request_timeout_ms < 100:
         raise ConfigValidationError("device_policy.request_timeout_ms must be >= 100.")
