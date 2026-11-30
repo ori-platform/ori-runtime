@@ -62,6 +62,9 @@ from ori.skills.sandbox import SkillSecurityError
 # operator's logging configuration may already select.
 logger = logging.getLogger("ori.skills.loader")
 
+#: The longest cooldown a trigger may declare (skills-package/v3): one day.
+MAX_COOLDOWN_SECONDS = 86_400
+
 
 def _parsed(condition: str) -> ast.Expression | None:
     """*condition* parsed, or None when the rule engine's own check refuses it.
@@ -284,9 +287,13 @@ def _trigger_reasoning(
             "use escalate_to: gateway."
         )
 
-    if raw.get("cooldown_seconds", 0) < 0:
+    # skills-package/v3: from 0 to one day. TRIGGER_FIELD_TYPES has already
+    # refused anything but an integer.
+    cooldown = raw.get("cooldown_seconds", 0)
+    if not 0 <= cooldown <= MAX_COOLDOWN_SECONDS:
         raise SkillValidationError(
-            f"Skill '{skill_name}' trigger '{name}' has a negative cooldown_seconds."
+            f"Skill '{skill_name}' trigger '{name}' has cooldown_seconds="
+            f"{cooldown!r}; it must be an integer from 0 to {MAX_COOLDOWN_SECONDS}."
         )
 
     # Tier D: enforce bypass_llm — safety-critical actions never reach LLM

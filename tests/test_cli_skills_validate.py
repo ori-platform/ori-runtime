@@ -709,3 +709,39 @@ def test_non_string_metadata_exits_failed(
     assert f"{field} must be a string" in message
     assert ("quote the value" in message) is (not value.startswith(("{", "[")))
     assert ("trip-relay" if field != "name" else "bad-metadata") in message
+
+
+@pytest.mark.parametrize(
+    ("cooldown", "expected"),
+    [
+        ("0", EXIT_OK),
+        ("86400", EXIT_OK),
+        ("86401", EXIT_FAILED),
+        ("-1", EXIT_FAILED),
+        ("true", EXIT_FAILED),
+        ("300.5", EXIT_FAILED),
+    ],
+)
+def test_cooldown_seconds_is_bounded_to_a_day(
+    tmp_path: Path, monkeypatch, capsys, cooldown: str, expected: int
+) -> None:
+    """skills-package/v3: an integer from 0 to 86,400, named when refused."""
+    monkeypatch.setattr(
+        "ori.skills.loader.SkillLoader._is_core_bundled_skill",
+        lambda _self, _path: True,
+    )
+    skill_dir = tmp_path / "my-skill"
+    _write_valid_skill(skill_dir)
+    manifest = skill_dir / "skill.yaml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace(
+            "action_tier: A\n", f"action_tier: A\n    cooldown_seconds: {cooldown}\n"
+        ),
+        encoding="utf-8",
+    )
+    rc = main(["skills", "validate", str(skill_dir)])
+    out = capsys.readouterr()
+    assert rc == expected, out
+    if expected == EXIT_FAILED:
+        text = out.out + out.err
+        assert "over_threshold" in text and "cooldown_seconds" in text, text
