@@ -9,8 +9,12 @@ and a durable decision -- against the real state store, evidence attestor,
 delivery ledger, outbound courier route and inbound authority route, with
 fakes only at the MQTT client and the operator's phone. The courier and the
 authority then refuse, stall, overflow or go away, and every case must
-dispatch as the healthy baseline does, within the same bound, with the
-evidence consequence recorded beside the act rather than ahead of it.
+dispatch as the healthy baseline does, with the evidence consequence recorded
+beside the act rather than ahead of it. Each act must arrive while the event
+loop's clock is stopped (from dispatch for the trip, from the reply for the
+approved act), so a wait on delivery that a loop timer ends, or that never
+ends, shows without wall time. A wait a thread resolves is the held-store
+tests' to bound.
 
 The latency bounds are an order of magnitude under what an obstruction costs:
 a held evidence or state store answers after SQLite's five-second busy
@@ -304,18 +308,72 @@ def _event(sensor_type: str) -> OriEvent:
     return OriEvent.from_reading(reading, DEVICE)
 
 
+class _StoppedClock:
+    """Stops the running loop's clock until an act runs.
+
+    While it is stopped no timer fires, so an act whose path waits on anything,
+    a held delivery or a timeout on one, cannot arrive: a wait of any length
+    shows without reading wall time. Work handed to threads still completes.
+    """
+
+    def __init__(self) -> None:
+        self.stopped = threading.Event()
+        self.arrived = threading.Event()
+        #: The act that restarted the clock last.
+        self.restarted_by = ""
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def stop(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self.arrived.clear()
+        stopped_at = self._loop.time()
+        self._loop.time = lambda: stopped_at  # type: ignore[method-assign]
+        self.stopped.set()
+
+    def restart(self, by: str = "") -> None:
+        if self._loop is not None and "time" in vars(self._loop):
+            del self._loop.time
+            self.restarted_by = by
+        self.stopped.clear()
+        self.arrived.set()
+
+    async def act_arrived(self) -> bool:
+        """Whether an act ran under the stopped clock within _PROMPT_S of wall
+        time; the clock runs again either way."""
+        arrived = await _thread_wait(self.arrived)
+        self.restart()
+        return arrived
+
+
+async def _thread_wait(event: threading.Event) -> bool:
+    """Wait for *event* up to _PROMPT_S of wall time on a thread, so a stopped
+    loop clock cannot stall the wait itself."""
+    loop = asyncio.get_running_loop()
+    done: asyncio.Future[bool] = loop.create_future()
+
+    def watch() -> None:
+        happened = event.wait(_PROMPT_S)
+        loop.call_soon_threadsafe(lambda: done.done() or done.set_result(happened))
+
+    threading.Thread(target=watch, daemon=True).start()
+    return await done
+
+
 class _Acts:
     """Executors that note when they ran."""
 
     def __init__(self) -> None:
         self.ran: dict[str, list[float]] = {}
         self.by_trigger: dict[str, list[tuple[str, float]]] = {}
+        #: Restarted by the next act to run, when stopped.
+        self.clock = _StoppedClock()
 
     def executor(self, name: str) -> Any:
         self.ran[name] = []
 
         async def run(_action: str, context: Any, *_a: Any, **_k: Any) -> bool:
             at = time.monotonic()
+            self.clock.restart(name)
             self.ran[name].append(at)
             trigger = str(getattr(context, "trigger_name", "") or "")
             self.by_trigger.setdefault(trigger, []).append((name, at))
@@ -380,6 +438,8 @@ class _Site:
             found = await consume(*args, **kwargs)
             if found is not None:
                 self.heard_at.append(time.monotonic())
+                # From the reply on, the approved act may wait on nothing.
+                self.acts.clock.stop()
             return found
 
         self.store.consume_incoming_reply = heard  # type: ignore[method-assign]
@@ -497,11 +557,14 @@ class _Site:
         ran = self.acts.ran["trip_relay"]
         before = len(ran)
         started = time.monotonic()
+        self.acts.clock.stop()
         self._dispatch("current_clamp")
+        stopped = await self.acts.clock.act_arrived()
         await wait_until(lambda: len(ran) > before, what="len(ran) > before")
         return {
             "ran": len(ran) - before,
             "after_s": ran[before] - started if len(ran) > before else None,
+            "under_stopped_clock": stopped,
         }
 
     async def settle_trip(self) -> None:
@@ -516,6 +579,9 @@ class _Site:
         before = len(ran)
         started = time.monotonic()
         self._dispatch("current")
+        assert await _thread_wait(self.acts.clock.stopped), "no reply was heard"
+        stopped = await self.acts.clock.act_arrived()
+        stopped = stopped and self.acts.clock.restarted_by == "trip_relay"
         await wait_until(lambda: len(ran) > before, what="len(ran) > before")
         executed = ran[before] if len(ran) > before else None
         # Timed from the read of the reply the act followed; hearing it is the
@@ -527,6 +593,7 @@ class _Site:
             "after_s": executed - started if executed is not None else None,
             "after_reply_s": after_reply,
             "safe_default_ran": len(self.acts.ran["log_to_dashboard"]),
+            "under_stopped_clock": stopped,
         }
 
     async def decided(self) -> list[str]:
@@ -788,17 +855,16 @@ def baseline(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 
 def _assert_unobstructed(case: str, trip: dict, approved: dict) -> None:
     assert trip["ran"] == 1, f"{case}: the trip did not run"
+    assert trip["under_stopped_clock"], f"{case}: the trip waited on a timer"
+    assert approved["under_stopped_clock"], (
+        f"{case}: the approved act waited on a timer after YES"
+    )
     assert approved["ran"] == 1, f"{case}: the approved act did not run: {approved}"
     assert approved["safe_default_ran"] == 0, f"{case}: the safe default ran instead"
     assert approved["decided"] == _DECIDED, f"{case}: {approved['decided']}"
+    # The stopped clock above proves neither act waits; the round's wall time
+    # is a coarse backstop only.
     if latency_bounds_apply():
-        assert trip["after_s"] < _TRIP_BOUND_S, (
-            f"{case}: the trip waited {trip['after_s']:.3f}s"
-        )
-        assert approved["after_reply_s"] < _APPROVED_BOUND_S, (
-            f"{case}: the approved act waited {approved['after_reply_s']:.3f}s "
-            "after YES"
-        )
         assert approved["after_s"] < _APPROVAL_ROUND_BOUND_S, (
             f"{case}: the approval round took {approved['after_s']:.3f}s"
         )
