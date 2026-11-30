@@ -556,6 +556,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
         # and the signing starts it matches are memory only.
         self._firmware_reading_age = firmware_reading_age(context.config)
         reading_age = self._firmware_reading_age
+        console = context.config.actions.local_console
         context.dispatcher = ActionDispatcher(
             # What Measured may say is decided here, off the action path.
             measured_time=(
@@ -581,20 +582,17 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 "log_action_decisions": context.config.logging.log_action_decisions,
                 "log_approval_workflow": context.config.logging.log_approval_workflow,
                 "relay_enabled": context.relay_enabled,
+                "device_policy_enabled": context.config.device_policy["enabled"],
                 "rejection_expiry_days": context.rejection_expiry_days,
                 "approval_require_scoped_replies": (
                     context.config.actions.approval_require_scoped_replies
                 ),
-                "local_console_enabled": bool(
-                    context.config.actions.local_console.get("enabled", False)
-                ),
+                "local_console_enabled": bool(console.get("enabled", False)),
                 "local_console_poll_interval_ms": int(
-                    context.config.actions.local_console.get("poll_interval_ms", 1000)
+                    console.get("poll_interval_ms", 1000)
                 ),
                 "local_console_channel_id": str(
-                    context.config.actions.local_console.get(
-                        "approval_channel_id", "local_console"
-                    )
+                    console.get("approval_channel_id", "local_console")
                 ),
             },
         )

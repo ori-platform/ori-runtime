@@ -425,6 +425,7 @@ telemetry_export:
   max_queue_size: 1000
 
 device_policy:
+  # When enabled, Tier B and C are refused until a signed policy verifies.
   enabled: false
   # Issued in the signed runtime config: the device's own policy route, and
   # the device key (the telemetry key's variable) as its bearer token.

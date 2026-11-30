@@ -44,6 +44,11 @@ class DevicePolicyRefresh(RuntimeCore):
             dispatcher=dispatcher,
             suppress_transient_audit=False,
         )
+        if dispatcher.current_policy_version() is None:
+            logger.warning(
+                "[runtime] no verified DevicePolicy is held: Tier B and C actions "
+                "are refused until one verifies"
+            )
 
     async def _refresh_remote_device_policy_once(
         self,
