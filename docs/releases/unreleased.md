@@ -5,6 +5,15 @@ release is cut.
 
 ## Upgrade notes
 
+- The DevicePolicy now governs every Tier B and C action, not only relay
+  outcomes (device-policy/v3). `coap_command`, `terminate_process` and
+  `reset_kernel_subsystem` are suppressed to their safe default when the
+  policy withholds their tier, as under an expired lease or with no verified
+  policy held. The policy is consulted again before an approved action
+  executes, so a lease that lapses while the operator decides refuses the
+  act (`refused_policy`). `relay.enabled` still withholds relay outcomes and
+  nothing else.
+
 - A skill's `config.requires_approval` no longer asks for Tier B approval.
   skills-package/v3 declares `requires_approval` on a trigger only; the
   elevator and the dispatcher had also read it from the skill's config when no

@@ -35,7 +35,7 @@ methods' own lines; module-level helpers are listed where they go.
 
 | # | Seam | Responsibility | Methods (lines) | Lines | Module |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Policy and capability | The device policy, relay enablement and comms posture the other seams consult | `update_policy` 688–694, `update_capability_posture` 696–697, `current_policy_version` 699–702, `get_policy_state_snapshot` 704–732, `permits_relay_action` 734–743, `permits_external_alert` 745–759, `permits_alert_class` 761–770, `_sync_policy_led_state` 4596–4615, `_tier_c_comms_available` 4617–4625 | 106 | `_policy.py` |
+| 1 | Policy and capability | The device policy, relay enablement and comms posture the other seams consult | `update_policy` 688–694, `update_capability_posture` 696–697, `current_policy_version` 699–702, `get_policy_state_snapshot` 704–732, `permits_tier_b_c_action` 734–743, `permits_external_alert` 745–759, `permits_alert_class` 761–770, `_sync_policy_led_state` 4596–4615, `_tier_c_comms_available` 4617–4625 | 106 | `_policy.py` |
 | 2 | Tier routing | Normalise and validate the tier, apply provenance, escalation and the registry floor, vet the safe default, apply relay policy, open the records, hand to admission | `dispatch` 977–1226; `_tier_rank` 466–467, `_TIER_RANK` 159–164, `_record_label` 278–285 | 250 | `_routing.py` |
 | 3 | Resource admission | Resolve the resource, ask the gate, route by tier to execution or an approval workflow, retire or mark the resource uncertain, hand the row over | `bind_resource_gate` 612–615, `register_resource_resolver` 617–627, `_resource_for` 629–653, `_admit_and_run` 1228–1492, `_record_when_executor_reports` 1494–1518, `_retire_when_settled` 1587–1600, `_tier_b_requires_approval` 1603–1624; `_proposed_act_executed` 288–298, `_interrupted_result` 334–358 | 366 | `_admission.py` |
 | 4 | Execution | The one place executors run; Tier D task tracking and the emergency notice | `register_executor` 655–686, `get_inflight_tier_d_tasks` 772–774, `_track_tier_d_task` 776–778, `_report_missing_executor` 1520–1543, `_log_to_dashboard_executor` 1628–1642, `_execute_immediately` 1646–1819, `_emergency_sms` 4560–4594; `_action_taken` 169–191, `UngovernedActionError` 470–471 | 286 | `_execution.py` |
@@ -54,7 +54,7 @@ The core keeps `__init__` and the helpers more than one seam calls:
 
 Calls that cross seams, which the split turns into calls between base classes
 on one instance: routing → admission (`_admit_and_run`), safe defaults, policy
-(`permits_relay_action`), writer; admission → execution, both workflows,
+(`permits_tier_b_c_action`), writer; admission → execution, both workflows,
 writer; both workflows → conversation, execution, writer, policy
 (`_tier_c_comms_available`); governed and recovery → safe defaults
 (`_safe_default_intent`); recovery → governed (`_close_now`,
@@ -279,7 +279,7 @@ left.
   (506–518) and the methods: `bind_resource_gate`,
   `register_resource_resolver`, `register_executor`, `update_policy`,
   `update_capability_posture`, `current_policy_version`,
-  `get_policy_state_snapshot`, `permits_relay_action`,
+  `get_policy_state_snapshot`, `permits_tier_b_c_action`,
   `permits_external_alert`, `permits_alert_class`,
   `get_inflight_tier_d_tasks`, `pending_record_count`, `record_backlog`,
   `decision_records_lost`, `drain_records`, `abandon_records`, `dispatch`,

@@ -46,7 +46,7 @@ class DevicePolicyRefresh(RuntimeCore):
         )
         if dispatcher.current_policy_version() is None:
             logger.warning(
-                "[runtime] no verified DevicePolicy is held: Tier B and C relay "
+                "[runtime] no verified DevicePolicy is held: Tier B and C "
                 "actions are refused until one verifies (at startup, by the "
                 "refresh loop, or a REFRESH_POLICY command)"
             )

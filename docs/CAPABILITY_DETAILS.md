@@ -308,3 +308,7 @@ CI uses least-privilege permissions, SHA-pinned GitHub Actions and pre-commit ho
 **Release age.** Dependabot proposes a version update for pip, cargo and GitHub Actions 3 days after its release at the earliest. Security updates are not delayed. A version younger than that which must land for an urgent fix is bumped by hand, by name, with the reason in its pull request.
 
 **Unverified or open.** The scheduled audit of each supported release is ori-runtime#974. The payload's `serde_yaml` depends on the unmaintained `unsafe-libyaml` (RUSTSEC-2024-0449), reported as a notice (ori-runtime#1037).
+
+## DevicePolicy enforcement layer
+
+`device-policy/v3` Actions That Consult the Policy: every Tier B and C action consults the policy for its tier, whatever it drives, at dispatch and again before an approved action executes (`policy_gate.py`); the Tier C admission snapshot carries the policy's decision, so a lease that lapses during the ask is a changed authority; `relay.enabled` withholds relay outcomes only. `device-policy/v2` Tier Semantics and External Alert Cap Semantics. A host with `device_policy.enabled` that holds no verified policy (never fetched, a cached policy that fails verification, or a cache it cannot read) is refused every Tier B and C action, as under an expired lease, until one verifies (at startup, by the refresh loop, or a `REFRESH_POLICY` command); no alert cap applies while none is held; a host with no policy source is self-hosted and unrestricted. A `device_policy` section that does not parse is refused at load.

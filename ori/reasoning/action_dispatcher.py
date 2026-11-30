@@ -82,6 +82,7 @@ from ori.reasoning.dispatch_plan import (
 )
 from ori.reasoning.dispatch_plan import resource_identity
 from ori.reasoning.elevator import SkillContext
+from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
 from ori.reasoning.resource_gate import Admission, Contributor
 from ori.reasoning.tier_c_admission import (
     APPROVAL_BINDING_CHANGED,
@@ -672,14 +673,14 @@ class ActionDispatcher:
             "is_expired": bool(self._policy.is_expired),
         }
 
-    def permits_relay_action(self, action_tier: str) -> bool:
-        """Check if a relay action is permitted for the given tier based on DevicePolicy and config."""
-        if action_tier == ActionTier.SAFETY_CRITICAL:
-            return True  # Invariant 10: Tier D is never blocked
-        if action_tier == ActionTier.INFORMATIONAL:
-            return True  # Tier A informational always permitted
-        active_policy = self._active_policy()
-        return self._relay_b_c_enabled and active_policy.permits_action(action_tier)
+    def permits_tier_b_c_action(self, action: str, action_tier: str) -> bool:
+        """device-policy/v3's decision for any action (`policy_gate`)."""
+        return permits_tier_b_c(
+            action,
+            action_tier,
+            self._active_policy(),
+            relay_enabled=self._relay_b_c_enabled,
+        )
 
     def permits_external_alert(
         self,
@@ -1080,35 +1081,29 @@ class ActionDispatcher:
         except (TypeError, ValueError):
             timeout_value = _DEFAULT_APPROVAL_TIMEOUT
 
-        # Tier D Bypass and Policy restrictions for B/C relay actions
-        # Decided by what the action drives, never by its name: every action
-        # resolving to a protected-circuit outcome is the relay's, whatever a
-        # skill calls it.
-        if governed_outcome(action) is not None and tier in (
-            ActionTier.SOFT_PHYSICAL,
-            ActionTier.HARD_PHYSICAL,
-        ):
-            if not self.permits_relay_action(tier):
-                # Persist explicit suppression audit before fallback rewrite so
-                # the original attempted relay action is preserved in action_log.
-                suppression_result = ActionResult(
-                    action_name=action,
-                    tier=tier,
-                    executed=False,
-                    approved=None,
-                    action_taken=SUPPRESSED,
-                    timestamp=now_ms(),
-                    operator_response="policy_suppression",
-                )
-                await self._log_action(suppression_result, context)
-                logger.warning(
-                    "ActionDispatcher: %r suppressed for Tier %s due to relay.enabled or DevicePolicy restriction. Downgrading to safe default.",
-                    action,
-                    tier,
-                )
+        # Every Tier B and C action consults the device policy; Tier A and D
+        # never do.
+        if not self.permits_tier_b_c_action(action, tier):
+            # Persist explicit suppression audit before fallback rewrite so
+            # the original attempted action is preserved in action_log.
+            suppression_result = ActionResult(
+                action_name=action,
+                tier=tier,
+                executed=False,
+                approved=None,
+                action_taken=SUPPRESSED,
+                timestamp=now_ms(),
+                operator_response="policy_suppression",
+            )
+            await self._log_action(suppression_result, context)
+            logger.warning(
+                "ActionDispatcher: %r suppressed for Tier %s by the device policy or relay.enabled. Downgrading to safe default.",
+                action,
+                tier,
+            )
 
-                action = safe_default_action
-                tier = ActionTier.INFORMATIONAL
+            action = safe_default_action
+            tier = ActionTier.INFORMATIONAL
 
         # Nothing that records an act runs ahead of it, or ahead of the next
         # one: a busy store or a signer that never returns would otherwise hold
@@ -2069,6 +2064,9 @@ class ActionDispatcher:
             "relay_c_enabled": bool(policy.relay_c_enabled),
             "policy_version": int(policy.policy_version),
             "relay_enabled": bool(self._relay_b_c_enabled),
+            # The decision itself, so an input it reads and the rest omit,
+            # such as the lease's expiry, still changes the digest.
+            "permits_c": bool(policy.permits_action(ActionTier.HARD_PHYSICAL)),
         }
 
     def _governed_notify(self, action: str, context: Any, what: str) -> None:
@@ -2380,7 +2378,7 @@ class ActionDispatcher:
                 safe_default_action=safe_default_action,
             )
             return refusal
-        if not self.permits_relay_action(tier):
+        if not self.permits_tier_b_c_action(action, tier):
             # The deployment or the device policy withholds Tier C relay use.
             # Dispatch refused this already by class; this layer fails closed
             # on its own, before any proposal row exists.
@@ -3860,28 +3858,25 @@ class ActionDispatcher:
                 channel=str(self._config.get("primary_alert_channel", "sms")),
                 error="escalation_not_required",
             )
-            refused_late = False
-            if approved and gate_token is not None and self._resource_gate is not None:
-                if not await self._resource_gate.reply_admitted(gate_token):
-                    # A higher authority took this resource while the operator
-                    # was deciding. Acting now would undo the act that displaced
-                    # this proposal, which for a Tier D trip means closing a
-                    # circuit a safety condition had just opened.
-                    logger.warning(
-                        "ActionDispatcher: refusing a late approval for action=%r "
-                        "proposal=%s — the resource is no longer this proposal's "
-                        "to drive",
-                        action,
-                        proposal_id,
-                    )
-                    refused_late = True
+            refused_late = (
+                await late_refusal(
+                    action,
+                    tier,
+                    permitted=self.permits_tier_b_c_action(action, tier),
+                    resource_gate=self._resource_gate,
+                    gate_token=gate_token,
+                    proposal_id=proposal_id,
+                )
+                if approved
+                else None
+            )
 
             # True only where the safe default below executed.
             safe_default_used = False
             if refused_late:
                 # The operator approved; the act did not run. `approved` records
                 # the authority given, `executed` what happened.
-                action_taken = "refused_late_approval"
+                action_taken = refused_late
                 executed = False
                 progress.decision = "approved"
                 progress.acted = ActionResult(
