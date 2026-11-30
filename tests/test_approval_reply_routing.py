@@ -302,11 +302,13 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
     async def first_listener_first(*args: Any, **kwargs: Any) -> Any:
         task = asyncio.current_task()
         name = task.get_name() if task is not None else ""
-        if stored.is_set() and name == f"approval:{THEIRS}":
-            if f"approval:{MINE}" not in polled_after:
-                return None
+        # The second listener hears nothing until the first has completed a
+        # poll that began with the reply already stored.
+        if name == f"approval:{THEIRS}" and f"approval:{MINE}" not in polled_after:
+            return None
+        began_after = stored.is_set()
         found = await real_consume(*args, **kwargs)
-        if stored.is_set():
+        if began_after:
             polled_after.add(name)
         return found
 
