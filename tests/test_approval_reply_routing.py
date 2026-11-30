@@ -12,6 +12,7 @@ the local console, and the SMS and WhatsApp listeners.
 from __future__ import annotations
 
 import asyncio
+import base64
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,6 +46,14 @@ from tests.waiting import drained, wait_until
 
 MINE = "AAAA1111"
 THEIRS = "BBBB2222"
+#: A v2 token naming the other proposal, in the base64url compact form.
+COMPACT_THEIRS = (
+    base64.urlsafe_b64encode(
+        f'{{"v":2,"token_id":"t3","proposal_id":"{THEIRS}"}}'.encode()
+    )
+    .decode()
+    .rstrip("=")
+)
 
 
 @pytest.mark.parametrize(
@@ -58,7 +67,14 @@ THEIRS = "BBBB2222"
         ("YES", False),  # bare: no proposal named
         ("hello", False),
         (f"MAYBE-{THEIRS}", False),  # not a decision
-        (f"TOKEN:{THEIRS}", False),
+        (f"TOKEN:{THEIRS}", False),  # no payload to read: its listener refuses it
+        (f'TOKEN:{{"v":2,"token_id":"t1","proposal_id":"{THEIRS}"}}', True),
+        (f' token: {{"v":2,"proposal_id":"{THEIRS}"}} ', True),
+        (f'TOKEN:{{"v":2,"token_id":"t1","proposal_id":"{MINE}"}}', False),
+        ('TOKEN:{"v":1,"token_id":"t1"}', False),
+        (f"TOKEN:{COMPACT_THEIRS}", True),  # a v1 token names no proposal
+        (f'TOKEN:{{"proposal_id":"{THEIRS}","proposal_id":"{MINE}"}}', False),
+        ('TOKEN:{"v":2,"proposal_id":7}', False),
         (f"YES-{THEIRS}é", False),  # not ASCII, so no decision
     ],
 )
@@ -179,6 +195,36 @@ async def test_the_local_console_leaves_another_proposals_reply(
         await store.store_incoming_message(channel, "local-operator", f"NO-{MINE}")
         assert await asyncio.wait_for(listening, 5) == f"NO-{MINE}"
         assert await _unread(store) == [f"YES-{THEIRS}"]
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_the_local_console_leaves_another_proposals_token(
+    tmp_path: Path,
+) -> None:
+    theirs = f'TOKEN:{{"v":2,"token_id":"t1","proposal_id":"{THEIRS}"}}'
+    mine = f'TOKEN:{{"v":2,"token_id":"t2","proposal_id":"{MINE}"}}'
+    store = await _store(tmp_path)
+    try:
+        dispatcher = ActionDispatcher(
+            state_store=store, config={"local_console_enabled": True}
+        )
+        dispatcher._local_console_poll_interval_ms = 10
+        channel = dispatcher._local_console_channel_id
+        listening = asyncio.create_task(
+            dispatcher._listen_for_local_console_response(
+                store=store,
+                from_number="local-operator",
+                timeout_seconds=5,
+                proposal_id=MINE,
+            )
+        )
+        await asyncio.sleep(0.05)
+        await store.store_incoming_message(channel, "local-operator", theirs)
+        await store.store_incoming_message(channel, "local-operator", mine)
+        assert await asyncio.wait_for(listening, 5) == mine
+        assert await _unread(store) == [theirs]
     finally:
         await store.close()
 

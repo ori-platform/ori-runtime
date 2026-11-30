@@ -16,6 +16,7 @@ from typing import Any
 from ori.security.approvers.forms import b64
 from ori.security.approvers.registry import ApproverRegistry
 from ori.state.store import StateStore
+from ori.utils.time_utils import now_ms
 from tests.test_approver_registry_engine import Site
 
 APPROVER_PHONE = "+2348012345678"
@@ -114,19 +115,24 @@ async def _relay(store: StateStore, operator: Any, value: str) -> None:
                 await asyncio.sleep(0.01)
                 continue
             body = reply.body if hasattr(reply, "body") else str(reply)
-            await store.store_incoming_message("sms", value, body)
-            while await _unread(store, value):
+            stored_at = now_ms()
+            await store.store_incoming_message("sms", value, body, stored_at)
+            while await _unread(store, value, body, stored_at):
                 await asyncio.sleep(0.01)
     except Exception:
         return
 
 
-async def _unread(store: StateStore, value: str) -> bool:
+async def _unread(store: StateStore, value: str, body: str, stored_at: int) -> bool:
+    """Whether the reply the relay stored is still unread. Only that row: a
+    reply a listener leaves for another proposal never holds the relay."""
+
     def read(conn: Any) -> bool:
         row = conn.execute(
             "SELECT 1 FROM inbound_messages WHERE channel = 'sms' "
-            "AND from_number = ? AND consumed_at IS NULL LIMIT 1",
-            (value,),
+            "AND from_number = ? AND message = ? AND received_at = ? "
+            "AND consumed_at IS NULL LIMIT 1",
+            (value, body, stored_at),
         ).fetchone()
         return row is not None
 

@@ -3,6 +3,7 @@
 
 """An operator's reply to a Tier C approval request, as text and as a decision."""
 
+from ori.security.offline_tokens import decode_token_text
 from ori.utils.ascii_text import ASCII_WHITESPACE
 
 _DECISIONS = {"YES": "approve", "NO": "reject"}
@@ -71,18 +72,34 @@ def classify_approval_response(
 
 
 def names_another_proposal(reply: object, proposal_id: str | None) -> bool:
-    """Whether *reply* is a scoped decision naming a proposal other than
-    *proposal_id*. Such a reply is that proposal's, and no other proposal's
-    listener may take it; with no *proposal_id* nothing is known to be another's.
+    """Whether *reply* is a scoped decision, or an offline token, naming a
+    proposal other than *proposal_id*. Such a reply is that proposal's, and no
+    other proposal's listener may take it; with no *proposal_id* nothing is
+    known to be another's.
     """
     if not isinstance(reply, str) or not isinstance(proposal_id, str):
         return False
     if not proposal_id:
         return False
-    parsed = _decision(reply.strip(ASCII_WHITESPACE))
+    raw = reply.strip(ASCII_WHITESPACE)
+    if raw[:6].isascii() and raw[:6].upper() == "TOKEN:":
+        return _token_names_another(raw[6:], proposal_id)
+    parsed = _decision(raw)
     if parsed is None or parsed[1] is None:
         return False
     return parsed[1] != proposal_id.upper()
+
+
+def _token_names_another(text: str, proposal_id: str) -> bool:
+    """Whether an offline token's payload names a proposal other than
+    *proposal_id*; one that cannot be read names none, and its listener
+    refuses it as before. The verifier, not this routing, judges the token."""
+    try:
+        payload = decode_token_text(text.strip())
+    except Exception:
+        return False
+    claimed = payload.get("proposal_id") if payload is not None else None
+    return isinstance(claimed, str) and claimed != proposal_id
 
 
 def _decision(raw: str) -> tuple[str, str | None] | None:
