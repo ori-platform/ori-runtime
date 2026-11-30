@@ -36,7 +36,7 @@ or serial timeout below 1 ms (`MIN_TIMEOUT_S`) in every spelling.
 The checks read the configuration and the bundled inverter profiles and
 nothing else: a missing driver, missing hardware and an unreachable endpoint
 stay connect-time failures. Sensor types are checked here rather than by
-`parse_sensors`, the `sensor-configuration/v1` boundary, which leaves the
+`parse_sensors`, the `sensor-configuration/v2` boundary, which leaves the
 vocabulary to the adapter that consumes it.
 
 ## Measurement supervision and withheld-measurement posture

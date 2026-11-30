@@ -563,6 +563,9 @@ VECTOR_CONSUMERS = {
         "test_sensor_config_schema.py"
         "::test_sensor_entry_conforms_to_the_vendored_contract_vectors",
     ),
+    ("sensor_configuration", "refusals-v2"): (
+        "test_sensor_configuration_v2_refusals.py::test_refusal_case",
+    ),
     ("sensor_configuration", "calibration"): (
         "test_sensor_config_schema.py"
         "::test_calibration_conforms_to_the_vendored_contract_vectors",

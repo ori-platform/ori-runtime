@@ -127,7 +127,6 @@ REFUSED: list[tuple[str, str, str]] = [
     ("usb_serial", "type: voltage\ndevice_path: /dev/ttyUSB0\n", "'voltage'"),
     ("usb_serial", 'type: usb_voltage\ndevice_path: ""\n', "'device_path'"),
     ("i2c", "type: temperature\naddress: 0x76\n", "'temperature'"),
-    ("i2c", ADS + "  gain: 3\n", "gain"),
     ("i2c", ADS + "  data_rate: 8\n", "data_rate"),
     ("i2c", "type: ads1115_voltage\naddress: 0x48\nbus: 0\n", "bus 1"),
     ("i2c", ADS + "bus: 0\n", "bus 1"),
@@ -266,6 +265,40 @@ def test_a_neighbouring_valid_input_loads(
     assert _load(tmp_path, [(protocol, sensor)]).sensors[0].protocol == protocol
 
 
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("drivers_present")
+@pytest.mark.parametrize(("key", "value"), [("gain", 3), ("data_rate", 100)])
+async def test_an_undeclared_ads1115_setting_is_refused_by_its_declaration(
+    tmp_path: Path, key: str, value: int
+) -> None:
+    """The calibration declares the ADS1115 gains and rates, so load refuses
+    any other by the declaration; connect keeps its own refusal for a direct
+    caller."""
+    sensor = ADS + f"  {key}: {value}\n"
+    with pytest.raises(ConfigValidationError, match=rf"\.{key}: {value} is not one of"):
+        _load(tmp_path, [("i2c", sensor)])
+    adapter = registry.make_adapter("i2c")
+    with pytest.raises(AdapterConnectionError, match=key):
+        await adapter.connect(_connect_config(sensor))
+
+
+def _blank_key(protocol: str, sensor: str, fragment: str) -> str | None:
+    """The required key a case leaves blank, which sensor-configuration/v2
+    rule 1 refuses in the schema core before any adapter check runs. An
+    optional blank key is left to the adapter."""
+    key = fragment.strip("'")
+    value = yaml.safe_load(sensor).get(key)
+    if not isinstance(value, str) or value.strip():
+        return None
+    declared = getattr(
+        import_module(registry.protocol_definition(protocol).module), "CONFIG_SCHEMA"
+    )
+    descriptor = declared.get(key, {})
+    return (
+        key if descriptor.get("required") or descriptor.get("required_unless") else None
+    )
+
+
 @pytest.mark.parametrize(("protocol", "sensor", "fragment"), REFUSED)
 def test_a_setting_connect_refuses_is_refused_at_load(
     tmp_path: Path, protocol: str, sensor: str, fragment: str
@@ -273,6 +306,12 @@ def test_a_setting_connect_refuses_is_refused_at_load(
     with pytest.raises(ConfigValidationError) as excinfo:
         _load(tmp_path, [("psutil", VALID["psutil"]), (protocol, sensor)])
     message = str(excinfo.value)
+    blank = _blank_key(protocol, sensor, fragment)
+    if blank is not None:
+        assert message.endswith(
+            f"sensors[1] (id='s1', protocol='{protocol}').{blank}: required and blank"
+        )
+        return
     assert f"sensors[1] (id='s1', protocol='{protocol}')" in message
     assert fragment in message
 
@@ -289,6 +328,11 @@ async def test_connect_gives_a_direct_caller_the_same_refusal(
     assert fragment in str(at_connect.value)
     with pytest.raises(ConfigValidationError) as at_load:
         _load(tmp_path, [(protocol, sensor)])
+    blank = _blank_key(protocol, sensor, fragment)
+    if blank is not None:
+        # Load refuses it earlier, by rule 1; connect still refuses on its own.
+        assert str(at_load.value).endswith(f".{blank}: required and blank")
+        return
     assert str(at_load.value).endswith(str(at_connect.value))
 
 
@@ -421,7 +465,7 @@ def test_config_load_needs_no_optional_driver(tmp_path: Path) -> None:
     loaded, leaked, refusal = result.stdout.splitlines()[-3:]
     assert loaded == str(sorted(VALID))
     assert leaked == "[]"
-    assert "'url' is required" in refusal
+    assert "url: required and blank" in refusal
 
 
 # Refusals the schema makes first at load, so only a direct caller reaches them.

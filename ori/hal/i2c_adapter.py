@@ -38,13 +38,31 @@ CONFIG_SCHEMA = {
     "bus": {"type": "integer", "default": 1, "minimum": 0},
     "channel": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3},
 }
+# Conversion rates the ADS1115 implements, in samples per second.
+_ADS1115_DATA_RATES = frozenset({8, 16, 32, 64, 128, 250, 475, 860})
+
+# Full-scale voltage for each ADS1115 PGA setting. This is the conversion
+# range, not the input range: see `supply_volts`.
+_GAIN_FULL_SCALE = {
+    2 / 3: 6.144,
+    1: 4.096,
+    2: 2.048,
+    4: 1.024,
+    8: 0.512,
+    16: 0.256,
+}
+
 CALIBRATION_SCHEMAS = {
     "ads1115_current": {
         "sensitivity_v_per_amp": {"type": "number", "required": True, "minimum": 0},
         "mains_frequency_hz": {"type": "integer", "required": True, "enum": [50, 60]},
         "window_cycles": {"type": "integer", "default": 2, "minimum": 2},
-        "data_rate": {"type": "integer", "default": 860, "minimum": 1},
-        "gain": {"type": "number", "default": 1, "minimum": 0},
+        "data_rate": {
+            "type": "integer",
+            "default": 860,
+            "enum": sorted(_ADS1115_DATA_RATES),
+        },
+        "gain": {"type": "number", "default": 1, "enum": sorted(_GAIN_FULL_SCALE)},
         "overrun_tolerance": {"type": "number", "default": 1.5, "minimum": 0},
         "clip_margin_volts": {"type": "number", "default": 0.05, "minimum": 0},
     },
@@ -449,21 +467,6 @@ def _bias_bounds() -> tuple[float, float]:
         * (_BIAS_DIVIDER_RATIO + ratio_shift)
     )
     return expected, max(expected - low, high - expected)
-
-
-# Conversion rates the ADS1115 implements, in samples per second.
-_ADS1115_DATA_RATES = frozenset({8, 16, 32, 64, 128, 250, 475, 860})
-
-# Full-scale voltage for each ADS1115 PGA setting. This is the conversion
-# range, not the input range: see `supply_volts`.
-_GAIN_FULL_SCALE = {
-    2 / 3: 6.144,
-    1: 4.096,
-    2: 2.048,
-    4: 1.024,
-    8: 0.512,
-    16: 0.256,
-}
 
 
 def _resolve_calibration(config: dict) -> dict[str, float]:

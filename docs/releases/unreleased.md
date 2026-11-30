@@ -515,6 +515,15 @@ release is cut.
 
 ## Fixed
 
+- Config load now holds sensor configuration to sensor-configuration/v2. A
+  required string that is empty or whitespace only, top level or nested, is
+  refused at load, naming the key, for every protocol; before, it was
+  refused only where an adapter's own check did. `mqtt.clean_session` declares that it admits only
+  `true`, and an ADS1115 calibration declares its `gain` and `data_rate`
+  vocabularies, so a producer reads each refusal in the declaration. These
+  were already refused; their messages now come from the declaration. A
+  sensor's load refusals name its id, and a deprecated alias is held to its
+  canonical key's declaration under the name it was written with.
 - A sensor's health `stale` flag and the stale-sensor warning now judge
   silence on this process's monotonic clock, from the last accepted reading
   or, with none, the connection (runtime-health/v4). Before, they used the
