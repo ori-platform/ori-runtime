@@ -58,7 +58,7 @@ def test_topic_wildcards_names_what_a_topic_carries(topic, expected) -> None:
 def test_a_wildcard_is_refused_at_load(tmp_path, protocol, value) -> None:
     with pytest.raises(ConfigValidationError, match="MQTT wildcard") as caught:
         _load(tmp_path, protocol, value)
-    assert f"sensors[s1].{SENSORS[protocol][1]}" in str(caught.value)
+    assert f"sensors[0] (id='s1').{SENSORS[protocol][1]}" in str(caught.value)
     assert repr(value) in str(caught.value)
 
 

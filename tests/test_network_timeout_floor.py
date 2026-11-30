@@ -122,7 +122,15 @@ def test_a_calibration_connect_would_refuse_is_refused_at_load(
     sensor = "\n".join(
         line for line in ADS_SENSOR.splitlines() if not line.strip().startswith(key)
     )
-    with pytest.raises(ConfigValidationError, match=r"protocol='i2c'\): I2CAdapter"):
+    # A value outside a declared vocabulary is refused by the declaration; the
+    # rest by the adapter's own check, which load runs.
+    declared = setting in ("gain: 0", "gain: 3", "data_rate: 1")
+    expected = (
+        rf"\.{key}: [0-9]+ is not one of"
+        if declared
+        else r"protocol='i2c'\): I2CAdapter"
+    )
+    with pytest.raises(ConfigValidationError, match=expected):
         _load(tmp_path, "", sensor=f"{sensor}\n  {setting}\n")
 
 

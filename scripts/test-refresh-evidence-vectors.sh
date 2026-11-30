@@ -537,7 +537,7 @@ fi
 # A vector directory can hold more than one version of its contract. The
 # exchange set claims v2 or later: for each stem it takes the newest tokened
 # file at or below the claim, the untokened file only when no tokened one is at
-# or below it, and nothing tokened above it. The sensor-configuration set claims no version
+# or below it, and nothing tokened above it. The safety-profile set claims no version
 # and takes untokened files only.
 
 box="$(new_fixture claimed-version)"
@@ -546,7 +546,7 @@ printf '{"stem":"a","v":1}\n' > "${ex}/a.json"
 printf '{"stem":"a","v":2}\n' > "${ex}/a-v2.json"
 printf '{"stem":"b","v":9}\n' > "${ex}/b-v9.json"
 printf '{"stem":"c","v":1}\n' > "${ex}/c-v1.json"
-printf '{"stem":"d","v":2}\n' > "${box}/specs/sensor-configuration/vectors/d-v2.json"
+printf '{"stem":"d","v":2}\n' > "${box}/specs/safety-profile/vectors/d-v2.json"
 git -C "${box}/specs" add -A >/dev/null
 git -C "${box}/specs" commit -qm "vectors: open later versions"
 vendor "${box}"
@@ -568,7 +568,7 @@ if [ ! -f "${vendored}/b-v9.json" ]; then
 else
   bad "a file from a later version than the claim is not vendored" "b-v9.json present"
 fi
-if [ ! -f "${box}/consumer/tests/vectors/sensor_configuration/d-v2.json" ]; then
+if [ ! -f "${box}/consumer/tests/vectors/safety_profile/d-v2.json" ]; then
   ok "a set claiming no version vendors untokened files only"
 else
   bad "a set claiming no version vendors untokened files only" "d-v2.json present"
@@ -582,7 +582,7 @@ else
       "$(cat "${vendored}/MANIFEST.json")"
 fi
 if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "contract_version" not in d else 1)' \
-     "${box}/consumer/tests/vectors/sensor_configuration/MANIFEST.json"; then
+     "${box}/consumer/tests/vectors/safety_profile/MANIFEST.json"; then
   ok "a set claiming no version records none"
 else
   bad "a set claiming no version records none" "contract_version present"

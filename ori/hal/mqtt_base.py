@@ -192,7 +192,10 @@ MQTT_CONNECTION_SCHEMA: dict[str, dict[str, Any]] = {
                 "deprecated": True,
                 "supersedes": "keepalive",
             },
-            "clean_session": {"type": "boolean"},
+            # A broker queues messages for a persistent session and delivers
+            # them on reconnect, and the freshness bound cannot time a queued
+            # message from its publication; declared so a producer reads it.
+            "clean_session": {"type": "boolean", "enum": [True]},
             "mqtt_clean_session": {
                 "type": "boolean",
                 "deprecated": True,

@@ -1,0 +1,471 @@
+{
+  "contract": "sensor-configuration/v2",
+  "phase": "configuration load",
+  "note": "Refusals beyond the declaration: a refusal the grammar can state is declared, and three rules every adapter shares. Each case carries an illustrative declaration, not an adapter's.",
+  "refusal_note": "A refused case names its rule and the keys a conforming refusal must name. It is refused for that rule alone.",
+  "key_roles_note": "key_roles marks the keys rules 2 and 3 apply to: subscription (placed in an MQTT subscription topic), device (opened as a local device), device_or_url (a device whose transport can also open a URL).",
+  "cases": [
+    {
+      "name": "clean_session_false_refused_by_declared_enum",
+      "protocol": "mqtt",
+      "schema": {
+        "broker_host": {
+          "type": "string",
+          "required": true
+        },
+        "mqtt": {
+          "type": "object",
+          "properties": {
+            "clean_session": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            }
+          }
+        }
+      },
+      "document": {
+        "broker_host": "broker.local",
+        "mqtt": {
+          "clean_session": false
+        }
+      },
+      "expect": "refused",
+      "rule": "declared_vocabulary",
+      "must_name": [
+        "mqtt.clean_session"
+      ],
+      "why": "A refusal the grammar can state is declared, so the producer reads it in the declaration."
+    },
+    {
+      "name": "clean_session_true_accepted",
+      "protocol": "mqtt",
+      "schema": {
+        "broker_host": {
+          "type": "string",
+          "required": true
+        },
+        "mqtt": {
+          "type": "object",
+          "properties": {
+            "clean_session": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            }
+          }
+        }
+      },
+      "document": {
+        "broker_host": "broker.local",
+        "mqtt": {
+          "clean_session": true
+        }
+      },
+      "expect": "accepted",
+      "why": "The declared vocabulary admits true."
+    },
+    {
+      "name": "required_string_empty_refused",
+      "protocol": "growatt",
+      "schema": {
+        "host": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "host": ""
+      },
+      "expect": "refused",
+      "rule": "required_not_blank",
+      "must_name": [
+        "host"
+      ],
+      "why": "A required string that is empty names nothing."
+    },
+    {
+      "name": "required_string_whitespace_refused",
+      "protocol": "growatt",
+      "schema": {
+        "host": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "host": " \t "
+      },
+      "expect": "refused",
+      "rule": "required_not_blank",
+      "must_name": [
+        "host"
+      ],
+      "why": "Blank is judged after trimming."
+    },
+    {
+      "name": "optional_string_empty_accepted",
+      "protocol": "mqtt",
+      "schema": {
+        "topic": {
+          "type": "string",
+          "required": true
+        },
+        "unit": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "document": {
+        "topic": "site/meter/power",
+        "unit": ""
+      },
+      "key_roles": {
+        "topic": "subscription"
+      },
+      "expect": "accepted",
+      "why": "Only a required string must not be blank."
+    },
+    {
+      "name": "required_unless_unsatisfied_blank_refused",
+      "protocol": "usb_serial",
+      "schema": {
+        "device_path": {
+          "type": "string",
+          "required_unless": {
+            "auto_detect_device_path": true
+          }
+        },
+        "auto_detect_device_path": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "document": {
+        "device_path": "",
+        "auto_detect_device_path": false
+      },
+      "key_roles": {
+        "device_path": "device_or_url"
+      },
+      "expect": "refused",
+      "rule": "required_not_blank",
+      "must_name": [
+        "device_path"
+      ],
+      "why": "A string required by an unsatisfied required_unless is required, so blank is refused."
+    },
+    {
+      "name": "required_unless_satisfied_blank_accepted",
+      "protocol": "usb_serial",
+      "schema": {
+        "device_path": {
+          "type": "string",
+          "required_unless": {
+            "auto_detect_device_path": true
+          }
+        },
+        "auto_detect_device_path": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "document": {
+        "device_path": "",
+        "auto_detect_device_path": true
+      },
+      "key_roles": {
+        "device_path": "device_or_url"
+      },
+      "expect": "accepted",
+      "why": "With the condition satisfied the string is not required, so blank is accepted."
+    },
+    {
+      "name": "subscription_plus_refused",
+      "protocol": "mqtt",
+      "schema": {
+        "broker_host": {
+          "type": "string",
+          "required": true
+        },
+        "topic": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "broker_host": "broker.local",
+        "topic": "site/+/power"
+      },
+      "key_roles": {
+        "topic": "subscription"
+      },
+      "expect": "refused",
+      "rule": "subscription_literal",
+      "must_name": [
+        "topic"
+      ],
+      "why": "A wildcard subscribes one sensor to every matching topic."
+    },
+    {
+      "name": "subscription_hash_refused",
+      "protocol": "victron",
+      "schema": {
+        "broker_host": {
+          "type": "string",
+          "required": true
+        },
+        "portal_id": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "broker_host": "venus.local",
+        "portal_id": "c0619ab1#"
+      },
+      "key_roles": {
+        "portal_id": "subscription"
+      },
+      "expect": "refused",
+      "rule": "subscription_literal",
+      "must_name": [
+        "portal_id"
+      ],
+      "why": "A key placed in a subscription topic is literal, wherever the wildcard sits."
+    },
+    {
+      "name": "subscription_literal_accepted",
+      "protocol": "mqtt",
+      "schema": {
+        "broker_host": {
+          "type": "string",
+          "required": true
+        },
+        "topic": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "broker_host": "broker.local",
+        "topic": "site/meter-1/power"
+      },
+      "key_roles": {
+        "topic": "subscription"
+      },
+      "expect": "accepted",
+      "why": "A literal topic is accepted."
+    },
+    {
+      "name": "device_path_relative_refused",
+      "protocol": "serial",
+      "schema": {
+        "port": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "port": "dev/ttyUSB0"
+      },
+      "key_roles": {
+        "port": "device"
+      },
+      "expect": "refused",
+      "rule": "device_path_absolute",
+      "must_name": [
+        "port"
+      ],
+      "why": "A device path is absolute."
+    },
+    {
+      "name": "device_path_leading_whitespace_refused",
+      "protocol": "serial",
+      "schema": {
+        "port": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "port": " /dev/ttyUSB0"
+      },
+      "key_roles": {
+        "port": "device"
+      },
+      "expect": "refused",
+      "rule": "device_path_absolute",
+      "must_name": [
+        "port"
+      ],
+      "why": "A leading space makes the path relative."
+    },
+    {
+      "name": "device_path_tilde_refused",
+      "protocol": "serial",
+      "schema": {
+        "port": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "port": "~/dev/ttyUSB0"
+      },
+      "key_roles": {
+        "port": "device"
+      },
+      "expect": "refused",
+      "rule": "device_path_absolute",
+      "must_name": [
+        "port"
+      ],
+      "why": "A value beginning with ~ is not absolute: a device path names a host-owned node, not one under a home directory."
+    },
+    {
+      "name": "device_path_absolute_accepted",
+      "protocol": "smart",
+      "schema": {
+        "device": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "device": "/dev/sda"
+      },
+      "key_roles": {
+        "device": "device"
+      },
+      "expect": "accepted",
+      "why": "An absolute device path is accepted."
+    },
+    {
+      "name": "device_url_where_transport_opens_urls_accepted",
+      "protocol": "usb_serial",
+      "schema": {
+        "device_path": {
+          "type": "string",
+          "required_unless": {
+            "auto_detect_device_path": true
+          }
+        },
+        "auto_detect_device_path": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "document": {
+        "device_path": "socket://10.0.0.5:4001"
+      },
+      "key_roles": {
+        "device_path": "device_or_url"
+      },
+      "expect": "accepted",
+      "why": "A key whose transport can open a URL may hold one."
+    },
+    {
+      "name": "device_url_where_transport_does_not_refused",
+      "protocol": "serial",
+      "schema": {
+        "port": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "document": {
+        "port": "socket://10.0.0.5:4001"
+      },
+      "key_roles": {
+        "port": "device"
+      },
+      "expect": "refused",
+      "rule": "device_path_absolute",
+      "must_name": [
+        "port"
+      ],
+      "why": "Only a key whose transport opens URLs may hold one."
+    },
+    {
+      "name": "number_too_large_for_a_double_refused",
+      "protocol": "http",
+      "schema": {
+        "url": {
+          "type": "string",
+          "required": true
+        },
+        "timeout_s": {
+          "type": "number",
+          "minimum": 0.001
+        }
+      },
+      "document_text": "{\"url\": \"https://meter.local/api\", \"timeout_s\": 1e400}",
+      "expect": "refused",
+      "rule": "finite_number",
+      "must_name": [
+        "timeout_s"
+      ],
+      "why": "schema-descriptor/v2: a number value is finite. 1e400 would pass the minimum as infinity."
+    },
+    {
+      "name": "schema_enum_member_too_large_for_a_double_refused",
+      "protocol": "http",
+      "schema_text": "{\"timeout_s\": {\"type\": \"number\", \"enum\": [1.0, 1e400]}}",
+      "document": {},
+      "expect": "refused",
+      "rule": "finite_number",
+      "must_name": [
+        "timeout_s"
+      ],
+      "why": "schema-descriptor/v2: a number declaration's enum member is finite; refused at schema load."
+    },
+    {
+      "name": "schema_default_too_large_for_a_double_refused",
+      "protocol": "http",
+      "schema_text": "{\"timeout_s\": {\"type\": \"number\", \"default\": 1e400}}",
+      "document": {},
+      "expect": "refused",
+      "rule": "finite_number",
+      "must_name": [
+        "timeout_s"
+      ],
+      "why": "schema-descriptor/v2: a number declaration's default is finite; refused at schema load."
+    },
+    {
+      "name": "schema_bound_too_large_for_a_double_refused",
+      "protocol": "http",
+      "schema_text": "{\"timeout_s\": {\"type\": \"number\", \"maximum\": 1e400}}",
+      "document": {},
+      "expect": "refused",
+      "rule": "finite_number",
+      "must_name": [
+        "timeout_s"
+      ],
+      "why": "schema-descriptor/v2: a number declaration's bound is finite; refused at schema load."
+    },
+    {
+      "name": "number_written_as_a_401_digit_integer_refused",
+      "protocol": "http",
+      "schema": {
+        "url": {
+          "type": "string",
+          "required": true
+        },
+        "timeout_s": {
+          "type": "number",
+          "minimum": 0.001
+        }
+      },
+      "document_text": "{\"url\": \"https://meter.local/api\", \"timeout_s\": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}",
+      "expect": "refused",
+      "rule": "finite_number",
+      "must_name": [
+        "timeout_s"
+      ],
+      "why": "schema-descriptor/v2: a number written as an integer too large for a double has no finite double value."
+    }
+  ]
+}

@@ -57,6 +57,12 @@ class SensorConfig:
     calibration: dict = field(default_factory=dict)
 
 
+def sensor_where(index: int, sensor_id: object) -> str:
+    """How a refusal names a sensor: its position and the id as written,
+    escaped, so a quote or newline in an id cannot reshape the message."""
+    return f"sensors[{index}] (id={sensor_id!r})"
+
+
 def parse_sensors(
     data: Any, *, external: dict[str, Any] | None = None
 ) -> list[SensorConfig]:
@@ -75,9 +81,16 @@ def parse_sensors(
             for key in ("id", "type", "protocol", "poll_interval_ms")
             if key in item
         }
+        # A refusal names the sensor by the id written, where there is one.
+        written_id = item.get("id")
+        named = (
+            sensor_where(i, written_id)
+            if isinstance(written_id, str) and written_id.strip()
+            else section
+        )
         try:
             envelope = validate_document(
-                canonical, _SENSOR_ENVELOPE_SCHEMA, context=section
+                canonical, _SENSOR_ENVELOPE_SCHEMA, context=named
             )
         except DocumentError as exc:
             raise ConfigValidationError(str(exc)) from exc
@@ -86,21 +99,9 @@ def parse_sensors(
         sensor_type = envelope["type"].strip()
         protocol = envelope["protocol"].strip()
         poll_ms = envelope["poll_interval_ms"]
-        if not sensor_id:
-            raise ConfigValidationError(
-                f"{section}.id: must be non-empty after trimming."
-            )
-        if not sensor_type:
-            raise ConfigValidationError(
-                f"{section}.type: must be non-empty after trimming."
-            )
-        if not protocol:
-            raise ConfigValidationError(
-                f"{section}.protocol: must be non-empty after trimming."
-            )
         if protocol not in SUPPORTED_SENSOR_PROTOCOLS:
             raise ConfigValidationError(
-                f"sensors[{i}] (id={sensor_id!r}): unknown protocol {protocol!r}. "
+                f"{sensor_where(i, sensor_id)}: unknown protocol {protocol!r}. "
                 f"Supported protocols: {sorted(SUPPORTED_SENSOR_PROTOCOLS)}."
             )
         if sensor_id in seen_ids:
@@ -122,27 +123,27 @@ def parse_sensors(
             metadata = validate_document(
                 protocol_config,
                 protocol_schema,
-                context=f"{section} (protocol={protocol!r})",
+                context=f"{section} (id={sensor_id!r}, protocol={protocol!r})",
                 external=external,
             )
             calibration = item.get("calibration", {})
+            where = (
+                f"{section}.calibration (id={sensor_id!r}, "
+                f"protocol={protocol!r}, type={sensor_type!r})"
+            )
             if not isinstance(calibration, dict):
                 raise ConfigValidationError(
-                    f"{section}.calibration: expected object, got {type(calibration).__name__}."
+                    f"{where}: expected object, got {type(calibration).__name__}."
                 )
             calibration_schema = calibration_schemas.get(sensor_type)
             if calibration_schema is None:
                 if calibration:
                     raise ConfigValidationError(
-                        f"{section}.calibration: protocol {protocol!r} and type "
-                        f"{sensor_type!r} declare no calibration schema."
+                        f"{where}: the protocol and type declare no calibration schema."
                     )
             else:
                 calibration = validate_document(
-                    calibration,
-                    calibration_schema,
-                    context=f"{section}.calibration (protocol={protocol!r}, type={sensor_type!r})",
-                    external=external,
+                    calibration, calibration_schema, context=where, external=external
                 )
         except (DocumentError, SchemaError, ValueError) as exc:
             raise ConfigValidationError(str(exc)) from exc
@@ -216,7 +217,11 @@ def _refuse_reserved_sensor_metadata(
 def validate_coap_sensor_allowlist(
     sensors: list[SensorConfig], coap_actions_cfg: dict[str, Any]
 ) -> None:
-    coap_sensors = [sensor for sensor in sensors if sensor.protocol == "coap"]
+    coap_sensors = [
+        (index, sensor)
+        for index, sensor in enumerate(sensors)
+        if sensor.protocol == "coap"
+    ]
     if not coap_sensors:
         return
 
@@ -234,41 +239,17 @@ def validate_coap_sensor_allowlist(
             "actions.coap.allowed_hosts must be non-empty when using protocol=coap sensors."
         )
 
-    for sensor in coap_sensors:
+    for index, sensor in coap_sensors:
         uri = str(sensor.metadata.get("uri", "")).strip()
         host = (urlparse(uri).hostname or "").strip().lower()
         if not host:
             raise ConfigValidationError(
-                f"sensors[{sensor.id!r}]: coap uri must include a host."
+                f"{sensor_where(index, sensor.id)}: coap uri must include a host."
             )
         if host not in global_allow_set:
             raise ConfigValidationError(
-                f"sensors[{sensor.id!r}]: coap uri host {host!r} is not listed in actions.coap.allowed_hosts."
-            )
-
-
-_CLEAN_SESSION_SPELLINGS = ("clean_session", "mqtt_clean_session")
-
-
-def refuse_persistent_mqtt_session(sensor_id: str, metadata: dict[str, Any]) -> None:
-    """A sensor's MQTT session is clean; a persistent one is refused by name."""
-    mqtt_cfg = metadata.get("mqtt")
-    places: list[tuple[str, Any]] = [
-        (key, metadata[key]) for key in _CLEAN_SESSION_SPELLINGS if key in metadata
-    ]
-    if isinstance(mqtt_cfg, dict):
-        places += [
-            (f"mqtt.{key}", mqtt_cfg[key])
-            for key in _CLEAN_SESSION_SPELLINGS
-            if key in mqtt_cfg
-        ]
-    for key, value in places:
-        if value is not True:
-            raise ConfigValidationError(
-                f"sensors[{sensor_id}].{key}: {value!r} is refused; an MQTT sensor "
-                "uses a clean session. A broker queues messages for a persistent "
-                "session and delivers them on reconnect, and the freshness bound "
-                "cannot time a queued message from its publication."
+                f"{sensor_where(index, sensor.id)}: coap uri host {host!r} is not "
+                "listed in actions.coap.allowed_hosts."
             )
 
 
@@ -276,7 +257,9 @@ def refuse_persistent_mqtt_session(sensor_id: str, metadata: dict[str, Any]) -> 
 _MQTT_TOPIC_KEYS = ("topic", "portal_id")
 
 
-def refuse_wildcard_mqtt_topic(sensor_id: str, metadata: dict[str, Any]) -> None:
+def refuse_wildcard_mqtt_topic(
+    index: int, sensor_id: str, metadata: dict[str, Any]
+) -> None:
     """A sensor reads one concrete topic; a wildcard is refused by name."""
     for key in _MQTT_TOPIC_KEYS:
         value = metadata.get(key)
@@ -285,7 +268,7 @@ def refuse_wildcard_mqtt_topic(sensor_id: str, metadata: dict[str, Any]) -> None
         wildcards = topic_wildcards(value)
         if wildcards:
             raise ConfigValidationError(
-                f"sensors[{sensor_id}].{key}: {value!r} is refused; it carries "
+                f"{sensor_where(index, sensor_id)}.{key}: {value!r} is refused; it carries "
                 f"the MQTT wildcard {' and '.join(repr(w) for w in wildcards)}. "
                 "A value is cached under the topic of the message that carried "
                 "it and read under the configured one, so a sensor on a wildcard "

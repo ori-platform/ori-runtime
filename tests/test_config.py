@@ -1581,9 +1581,14 @@ class TestLoadExample:
     @pytest.mark.parametrize(
         ("protocol", "sensor_type", "key", "field"),
         [
-            ("serial", "energy_kwh", "port", "sensors[meter].port"),
-            ("usb_serial", "usb_energy", "device_path", "sensors[meter].device_path"),
-            ("smart", "drive_temp_celsius", "device", "sensors[meter].device"),
+            ("serial", "energy_kwh", "port", "sensors[0] (id='meter').port"),
+            (
+                "usb_serial",
+                "usb_energy",
+                "device_path",
+                "sensors[0] (id='meter').device_path",
+            ),
+            ("smart", "drive_temp_celsius", "device", "sensors[0] (id='meter').device"),
             (None, None, "port", "actions.sms.gsm.port"),
         ],
     )

@@ -35,9 +35,9 @@ from ori.config._security import parse_security, validate_sms_webhook_source_cid
 from ori.config._sensors import (
     SensorConfig,
     parse_sensors,
-    refuse_persistent_mqtt_session,
     refuse_unusable_sensor_config,
     refuse_wildcard_mqtt_topic,
+    sensor_where,
     validate_coap_sensor_allowlist,
 )
 from ori.config._skills import SkillConfig, parse_skills
@@ -511,6 +511,19 @@ class Config:
         )
 
 
+#: The key each protocol opens as a local device (sensor-configuration/v2
+#: rule 3). `smart` passes it to `smartctl` as an argv element, so requiring it
+#: absolute also keeps a value beginning with `-` from arriving as an option.
+DEVICE_ENDPOINT_KEYS: dict[str, str] = {
+    "serial": "port",
+    "usb_serial": "device_path",
+    "smart": "device",
+}
+#: `usb_serial` opens a URL through `serial_for_url`; the others call `Serial()`
+#: or a tool, which take a device path only.
+URL_ENDPOINT_PROTOCOLS: frozenset[str] = frozenset({"usb_serial"})
+
+
 def _check_sensor(index: int, sensor: SensorConfig, path: str) -> None:
     """Anchor a sensor's files and endpoint, then run its adapter's checks on them."""
     # A sensor carries its own transport material and device endpoint.
@@ -519,8 +532,7 @@ def _check_sensor(index: int, sensor: SensorConfig, path: str) -> None:
     # each of them; a sweep over the aliases as well anchored nothing.
     mqtt_cfg = sensor.metadata.get("mqtt")
     if sensor.protocol in MQTT_FAMILY_PROTOCOLS:
-        refuse_persistent_mqtt_session(sensor.id, sensor.metadata)
-        refuse_wildcard_mqtt_topic(sensor.id, sensor.metadata)
+        refuse_wildcard_mqtt_topic(index, sensor.id, sensor.metadata)
     tls = mqtt_cfg.get("tls") if isinstance(mqtt_cfg, dict) else None
     if isinstance(tls, dict):
         for key in ("ca_certfile", "certfile", "keyfile"):
@@ -528,21 +540,12 @@ def _check_sensor(index: int, sensor: SensorConfig, path: str) -> None:
             if isinstance(declared, str):
                 tls[key] = anchor_to_config(declared, path)
 
-    # `usb_serial` opens a URL through `serial_for_url`; `serial` does
-    # not, so what each may name is checked against its own consumer.
-    endpoint = {
-        "serial": "port",
-        "usb_serial": "device_path",
-        # Passed verbatim as an argv element to `smartctl`, which takes
-        # a device path and no URL form. Requiring it absolute also
-        # keeps a value that begins with `-` from arriving as an option.
-        "smart": "device",
-    }.get(sensor.protocol)
+    endpoint = DEVICE_ENDPOINT_KEYS.get(sensor.protocol)
     declared = sensor.metadata.get(endpoint) if endpoint else None
     if endpoint and isinstance(declared, str):
         sensor.metadata[endpoint] = _checked_device_endpoint(
             declared,
-            f"sensors[{sensor.id}].{endpoint}",
-            urls_supported=sensor.protocol == "usb_serial",
+            f"{sensor_where(index, sensor.id)}.{endpoint}",
+            urls_supported=sensor.protocol in URL_ENDPOINT_PROTOCOLS,
         )
     refuse_unusable_sensor_config(index, sensor)

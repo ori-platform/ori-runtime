@@ -62,9 +62,15 @@ def test_the_family_set_matches_the_registry() -> None:
 @pytest.mark.parametrize("protocol", sorted(SENSORS))
 @pytest.mark.parametrize("spelling", sorted(SPELLINGS))
 def test_a_persistent_session_is_refused_at_load(tmp_path, protocol, spelling):
-    with pytest.raises(ConfigValidationError, match="clean session") as caught:
+    # Every spelling is held to `mqtt.clean_session`'s declaration, which
+    # admits only true, and the refusal names the sensor and the key as
+    # written (sensor-configuration/v2).
+    with pytest.raises(ConfigValidationError) as caught:
         _load(tmp_path, protocol, SPELLINGS[spelling].format(v="false"))
-    assert "sensors[s1]" in str(caught.value)
+    assert str(caught.value) == (
+        f"sensors[0] (id='s1', protocol='{protocol}').{spelling}: "
+        "False is not one of [True]"
+    )
 
 
 @pytest.mark.parametrize("protocol", sorted(SENSORS))

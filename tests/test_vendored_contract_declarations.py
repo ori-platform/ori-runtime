@@ -390,7 +390,7 @@ MUTATIONS = {
         "v1",
     ),
     "claim added where the files are original": (
-        "sensor_configuration/MANIFEST.json",
+        "safety_profile/MANIFEST.json",
         "contract_version",
         "v2",
     ),

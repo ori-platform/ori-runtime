@@ -3,10 +3,8 @@
 
 """Validator for adapter-declared sensor configuration schemas.
 
-Implements `ori-specs/sensor-configuration/v1.md`. Nothing in the runtime uses
-this yet: adapters do not declare schemas, and the loader does not call it. The
-behaviour change lands atomically with the declarations, so that a validator and
-the surface it validates never disagree about which exists.
+Implements `ori-specs/sensor-configuration/v2.md`: every adapter declares its
+schemas, and config load validates each sensor against them.
 
 Two failure modes, kept apart because they blame different people:
 
@@ -731,6 +729,7 @@ def _resolve_mapping(
         if key in inactive:
             continue
         if key in resolved:
+            _refuse_blank_required(key, descriptor, resolved, context)
             continue
         _check_conditional_requirement(key, descriptor, resolved, context)
         if descriptor.get("required"):
@@ -803,10 +802,30 @@ def _resolve_aliases(document: dict, fields: dict, context: str) -> dict:
             key,
             replacement,
         )
+        # Checked against the canonical declaration under the name written, so
+        # a refusal names the key the producer wrote (sensor-configuration/v2).
+        canonical = _descriptor_at(fields, replacement)
+        if canonical is not None:
+            _check_value(
+                document[key], canonical, _join(context, key), schema_phase=False
+            )
         _set_path(resolved, replacement, document[key], context)
         alias_origins[replacement] = key
         del resolved[key]
     return resolved
+
+
+def _descriptor_at(fields: dict, path: str) -> dict | None:
+    """The declaration a dotted *path* names within *fields*, or None."""
+    descriptor: Any = {"properties": fields}
+    for segment in path.split("."):
+        properties = (
+            descriptor.get("properties") if isinstance(descriptor, dict) else None
+        )
+        if not isinstance(properties, dict) or segment not in properties:
+            return None
+        descriptor = properties[segment]
+    return descriptor if isinstance(descriptor, dict) else None
 
 
 def _alias_origin_for_path(alias_origins: dict[str, str], path: str) -> str | None:
@@ -846,6 +865,29 @@ def _set_path(document: dict, path: str, value: Any, context: str) -> None:
         node[segment] = dict(node[segment])
         node = node[segment]
     node[segments[-1]] = value
+
+
+def _refuse_blank_required(
+    key: str, descriptor: dict, siblings: dict, context: str
+) -> None:
+    """sensor-configuration/v2 rule 1: a required string is not blank.
+
+    Required by `required`, or by a `required_unless` that is not satisfied;
+    blank is empty after trimming.
+    """
+    value = siblings.get(key)
+    if descriptor.get("type") != "string" or not isinstance(value, str):
+        return
+    if value.strip():
+        return
+    condition = descriptor.get("required_unless")
+    if not descriptor.get("required") and not condition:
+        return
+    if condition:
+        (other,) = condition
+        if siblings.get(other) == condition[other]:
+            return
+    raise DocumentError(f"{_join(context, key)}: required and blank")
 
 
 def _check_conditional_requirement(
