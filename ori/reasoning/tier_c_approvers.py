@@ -23,7 +23,8 @@ from ori.utils.time_utils import now_ms
 logger = logging.getLogger(__name__)
 
 APPROVER_CHANNEL = "sms"
-_POLL_S = 0.25
+#: How often an approver's reply is read from the store.
+REPLY_POLL_S = 0.25
 
 
 async def sms_approvers(
@@ -143,7 +144,7 @@ async def next_approver_reply(
         remaining = deadline - clock()
         if remaining <= 0:
             return None
-        await asyncio.sleep(min(_POLL_S, remaining))
+        await asyncio.sleep(min(REPLY_POLL_S, remaining))
 
 
 async def listen_for_reply(
