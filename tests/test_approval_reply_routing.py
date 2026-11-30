@@ -78,6 +78,11 @@ COMPACT_THEIRS = (
         # A v1 token has no proposal binding, whatever members it carries.
         (f'TOKEN:{{"token_id":"t1","proposal_id":"{THEIRS}"}}', False),
         (f'TOKEN:{{"token_version":3,"proposal_id":"{THEIRS}"}}', False),
+        # A malformed version is no v2 token, as the verifier reads it.
+        (f'TOKEN:{{"token_version":2.0,"proposal_id":"{THEIRS}"}}', False),
+        (f'TOKEN:{{"token_version":"2","proposal_id":"{THEIRS}"}}', False),
+        (f'TOKEN:{{"token_version":true,"proposal_id":"{THEIRS}"}}', False),
+        (f'TOKEN:{{"token_version":2e0,"proposal_id":"{THEIRS}"}}', False),
         (f"TOKEN:{COMPACT_THEIRS}", True),
         (f'TOKEN:{{"proposal_id":"{THEIRS}","proposal_id":"{MINE}"}}', False),
         ('TOKEN:{"token_version":2,"proposal_id":7}', False),
