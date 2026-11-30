@@ -287,13 +287,10 @@ def _trigger_reasoning(
             "use escalate_to: gateway."
         )
 
+    # skills-package/v3: from 0 to one day. TRIGGER_FIELD_TYPES has already
+    # refused anything but an integer.
     cooldown = raw.get("cooldown_seconds", 0)
-    # skills-package/v3: an integer from 0 to one day; a bool is not one.
-    if (
-        isinstance(cooldown, bool)
-        or not isinstance(cooldown, int)
-        or not 0 <= cooldown <= MAX_COOLDOWN_SECONDS
-    ):
+    if not 0 <= cooldown <= MAX_COOLDOWN_SECONDS:
         raise SkillValidationError(
             f"Skill '{skill_name}' trigger '{name}' has cooldown_seconds="
             f"{cooldown!r}; it must be an integer from 0 to {MAX_COOLDOWN_SECONDS}."
