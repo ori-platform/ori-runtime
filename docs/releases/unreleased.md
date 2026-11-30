@@ -88,20 +88,22 @@ release is cut.
   notices exempted from the monthly cap and from abandonment; that exemption
   now belongs only to the notices of a first-party Tier D trigger.
 
-- Every `skill.yaml` value the loader reads, apart from the skill's own
-  `config` values, now has one YAML type, checked before any is used:
+- Every `skill.yaml` value the loader reads or carries, apart from the
+  skill's own `config` values, now has one YAML type, checked before any is
+  used:
   strings for names, conditions, tiers and policies, integers for
   `cooldown_seconds` and `approval_timeout_seconds`, YAML booleans for
   `bypass_llm` and `requires_approval`, lists for `triggers`,
   `sensors_required`, `actions.available` and each `actions.defaults` entry,
-  and mappings for `actions`, `prompts` and `config`. A value of another type
-  refuses the skill with the field and the type it received, including
+  and mappings for `actions`, `prompts`, `config` and `config_schema`. A
+  value of another type refuses the skill with the field and the type it received, including
   `null` (an empty `prompts:`, `reasoning_policy:` or `sensors_required:`)
   and a float where an integer is expected (`cooldown_seconds: 10.0`). Before,
   a quoted number such as `cooldown_seconds: "10"` was converted, a float was
   truncated, an empty value read as none, and `bypass_llm: "no"` read as true.
-  An action's `tier`, when present, must be a tier letter, in either case as
-  before; any other value, `tier: ""` included, is refused rather than read
+  An action's `tier`, when present, must be an uppercase tier letter, as
+  skills-package/v3 states; a lowercase one, which v2.5.0 upper-cased, and any
+  other value, `tier: ""` included, are refused rather than repaired or read
   as Tier A or as omitted. A condition longer than 4,096 characters is
   refused at load and by the engine. A negative
   `cooldown_seconds` is refused, and a trigger whose condition the rule engine

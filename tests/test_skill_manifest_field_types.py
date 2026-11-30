@@ -270,7 +270,7 @@ def test_a_trigger_below_tier_d_may_have_no_condition(
 
 
 @pytest.mark.parametrize("action", ["log_to_dashboard", "my_note"])
-@pytest.mark.parametrize("tier", ["Z", " A", "A ", "\uff21", "x"])
+@pytest.mark.parametrize("tier", ["Z", " A", "A ", "\uff21", "x", "a", "c"])
 def test_an_action_tier_is_exactly_one_of_the_letters(
     tmp_path: Path, first_party: None, tier: str, action: str
 ) -> None:
@@ -279,14 +279,6 @@ def test_an_action_tier_is_exactly_one_of_the_letters(
     doc["actions"]["defaults"]["t1"] = [action]
     with pytest.raises(SkillValidationError, match="tier"):
         SkillLoader().load_one(_write(tmp_path, doc))
-
-
-def test_a_lowercase_action_tier_still_loads_as_v2_shipped(
-    tmp_path: Path, first_party: None
-) -> None:
-    doc = copy.deepcopy(VALID)
-    doc["actions"]["available"][0]["tier"] = "a"
-    assert SkillLoader().load_one(_write(tmp_path, doc))
 
 
 @pytest.mark.parametrize(
