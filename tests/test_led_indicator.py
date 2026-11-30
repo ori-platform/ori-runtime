@@ -136,3 +136,25 @@ async def test_status_loop_ticks_and_closes():
     await runtime.stop()
     await task
     assert indicator.available is False
+
+
+@pytest.mark.asyncio
+async def test_states_set_while_tier_d_fires_survive_its_clearing():
+    """Tier D takes display precedence only: what changed underneath it while
+    it fired is what the indicator shows once it clears."""
+    indicator = LEDIndicator(StatusSignalingConfig(), device_factory=_FakePin)
+    await indicator.connect()
+
+    indicator.set_tier_d_firing()
+    indicator.set_policy_state(PolicyLEDState.RESTRICTED)
+    indicator.set_relay_energized(True)
+    indicator.set_hardware_fault(True)
+    indicator.set_tier_c_pending(has_comms=True)
+    indicator.clear_tier_d_firing()
+
+    assert indicator._policy_state == PolicyLEDState.RESTRICTED
+    assert indicator._relay_energized is True
+    assert indicator._hardware_fault is True
+    assert indicator._tier_c_pending is True
+    # The hardware fault now has precedence, as it would had Tier D never fired.
+    assert indicator._resolve_priority_state() == 2

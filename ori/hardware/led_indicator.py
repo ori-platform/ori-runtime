@@ -94,8 +94,6 @@ class LEDIndicator:
         self._tier_c_has_comms = False
         self._tier_d_firing = False
 
-        self._tier_d_snapshot: dict[str, Any] | None = None
-
     @property
     def available(self) -> bool:
         return self._available
@@ -133,35 +131,12 @@ class LEDIndicator:
         self._tier_c_has_comms = False
 
     def set_tier_d_firing(self) -> None:
-        if self._tier_d_firing:
-            return
-        self._tier_d_snapshot = {
-            "runtime_state": self._runtime_state,
-            "policy_state": self._policy_state,
-            "network_state": self._network_state,
-            "power_state": self._power_state,
-            "relay_energized": self._relay_energized,
-            "hardware_fault": self._hardware_fault,
-            "tier_c_pending": self._tier_c_pending,
-            "tier_c_has_comms": self._tier_c_has_comms,
-        }
+        """Tier D takes display precedence while it fires; every other state
+        keeps tracking the runtime underneath it."""
         self._tier_d_firing = True
 
     def clear_tier_d_firing(self) -> None:
-        if not self._tier_d_firing:
-            return
         self._tier_d_firing = False
-        if self._tier_d_snapshot is None:
-            return
-        self._runtime_state = self._tier_d_snapshot["runtime_state"]
-        self._policy_state = self._tier_d_snapshot["policy_state"]
-        self._network_state = self._tier_d_snapshot["network_state"]
-        self._power_state = self._tier_d_snapshot["power_state"]
-        self._relay_energized = self._tier_d_snapshot["relay_energized"]
-        self._hardware_fault = self._tier_d_snapshot["hardware_fault"]
-        self._tier_c_pending = self._tier_d_snapshot["tier_c_pending"]
-        self._tier_c_has_comms = self._tier_d_snapshot["tier_c_has_comms"]
-        self._tier_d_snapshot = None
 
     async def connect(self) -> None:
         factory = self._device_factory
