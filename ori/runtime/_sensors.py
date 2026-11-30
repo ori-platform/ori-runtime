@@ -26,7 +26,7 @@ from ori.runtime._constants import (
 from ori.runtime._device_io import sync_power_state_from_reading
 from ori.runtime._measurement import MeasurementSupervision
 from ori.sensor_connection import SendNotice, announce_late_connection, connected_late
-from ori.utils.time_utils import now_ms
+from ori.utils.time_utils import monotonic_ms, now_ms
 
 logger = logging.getLogger("ori.runtime")
 
@@ -85,6 +85,7 @@ class SensorPolling(MeasurementSupervision):
                 # then fail on every poll before any skill evaluated it.
                 refuse_unusable_reading(reading)
                 self._sensor_last_seen_ms[sensor_cfg.id] = now_ms()
+                self._sensor_heard_at_monotonic_ms[sensor_cfg.id] = monotonic_ms()
                 if connected_late(
                     str(sensor_cfg.id),
                     unconnected=self._unconnected_sensors,
@@ -187,14 +188,9 @@ class SensorPolling(MeasurementSupervision):
         """Emit Tier A warnings when sensors go silent past 2x poll interval."""
         interval = max(STALE_SENSOR_MIN_CHECK_INTERVAL_S, float(check_interval_s))
         while not self._shutdown_event.is_set():
-            now = now_ms()
+            now = monotonic_ms()
             for sensor_id, poll_ms in self._sensor_poll_interval_ms.items():
-                last_seen = self._sensor_last_seen_ms.get(sensor_id)
-                silent_since = (
-                    last_seen
-                    if last_seen is not None
-                    else self._sensor_connected_at_ms.get(sensor_id)
-                )
+                silent_since = self._sensor_heard_at_monotonic_ms.get(sensor_id)
                 if silent_since is None:
                     continue
                 stale_after_ms = silence_bound_ms(int(poll_ms))
@@ -213,7 +209,7 @@ class SensorPolling(MeasurementSupervision):
                         sensor_id=sensor_id,
                         stale_duration_ms=stale_duration_ms,
                         stale_after_ms=stale_after_ms,
-                        never_reported=last_seen is None,
+                        never_reported=sensor_id not in self._sensor_last_seen_ms,
                     )
 
             await self._escalate_persistent_measurement_loss()

@@ -103,6 +103,7 @@ from ori.skills.loader import (
 )
 from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
+from ori.utils.time_utils import monotonic_ms
 from tests.commissioning.signing import commission_relay
 from tests.conftest import (
     logged,
@@ -828,7 +829,9 @@ async def test_a_connected_sensor_with_no_reading_has_no_last_seen(
         )
         assert not start_task.done()
         assert "cpu-sensor" in runtime._connected_sensor_ids
-        assert "cpu-sensor" in runtime._sensor_connected_at_ms
+        # Stamped on the monotonic clock, not the wall: within a minute of it.
+        heard = runtime._sensor_heard_at_monotonic_ms["cpu-sensor"]
+        assert abs(monotonic_ms() - heard) < 60_000
         assert "cpu-sensor" not in runtime._sensor_last_seen_ms
         snapshot = await runtime._build_health_snapshot()
         (sensor,) = [s for s in snapshot["sensors"] if s["id"] == "cpu-sensor"]
@@ -4087,6 +4090,7 @@ class TestSensorPolling:
         runtime._shutdown_event = asyncio.Event()
         runtime._sensor_poll_interval_ms = {"sensor-x": 100}
         runtime._sensor_last_seen_ms = {"sensor-x": int(time.time() * 1000) - 1000}
+        runtime._sensor_heard_at_monotonic_ms = {"sensor-x": monotonic_ms() - 1000}
         runtime._stale_sensor_active = set()
         runtime._primary_alert_channel = "sms"
         runtime._operator_contact = "+2340000000000"

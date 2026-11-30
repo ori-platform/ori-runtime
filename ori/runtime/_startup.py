@@ -74,7 +74,7 @@ from ori.skills.loader import SkillLoader
 from ori.skills.selection import log_tier_configuration, skills_dir_for
 from ori.startup_stages import STARTUP_CHECKPOINTS, STARTUP_STAGES, StartupContext
 from ori.utils.bool_utils import is_truthy
-from ori.utils.time_utils import now_ms
+from ori.utils.time_utils import monotonic_ms
 
 logger = logging.getLogger("ori.runtime")
 
@@ -266,7 +266,7 @@ class StartupStages(
         self._connected_sensor_ids = set()
         self._sensor_poll_interval_ms = {}
         self._sensor_last_seen_ms = {}
-        self._sensor_connected_at_ms = {}
+        self._sensor_heard_at_monotonic_ms = {}
         self._stale_sensor_active = set()
         self._read_failure_logged_at = {}
         self._measurement_refusals = {}
@@ -358,7 +358,7 @@ class StartupStages(
                 continue
             if not retrying:
                 self._connected_sensor_ids.add(sensor_cfg.id)
-                self._sensor_connected_at_ms[sensor_cfg.id] = now_ms()
+                self._sensor_heard_at_monotonic_ms[sensor_cfg.id] = monotonic_ms()
                 logger.info(
                     "[runtime] adapter=%s sensor_id=%s connected",
                     adapter.adapter_name,
