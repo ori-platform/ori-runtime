@@ -110,8 +110,9 @@ class DevicePolicy:
     @classmethod
     def none_held(cls) -> "DevicePolicy":
         """What a host configured with a policy source may do while it holds no
-        verified policy: what an expired lease allows (device-policy/v2). Used
-        only to decide, never reported as a held policy."""
+        verified policy: Tier B and C relay actions refused, as under an expired
+        lease, but with no alert cap, since none is known. Used only to decide,
+        never reported as a held policy."""
         return cls(
             tier="none_held",
             relay_b_enabled=False,

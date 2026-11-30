@@ -511,6 +511,7 @@ class ActionDispatcher:
         self._policy: DevicePolicy | None = self._no_policy()
         self._capability_posture: CapabilityPosture | None = None
         self._status_indicator = status_indicator
+        self._sync_policy_led_state()
         self._logger_action = LoggerAction()
         self._inflight_tier_d_tasks: set[asyncio.Task[Any]] = set()
         # Records of acts, written after the act and never ahead of the next

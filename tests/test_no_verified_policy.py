@@ -1,7 +1,8 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 """A host configured with a DevicePolicy source and holding no verified policy
-behaves as under an expired lease: Tier A and D permitted, Tier B and C refused.
+behaves as under an expired lease: Tier A and D permitted, Tier B and C relay
+actions refused.
 
 It holds none when it never fetched one, when its cached policy fails
 verification, and when the cache cannot be read. A host with no policy source
@@ -105,16 +106,20 @@ def test_a_host_with_no_source_is_self_hosted_and_unrestricted() -> None:
         assert _permitted(dispatcher) == ALL
 
 
-def test_none_held_shows_the_status_indicator_restricted() -> None:
+@pytest.mark.parametrize(("source", "shown"), [(True, "restricted"), (False, "normal")])
+def test_the_status_indicator_shows_the_policy_from_construction(
+    source: bool, shown: str
+) -> None:
+    """Startup lights the indicator normal before the dispatcher exists; the
+    dispatcher corrects it as it is built, with no policy update."""
     calls: list[tuple[str, str]] = []
     indicator = SimpleNamespace(
         set_policy_state=lambda state: calls.append(("policy", state))
     )
-    dispatcher = ActionDispatcher(
-        config={"device_policy_enabled": True}, status_indicator=indicator
+    ActionDispatcher(
+        config={"device_policy_enabled": source}, status_indicator=indicator
     )
-    dispatcher.update_policy(None)
-    assert calls[-1] == ("policy", "restricted")
+    assert calls == [("policy", shown)]
 
 
 @pytest.mark.parametrize("section", ["yes", ["enabled"], 7])
