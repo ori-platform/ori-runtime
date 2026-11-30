@@ -2379,12 +2379,12 @@ class ActionDispatcher:
             )
             return refusal
         if not self.permits_tier_b_c_action(action, tier):
-            # The deployment or the device policy withholds Tier C relay use.
+            # The device policy, or relay.enabled for a relay outcome, withholds it.
             # Dispatch refused this already by class; this layer fails closed
             # on its own, before any proposal row exists.
             logger.warning(
-                "ActionDispatcher: refusing a Tier C proposal for %r — relay use at "
-                "Tier C is not permitted by relay.enabled or the device policy",
+                "ActionDispatcher: refusing a Tier C proposal for %r — the device "
+                "policy or relay.enabled does not permit it",
                 action,
             )
             inner = await self._execute_immediately(

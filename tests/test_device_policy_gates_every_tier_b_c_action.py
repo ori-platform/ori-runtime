@@ -22,7 +22,7 @@ from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
-from tests.test_late_refused_approval_record import PROPOSAL, _event, _harness
+from tests.test_late_refused_approval_record import PROPOSAL, TARGET, _event, _harness
 from tests.test_tier_c_governed_approval import (
     _dispatcher,
     _Operator,
@@ -206,3 +206,89 @@ async def test_a_governed_proposal_whose_lease_lapses_is_not_admitted(
     assert "act:trip_relay" not in journal
     assert outcome.approved is False
     assert states == [(outcome.proposal_id, adm.APPROVAL_BINDING_CHANGED)]
+
+
+@pytest.mark.parametrize("tier", ["B", "C"])
+async def test_an_action_the_policy_withholds_is_never_asked_for(
+    tmp_path: Any, tier: str
+) -> None:
+    """Dispatch consults the policy before any approval is sought, not only
+    once the operator has answered."""
+    h = await _harness(tmp_path, device_policy_enabled=True)
+    asked: list[Any] = []
+
+    async def listen(**kwargs: Any) -> str:
+        asked.append(kwargs)
+        return f"YES-{PROPOSAL}"
+
+    try:
+        await h.run(listen, tier=tier)
+        actions = await h.action_rows()
+    finally:
+        await h.store.close()
+    assert asked == []
+    assert h.ran == ["log_to_dashboard"]
+    assert [r["action_taken"] for r in actions] == ["suppressed"]
+
+
+@pytest.mark.parametrize("action", ["alert_sms", "alert_whatsapp", "log_to_dashboard"])
+def test_an_informational_action_raised_above_a_is_never_withheld(action: str) -> None:
+    """A notice declared at B or C keeps its consequence class: the policy
+    governs what a site does, not what it tells its operator."""
+    dispatcher = ActionDispatcher(config={"device_policy_enabled": True})
+    for tier in (ActionTier.SOFT_PHYSICAL, ActionTier.HARD_PHYSICAL):
+        assert dispatcher.permits_tier_b_c_action(action, tier) is True
+
+
+def test_an_unregistered_action_is_not_excepted() -> None:
+    dispatcher = ActionDispatcher(config={"device_policy_enabled": True})
+    for tier in (ActionTier.SOFT_PHYSICAL, ActionTier.HARD_PHYSICAL):
+        assert dispatcher.permits_tier_b_c_action("my_note", tier) is False
+
+
+@pytest.mark.parametrize("tier", ["B", "C"])
+async def test_a_policy_refusal_after_yes_forecloses_nothing(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, tier: str
+) -> None:
+    """The gate never records an act the policy refused as entered, so it
+    blocks no later request of the same event."""
+    from ori.reasoning.dispatch_plan import resource_identity
+
+    h = await _harness(tmp_path, device_policy_enabled=True)
+    h.dispatcher.update_policy(_held())
+    scope = h.gate.open_scope("event")
+
+    async def listen(**_k: Any) -> str:
+        _lapse(monkeypatch)
+        return f"YES-{PROPOSAL}"
+
+    try:
+        outcome = await h.run(listen, tier=tier)
+        identity = resource_identity("terminate_process", target=TARGET)
+        assert identity is not None
+        foreclosed = h.gate.foreclosures(identity.resource_key)
+    finally:
+        await h.gate.close_scope("event", scope)
+        await h.store.close()
+    assert outcome.action_taken == "refused_policy"
+    assert foreclosed == []
+
+
+@pytest.mark.parametrize("action", ["terminate_process", "coap_command", "trip_relay"])
+def test_a_registry_claiming_informational_does_not_except_a_state_changing_action(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """The physicality table must agree with the registry's class."""
+    import dataclasses
+
+    from ori.reasoning import action_registry
+
+    claimed = dataclasses.replace(
+        action_registry.ACTION_REGISTRY[action], consequence_class="informational"
+    )
+    monkeypatch.setitem(action_registry.ACTION_REGISTRY, action, claimed)
+    dispatcher = ActionDispatcher(
+        config={"device_policy_enabled": True, "relay_enabled": True}
+    )
+    for tier in (ActionTier.SOFT_PHYSICAL, ActionTier.HARD_PHYSICAL):
+        assert dispatcher.permits_tier_b_c_action(action, tier) is False

@@ -425,7 +425,7 @@ telemetry_export:
   max_queue_size: 1000
 
 device_policy:
-  # When enabled, Tier B and C relay actions are refused until a signed policy
+  # When enabled, Tier B and C actions are refused until a signed policy
   # verifies: at startup, by the refresh loop, or a REFRESH_POLICY command.
   enabled: false
   # Issued in the signed runtime config: the device's own policy route, and

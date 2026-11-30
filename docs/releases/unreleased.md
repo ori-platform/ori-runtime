@@ -11,8 +11,10 @@ release is cut.
   policy withholds their tier, as under an expired lease or with no verified
   policy held. The policy is consulted again before an approved action
   executes, so a lease that lapses while the operator decides refuses the
-  act (`refused_policy`). `relay.enabled` still withholds relay outcomes and
-  nothing else.
+  act (`refused_policy`). An action the registry classes informational, such
+  as `alert_sms`, never consults the policy, even when a skill declares it at
+  Tier B or C. `relay.enabled` still withholds relay outcomes and nothing
+  else.
 
 - A skill's `config.requires_approval` no longer asks for Tier B approval.
   skills-package/v3 declares `requires_approval` on a trigger only; the

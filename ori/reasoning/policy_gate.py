@@ -9,7 +9,8 @@ from typing import Any
 
 from ori.network.events import ActionTier
 from ori.policy.device_policy import DevicePolicy
-from ori.reasoning.tier_c_admission import governed_outcome
+from ori.reasoning.action_registry import capability
+from ori.reasoning.tier_c_admission import governed_outcome, physicality
 
 logger = logging.getLogger("ori.reasoning.action_dispatcher")
 
@@ -19,11 +20,23 @@ def permits_tier_b_c(
 ) -> bool:
     """Whether *action* may run at *tier*.
 
-    Every Tier B and C action consults the policy, whatever it drives; a relay
-    outcome also needs `relay.enabled`, which is site wiring and governs nothing
-    else. Tier A and D never consult it.
+    Every Tier B and C action consults the policy, whatever it drives, except
+    one whose registry consequence class is informational: raising a notice's
+    letter moves its authority, never its consequence. The registry's claim
+    alone is not enough: the physicality table must agree, as it must for a
+    safe default, so an action that can change host or physical state is never
+    excepted. A relay outcome also needs
+    `relay.enabled`, which is site wiring and governs nothing else. Tier A and
+    D never consult it.
     """
     if tier not in (ActionTier.SOFT_PHYSICAL, ActionTier.HARD_PHYSICAL):
+        return True
+    entry = capability(action)
+    if (
+        entry is not None
+        and entry.consequence_class == "informational"
+        and physicality(action) == "informational"
+    ):
         return True
     if governed_outcome(action) is not None and not relay_enabled:
         return False
@@ -41,7 +54,8 @@ async def late_refusal(
 ) -> str | None:
     """Why an approved action must not run after all, or None.
 
-    The policy is consulted again before an approved action executes. A higher
+    The policy is consulted again first: the gate's admission marks the act
+    entered, so it is asked only for an act the policy still permits. A higher
     authority may also have taken the resource while the operator decided;
     acting then would undo the act that displaced this proposal, which for a
     Tier D trip means closing a circuit a safety condition had just opened.
