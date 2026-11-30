@@ -83,7 +83,7 @@ untrusted input.
   from YAML). Escalation into D from `actions.available` is capped at C.
 - **A capability grant governs Tier A to C only and never confers D.**
   `device_policy.py` returns for Tier D before it consults expiry
-  (`device-policy/v2.md`). Safety authority must not go stale.
+  (`device-policy/v3.md`). Safety authority must not go stale.
 - **The end state is `safety-profile/v1.md`:** release-owned conditions on a
   commissioned zone; `ori/safety/` becomes the sole Tier D path once #324 lands.
   Nothing deployment-supplied (config, remote command, DevicePolicy,

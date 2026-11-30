@@ -3,7 +3,7 @@
 """The monthly cap counts observed provider acceptances, and what it withholds
 is tallied.
 
-device-policy/v2 caps a channel's messages in a month; the runtime counts each
+device-policy/v3 caps a channel's messages in a month; the runtime counts each
 provider acceptance it observes, so a refusal spends nothing and the retry a
 provider accepts is counted then.
 alert-delivery/v1 *Withholding tallies*: an optional notice the cap withholds

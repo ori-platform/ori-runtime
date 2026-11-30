@@ -161,7 +161,7 @@ nothing), and a new skill loads with `SkillLoader().load_one(...)`.
 9. **Tier D is never gated by entitlement.** `DevicePolicy.permits_action()` and
    `actions.relay.enabled` govern Tier B and C only. Tier D relay paths
    initialise at boot regardless and bypass DevicePolicy at dispatch
-   (`device-policy/v2.md`; `tests/test_tier_d_relay_bypass.py`).
+   (`device-policy/v3.md`; `tests/test_tier_d_relay_bypass.py`).
 10. **Remote DevicePolicy payloads are verified before use:** HTTPS, device
     authentication, no version downgrade, timestamp within 5 minutes, Ed25519
     signature against the stored ori-cloud key, and no repeated member names
