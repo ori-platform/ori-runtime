@@ -687,16 +687,14 @@ class SkillValidation(LoaderCore):
                     f"{', '.join(sorted(unknown_keys))}"
                 )
 
-            # A tier letter in either case, as skills-package/v2 shipped: an
-            # unrecognised tier is refused, never read as Tier A.
-            # An omitted tier is decided below; a present one must be a letter,
-            # so `tier: ""` is refused, never read as omitted.
-            raw_tier = entry.get("tier", "")
-            declared = raw_tier.upper() if raw_tier.isascii() else raw_tier
+            # Exactly one uppercase letter, never repaired: an unrecognised
+            # tier is refused, never read as Tier A. An omitted tier is decided
+            # below; a present one must be a letter, so `tier: ""` is refused.
+            declared = entry.get("tier", "")
             if "tier" in entry and declared not in VALID_TIERS:
                 raise SkillValidationError(
                     f"Skill {skill_name!r}: action {action_name!r} declares "
-                    f"tier={raw_tier!r}; a tier is one of {sorted(VALID_TIERS)}."
+                    f"tier={declared!r}; a tier is one of {sorted(VALID_TIERS)}."
                 )
             if not isinstance(action_name, str):
                 continue
@@ -860,7 +858,7 @@ class SkillValidation(LoaderCore):
         for entry in available:
             if isinstance(entry, dict):
                 name = entry.get("name")
-                tier = str(entry.get("tier", "A")).upper()
+                tier = entry.get("tier", "A")
                 if isinstance(name, str) and name:
                     action_tiers[name] = tier
 

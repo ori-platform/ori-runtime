@@ -1,10 +1,6 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""The skill loader against skills-package/v3's cooldown_seconds field cases.
-
-v3 types `cooldown_seconds` as an integer from 0 to 86,400. The cases come
-from the vendored field-type corpus; its other fields are not driven here.
-"""
+"""The skill loader against skills-package/v3's field-type corpus, every case."""
 
 from __future__ import annotations
 
@@ -23,9 +19,11 @@ CORPUS = json.loads(
         Path(__file__).parent / "vectors" / "skills_package" / "field-types.json"
     ).read_text()
 )
-CASES: list[dict[str, Any]] = [
-    case for case in CORPUS["cases"] if case["field"] == "triggers[0].cooldown_seconds"
-]
+CASES: list[dict[str, Any]] = CORPUS["cases"]
+
+#: Published case count at the pinned revision. A re-vendor that adds or drops
+#: cases fails here until the change is reviewed.
+EXPECTED_CASES = 76
 
 
 def _load(manifest: dict[str, Any], root: Path) -> Any:
@@ -37,25 +35,29 @@ def _load(manifest: dict[str, Any], root: Path) -> Any:
     return loader.load_one(skill_dir, load_hooks=False)
 
 
-def test_the_corpus_carries_the_bound_and_its_edges() -> None:
-    names = {case["name"] for case in CASES}
+def test_every_case_is_driven() -> None:
+    names = [case["name"] for case in CASES]
+    assert len(names) == EXPECTED_CASES
+    assert len(set(names)) == len(names), "case names are not unique"
+    assert {case["expect"] for case in CASES} == {"accepted", "refused"}
     assert {
         "cooldown_zero_accepted",
         "cooldown_at_bound_accepted",
         "cooldown_over_bound_refused",
-        "cooldown_negative_refused",
-        "trigger_cooldown_seconds_boolean_refused",
-        "trigger_cooldown_seconds_float_refused",
-    } <= names
+        "config_schema_null_refused",
+        "config_schema_wrong_type_refused",
+        "action_tier_lowercase_refused",
+    } <= set(names)
     assert MAX_COOLDOWN_SECONDS == 86_400
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
-def test_cooldown_case(case: dict[str, Any], tmp_path: Path) -> None:
+def test_field_type_case(case: dict[str, Any], tmp_path: Path) -> None:
     if case["expect"] == "accepted":
         skill = _load(case["manifest"], tmp_path)
-        declared = case["manifest"]["triggers"][0]["cooldown_seconds"]
-        assert skill.triggers[0].cooldown_seconds == declared
+        if case["field"] == "triggers[0].cooldown_seconds":
+            declared = case["manifest"]["triggers"][0]["cooldown_seconds"]
+            assert skill.triggers[0].cooldown_seconds == declared
         return
     assert case["error"] == SkillValidationError.__name__
     with pytest.raises(SkillValidationError) as refusal:

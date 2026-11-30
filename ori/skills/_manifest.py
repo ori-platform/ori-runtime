@@ -17,11 +17,10 @@ import yaml
 # operator's logging configuration may already select.
 logger = logging.getLogger("ori.skills.loader")
 
-# The one YAML type each manifest field the loader reads admits: skills-package
-# v2 types the top-level and trigger fields, and the rest follow the shapes v1
-# describes. Checked once, before any value is read, so no reader coerces: an
-# integer field refuses a bool, and null is not a value. Values under `config`
-# are the skill's own and are checked where they are read.
+# The one YAML type each manifest field admits, as skills-package/v3's
+# field-type corpus states it. Checked once, before any value is read, so no
+# reader coerces: an integer field refuses a bool, and null is not a value.
+# Values under `config` are the skill's own and are checked where they are read.
 TOP_LEVEL_FIELD_TYPES: dict[str, type] = {
     "name": str,
     "version": str,
@@ -32,6 +31,7 @@ TOP_LEVEL_FIELD_TYPES: dict[str, type] = {
     "actions": dict,
     "prompts": dict,
     "config": dict,
+    "config_schema": dict,
 }
 TRIGGER_FIELD_TYPES: dict[str, type] = {
     "name": str,

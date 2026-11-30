@@ -568,7 +568,7 @@ VECTOR_CONSUMERS = {
         "::test_calibration_conforms_to_the_vendored_contract_vectors",
     ),
     ("skills_package", "field-types"): (
-        "test_skills_package_cooldown_vectors.py::test_cooldown_case",
+        "test_skills_package_field_type_vectors.py::test_field_type_case",
     ),
     ("skills_package", "tier-b-policy"): (
         "test_skills_package_tier_b_vectors.py::test_tier_b_policy_case",
