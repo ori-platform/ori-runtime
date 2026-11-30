@@ -27,7 +27,7 @@ from ori.security.evidence.registration import RegistrationOffer, RegistrationSt
 from ori.security.remote_commands.lockout import SENDER_HEALTH_MEMBERS
 from ori.utils.bool_utils import is_truthy
 from ori.utils.path_utils import path_is_relative_to
-from ori.utils.time_utils import now_ms
+from ori.utils.time_utils import monotonic_ms, now_ms
 
 logger = logging.getLogger("ori.runtime")
 
@@ -197,22 +197,20 @@ class HealthSnapshot(Commissioning):
         snapshot["enabled"] = True
         return snapshot
 
-    def _sensors_health(self, now: int) -> list[dict[str, Any]]:
-        """Each configured sensor's health entry at *now* (runtime-health/v4)."""
+    def _sensors_health(self) -> list[dict[str, Any]]:
+        """Each configured sensor's health entry now (runtime-health/v4)."""
+        now_monotonic = monotonic_ms()
         sensors: list[dict[str, Any]] = []
         for sensor_cfg in self._configured_sensors:
             sensor_id = str(sensor_cfg.id)
             poll_ms = int(sensor_cfg.poll_interval_ms)
             last_seen_ms = self._sensor_last_seen_ms.get(sensor_id)
-            # With no reading yet, silence runs from the connection.
-            silent_since = (
-                last_seen_ms
-                if last_seen_ms is not None
-                else self._sensor_connected_at_ms.get(sensor_id)
-            )
+            # Silence runs from the last reading, or the connection with none,
+            # on the monotonic clock; a wall step neither hides nor invents it.
+            silent_since = self._sensor_heard_at_monotonic_ms.get(sensor_id)
             stale = False
             if silent_since is not None:
-                stale = (now - int(silent_since)) > silence_bound_ms(poll_ms)
+                stale = (now_monotonic - silent_since) > silence_bound_ms(poll_ms)
             sensors.append(
                 {
                     "id": sensor_id,
@@ -245,7 +243,7 @@ class HealthSnapshot(Commissioning):
 
         capability_posture = self._capability_posture_health()
 
-        sensors = self._sensors_health(now)
+        sensors = self._sensors_health()
 
         community_skills_health = self._community_skills_health()
         config_authority_health = self._config_authority_health()

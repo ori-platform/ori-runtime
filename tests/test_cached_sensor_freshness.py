@@ -736,14 +736,14 @@ async def test_the_staleness_watch_uses_the_same_silence_bound(poll_ms: int) -> 
     """The adapter refuses and the watch warns at one bound, so neither lags."""
     from unittest.mock import AsyncMock
 
-    from ori.utils.time_utils import now_ms
+    from ori.utils.time_utils import monotonic_ms
 
     bound = silence_bound_ms(poll_ms)
     runtime = OriRuntime(config_path="ori.yaml")
     runtime._shutdown_event = asyncio.Event()
     runtime._sensor_poll_interval_ms = {"inside": poll_ms, "past": poll_ms}
-    now = now_ms()
-    runtime._sensor_last_seen_ms = {
+    now = monotonic_ms()
+    runtime._sensor_heard_at_monotonic_ms = {
         "inside": now - (bound - 500),
         "past": now - (bound + 500),
     }
@@ -773,9 +773,9 @@ async def test_the_health_stale_flag_uses_the_same_silence_bound(poll_ms: int) -
         )
         for name in ("inside", "past")
     ]
-    seen_at = 1_700_000_000_000
-    runtime._sensor_last_seen_ms = {"inside": seen_at + 1, "past": seen_at}
-    with patched_runtime("now_ms", return_value=seen_at + bound + 1):
+    heard_at = 1_000_000
+    runtime._sensor_heard_at_monotonic_ms = {"inside": heard_at + 1, "past": heard_at}
+    with patched_runtime("monotonic_ms", return_value=heard_at + bound + 1):
         snapshot = await runtime._build_health_snapshot()
     stale = {s["id"]: s["stale"] for s in snapshot["sensors"]}
     assert stale == {"inside": False, "past": True}
@@ -852,6 +852,7 @@ def _alerting(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, clock: _Clock
 ) -> AsyncMock:
     patch_runtime(monkeypatch, "now_ms", _WallClock(clock))
+    patch_runtime(monkeypatch, "monotonic_ms", _WallClock(clock))
     patch_runtime(monkeypatch, "STALE_SENSOR_MIN_CHECK_INTERVAL_S", 0.001)
     runtime = harness.runtime
     runtime._operator_contact = "+2340000000000"

@@ -17,7 +17,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 from ori.runtime import OriRuntime
-from ori.utils.time_utils import now_ms
+from ori.utils.time_utils import monotonic_ms, now_ms
 
 POLL_MS = 1000
 BOUND_MS = 2 * POLL_MS
@@ -34,10 +34,13 @@ def _runtime(
         )
     ]
     runtime._connected_sensor_ids = {"s1"} if connected else set()
-    runtime._sensor_connected_at_ms = (
-        {} if connected_at is None else {"s1": connected_at}
-    )
     runtime._sensor_last_seen_ms = {} if last_seen is None else {"s1": last_seen}
+    # Silence is judged on the monotonic clock, from the last reading or else
+    # the connection: the same moment, taken as an age on that clock.
+    heard = last_seen if last_seen is not None else connected_at
+    runtime._sensor_heard_at_monotonic_ms = (
+        {} if heard is None else {"s1": monotonic_ms() - (now_ms() - heard)}
+    )
     return runtime
 
 

@@ -504,6 +504,12 @@ release is cut.
 
 ## Fixed
 
+- A sensor's health `stale` flag and the stale-sensor warning now judge
+  silence on this process's monotonic clock, from the last accepted reading
+  or, with none, the connection (runtime-health/v4). Before, they used the
+  wall clock, so a step forward marked a live sensor stale and a step back
+  hid a silent one. `last_seen_ms` still reports wall time. A monotonic clock
+  that does not count a suspension under-reads silence after one.
 - A device path beginning with `~` (`serial.port`, `usb_serial.device_path`,
   `smart.device`, the GSM modem `port`) is now refused at load as not
   absolute, naming the field. Before, it passed load and was opened
