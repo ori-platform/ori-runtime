@@ -359,7 +359,9 @@ class TestGovernedRefusalsBeforeAProposal:
         journal: list[str] = []
         try:
             dispatcher = await _governed(store, journal, end, facts=_facts())
-            with patch.object(dispatcher, "permits_relay_action", return_value=False):
+            with patch.object(
+                dispatcher, "permits_tier_b_c_action", return_value=False
+            ):
                 outcome = await dispatcher._governed_approval_workflow(  # type: ignore[attr-defined]
                     "trip_relay",
                     _zone_context(store),

@@ -61,7 +61,9 @@ def _dispatcher(*, source: bool) -> ActionDispatcher:
 
 
 def _permitted(dispatcher: ActionDispatcher) -> dict[str, bool]:
-    return {tier: dispatcher.permits_relay_action(tier) for tier in TIERS}
+    return {
+        tier: dispatcher.permits_tier_b_c_action("trip_relay", tier) for tier in TIERS
+    }
 
 
 EXPIRED_LEASE = {"A": True, "B": False, "C": False, "D": True}
