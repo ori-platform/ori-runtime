@@ -1,0 +1,3418 @@
+{
+  "contract": "skills-package/v3 — field types",
+  "phase": "package_admission",
+  "note": "Every field a loader reads admits exactly one type, and a value of any other type is refused and never coerced. `null` is not a value. An integer field refuses a boolean and a floating-point number. An action tier is exactly A, B or C. cooldown_seconds is from 0 to 86,400. A non-empty condition is at most 4,096 characters. Each case changes one member, named by `field`, of the manifest the accepted case `every_field_typed_accepted` carries.",
+  "refusal_note": "`kind` is `type` for a value of the wrong type and `value` for a value of the right type outside what the field admits. `must_name` lists identifiers the refusal must contain: the field, and the trigger or action carrying it where that has a name. A type is checked before anything reads the member, so a container of the wrong type is refused for its type, not for what it then fails to hold.",
+  "value_note": "Manifests are the parsed mapping. A string here is a quoted scalar in skill.yaml. 300.0 is written with a fraction so a JSON reader that keeps the integer and floating-point kinds apart yields a float.",
+  "scope_note": "requires_approval is typed in tier-b-policy.json. Whether the rule engine can evaluate a condition is the runtime's grammar, which v3 does not state, so no case here tests it; the condition cases differ only in length.",
+  "cases": [
+    {
+      "name": "name_null_refused",
+      "manifest": {
+        "name": null,
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "name",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "name"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "name_wrong_type_refused",
+      "manifest": {
+        "name": 5,
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "name",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "name"
+      ],
+      "why": "name admits one type."
+    },
+    {
+      "name": "version_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": null,
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "version",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "version"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "version_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": 1.0,
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "version",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "version"
+      ],
+      "why": "version admits one type."
+    },
+    {
+      "name": "author_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": null,
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "author",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "author"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "author_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": true,
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "author",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "author"
+      ],
+      "why": "author admits one type."
+    },
+    {
+      "name": "signature_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        },
+        "signature": null
+      },
+      "field": "signature",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "signature"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "signature_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        },
+        "signature": 5
+      },
+      "field": "signature",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "signature"
+      ],
+      "why": "signature admits one type."
+    },
+    {
+      "name": "triggers_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": null,
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "triggers"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "triggers_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": {
+          "high_temp": {}
+        },
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "triggers"
+      ],
+      "why": "triggers admits one type."
+    },
+    {
+      "name": "sensors_required_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": null,
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "sensors_required",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "sensors_required"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "sensors_required_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": "temperature",
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "sensors_required",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "sensors_required"
+      ],
+      "why": "sensors_required admits one type."
+    },
+    {
+      "name": "actions_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": null,
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": [],
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions"
+      ],
+      "why": "actions admits one type."
+    },
+    {
+      "name": "prompts_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": null
+      },
+      "field": "prompts",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "prompts"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "prompts_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": [
+          "high_temp"
+        ]
+      },
+      "field": "prompts",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "prompts"
+      ],
+      "why": "prompts admits one type."
+    },
+    {
+      "name": "config_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        },
+        "config": null
+      },
+      "field": "config",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "config"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "config_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        },
+        "config": [
+          "energy_cost_naira"
+        ]
+      },
+      "field": "config",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "config"
+      ],
+      "why": "config admits one type."
+    },
+    {
+      "name": "config_schema_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        },
+        "config_schema": null
+      },
+      "field": "config_schema",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "config_schema"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "config_schema_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        },
+        "config_schema": [
+          "energy_cost_naira"
+        ]
+      },
+      "field": "config_schema",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "config_schema"
+      ],
+      "why": "config_schema admits one type."
+    },
+    {
+      "name": "trigger_name_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": null,
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].name",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "triggers",
+        "name"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_name_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": 5,
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].name",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "triggers",
+        "name"
+      ],
+      "why": "name admits one type."
+    },
+    {
+      "name": "trigger_condition_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": null,
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].condition",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "condition"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_condition_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": [
+              "value > 80"
+            ],
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].condition",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "condition"
+      ],
+      "why": "condition admits one type."
+    },
+    {
+      "name": "trigger_action_tier_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": null,
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].action_tier",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "action_tier"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_action_tier_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": [
+              "A"
+            ],
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].action_tier",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "action_tier"
+      ],
+      "why": "action_tier admits one type."
+    },
+    {
+      "name": "trigger_cooldown_seconds_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": null
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "cooldown_seconds"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_cooldown_seconds_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": "300"
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "cooldown_seconds"
+      ],
+      "why": "cooldown_seconds admits one type."
+    },
+    {
+      "name": "trigger_escalate_to_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "escalate_to": null
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].escalate_to",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "escalate_to"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_escalate_to_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "escalate_to": 1
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].escalate_to",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "escalate_to"
+      ],
+      "why": "escalate_to admits one type."
+    },
+    {
+      "name": "trigger_bypass_llm_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "bypass_llm": null
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].bypass_llm",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "bypass_llm"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_bypass_llm_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "bypass_llm": "false"
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].bypass_llm",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "bypass_llm"
+      ],
+      "why": "bypass_llm admits one type."
+    },
+    {
+      "name": "trigger_reasoning_policy_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "reasoning_policy": null
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].reasoning_policy",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "reasoning_policy"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_reasoning_policy_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "reasoning_policy": 0
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].reasoning_policy",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "reasoning_policy"
+      ],
+      "why": "reasoning_policy admits one type."
+    },
+    {
+      "name": "trigger_approval_timeout_seconds_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "approval_timeout_seconds": null
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].approval_timeout_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "approval_timeout_seconds"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_approval_timeout_seconds_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "approval_timeout_seconds": "300"
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].approval_timeout_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "approval_timeout_seconds"
+      ],
+      "why": "approval_timeout_seconds admits one type."
+    },
+    {
+      "name": "trigger_safe_default_action_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "safe_default_action": null
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].safe_default_action",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "safe_default_action"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "trigger_safe_default_action_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "safe_default_action": 5
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].safe_default_action",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "safe_default_action"
+      ],
+      "why": "safe_default_action admits one type."
+    },
+    {
+      "name": "trigger_cooldown_seconds_boolean_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": true
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "cooldown_seconds"
+      ],
+      "why": "A boolean is not an integer, though some languages model it as one."
+    },
+    {
+      "name": "trigger_cooldown_seconds_float_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300.0
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "cooldown_seconds"
+      ],
+      "why": "A floating-point number is not an integer, even with no fractional part."
+    },
+    {
+      "name": "trigger_approval_timeout_seconds_boolean_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "approval_timeout_seconds": true
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].approval_timeout_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "approval_timeout_seconds"
+      ],
+      "why": "A boolean is not an integer, though some languages model it as one."
+    },
+    {
+      "name": "trigger_approval_timeout_seconds_float_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300,
+            "approval_timeout_seconds": 300.0
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].approval_timeout_seconds",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "approval_timeout_seconds"
+      ],
+      "why": "A floating-point number is not an integer, even with no fractional part."
+    },
+    {
+      "name": "triggers_1_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          },
+          null
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[1]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "triggers"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "triggers_1_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          },
+          "high_temp"
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[1]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "triggers"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "sensors_required_0_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          null
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "sensors_required[0]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "sensors_required"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "sensors_required_0_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          "temperature"
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "sensors_required[0]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "sensors_required"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "sensors_required_0_type_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": null
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "sensors_required[0].type",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "sensors_required",
+        "type"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "sensors_required_0_type_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": 5
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "sensors_required[0].type",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "sensors_required",
+        "type"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "actions_available_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": null,
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "available"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_available_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": {
+            "alert_sms": "A"
+          },
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "available"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "actions_available_0_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            null
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "available"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_available_0_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            "alert_sms"
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "available"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "actions_available_0_name_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": null,
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].name",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "available",
+        "name"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_available_0_name_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": 5,
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].name",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "available",
+        "name"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "actions_available_0_tier_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": null
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].tier",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "alert_sms",
+        "tier"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_available_0_tier_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": [
+                "A"
+              ]
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].tier",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "alert_sms",
+        "tier"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "actions_defaults_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": null
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.defaults",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "defaults"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_defaults_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": [
+            [
+              "alert_sms"
+            ]
+          ]
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.defaults",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "defaults"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "actions_defaults_high_temp_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": null
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.defaults.high_temp",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "defaults",
+        "high_temp"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_defaults_high_temp_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": "alert_sms"
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.defaults.high_temp",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "defaults",
+        "high_temp"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "actions_defaults_high_temp_0_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              null
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.defaults.high_temp[0]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "defaults",
+        "high_temp"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "actions_defaults_high_temp_0_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              5
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.defaults.high_temp[0]",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "actions",
+        "defaults",
+        "high_temp"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "prompts_high_temp_null_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": null
+        }
+      },
+      "field": "prompts.high_temp",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "prompts",
+        "high_temp"
+      ],
+      "why": "null is not a value; it is neither absent nor a request for the default."
+    },
+    {
+      "name": "prompts_high_temp_wrong_type_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": [
+            "The temperature reading is above its threshold."
+          ]
+        }
+      },
+      "field": "prompts.high_temp",
+      "expect": "refused",
+      "kind": "type",
+      "error": "SkillValidationError",
+      "must_name": [
+        "prompts",
+        "high_temp"
+      ],
+      "why": "This member admits one type."
+    },
+    {
+      "name": "action_tier_lowercase_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "a"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].tier",
+      "expect": "refused",
+      "kind": "value",
+      "error": "SkillValidationError",
+      "must_name": [
+        "alert_sms",
+        "tier"
+      ],
+      "why": "v3 does not repair a tier; a v2 runtime upper-cases an ASCII one."
+    },
+    {
+      "name": "action_tier_empty_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": ""
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].tier",
+      "expect": "refused",
+      "kind": "value",
+      "error": "SkillValidationError",
+      "must_name": [
+        "alert_sms",
+        "tier"
+      ],
+      "why": "An empty tier is refused, not read as Tier A or as omitted."
+    },
+    {
+      "name": "action_tier_padded_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": " A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].tier",
+      "expect": "refused",
+      "kind": "value",
+      "error": "SkillValidationError",
+      "must_name": [
+        "alert_sms",
+        "tier"
+      ],
+      "why": "Surrounding whitespace is not stripped."
+    },
+    {
+      "name": "action_tier_fullwidth_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "Ａ"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "actions.available[0].tier",
+      "expect": "refused",
+      "kind": "value",
+      "error": "SkillValidationError",
+      "must_name": [
+        "alert_sms",
+        "tier"
+      ],
+      "why": "A full-width letter is not the tier letter."
+    },
+    {
+      "name": "cooldown_negative_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": -1
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "refused",
+      "kind": "value",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "cooldown_seconds"
+      ],
+      "why": "A cooldown is at least 0."
+    },
+    {
+      "name": "cooldown_zero_accepted",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 0
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "accepted",
+      "why": "0 means no cooldown."
+    },
+    {
+      "name": "cooldown_at_bound_accepted",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 86400
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "accepted",
+      "why": "One day is the largest cooldown."
+    },
+    {
+      "name": "cooldown_over_bound_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 86401
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].cooldown_seconds",
+      "expect": "refused",
+      "kind": "value",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "cooldown_seconds"
+      ],
+      "why": "A cooldown is at most 86,400 seconds; a larger value is usually a unit slip."
+    },
+    {
+      "name": "condition_over_bound_refused",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].condition",
+      "expect": "refused",
+      "kind": "value",
+      "error": "SkillValidationError",
+      "must_name": [
+        "high_temp",
+        "condition"
+      ],
+      "why": "A condition is at most 4,096 characters. This one is 4,097 and otherwise evaluable."
+    },
+    {
+      "name": "condition_at_bound_accepted",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].condition",
+      "expect": "accepted",
+      "why": "A condition of exactly 4,096 characters is within the bound."
+    },
+    {
+      "name": "empty_condition_accepted",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "triggers[0].condition",
+      "expect": "accepted",
+      "why": "The empty condition is accepted."
+    },
+    {
+      "name": "every_field_typed_accepted",
+      "manifest": {
+        "name": "example-skill",
+        "version": "1.0.0",
+        "author": "example",
+        "sensors_required": [
+          {
+            "type": "temperature"
+          }
+        ],
+        "triggers": [
+          {
+            "name": "high_temp",
+            "condition": "value > 80",
+            "action_tier": "A",
+            "cooldown_seconds": 300
+          }
+        ],
+        "actions": {
+          "available": [
+            {
+              "name": "alert_sms",
+              "tier": "A"
+            }
+          ],
+          "defaults": {
+            "high_temp": [
+              "alert_sms"
+            ]
+          }
+        },
+        "prompts": {
+          "high_temp": "The temperature reading is above its threshold."
+        }
+      },
+      "field": "version",
+      "expect": "accepted",
+      "why": "The base manifest, every member of its declared type."
+    }
+  ]
+}
