@@ -17,6 +17,7 @@ response rule meet.
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import hmac
 import json
@@ -42,9 +43,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "mobile" / "ori-runtime-mobile"
 BINARY = CRATE / "target" / "debug" / "ori-runtime-mobile"
 
-# Not in the repo_build group: cargo locks its target directory, so workers
-# building at once wait for one another instead of colliding, and these tests
-# spread across workers.
+# Not in the repo_build group: cargo locks its target directory, and the
+# fixture's own lock covers each worker's copy of the binary, so workers
+# building at once wait for one another and these tests spread across workers.
 pytestmark = [
     pytest.mark.skipif(
         shutil.which("cargo") is None,
@@ -64,18 +65,33 @@ ed25519 = pytest.importorskip(
 
 
 @pytest.fixture(scope="module")
-def payload() -> Path:
-    """Build once for the module; a debug build of this crate is a few seconds."""
-    result = supervised_run(
-        ["cargo", "build", "--locked"],
-        cwd=CRATE,
-        capture_output=True,
-        text=True,
-        timeout=900,
-    )
-    assert result.returncode == 0, result.stderr[-4000:]
-    assert BINARY.exists(), BINARY
-    return BINARY
+def payload(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Build once for the module, and run a copy private to this worker.
+
+    Cargo rewrites `target/debug/ori-runtime-mobile` on every build, a no-op
+    one included, by removing it and copying the linked artifact back, so the
+    shared path is briefly absent or partly written while another worker
+    builds. Every worker holds one lock across its build and its copy, so a
+    copy never meets another build, and the tests run only the copy.
+    """
+    private = tmp_path_factory.mktemp("payload") / BINARY.name
+    lock_path = CRATE / "target" / ".ori-e2e-build.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            result = supervised_run(
+                ["cargo", "build", "--locked"],
+                cwd=CRATE,
+                capture_output=True,
+                text=True,
+                timeout=900,
+            )
+            assert result.returncode == 0, result.stderr[-4000:]
+            shutil.copy2(BINARY, private)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+    return private
 
 
 def _crc16_modbus(frame: bytes) -> int:
