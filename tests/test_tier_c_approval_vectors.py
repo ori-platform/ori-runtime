@@ -202,3 +202,36 @@ def test_decision_states_are_the_contracts_closed_set() -> None:
     assert admission.BLOCKING_STATES <= admission.DECISION_STATES
     assert admission.UNCERTAIN_STATES <= admission.BLOCKING_STATES
     assert admission.ADMITTED_STATES <= admission.DECISION_STATES
+
+
+def test_a_physical_capability_is_never_informational() -> None:
+    with pytest.raises(ValueError, match="never informational"):
+        ActionCapability(
+            minimum_tier="A",
+            physical=True,
+            safe_default_eligible=False,
+            summary="drives a relay",
+            consequence_class="informational",
+        )
+
+
+def test_an_informational_class_must_agree_with_the_table(
+    monkeypatch: Any,
+) -> None:
+    """An entry claiming informational for a host-state action, or denying it
+    for a notice, is a disagreement the suite reports."""
+    import dataclasses
+
+    claimed = dataclasses.replace(
+        ACTION_REGISTRY["terminate_process"], consequence_class="informational"
+    )
+    monkeypatch.setitem(ACTION_REGISTRY, "terminate_process", claimed)
+    assert admission.registry_disagreements() == ["terminate_process"]
+
+    denied = dataclasses.replace(
+        ACTION_REGISTRY["alert_sms"],
+        consequence_class="soft",
+        safe_default_eligible=False,
+    )
+    monkeypatch.setitem(ACTION_REGISTRY, "alert_sms", denied)
+    assert admission.registry_disagreements() == ["alert_sms", "terminate_process"]

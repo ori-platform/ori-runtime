@@ -356,10 +356,15 @@ def unclassified_executors(executors: Any) -> list[str]:
 
 
 def registry_disagreements() -> list[str]:
-    """Registry entries whose physical flag contradicts the physicality table."""
+    """Registry entries whose physical flag, or whose informational consequence
+    class, contradicts the physicality table."""
     wrong = []
     for name, entry in ACTION_REGISTRY.items():
         kind = PHYSICALITY.get(name)
-        if kind is None or entry.physical != (kind == "physical"):
+        if (
+            kind is None
+            or entry.physical != (kind == "physical")
+            or (entry.consequence_class == "informational") != (kind == "informational")
+        ):
             wrong.append(name)
     return sorted(wrong)

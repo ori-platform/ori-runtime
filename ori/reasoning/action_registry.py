@@ -80,6 +80,8 @@ class ActionCapability:
                 f"consequence_class {self.consequence_class!r} is not one of "
                 f"{sorted(CONSEQUENCE_CLASSES)}"
             )
+        if self.physical and self.consequence_class == "informational":
+            raise ValueError("a physical capability is never informational")
         if self.physical and self.safe_default_eligible:
             raise ValueError("a physical capability is never safe_default_eligible")
         if self.consequence_class != "informational" and self.safe_default_eligible:

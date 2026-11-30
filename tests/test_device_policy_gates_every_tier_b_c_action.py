@@ -274,11 +274,12 @@ async def test_a_policy_refusal_after_yes_forecloses_nothing(
     assert foreclosed == []
 
 
-@pytest.mark.parametrize("action", ["terminate_process", "coap_command", "trip_relay"])
+@pytest.mark.parametrize("action", ["terminate_process", "reset_kernel_subsystem"])
 def test_a_registry_claiming_informational_does_not_except_a_state_changing_action(
     monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
-    """The physicality table must agree with the registry's class."""
+    """The physicality table must agree with the registry's class. A physical
+    action cannot claim informational at all: its capability refuses it."""
     import dataclasses
 
     from ori.reasoning import action_registry
