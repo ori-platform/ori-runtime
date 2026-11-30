@@ -1577,6 +1577,46 @@ class TestLoadExample:
             """,
         )
 
+    @pytest.mark.parametrize("path", ["~/dev/ttyUSB0", "~nouser_zz/dev/x"])
+    @pytest.mark.parametrize(
+        ("protocol", "sensor_type", "key", "field"),
+        [
+            ("serial", "energy_kwh", "port", "sensors[meter].port"),
+            ("usb_serial", "usb_energy", "device_path", "sensors[meter].device_path"),
+            ("smart", "drive_temp_celsius", "device", "sensors[meter].device"),
+            (None, None, "port", "actions.sms.gsm.port"),
+        ],
+    )
+    def test_a_device_path_beginning_with_a_tilde_is_refused(
+        self, tmp_path, path, protocol, sensor_type, key, field
+    ):
+        """It is not expanded where the device is opened, and the service
+        user's home is often unset, so it is not an absolute path."""
+        if protocol is None:
+            yaml_path = self._device_config(
+                tmp_path / "data",
+                gsm=f"""                transport: gsm
+                gsm:
+                  enabled: true
+                  port: '{path}'""",
+            )
+        else:
+            yaml_path = self._device_config(
+                tmp_path / "data",
+                sensors=f"""
+              - id: meter
+                type: {sensor_type}
+                protocol: {protocol}
+                poll_interval_ms: 60000
+                {key}: '{path}'""",
+            )
+
+        with pytest.raises(
+            ConfigValidationError, match="absolute device path"
+        ) as refusal:
+            Config.load(yaml_path)
+        assert field in str(refusal.value)
+
     def test_a_relative_serial_port_is_refused(self, tmp_path, monkeypatch):
         """It names a node the host owns, not a file beside the config.
 

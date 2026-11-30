@@ -504,6 +504,11 @@ release is cut.
 
 ## Fixed
 
+- A device path beginning with `~` (`serial.port`, `usb_serial.device_path`,
+  `smart.device`, the GSM modem `port`) is now refused at load as not
+  absolute, naming the field. Before, it passed load and was opened
+  unexpanded, so it could never connect, and a `~user` naming no user raised
+  a bare `RuntimeError` (sensor-configuration/v2 rule 3).
 - The evidence ledger's active epoch now follows the epoch it seals under.
   A release rolled back or forward to an epoch whose confirmation is already
   held makes that epoch active again at its start, with no new confirmation;
