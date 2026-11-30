@@ -3,7 +3,7 @@
 
 """An operator's reply to a Tier C approval request, as text and as a decision."""
 
-from ori.security.offline_tokens import decode_token_text
+from ori.security.offline_tokens import decode_token_text, token_version
 from ori.utils.ascii_text import ASCII_WHITESPACE
 
 _DECISIONS = {"YES": "approve", "NO": "reject"}
@@ -91,14 +91,16 @@ def names_another_proposal(reply: object, proposal_id: str | None) -> bool:
 
 
 def _token_names_another(text: str, proposal_id: str) -> bool:
-    """Whether an offline token's payload names a proposal other than
-    *proposal_id*; one that cannot be read names none, and its listener
-    refuses it as before. The verifier, not this routing, judges the token."""
+    """Whether a v2 offline token names a proposal other than *proposal_id*;
+    a v1 token, or one that cannot be read, names none and is heard as before.
+    The verifier, not this routing, judges the token."""
     try:
         payload = decode_token_text(text.strip())
     except Exception:
         return False
-    claimed = payload.get("proposal_id") if payload is not None else None
+    if payload is None or token_version(payload) != 2:
+        return False
+    claimed = payload.get("proposal_id")
     return isinstance(claimed, str) and claimed != proposal_id
 
 

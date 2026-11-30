@@ -36,7 +36,11 @@ from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_approvers import listen_for_reply, next_approver_reply
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
-from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
+from tests.approvers_seed import (
+    APPROVER_PHONE,
+    answering_approver,
+    seed_sms_approver,
+)
 from tests.test_tier_c_governed_approval import (
     _event,
     _facts,
@@ -49,7 +53,7 @@ THEIRS = "BBBB2222"
 #: A v2 token naming the other proposal, in the base64url compact form.
 COMPACT_THEIRS = (
     base64.urlsafe_b64encode(
-        f'{{"v":2,"token_id":"t3","proposal_id":"{THEIRS}"}}'.encode()
+        f'{{"token_version":2,"token_id":"t3","proposal_id":"{THEIRS}"}}'.encode()
     )
     .decode()
     .rstrip("=")
@@ -68,13 +72,15 @@ COMPACT_THEIRS = (
         ("hello", False),
         (f"MAYBE-{THEIRS}", False),  # not a decision
         (f"TOKEN:{THEIRS}", False),  # no payload to read: its listener refuses it
-        (f'TOKEN:{{"v":2,"token_id":"t1","proposal_id":"{THEIRS}"}}', True),
-        (f' token: {{"v":2,"proposal_id":"{THEIRS}"}} ', True),
-        (f'TOKEN:{{"v":2,"token_id":"t1","proposal_id":"{MINE}"}}', False),
-        ('TOKEN:{"v":1,"token_id":"t1"}', False),
-        (f"TOKEN:{COMPACT_THEIRS}", True),  # a v1 token names no proposal
+        (f'TOKEN:{{"token_version":2,"token_id":"t1","proposal_id":"{THEIRS}"}}', True),
+        (f' token: {{"token_version":2,"proposal_id":"{THEIRS}"}} ', True),
+        (f'TOKEN:{{"token_version":2,"token_id":"t1","proposal_id":"{MINE}"}}', False),
+        # A v1 token has no proposal binding, whatever members it carries.
+        (f'TOKEN:{{"token_id":"t1","proposal_id":"{THEIRS}"}}', False),
+        (f'TOKEN:{{"token_version":3,"proposal_id":"{THEIRS}"}}', False),
+        (f"TOKEN:{COMPACT_THEIRS}", True),
         (f'TOKEN:{{"proposal_id":"{THEIRS}","proposal_id":"{MINE}"}}', False),
-        ('TOKEN:{"v":2,"proposal_id":7}', False),
+        ('TOKEN:{"token_version":2,"proposal_id":7}', False),
         (f"YES-{THEIRS}é", False),  # not ASCII, so no decision
     ],
 )
@@ -203,8 +209,8 @@ async def test_the_local_console_leaves_another_proposals_reply(
 async def test_the_local_console_leaves_another_proposals_token(
     tmp_path: Path,
 ) -> None:
-    theirs = f'TOKEN:{{"v":2,"token_id":"t1","proposal_id":"{THEIRS}"}}'
-    mine = f'TOKEN:{{"v":2,"token_id":"t2","proposal_id":"{MINE}"}}'
+    theirs = f'TOKEN:{{"token_version":2,"token_id":"t1","proposal_id":"{THEIRS}"}}'
+    mine = f'TOKEN:{{"token_version":2,"token_id":"t2","proposal_id":"{MINE}"}}'
     store = await _store(tmp_path)
     try:
         dispatcher = ActionDispatcher(
@@ -407,5 +413,33 @@ async def test_a_legacy_ask_hears_only_its_own_proposals_reply(
         body = heard.body if isinstance(heard, InboundApprovalResponse) else heard
         assert body == f"NO-{MINE}"
         assert await _unread(store) == [f"YES-{THEIRS}"]
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_the_test_relay_is_not_held_by_a_reply_left_for_another_proposal(
+    tmp_path: Path,
+) -> None:
+    """`answering_approver` waits only on the reply it stored, so a row a
+    listener leaves for another proposal never holds the next scripted reply."""
+
+    class Twice:
+        def __init__(self) -> None:
+            self.replies = [f"NO-{MINE}", f"YES-{MINE}"]
+
+        async def listen_for_response(
+            self, *, from_number: str, timeout_seconds: int
+        ) -> str | None:
+            return self.replies.pop(0) if self.replies else None
+
+    store = await _store(tmp_path)
+    try:
+        await store.store_incoming_message("sms", APPROVER_PHONE, f"YES-{THEIRS}")
+        await answering_approver(store, Twice())
+        since = now_ms() - 60_000
+        for expected in (f"NO-{MINE}", f"YES-{MINE}"):
+            heard = await next_approver_reply(store, (APPROVER_PHONE,), since, 5, MINE)
+            assert heard is not None and heard.body == expected
     finally:
         await store.close()
