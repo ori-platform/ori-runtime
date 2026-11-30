@@ -2187,3 +2187,91 @@ def test_a_skill_config_flag_does_not_route_a_post_action_trigger_to_approval() 
         requires_approval=False,
     )
     assert IntelligenceElevator._post_action_requires_approval(skill, result) is False
+
+
+def _escalating_trigger(escalate_to: str) -> FakeSkill:
+    return FakeSkill(
+        triggers=[
+            {
+                "name": "probe",
+                "condition": "value > 3.0",
+                "action_tier": "A",
+                "escalate_to": escalate_to,
+                "bypass_llm": False,
+                "cooldown_seconds": 0,
+            }
+        ]
+    )
+
+
+def _claiming(tier: str, source: str) -> ReasoningResult:
+    return ReasoningResult(
+        text="escalate",
+        tier=source,
+        model="stub",
+        tokens_used=0,
+        latency_ms=0,
+        action_tier=tier,
+    )
+
+
+@pytest.mark.parametrize("claimed", ["B", "C"])
+async def test_a_gateway_raising_the_tier_is_held_and_logged(claimed, caplog):
+    """The trigger's tier stands, and the attempt is visible whatever it claimed."""
+    gateway = AsyncMock()
+    gateway.reason.return_value = _claiming(claimed, "gateway")
+    elevator = IntelligenceElevator(
+        local_llm=AsyncMock(),
+        gateway_reasoner=gateway,
+        config=type("obj", (object,), {})(),
+    )
+    elevator.update_capability_posture(_fresh_gateway_posture())
+    with caplog.at_level(logging.WARNING, logger="ori.reasoning.elevator"):
+        result = await elevator.reason(
+            _event(value=5.0),
+            _escalating_trigger("gateway"),
+            _mock_state_store(avg=None, history=[]),
+        )
+    assert result.action_tier == "A"
+    assert (
+        f"clamping action tier from {claimed} to A for trigger='probe' "
+        "(from gateway reasoning)"
+    ) in caplog.text
+
+
+async def test_a_local_model_held_to_its_trigger_tier_is_not_logged(caplog):
+    """The local model answers A by design; holding it to a Tier C trigger is
+    routine, so it must not drown out a gateway's escalation attempts."""
+    local_llm = AsyncMock()
+    local_llm.reason.return_value = _claiming("A", "local_slm")
+    elevator = IntelligenceElevator(
+        local_llm=local_llm, config=type("obj", (object,), {})()
+    )
+    skill = _escalating_trigger("local_slm")
+    skill.triggers[0]["action_tier"] = "C"
+    skill.triggers[0]["safe_default_action"] = "log_to_dashboard"
+    with caplog.at_level(logging.WARNING, logger="ori.reasoning.elevator"):
+        result = await elevator.reason(
+            _event(value=5.0), skill, _mock_state_store(avg=None, history=[])
+        )
+    assert result.action_tier == "C"
+    assert "clamping action tier" not in caplog.text
+
+
+async def test_a_gateway_agreeing_with_its_trigger_is_not_logged(caplog):
+    gateway = AsyncMock()
+    gateway.reason.return_value = _claiming("A", "gateway")
+    elevator = IntelligenceElevator(
+        local_llm=AsyncMock(),
+        gateway_reasoner=gateway,
+        config=type("obj", (object,), {})(),
+    )
+    elevator.update_capability_posture(_fresh_gateway_posture())
+    with caplog.at_level(logging.WARNING, logger="ori.reasoning.elevator"):
+        result = await elevator.reason(
+            _event(value=5.0),
+            _escalating_trigger("gateway"),
+            _mock_state_store(avg=None, history=[]),
+        )
+    assert result.action_tier == "A"
+    assert "clamping action tier" not in caplog.text

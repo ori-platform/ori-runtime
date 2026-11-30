@@ -515,6 +515,11 @@ release is cut.
 
 ## Fixed
 
+- A gateway reasoning result that claims a tier other than its trigger's is
+  now logged whenever it is held to the trigger's tier, naming the trigger
+  and the claimed tier. Before, only a claimed Tier D was logged, so a
+  gateway answering every request with Tier B or C looked well behaved. The
+  override itself is unchanged.
 - Config load now holds sensor configuration to sensor-configuration/v2. A
   required string that is empty or whitespace only, top level or nested, is
   refused at load, naming the key, for every protocol; before, it was

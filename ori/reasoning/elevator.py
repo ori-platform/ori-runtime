@@ -54,6 +54,7 @@ from ori.reasoning.rule_engine import (
     RuleEngineSafetyError,
     RuleResult,
 )
+from ori.reasoning.tier_hold import hold_gateway_tier
 from ori.skills.hook_runner import HookRunner, HookSkippedError
 from ori.skills.hooks_api import BufferedHookState
 from ori.utils.time_utils import now_ms
@@ -390,12 +391,7 @@ class IntelligenceElevator:
                 )
                 result.tier = "gateway"
                 result.prompt = prompt
-                if (
-                    rule_result.matched
-                    and result.action_tier != "D"
-                    and rejection_record is None
-                ):
-                    result.action_tier = rule_result.action_tier
+                hold_gateway_tier(result, rule_result, rejection_record)
                 if rejection_record is not None:
                     result.action_tier = "A"
                 result.proposed_action = result.proposed_action or rule_result.action
@@ -442,6 +438,8 @@ class IntelligenceElevator:
             try:
                 result = await self._local_llm.reason(prompt)
                 result.prompt = prompt
+                # The local model never claims a tier (it answers A, by design),
+                # so holding it to the trigger's is routine and not logged.
                 if (
                     rule_result.matched
                     and result.action_tier != "D"
