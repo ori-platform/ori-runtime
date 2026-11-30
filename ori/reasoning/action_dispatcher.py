@@ -73,6 +73,7 @@ from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.approval_replies import (
     classifiable_reply,
     classify_approval_response,
+    names_another_proposal,
     storable_reply,
 )
 from ori.reasoning.capability_posture import CapabilityPosture
@@ -109,6 +110,7 @@ from ori.reasoning.tier_c_approvers import (
     admitted_as,
     approval_contacts,
     approver_registry,
+    listen_for_reply,
     may_approve,
     next_approver_reply,
     sms_approvers,
@@ -3041,7 +3043,9 @@ class ActionDispatcher:
                 )
             return reply, None, ""
         listen_task = asyncio.create_task(
-            next_approver_reply(store, *approvers, window_seconds, self._clock),
+            next_approver_reply(
+                store, *approvers, window_seconds, proposal_id, self._clock
+            ),
             name=f"approval:{proposal_id}",
         )
         try:
@@ -3681,11 +3685,11 @@ class ActionDispatcher:
                     from_number=asked,
                     timeout_seconds=approval_timeout_seconds,
                     store=store,
+                    proposal_id=proposal_id,
                 )
                 listen_started = time.monotonic()
                 listen_task = asyncio.create_task(
-                    listen_coro,
-                    name=f"approval:{action}",
+                    listen_coro, name=f"approval:{action}"
                 )
                 try:
                     raw_operator_response = await asyncio.wait_for(
@@ -4206,6 +4210,7 @@ class ActionDispatcher:
                     channel=channel,
                     from_number=from_number,
                     since_ms=since_ms,
+                    leave=lambda reply: names_another_proposal(reply, proposal_id),
                 )
             except Exception:
                 logger.exception(
@@ -4360,32 +4365,17 @@ class ActionDispatcher:
         from_number: str | tuple[str, ...],
         timeout_seconds: int,
         store: Any = None,
+        *,
+        proposal_id: str,
     ) -> str | InboundApprovalResponse | None:
-        """A reply, or None: from the enrolled approvers when *from_number* is
-        theirs (a Tier C ask), else through the configured alert sender."""
-        if isinstance(from_number, tuple):
-            held = store or self._state_store
-            return await next_approver_reply(
-                held, from_number, now_ms(), timeout_seconds, self._clock
-            )
-        listener = getattr(self._alert_sender, "listen_for_response", None)
-        if not from_number or listener is None:
-            return None
-        try:
-            try:
-                response = await listener(
-                    from_number=from_number, timeout_seconds=timeout_seconds
-                )
-            except TypeError:  # a listener taking positional arguments only
-                response = await listener(from_number, timeout_seconds)
-        except Exception:
-            logger.exception(
-                "ActionDispatcher: failed while listening for operator response"
-            )
-            return None
-        if isinstance(response, (str, InboundApprovalResponse)):
-            return response
-        return str(response) if response is not None else None
+        """A reply for *proposal_id*, or None (`listen_for_reply`)."""
+        return await listen_for_reply(
+            (from_number, proposal_id),
+            timeout_seconds,
+            store or self._state_store,
+            self._alert_sender,
+            self._clock,
+        )
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 

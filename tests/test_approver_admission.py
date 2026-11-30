@@ -153,6 +153,8 @@ async def test_a_reply_stored_before_the_proposal_opened_is_not_heard(
 ) -> None:
     await store.store_incoming_message("sms", APPROVER_PHONE, "YES-AB12CD34")
     opened = now_ms() + 1
-    heard = await next_approver_reply(store, (APPROVER_PHONE,), opened, 0.3)
+    heard = await next_approver_reply(store, (APPROVER_PHONE,), opened, 0.3, "AB12CD34")
     assert heard is None
-    assert (await next_approver_reply(store, (APPROVER_PHONE,), 0, 0.3)) is not None
+    assert (
+        await next_approver_reply(store, (APPROVER_PHONE,), 0, 0.3, "AB12CD34")
+    ) is not None

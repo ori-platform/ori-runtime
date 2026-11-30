@@ -3203,7 +3203,7 @@ class TestAnUnansweredApprovalSaysWhyItEnded:
         context = _context(trigger_name="critical_fault")
         context.state_store = store
 
-        async def approver_reply(_store, _approvers, _since, timeout_s, _clock):
+        async def approver_reply(_store, _approvers, _since, timeout_s, *_rest):
             # The enrolled approver's reply channel behaves as *sender*'s does.
             return await sender.listen_for_response(None, timeout_s)
 

@@ -17,6 +17,8 @@ from typing import Any
 
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.network.events import ActionTier
+from ori.reasoning.approval_replies import names_another_proposal
+from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
 
@@ -109,10 +111,13 @@ async def next_approver_reply(
     approvers: tuple[str, ...],
     since_ms: int,
     timeout_s: float,
+    proposal_id: str,
     clock: Callable[[], float] = time.monotonic,
 ) -> InboundApprovalResponse | None:
-    """The earliest reply from an approver since *since_ms*, or None once
-    *timeout_s* has passed on *clock*, the proposal deadline's own clock.
+    """The earliest reply from an approver since *since_ms* that names no other
+    proposal than *proposal_id*, or None once *timeout_s* has passed on *clock*,
+    the proposal deadline's own clock. A reply naming another proposal is left
+    unread for that proposal's listener.
 
     The SMS webhook is the only path that stores an `sms` reply, so the
     registry's channel check is what decides whether it was authenticated.
@@ -121,8 +126,12 @@ async def next_approver_reply(
     if reader is None or not approvers:
         return None
     deadline = clock() + max(0.0, timeout_s)
+
+    def leave(reply: str) -> bool:
+        return names_another_proposal(reply, proposal_id)
+
     while True:
-        found = await reader(APPROVER_CHANNEL, approvers, since_ms)
+        found = await reader(APPROVER_CHANNEL, approvers, since_ms, leave)
         if found is not None:
             sender, body, received_at_ms = found
             return InboundApprovalResponse(
@@ -135,3 +144,38 @@ async def next_approver_reply(
         if remaining <= 0:
             return None
         await asyncio.sleep(min(_POLL_S, remaining))
+
+
+async def listen_for_reply(
+    asked: tuple[str | tuple[str, ...], str],
+    timeout_s: int,
+    store: Any,
+    sender: Any,
+    clock: Callable[[], float],
+) -> str | InboundApprovalResponse | None:
+    """A reply to a legacy-workflow ask, naming no proposal but the one asked
+    about, or None: from the enrolled approvers when the contacts in *asked*
+    are theirs (a Tier C ask), else through the alert *sender*."""
+    contacts, proposal_id = asked
+    if isinstance(contacts, tuple):
+        return await next_approver_reply(
+            store, contacts, now_ms(), timeout_s, proposal_id, clock
+        )
+    listener = getattr(sender, "listen_for_response", None)
+    if not contacts or listener is None:
+        return None
+    try:
+        try:
+            response = await listener(
+                from_number=contacts, timeout_seconds=timeout_s, proposal_id=proposal_id
+            )
+        except TypeError:  # a listener taking positional arguments only
+            response = await listener(contacts, timeout_s)
+    except Exception:
+        logger.exception(
+            "ActionDispatcher: failed while listening for operator response"
+        )
+        return None
+    if isinstance(response, (str, InboundApprovalResponse)):
+        return response
+    return str(response) if response is not None else None

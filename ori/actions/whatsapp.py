@@ -41,6 +41,7 @@ from ori.actions.alert_delivery import (
     build_outbound_alert,
 )
 from ori.network.events import ReasoningResult
+from ori.reasoning.approval_replies import names_another_proposal
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -580,6 +581,7 @@ class WhatsAppAction:
         from_number: str,
         timeout_seconds: int,
         since_ms: int | None = None,
+        proposal_id: str | None = None,
     ) -> InboundApprovalResponse | None:
         """Poll for an inbound reply and retain its provider provenance.
 
@@ -590,6 +592,8 @@ class WhatsAppAction:
             from_number: The operator's WhatsApp number to listen for
                 (e.g. ``"whatsapp:+234XXXXXXXXXX"``).
             timeout_seconds: Maximum seconds to wait before returning None.
+            proposal_id: The proposal listened for; a reply naming another
+                proposal is that proposal's, and is passed over.
             since_ms: Only consider messages received at or after this Unix
                 timestamp (milliseconds, UTC).  Defaults to the current time
                 at the moment the method is called.  Pass a timestamp captured
@@ -609,6 +613,8 @@ class WhatsAppAction:
             messages = await self._provider.get_incoming(from_number, since_ms)
             for inbound in messages:
                 reply = inbound.body
+                if names_another_proposal(reply, proposal_id):
+                    continue
                 command_payload = {"text": reply}
                 extracted_command = extract_remote_command_payload(
                     command_payload,
@@ -705,6 +711,7 @@ class WhatsAppAction:
         from_number: str,
         timeout_seconds: int,
         since_ms: int | None = None,
+        proposal_id: str | None = None,
     ) -> str | None:
         """Backward-compatible body-only approval listener."""
 
@@ -712,6 +719,7 @@ class WhatsAppAction:
             from_number=from_number,
             timeout_seconds=timeout_seconds,
             since_ms=since_ms,
+            proposal_id=proposal_id,
         )
         return response.body if response is not None else None
 
