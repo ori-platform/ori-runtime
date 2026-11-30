@@ -709,6 +709,13 @@ VECTOR_CONSUMERS = {
         "test_gateway_payload_bounds.py"
         "::test_a_runtime_heartbeat_with_no_triggers_fits_the_floor_at_its_bounds",
     ),
+    # The runtime builds the node heartbeat's evidence block, so the corpus is
+    # held from the producer side: every case through the real publisher.
+    ("gateway_api", "heartbeat-evidence-v2"): (
+        "test_heartbeat_evidence_vectors.py"
+        "::test_every_admitted_block_is_published_unchanged",
+        "test_heartbeat_evidence_vectors.py::test_no_refused_block_reaches_the_wire",
+    ),
 }
 
 #: Vendored vectors this runtime cannot exercise yet.
@@ -720,16 +727,6 @@ VECTOR_CONSUMERS = {
 #: tracked, because naming a repository says who is answerable rather than that
 #: the work is done.
 VECTOR_EXEMPTIONS = {
-    ("gateway_api", "heartbeat-evidence-v2"): {
-        "owner": "the runtime",
-        "status": "proof_pending",
-        "tracking": "ori-runtime#1066",
-        "reason": (
-            "Which runtime node heartbeat evidence blocks a gateway admits. The "
-            "runtime builds these blocks; no test yet holds what it builds to "
-            "the admitted cases."
-        ),
-    },
     ("gateway_api", "health-transition-v2"): {
         "owner": "the site gateway",
         "status": "proof_pending",
