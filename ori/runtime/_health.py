@@ -335,6 +335,11 @@ class HealthSnapshot(Commissioning):
             "telemetry_export": self._telemetry_export_health(),
             "mqtt_ingress": self._mqtt_ingress_health(),
             "gateway_publication": self._gateway_publication_health(),
+            "reasoning": (
+                {"state": "disabled"}
+                if self._elevator is None
+                else self._elevator.gateway_tier.health()
+            ),
         }
         # `runtime-health/v3` types this as an array and reads absence as
         # unknown, so a device with no registry omits the key entirely rather

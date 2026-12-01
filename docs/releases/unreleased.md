@@ -526,7 +526,11 @@ release is cut.
   now logged whenever it is held to the trigger's tier, naming the trigger
   and the claimed tier. Before, only a claimed Tier D was logged, so a
   gateway answering every request with Tier B or C looked well behaved. The
-  override itself is unchanged.
+  override itself is unchanged. Health reports `reasoning.gateway_tier_overrides`,
+  the count of accepted gateway responses since start whose claimed tier
+  differed from the matched trigger's, a claimed D included; the block is
+  `disabled` without a gateway reasoner and decides no condition
+  (runtime-health/v4).
 - Config load now holds sensor configuration to sensor-configuration/v2. A
   required string that is empty or whitespace only, top level or nested, is
   refused at load, naming the key, for every protocol; before, it was

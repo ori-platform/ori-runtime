@@ -54,7 +54,7 @@ from ori.reasoning.rule_engine import (
     RuleEngineSafetyError,
     RuleResult,
 )
-from ori.reasoning.tier_hold import hold_gateway_tier
+from ori.reasoning.tier_hold import GatewayTierHold
 from ori.skills.hook_runner import HookRunner, HookSkippedError
 from ori.skills.hooks_api import BufferedHookState
 from ori.utils.time_utils import now_ms
@@ -229,6 +229,7 @@ class IntelligenceElevator:
     ) -> None:
         self._local_llm = local_llm
         self._gateway_reasoner = gateway_reasoner
+        self.gateway_tier = GatewayTierHold(enabled=gateway_reasoner is not None)
         self._rule_engine = rule_engine or RuleEngine()
         # Skill hooks run here, off the event loop, one at a time.
         self._hooks = HookRunner()
@@ -391,9 +392,7 @@ class IntelligenceElevator:
                 )
                 result.tier = "gateway"
                 result.prompt = prompt
-                hold_gateway_tier(result, rule_result, rejection_record)
-                if rejection_record is not None:
-                    result.action_tier = "A"
+                self.gateway_tier.hold(result, rule_result, rejection_record)
                 result.proposed_action = result.proposed_action or rule_result.action
                 return result, rule_result
             except Exception:
