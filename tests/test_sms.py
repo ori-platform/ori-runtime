@@ -644,7 +644,11 @@ async def test_a_flood_of_refusals_is_reported_a_line_a_minute(monkeypatch, capl
             )
         clock[0] = 61.0
         await action.ingest_incoming_webhook({"from": "+2349111111111", "text": "x"})
-    lines = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "ori.actions.sms" and "refused" in r.getMessage()
+    ]
     assert len(lines) == 2
     assert "1 approval" in lines[0] and "300 approval" in lines[1]
     assert action.approval_refusals["unlisted_sender"] == 301

@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import ori.gateway.reasoning as gateway_reasoning
+from ori.gateway.payload_bounds import REASONING_RESPONSE
 from ori.gateway.reasoning import GatewayReasoningError, MqttGatewayReasoner
 from ori.network.events import OriEvent, SensorReading
 from ori.security.gateway_messages import (
@@ -665,7 +666,11 @@ async def test_a_flood_of_unverified_responses_is_logged_twice_per_kind_not_per_
             "Prompt", event=_event(), rule_result=_rule("A")
         )
     assert result.text == "authentic"
-    dropped = [r.getMessage() for r in caplog.records if "dropped" in r.getMessage()]
+    dropped = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "ori.gateway.reasoning" and "dropped" in r.getMessage()
+    ]
     assert len(dropped) == 2
     assert "dropped 15 unverified responses" in dropped[1]
 
@@ -681,9 +686,11 @@ async def test_one_dropped_response_is_one_line(caplog):
         await _authenticated_reasoner(client).reason(
             "Prompt", event=_event(), rule_result=_rule("A")
         )
-    assert [r.getMessage() for r in caplog.records if "dropped" in r.getMessage()] == [
-        "[gateway-reasoning] dropped an unverified response for req-1: missing_auth"
-    ]
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "ori.gateway.reasoning" and "dropped" in r.getMessage()
+    ] == ["[gateway-reasoning] dropped an unverified response for req-1: missing_auth"]
 
 
 async def test_a_flood_of_replays_is_summed_too(caplog):
@@ -702,7 +709,11 @@ async def test_a_flood_of_replays_is_summed_too(caplog):
     with caplog.at_level("WARNING", logger="ori.gateway.reasoning"):
         result = await reasoner.reason("Prompt", event=_event(), rule_result=_rule("A"))
     assert result.text == "second"
-    dropped = [r.getMessage() for r in caplog.records if "dropped" in r.getMessage()]
+    dropped = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "ori.gateway.reasoning" and "dropped" in r.getMessage()
+    ]
     assert len(dropped) == 2 and "dropped 4 replayed responses" in dropped[1]
 
 
@@ -718,7 +729,11 @@ async def test_a_response_after_the_answer_is_not_read(caplog):
             "Prompt", event=_event(), rule_result=_rule("A")
         )
     assert result.text == "authentic"
-    assert not [r for r in caplog.records if "dropped" in r.getMessage()]
+    assert not [
+        r
+        for r in caplog.records
+        if r.name == "ori.gateway.reasoning" and "dropped" in r.getMessage()
+    ]
 
 
 class _RawAnswersClient(_FakeClient):
@@ -756,7 +771,12 @@ async def test_a_flood_of_malformed_responses_is_counted_not_logged_each(caplog)
     assert result.text == "authentic"
     assert not [r for r in caplog.records if r.name == "ori.gateway.reasoning"]
     # At most one line a second per reason, two reasons here.
-    ingress = [r for r in caplog.records if r.name == "ori.gateway.payload_bounds"]
+    ingress = [
+        r
+        for r in caplog.records
+        if r.name == "ori.gateway.payload_bounds"
+        and REASONING_RESPONSE in r.getMessage()
+    ]
     assert len(ingress) <= 2
     refusals = reasoner._ingress.refusals()
     assert refusals.get("malformed_json") == 4

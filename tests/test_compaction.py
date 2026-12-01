@@ -271,15 +271,19 @@ async def test_a_kept_future_receipt_is_reported_on_change_and_daily(store, capl
     """A condition that persists is not a warning every five minutes."""
     day = 86_400_000
     _insert_receipt(store, timestamp=NOW_MS, received_at_ms=NOW_MS + 10 * day)
+
+    def store_lines() -> int:
+        return sum(1 for r in caplog.records if r.name == "ori.state.store")
+
     with caplog.at_level("WARNING", logger="ori.state.store"):
         store._compact_sync(_CUTOFFS, NOW_MS, 3_600_000)
         store._compact_sync(_CUTOFFS, NOW_MS + 300_000, 3_600_000)
-        assert len(caplog.records) == 1
+        assert store_lines() == 1
         _insert_receipt(store, timestamp=NOW_MS, received_at_ms=NOW_MS + 11 * day)
         store._compact_sync(_CUTOFFS, NOW_MS + 600_000, 3_600_000)
-        assert len(caplog.records) == 2
+        assert store_lines() == 2
         store._compact_sync(_CUTOFFS, NOW_MS + 600_000 + day, 3_600_000)
-        assert len(caplog.records) == 3
+        assert store_lines() == 3
 
 
 @pytest.mark.asyncio

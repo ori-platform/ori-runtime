@@ -89,11 +89,14 @@ def pytest_collection_modifyitems(
 
 def pytest_configure(config: pytest.Config) -> None:
     from tests import action_taken_guard
+    from tests.ingress_flush import track_ingress_bounds
     from tests.package_layout import hold_reexports
 
     hold_reexports()
     # Before any fixture, so a session fixture's setup writes under it too.
     action_taken_guard.install()
+    # Before any fixture too, so every bound a test can reach is tracked.
+    track_ingress_bounds()
 
 
 _LATE_PATCHES_DIR = pytest.StashKey[Path]()
@@ -324,6 +327,19 @@ def no_child_outlives_its_test() -> Iterator[None]:
             "the test left running children no Supervised holds (killed): "
             + "; ".join(leaked)
         )
+
+
+@pytest.fixture(autouse=True)
+def ingress_logs_stay_in_their_test() -> Iterator[None]:
+    """Write a test's deferred ingress refusal summaries before the next test.
+
+    Otherwise a summary deferred to a timer lands in a later test's log
+    capture, whatever that test's assertion is phrased as.
+    """
+    from tests.ingress_flush import flush_pending_ingress_logs
+
+    yield
+    flush_pending_ingress_logs()
 
 
 def _mark_startup_complete(runtime: Any) -> "asyncio.Event":
