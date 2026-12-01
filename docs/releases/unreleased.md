@@ -5,6 +5,13 @@ release is cut.
 
 ## Upgrade notes
 
+- A sensor `id` must now be 1 to 128 characters from `A-Z`, `a-z`, `0-9`,
+  `.`, `_` and `-`, matched as written: the same rule as `device.id`
+  (sensor-configuration/v2, runtime-config/v2). A configuration with any
+  other sensor id is refused at load, so check it before upgrading with
+  `ori config validate --path ./ori.yaml`. Before, any non-empty id loaded,
+  and one holding a newline or quote reached logs and alerts as written.
+
 - The DevicePolicy now governs every Tier B and C action, not only relay
   outcomes (device-policy/v3). `coap_command`, `terminate_process` and
   `reset_kernel_subsystem` are suppressed to their safe default when the
@@ -515,6 +522,15 @@ release is cut.
 
 ## Fixed
 
+- A gateway reasoning result that claims a tier other than its trigger's is
+  now logged whenever it is held to the trigger's tier, naming the trigger
+  and the claimed tier. Before, only a claimed Tier D was logged, so a
+  gateway answering every request with Tier B or C looked well behaved. The
+  override itself is unchanged. Health reports `reasoning.gateway_tier_overrides`,
+  the count of accepted gateway responses since start whose claimed tier
+  differed from the matched trigger's, a claimed D included; the block is
+  `disabled` without a gateway reasoner and decides no condition
+  (runtime-health/v4).
 - Config load now holds sensor configuration to sensor-configuration/v2. A
   required string that is empty or whitespace only, top level or nested, is
   refused at load, naming the key, for every protocol; before, it was

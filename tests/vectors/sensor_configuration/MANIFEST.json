@@ -1,7 +1,7 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "sensor-configuration/vectors",
-  "source_commit": "afe5450b6bb9482b7d83e79ae59a8115e1e4b133",
+  "source_commit": "d10ee9c040c0b083eebcc7c4ab30a8f43d3542a0",
   "contract_version": "v2",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
@@ -10,6 +10,7 @@
     "protocol-definition.json": "6ed690eaca05cb113e5d24cebd6becf0426cd41ec23bbc108ba9c3ca5760711a",
     "refusals-v2.json": "0e47214000c6bf7fe90686f0407e56496c322ac502d3000c83efe53b2d3d2744",
     "schema-load.json": "72601b71f2c636ec23ae9a37bbbbe2f3b34462d89c3b107baaa40f399b5b2d63",
-    "sensor-entry.json": "7b3773e3dd5c70ebc1466008868f6470cac7386e3d7646ac35887d6a5358c108"
+    "sensor-entry.json": "7b3773e3dd5c70ebc1466008868f6470cac7386e3d7646ac35887d6a5358c108",
+    "sensor-id-v2.json": "77b99c2cf9fb7250b4d5b42b715a727e923264e9f390693d8bde067652934a87"
   }
 }

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-from ori.config._fields import ConfigValidationError
+from ori.config._fields import DEVICE_ID_RE, ConfigValidationError
 from ori.hal.base import AdapterConnectionError
 from ori.hal.config_schema import (
     DocumentError,
@@ -95,7 +95,15 @@ def parse_sensors(
         except DocumentError as exc:
             raise ConfigValidationError(str(exc)) from exc
 
-        sensor_id = envelope["id"].strip()
+        # One identifier rule for device.id and sensors[].id, matched against
+        # the value as written: whitespace or a control character in an id
+        # would reach logs and operator alerts (sensor-configuration/v2).
+        if DEVICE_ID_RE.fullmatch(envelope["id"]) is None:
+            raise ConfigValidationError(
+                f"{section}.id: {envelope['id']!r} is refused; a sensor id is 1 to "
+                "128 characters from A-Z, a-z, 0-9, '.', '_' and '-'."
+            )
+        sensor_id = envelope["id"]
         sensor_type = envelope["type"].strip()
         protocol = envelope["protocol"].strip()
         poll_ms = envelope["poll_interval_ms"]
