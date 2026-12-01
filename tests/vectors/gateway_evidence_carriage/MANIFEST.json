@@ -1,12 +1,12 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "gateway-evidence-carriage/vectors",
-  "source_commit": "e129c08095ffba983d01f2230e2d39290b32f026",
+  "source_commit": "9705a0d30cccc3238e4f905a82859407a3a98cdb",
   "contract_version": "v1",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
     "inbound-retirement-v1.json": "5b3d139d688ce8842a5666f479f0fb402fb61371cb41b6ad94271197d2e03e5b",
-    "return-path.json": "f3565e18b4ff0f7760c0c95eb9425147597532e06a648b95f97692354e8e62d0",
+    "return-path.json": "0420574447996e6092613d8874fc8aaa0882ea9bf40cf65955661ea83ad042db",
     "site-health-evidence-delivery.json": "05cbe0d8a7e50f4a6a1be85e82b51eb34c43ef3d733f81913bab73834f28e326"
   }
 }
