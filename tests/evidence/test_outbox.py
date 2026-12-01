@@ -15,6 +15,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from ori.security.evidence.canonical import canonical_json
 from ori.security.evidence.chain import EvidenceChain, attestation_event_id
 from ori.security.evidence.device_key import EvidenceDeviceKey
+from ori.security.evidence.disposition import (
+    DispositionScope,
+    DispositionValue,
+    VerifiedDisposition,
+)
 from ori.security.evidence.ledger import (
     CHECKPOINT_DOMAIN,
     OUTBOX_ANCHOR_REGISTRATION,
@@ -204,3 +209,45 @@ def test_awaiting_custody_lists_only_unheld_envelopes_oldest_first(rig):
         == second["local_seq"]
     )
     assert ledger.find_by_envelope_digest("sha256:" + "f" * 64) is None
+
+
+def test_a_retired_identitys_stopped_envelope_never_counts_for_its_replacement(
+    tmp_path,
+):
+    """The same ledger reopened as another device: the old stop is not its own."""
+    key = EvidenceDeviceKey.load_or_create(tmp_path / "device.key", "install-secret")
+    chain = EvidenceChain(tmp_path / "chain.db", key, DEVICE)
+    ledger = EvidenceDeliveryLedger(
+        tmp_path / "ledger.db", key, DEVICE, anchor_epoch_id="epoch-1", key_id="key-1"
+    )
+    try:
+        sealed = ledger.seal(_append(chain, 1), sealed_at_ms=100)
+        ledger._apply_verified_disposition(
+            VerifiedDisposition(
+                digest="sha256:" + "d" * 64,
+                triggering_digest=str(sealed["envelope_digest"]),
+                device_id=DEVICE,
+                anchor_epoch_id="epoch-1",
+                scope=DispositionScope.IDENTITY,
+                value=DispositionValue.IDENTITY_REPLACEMENT_REQUIRED,
+                decided_at_ms=200,
+                key_id="authority-disposition-1",
+            ),
+            at_ms=300,
+        )
+        assert ledger.stopped_local()[0] == 1
+    finally:
+        chain.close()
+        ledger.close()
+
+    replacement = EvidenceDeliveryLedger(
+        tmp_path / "ledger.db",
+        key,
+        "replacement-device",
+        anchor_epoch_id="epoch-2",
+        key_id="key-2",
+    )
+    try:
+        assert replacement.stopped_local() == (0, 0, None)
+    finally:
+        replacement.close()

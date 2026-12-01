@@ -31,7 +31,11 @@ from ori.security.evidence.disposition import (
     VerifiedDisposition,
 )
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
-from ori.security.evidence.ledger import DispositionRefusedError
+from ori.security.evidence.ledger import (
+    RETIRE_QUEUED,
+    RETIRE_REFUSED,
+    DispositionRefusedError,
+)
 from ori.security.evidence.registration import (
     CONFIRMATION_OVERDUE_MS,
     REOFFER_BASE_S,
@@ -1293,6 +1297,111 @@ async def test_a_stop_that_fails_to_commit_leaves_everything_active(site):
         await _apply(site, disposition)
     assert site.rows("SELECT * FROM evidence_offer_stop") == []
     await _assert_partition(site, set())
+
+
+async def _epoch_stop_over_registration_and_checkpoint(
+    site: _Site,
+) -> tuple[Any, dict[str, Any], tuple[int, int, int | None]]:
+    row = await _sealed(site)
+    checkpoint = await _checkpoint(site)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                checkpoint["artifact_digest"],
+                _epoch(site),
+                DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            ),
+        )
+    ).accepted
+    stopped = await _stopped(site)
+    assert stopped[0] == 2
+    return row, checkpoint, stopped
+
+
+def _retire(site: _Site, digest: str, outcome: str) -> None:
+    assert site.attestor is not None
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    assert site.attestor._executor.run(
+        lambda: ledger.retire_artifact(digest, outcome=outcome, at_ms=5)
+    )
+
+
+async def test_a_terminal_disposition_under_a_stop_leaves_the_copy_counted(site):
+    """It closes the registration attempt; the stopped bytes are still kept."""
+    row, _checkpoint_row, stopped = await _epoch_stop_over_registration_and_checkpoint(
+        site
+    )
+    outcome = await _apply(
+        site,
+        _disposition(
+            row["artifact_digest"], _epoch(site), DispositionValue.ARTIFACT_TERMINAL
+        ),
+    )
+    assert outcome.accepted
+    [copy] = site.rows(
+        "SELECT withdrawn_at_ms FROM evidence_outbox WHERE artifact_digest = ?",
+        row["artifact_digest"],
+    )
+    assert copy["withdrawn_at_ms"] is not None
+    assert await _stopped(site) == stopped
+
+
+async def test_a_refused_copy_under_a_stop_stays_counted(site):
+    """Only a queued acknowledgement takes a covered copy out of the counts."""
+    row, _checkpoint_row, stopped = await _epoch_stop_over_registration_and_checkpoint(
+        site
+    )
+    _retire(site, row["artifact_digest"], RETIRE_REFUSED)
+    assert await _stopped(site) == stopped
+
+
+async def test_a_queued_copy_under_a_stop_leaves_the_counts(site):
+    (
+        row,
+        checkpoint,
+        (_count, size, _since),
+    ) = await _epoch_stop_over_registration_and_checkpoint(site)
+    _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    sizes = _sizes(site)
+    assert (await _stopped(site))[:2] == (1, sizes[checkpoint["artifact_digest"]])
+    assert size > sizes[checkpoint["artifact_digest"]]
+
+
+async def test_a_retired_identitys_stopped_evidence_never_counts_for_its_replacement(
+    tmp_path,
+):
+    """Kept intact and visible as foreign; this identity's health owes it nothing."""
+    old = _Site(tmp_path, _Verifier())
+    await old.start()
+    try:
+        await _epoch_stop_over_registration_and_checkpoint(old)
+        kept = [dict(r) for r in old.rows("SELECT * FROM evidence_outbox")]
+    finally:
+        assert old.attestor is not None
+        old.attestor.close()
+
+    new = FirstPartyEvidenceAttestor(
+        db_path=str(tmp_path / "evidence.db"),
+        key_path=str(tmp_path / "evidence.key"),
+        device_secret=SECRET,
+        device_id="replacement-device",
+        authority_keys=_registry(),
+        disposition_verifier=_Verifier(),
+    )
+    assert await new.start()
+    try:
+        health = await new.registration_health(10**13)
+        assert health is not None
+        assert health["stopped_local_artifact_count"] == 0
+        assert health["stopped_local_bytes"] == 0
+        assert health["oldest_stopped_local_since_ms"] is None
+        assert health["delivery_stop_status"] == "not_stopped"
+        assert health["foreign_identity_pending_count"] == 2
+        assert [dict(r) for r in old.rows("SELECT * FROM evidence_outbox")] == kept
+    finally:
+        new.close()
 
 
 # --------------------------------------------------------------------------

@@ -2345,11 +2345,12 @@ class EvidenceDeliveryLedger:
         return int(row["pending"])
 
     def stopped_local(self) -> tuple[int, int, int | None]:
-        """Count, bytes and earliest entry into stopped custody, across epochs.
+        """Count, bytes and earliest entry into stopped custody, this identity's.
 
-        Retained artifacts a durable stop covers, matched by the predicate the
-        carry queries exclude them by: envelopes no courier holds, and outbox
-        copies neither retired nor withdrawn. An artifact entered stopped
+        Retained artifacts this identity sealed, under any of its epochs, that
+        a durable stop covers: envelopes no courier holds, and outbox copies
+        the courier has not queued. A withdrawn or refused copy still counts,
+        since its bytes are kept. A retired identity's artifacts never count. An artifact entered stopped
         custody when the first stop covering it was recorded, or when it was
         sealed if that was later. Diagnostics only.
         """
@@ -2364,6 +2365,7 @@ class EvidenceDeliveryLedger:
                                    OR s.anchor_epoch_id = l.anchor_epoch_id)))
                   FROM evidence_delivery_ledger AS l
                  WHERE l.custody_state = 'none'
+                   AND l.device_id = :device
                    AND EXISTS (
                        SELECT 1 FROM evidence_offer_stop AS s
                         WHERE s.device_id = l.device_id
@@ -2382,7 +2384,10 @@ class EvidenceDeliveryLedger:
                                       THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
                                       END)))
                   FROM evidence_outbox AS b
-                 WHERE b.retired_at_ms IS NULL AND b.withdrawn_at_ms IS NULL
+                 WHERE (b.retired_at_ms IS NULL OR b.retire_outcome IS NOT 'queued')
+                   AND CASE WHEN json_valid(b.artifact_json)
+                            THEN json_extract(b.artifact_json, '$.device_id') END
+                       = :device
                    AND EXISTS (
                        SELECT 1 FROM evidence_offer_stop AS s
                         WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
@@ -2396,7 +2401,8 @@ class EvidenceDeliveryLedger:
             )
             SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS size, MIN(since) AS since
               FROM stopped
-            """
+            """,
+            {"device": self._device_id},
         ).fetchone()
         count = int(row["n"])
         return count, int(row["size"]), (None if count == 0 else int(row["since"]))
