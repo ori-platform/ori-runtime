@@ -1585,6 +1585,28 @@ async def test_an_envelope_in_custody_since_it_was_read_is_not_resent(
     assert row["attempts"] == 1
 
 
+async def test_offering_one_epochs_registration_leaves_another_epochs_untouched(site):
+    """Each epoch's obligation is independent: one offer records against one row."""
+    await _sealed(site)
+    await _reprovision(site)
+    assert site.attestor is not None
+    await site.attestor.reconcile_registration(REFERENCE)
+    first, second = site.obligations()
+    for row in (first, second):
+        _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    assert site.attestor._executor.run(
+        lambda: ledger.note_registration_offer(first["artifact_digest"], at_ms=10**15)
+    )
+    after_first, after_second = site.obligations()
+    assert after_first["offers"] == first["offers"] + 1
+    assert (after_second["offers"], after_second["last_offer_ms"]) == (
+        second["offers"],
+        second["last_offer_ms"],
+    )
+
+
 async def test_a_retired_identitys_stopped_evidence_never_counts_for_its_replacement(
     tmp_path,
 ):

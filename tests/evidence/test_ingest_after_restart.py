@@ -190,6 +190,7 @@ class Site:
     def custody(self, local_seq: int) -> dict:
         """A custody acknowledgement for an envelope this site handed off."""
         sealed = self.envelope(local_seq)
+        assert self.ledger is not None
         self.ledger.record_attempt(local_seq, at_ms=1787000000800, failure=None)
         return _mac(
             {

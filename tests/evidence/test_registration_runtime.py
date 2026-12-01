@@ -254,8 +254,8 @@ async def test_the_snapshot_serves_stopped_local_evidence_for_this_identity_only
         assert evidence["stopped_local_artifact_count"] == 2
         conn = sqlite3.connect(str(root / "evidence.db"))
         try:
-            [(stored,)] = conn.execute(
-                "SELECT SUM(length(CAST(artifact_json AS BLOB))) FROM evidence_outbox"
+            copies = conn.execute(
+                "SELECT artifact_json FROM evidence_outbox"
                 " WHERE artifact_digest IN (?, ?)",
                 (
                     str(checkpoint["artifact_digest"]),
@@ -264,6 +264,8 @@ async def test_the_snapshot_serves_stopped_local_evidence_for_this_identity_only
             ).fetchall()
         finally:
             conn.close()
+        assert len(copies) == 2
+        stored = sum(len(str(text).encode("utf-8")) for (text,) in copies)
         assert evidence["stopped_local_bytes"] == stored
         assert isinstance(evidence["oldest_stopped_local_since_ms"], int)
     finally:

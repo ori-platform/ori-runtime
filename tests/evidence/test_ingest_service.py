@@ -255,7 +255,8 @@ def _custody(
     envelope is handed off first: a courier holds only what it was given.
     """
     sealed = ledger.find_by_local_seq(local_seq)
-    if sealed is not None and handed_off:
+    assert sealed is not None
+    if handed_off:
         ledger.record_attempt(local_seq, at_ms=1787000000800, failure=None)
     return _mac(
         {
@@ -1426,6 +1427,7 @@ def test_custody_replayed_after_a_restart_restates_what_is_held(rig, tmp_path):
             ),
         )
         assert restarted.accept_custody(artifact).accepted
-        assert dict(reopened.find_by_local_seq(1)) == held
+        restated = reopened.find_by_local_seq(1)
+        assert restated is not None and dict(restated) == held
     finally:
         reopened.close()

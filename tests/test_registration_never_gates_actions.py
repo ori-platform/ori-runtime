@@ -394,6 +394,7 @@ _PACKAGE = Path(__file__).resolve().parent.parent / "ori"
 _REGISTRATION_MODULES = (
     "security/evidence/registration.py",
     "security/evidence/disposition.py",
+    "security/evidence/_eligibility.py",
 )
 #: Modules that define registration state beside other evidence state.
 _MIXED_MODULES = (

@@ -292,6 +292,18 @@ _LEDGER_EVENTS = {
     "tier_c_approved",
     "tier_d_condition",
 }
+#: Expectations about dispatch, re-offers and checkpoints, which the ledger
+#: alone does not decide; every other expectation a driven step names is read.
+_NOT_DRIVEN = {
+    "executes",
+    "records_locally",
+    "reoffers",
+    "reoffers_epoch",
+    "checkpoints",
+    "envelopes",
+    "registration_status",
+    "registration_offer",
+}
 _STOPPED_LOCAL_SEQUENCES = [
     s
     for s in VECTOR["runtime_sequences"]
@@ -454,19 +466,24 @@ class _SequenceLedger:
             DispositionValue,
             VerifiedDisposition,
         )
-        from ori.security.evidence.ledger import DispositionRefusedError
+        from ori.security.evidence.ledger import (
+            DISPOSITION_APPLIED,
+            DispositionRefusedError,
+        )
 
         case = _WIRE[step["wire_case"]]
         if case["expected"] == "reject":
             return f"refused:{case['reject_reason']}"
         artifact = case["artifact"]
         try:
-            self.ledger._apply_verified_disposition(
+            result = self.ledger._apply_verified_disposition(
                 VerifiedDisposition(
                     digest="sha256:"
                     + hashlib.sha256(case["name"].encode()).hexdigest(),
-                    triggering_digest=self.digests.get(
-                        artifact["triggering_digest"], artifact["triggering_digest"]
+                    triggering_digest=str(
+                        self.digests.get(
+                            artifact["triggering_digest"], artifact["triggering_digest"]
+                        )
                     ),
                     device_id=artifact["device_id"],
                     anchor_epoch_id=artifact["anchor_epoch_id"],
@@ -479,7 +496,7 @@ class _SequenceLedger:
             )
         except DispositionRefusedError as exc:
             return f"refused:{exc.reason}"
-        return "applied"
+        return "applied" if result == DISPOSITION_APPLIED else f"repeated:{result}"
 
     def queued_ack(self, digest: str) -> str:
         """The courier's acknowledgement; inconsistent state when it answers no handoff."""
@@ -506,10 +523,36 @@ class _SequenceLedger:
             return "applied"
         return "refused:inconsistent_state"
 
-    def stopped_local(self) -> dict[str, Any]:
-        return dict(
-            zip(_STOPPED_LOCAL_FIELDS, self.ledger.stopped_local(), strict=True)
-        )
+    def observed(self) -> dict[str, Any]:
+        """The state a step's expectations name, as the ledger holds it."""
+        custodied = self.ledger._connection.execute(
+            "SELECT (SELECT COUNT(*) FROM evidence_delivery_ledger"
+            "        WHERE custody_state = 'held')"
+            "     + (SELECT COUNT(*) FROM evidence_outbox"
+            "        WHERE retire_outcome = 'queued')"
+        ).fetchone()[0]
+        scope = self.ledger.offer_stop_scope(self.epoch)
+        return {
+            **dict(
+                zip(_STOPPED_LOCAL_FIELDS, self.ledger.stopped_local(), strict=True)
+            ),
+            "gateway_custodied": int(custodied),
+            "delivery_stop_status": f"{scope}_stopped" if scope else "not_stopped",
+        }
+
+
+def test_the_driven_sequences_are_the_ones_named() -> None:
+    """A corpus change that moves a sequence out of reach fails here, not silently."""
+    assert sorted(s["name"] for s in _STOPPED_LOCAL_SEQUENCES) == sorted(
+        [
+            "an acknowledgement for bytes whose handoff had not begun before the stop"
+            " is inconsistent state, as is one the runtime cannot prove or one for"
+            " bytes it never sealed",
+            "stopped-local counts are zero and null before any stop, and a"
+            " current-epoch stop counts, keeps and only lawfully releases its local"
+            " artifacts",
+        ]
+    )
 
 
 @pytest.mark.parametrize(
@@ -518,11 +561,10 @@ class _SequenceLedger:
     ids=[s["name"] for s in _STOPPED_LOCAL_SEQUENCES],
 )
 def test_runtime_sequence_stopped_local_counts(sequence, tmp_path) -> None:
-    """Counts, acknowledgements and delivery states, as runtime-health/v3 defines them.
+    """Counts, acknowledgements, custody and delivery states, as the corpus fixes them.
 
-    Steps that concern dispatch or re-offers (`tier_c_approved`,
-    `tier_d_condition`, `configuration_change`) change no ledger state, so
-    only their counts are checked here.
+    Every expectation a step names is read from the ledger, except those in
+    `_NOT_DRIVEN`, which the ledger alone does not decide.
     """
     first = sequence["steps"][0]
     run = _SequenceLedger(tmp_path, sequence["device"], first.get("epoch", ""))
@@ -530,7 +572,7 @@ def test_runtime_sequence_stopped_local_counts(sequence, tmp_path) -> None:
         for index, step in enumerate(sequence["steps"]):
             event, expect = step["event"], step.get("expect", {})
             seen: dict[str, Any] = {}
-            if event in ("seal", "fresh_reference"):
+            if event == "seal":
                 seen["delivery_state"] = run.seal(step)
             elif event == "disposition":
                 seen["ack"] = run.dispose(step)
@@ -540,11 +582,10 @@ def test_runtime_sequence_stopped_local_counts(sequence, tmp_path) -> None:
                 run.reopen()
             elif event == "epoch_change":
                 run.reopen(epoch=step["epoch"])
-            elif event == "identity_replacement":
-                run.reopen(device=step["device"], epoch=step["epoch"])
-            seen.update(run.stopped_local())
-            for field, value in expect.items():
-                if field in seen:
-                    assert seen[field] == value, (index, step, field, seen[field])
+            seen.update(run.observed())
+            unread = set(expect) - set(seen) - _NOT_DRIVEN
+            assert not unread, (index, step, "expectations not read", unread)
+            for field in set(expect) & set(seen):
+                assert seen[field] == expect[field], (index, step, field, seen[field])
     finally:
         run.ledger.close()
