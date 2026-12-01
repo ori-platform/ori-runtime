@@ -2154,11 +2154,11 @@ class EvidenceDeliveryLedger:
     ) -> bool:
         """Record the courier's answer on an envelope; True when it opens a refusal.
 
-        One transaction, so concurrent answers cannot both see no refusal and
-        both record one. The answer has its own column: the transport outcome
-        of a publish, written by the publisher, can neither erase it nor end a
-        refusal episode. An episode ends only when the courier answers
-        otherwise.
+        False, recording nothing, for an envelope never handed off. One
+        transaction, so concurrent answers cannot both see no refusal and both
+        record one. The answer has its own column: a publish's transport
+        outcome can neither erase it nor end a refusal episode, which ends
+        only when the courier answers otherwise.
         """
         if answer not in COURIER_ANSWERS:
             raise DeliveryLedgerError(f"{answer!r} is not a courier answer")
@@ -2170,7 +2170,7 @@ class EvidenceDeliveryLedger:
                 (int(local_seq),),
             ).fetchone()
             if int(row["attempts"]) == 0:
-                return False  # Never handed off: the courier holds nothing to answer.
+                return False
             stored = row["courier_answer"]
             if stored is not None and stored not in COURIER_ANSWERS:
                 raise DeliveryLedgerError(
