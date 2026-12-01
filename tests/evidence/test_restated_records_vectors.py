@@ -247,8 +247,8 @@ class Receiver:
 
     def _hold(self, held: dict[str, Any]) -> None:
         db = self.ledger._connection
-        # Handed off once each: the corpus's custody cases answer envelopes
-        # pending custody, and custody answers only a recorded handoff.
+        # Handed off once each, as the corpus's sealed_note states: custody
+        # answers only a recorded handoff.
         for n, env in enumerate(CORPUS["sealed_envelopes"], 1):
             db.execute(
                 """
