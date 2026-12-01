@@ -2005,10 +2005,8 @@ class EvidenceDeliveryLedger:
         `custody_at_ms`, under either generation, agrees: it keeps the first
         key and supplies only a missing record time. Another time raises
         `RestatementConflictError` and writes nothing. First custody of an
-        envelope with no recorded handoff raises `NeverHandedOffError` and
-        writes nothing: a handoff is recorded only where no stop covers the
-        envelope (`record_attempt`), so custody then answers one begun before
-        any stop.
+        envelope with no recorded handoff (`record_attempt`) raises
+        `NeverHandedOffError` and writes nothing.
         """
         if not key_id:
             raise DeliveryLedgerError(
@@ -2167,10 +2165,12 @@ class EvidenceDeliveryLedger:
         with self._store.transaction():
             self._require_sealed(local_seq)
             row = self._connection.execute(
-                "SELECT courier_answer, courier_answer_at_ms"
+                "SELECT courier_answer, courier_answer_at_ms, attempts"
                 " FROM evidence_delivery_ledger WHERE local_seq = ?",
                 (int(local_seq),),
             ).fetchone()
+            if int(row["attempts"]) == 0:
+                return False  # Never handed off: the courier holds nothing to answer.
             stored = row["courier_answer"]
             if stored is not None and stored not in COURIER_ANSWERS:
                 raise DeliveryLedgerError(

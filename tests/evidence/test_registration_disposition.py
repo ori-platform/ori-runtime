@@ -1607,6 +1607,59 @@ async def test_offering_one_epochs_registration_leaves_another_epochs_untouched(
     )
 
 
+async def _two_epochs_and_a_checkpoint(site: _Site) -> tuple[Any, Any, dict[str, Any]]:
+    """An open obligation under each of two epochs, and a waiting checkpoint."""
+    await _sealed(site)
+    await _reprovision(site)
+    assert site.attestor is not None
+    await site.attestor.reconcile_registration(REFERENCE)
+    checkpoint = await _checkpoint(site)
+    earlier, current = site.obligations()
+    return earlier, current, checkpoint
+
+
+def _untouched(site: _Site, earlier: Any, checkpoint: dict[str, Any]) -> None:
+    [obligation] = [
+        r
+        for r in site.obligations()
+        if r["artifact_digest"] == earlier["artifact_digest"]
+    ]
+    assert obligation["state"] == "open" and obligation["suspended_at_ms"] is None
+    for digest in (earlier["artifact_digest"], checkpoint["artifact_digest"]):
+        [copy] = site.rows(
+            "SELECT withdrawn_at_ms FROM evidence_outbox WHERE artifact_digest = ?",
+            digest,
+        )
+        assert copy["withdrawn_at_ms"] is None, digest
+
+
+@pytest.mark.parametrize(
+    "value",
+    [DispositionValue.RETAINED_PENDING, DispositionValue.ARTIFACT_TERMINAL],
+)
+async def test_a_registration_disposition_touches_its_own_obligation_only(site, value):
+    earlier, current, checkpoint = await _two_epochs_and_a_checkpoint(site)
+    assert (
+        await _apply(
+            site, _disposition(current["artifact_digest"], _epoch(site), value)
+        )
+    ).accepted
+    _untouched(site, earlier, checkpoint)
+
+
+async def test_a_superseding_reference_touches_its_own_epoch_only(site):
+    earlier, current, checkpoint = await _two_epochs_and_a_checkpoint(site)
+    assert site.attestor is not None
+    await site.attestor.reconcile_registration(OTHER_REFERENCE)
+    [superseded] = [
+        r
+        for r in site.obligations()
+        if r["artifact_digest"] == current["artifact_digest"]
+    ]
+    assert superseded["state"] == "superseded"
+    _untouched(site, earlier, checkpoint)
+
+
 async def test_a_retired_identitys_stopped_evidence_never_counts_for_its_replacement(
     tmp_path,
 ):

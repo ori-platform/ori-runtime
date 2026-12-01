@@ -292,18 +292,10 @@ _LEDGER_EVENTS = {
     "tier_c_approved",
     "tier_d_condition",
 }
-#: Expectations about dispatch, re-offers and checkpoints, which the ledger
-#: alone does not decide; every other expectation a driven step names is read.
-_NOT_DRIVEN = {
-    "executes",
-    "records_locally",
-    "reoffers",
-    "reoffers_epoch",
-    "checkpoints",
-    "envelopes",
-    "registration_status",
-    "registration_offer",
-}
+#: Whether an approved act still executes and is recorded, which the ledger
+#: does not decide; every other expectation a driven step names is read, so a
+#: corpus field the driver cannot read fails the step until one reads it.
+_NOT_DRIVEN = {"executes", "records_locally"}
 _STOPPED_LOCAL_SEQUENCES = [
     s
     for s in VECTOR["runtime_sequences"]
@@ -379,7 +371,12 @@ class _SequenceLedger:
         registration = not envelope and step.get("kind", "registration") == (
             "registration"
         )
-        fields = {"device_id": self.device, "anchor_epoch_id": step["epoch"]}
+        # The corpus digest names the bytes, so two artifacts never share them.
+        fields = {
+            "device_id": self.device,
+            "anchor_epoch_id": step["epoch"],
+            "corpus_digest": step["digest"],
+        }
         if registration:
             fields |= {"pubkey_hex": _PUBKEY, "commissioning_digest": _REFERENCE}
         wire = _sized(fields, int(step["bytes"]))
