@@ -416,6 +416,10 @@ ORI_TEST_STALL_MS=20 pytest tests/ -n auto -m "not hardware"
 ORI_TEST_CLOCK_SCALE=1000 pytest tests/test_tier_c_approval_sequences.py
 ```
 
+Every test also runs under a 600 s ceiling (`timeout` in `pyproject.toml`). A
+large `ORI_TEST_STALL_MS` can stretch a slow test past it; raise it for that run
+with `-o timeout=1800`.
+
 Either simulation inflates every latency by construction, so a wall-clock
 latency assertion is guarded by `latency_bounds_apply()` from `tests/waiting.py`.
 Guard that assertion alone: every functional assertion in the same test still
