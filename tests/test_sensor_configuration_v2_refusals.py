@@ -203,3 +203,23 @@ def test_an_id_is_rendered_escaped(sensor_id: str) -> None:
     rendered = sensor_where(3, sensor_id)
     assert "\n" not in rendered
     assert rendered == f"sensors[3] (id={sensor_id!r})"
+
+
+ID_CORPUS = json.loads((VECTORS / "sensor-id-v2.json").read_text())
+ID_CASES: list[dict[str, Any]] = ID_CORPUS["cases"]
+
+
+@pytest.mark.parametrize("case", ID_CASES, ids=lambda case: case["name"])
+def test_sensor_id_case(case: dict[str, Any]) -> None:
+    """v2's sensor id pattern, through the production loader, as written."""
+    from ori.config._sensors import parse_sensors
+
+    assert ID_CORPUS["contract"].startswith("sensor-configuration/v2")
+    if case["expect"] == "accepted":
+        (sensor,) = parse_sensors(case["sensors"])
+        assert sensor.id == case["sensors"][0]["id"]
+        return
+    with pytest.raises(ConfigValidationError) as refusal:
+        parse_sensors(case["sensors"])
+    missing = [name for name in case["must_name"] if name not in str(refusal.value)]
+    assert not missing, f"the refusal does not name {missing}: {refusal.value}"

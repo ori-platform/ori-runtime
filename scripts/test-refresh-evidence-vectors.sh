@@ -719,6 +719,71 @@ else
     "exit ${code}: ${out}"
 fi
 
+# ── 12. a tokened corpus sharing a stem drops the file the sensor tests load ──
+#
+# The selector treats `<stem>-v2.json` as the successor of `<stem>.json`. A v2
+# corpus published as sensor-entry-v2.json, beside the v1 sensor-entry.json
+# that tests/test_sensor_config_schema.py loads, would have removed the v1
+# file on re-vendor. The real vectors seed the fixture, and the loaded names
+# come from the sensor tests themselves.
+
+box="$(new_fixture stem-collision)"
+sensor_src="${box}/specs/sensor-configuration/vectors"
+sensor_dest="${box}/consumer/tests/vectors/sensor_configuration"
+rm -f "${sensor_src}/vectors.json"
+for file in "${REPO}"/tests/vectors/sensor_configuration/*.json; do
+  [ "$(basename "${file}")" = "MANIFEST.json" ] || cp "${file}" "${sensor_src}/"
+done
+git -C "${box}/specs" add -A >/dev/null
+git -C "${box}/specs" commit -qm "vectors: sensor configuration as published"
+vendor "${box}"
+
+loaded=()
+while IFS= read -r name; do loaded+=("${name}"); done < <(
+  grep -hoE 'VECTORS / "[^"]+\.json"' \
+    "${REPO}/tests/test_sensor_config_schema.py" \
+    "${REPO}/tests/test_sensor_configuration_v2_refusals.py" \
+    | sed -E 's/.*"([^"]+)"/\1/' | sort -u
+)
+missing_loaded() {  # the loaded names absent from the vendored set, or whose cases differ
+  local name
+  for name in "${loaded[@]}"; do
+    cmp -s "${sensor_src}/${name}" "${sensor_dest}/${name}" 2>/dev/null || echo "${name}"
+  done
+}
+if [ "${#loaded[@]}" -ge 3 ] && [ -z "$(missing_loaded)" ]; then
+  ok "every corpus the sensor tests load is vendored with its published cases"
+else
+  bad "every corpus the sensor tests load is vendored with its published cases" \
+    "loaded: ${loaded[*]}; missing: $(missing_loaded)"
+fi
+
+cp "${sensor_src}/sensor-id-v2.json" "${sensor_src}/sensor-entry-v2.json"
+git -C "${box}/specs" add -A >/dev/null
+git -C "${box}/specs" commit -qm "vectors: a v2 corpus under the v1 stem"
+vendor "${box}"
+if [ ! -f "${sensor_dest}/sensor-entry.json" ] && [ -f "${sensor_dest}/sensor-entry-v2.json" ] \
+   && [ "$(missing_loaded)" = "sensor-entry.json" ]; then
+  ok "a v2 corpus on the v1 stem replaces sensor-entry.json, which the tests load"
+else
+  bad "a v2 corpus on the v1 stem replaces sensor-entry.json, which the tests load" \
+    "missing: $(missing_loaded)"
+fi
+
+# An intended successor: refusals-v2.json already supersedes a v1 refusals.json.
+git -C "${box}/specs" rm -q "sensor-configuration/vectors/sensor-entry-v2.json"
+printf '{"contract":"sensor-configuration/v1","cases":[]}\n' > "${sensor_src}/refusals.json"
+git -C "${box}/specs" add -A >/dev/null
+git -C "${box}/specs" commit -qm "vectors: a v1 corpus its v2 successor replaces"
+vendor "${box}"
+if [ -f "${sensor_dest}/sensor-entry.json" ] && [ ! -f "${sensor_dest}/refusals.json" ] \
+   && [ -f "${sensor_dest}/refusals-v2.json" ] && [ -z "$(missing_loaded)" ]; then
+  ok "an intended v2 successor replaces its v1 file and the loaded corpora stay"
+else
+  bad "an intended v2 successor replaces its v1 file and the loaded corpora stay" \
+    "missing: $(missing_loaded)"
+fi
+
 echo
 printf '%d passed, %d failed\n' "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ]
