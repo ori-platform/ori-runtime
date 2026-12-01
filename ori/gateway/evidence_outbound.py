@@ -657,8 +657,12 @@ class MqttEvidenceOutboundPublisher:
                     continue
                 # The attempt is recorded before the bytes leave, so an
                 # acknowledgement that overtakes this call still finds the
-                # envelope handed off; only its transport outcome follows.
-                await self._outbox.record_attempt(local_seq, at_ms=at_ms, failure=None)
+                # envelope handed off; only its transport outcome follows. A
+                # stop that landed since the check above records none.
+                if not await self._outbox.record_attempt(
+                    local_seq, at_ms=at_ms, failure=None
+                ):
+                    continue
                 sent = await self._publish(ARTIFACT_DELIVERY_ENVELOPE, wire)
                 if not sent:
                     await self._outbox.record_transport_failure(
@@ -771,10 +775,12 @@ class MqttEvidenceOutboundPublisher:
                 continue
             # The attempt is persisted before the bytes leave, as for the
             # courier copy: the next delay runs from every attempted offer,
-            # including one the route or the process loses.
-            await self._outbox.note_registration_offer(
+            # including one the route or the process loses. A stop that landed
+            # since the check above records none, and nothing leaves.
+            if not await self._outbox.note_registration_offer(
                 str(row["artifact_digest"]), at_ms=at_ms
-            )
+            ):
+                continue
             if not await self._publish(ARTIFACT_ANCHOR_REGISTRATION, wire):
                 return False
             self._published += 1

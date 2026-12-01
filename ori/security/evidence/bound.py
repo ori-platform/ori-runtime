@@ -143,7 +143,7 @@ class OutboundLedger(Protocol):
 
     def record_attempt(
         self, local_seq: int, *, at_ms: int, failure: str | None
-    ) -> None:
+    ) -> bool:
         raise NotImplementedError
 
     def record_transport_failure(self, local_seq: int, *, failure: str) -> None:
@@ -172,7 +172,7 @@ class OutboundLedger(Protocol):
     ) -> list[Any]:
         raise NotImplementedError
 
-    def note_registration_offer(self, artifact_digest: str, *, at_ms: int) -> None:
+    def note_registration_offer(self, artifact_digest: str, *, at_ms: int) -> bool:
         raise NotImplementedError
 
 
@@ -249,8 +249,8 @@ class BoundOutboundQueue:
 
     async def record_attempt(
         self, local_seq: int, *, at_ms: int, failure: str | None
-    ) -> None:
-        await self._executor.run_async(
+    ) -> bool:
+        return await self._executor.run_async(
             self._ledger.record_attempt, local_seq, at_ms=at_ms, failure=failure
         )
 
@@ -305,8 +305,8 @@ class BoundOutboundQueue:
 
     async def note_registration_offer(
         self, artifact_digest: str, *, at_ms: int
-    ) -> None:
-        await self._executor.run_async(
+    ) -> bool:
+        return await self._executor.run_async(
             self._ledger.note_registration_offer, artifact_digest, at_ms=at_ms
         )
 

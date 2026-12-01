@@ -172,10 +172,23 @@ async def _retire_copy_unless_stopped(
 
 
 async def _reoffered(site: _Site, row: Any) -> list[bytes]:
-    """What a publisher far past every delay carries, after the copy is retired."""
-    assert site.attestor is not None
+    """What a publisher far past every delay carries, after the copy is retired.
+
+    Retired as queued whether or not a stop now covers it, as if the courier
+    had queued it before: only the obligation's own stop may hold its re-offer.
+    """
+    assert site.attestor is not None and site.attestor.outbound is not None
     clock = Clock(int(row["sealed_at_ms"]) + 100 * int(REOFFER_MAX_S * 1000))
-    await _retire_copy_unless_stopped(site.attestor, clock, row["artifact_digest"])
+    await site.attestor.outbound.note_artifact_attempt(
+        row["artifact_digest"], at_ms=clock.now
+    )
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    site.attestor._executor.run(
+        lambda: ledger.retire_artifact(
+            row["artifact_digest"], outcome=RETIRE_QUEUED, at_ms=clock.now
+        )
+    )
     # The first re-offer runs from that handoff attempt, not from sealing.
     clock.now += int(REOFFER_BASE_S * 1000)
     _publisher, client, shutdown, task = await _serve(site.attestor, clock)
@@ -1036,12 +1049,8 @@ async def test_the_per_handoff_recheck_answers_for_that_row_alone(site):
     assert len(run(lambda: ledger.pending_artifacts(1, only_id=live_copy))) == 1
 
     clock = Clock(10**15)
-    assert not await _retire_copy_unless_stopped(
-        site.attestor, clock, earlier_row["artifact_digest"]
-    )
-    assert await _retire_copy_unless_stopped(
-        site.attestor, clock, row["artifact_digest"]
-    )
+    for digest in (earlier_row["artifact_digest"], row["artifact_digest"]):
+        _retire(site, digest, RETIRE_QUEUED)
     clock.now += int(REOFFER_BASE_S * 1000)
     stopped_obligation, live_obligation = (
         int(r["id"])
@@ -1431,11 +1440,21 @@ async def test_a_handoff_whose_view_predates_the_stop_sends_nothing(site, monkey
         return [stale]
 
     monkeypatch.setattr(outbox, "pending_artifacts", before_the_stop)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._hand_off(stale, b"wire", 10**13)
+    assert sent == []
+
+
+def _recording_publisher(
+    site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> tuple[MqttEvidenceOutboundPublisher, list[bytes]]:
+    """A publisher whose every send is recorded, and every copy carriable."""
+    assert site.attestor is not None and site.attestor.outbound is not None
     publisher = MqttEvidenceOutboundPublisher(
         broker_url="mqtt://localhost:1883",
         router=_router(site.attestor, Clock(1)),
         device_id=DEVICE,
-        outbox=outbox,
+        outbox=site.attestor.outbound,
         client_factory=lambda **_k: _Client(),
         retry_interval_s=3600.0,
         now=Clock(1),
@@ -1446,9 +1465,73 @@ async def test_a_handoff_whose_view_predates_the_stop_sends_nothing(site, monkey
         sent.append(wire)
         return True
 
+    async def carriable(*_args: Any) -> bool:
+        return True
+
     monkeypatch.setattr(publisher, "_publish", publish)
-    assert await publisher._hand_off(stale, b"wire", 10**13)
+    monkeypatch.setattr(publisher, "_carriable", carriable)
+    return publisher, sent
+
+
+async def test_an_envelope_drain_whose_view_predates_the_stop_sends_nothing(
+    site, monkeypatch
+):
+    """The delivery-envelope route holds the same line as the courier copy."""
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    envelope_digest, epoch = await _envelope(site)
+    [stale] = await outbox.awaiting_custody(1)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                envelope_digest, epoch, DispositionValue.EPOCH_REPROVISIONING_REQUIRED
+            ),
+        )
+    ).accepted
+
+    async def before_the_stop(
+        _limit: int, *, after_seq: int = 0, only_seq: int | None = None
+    ) -> list[dict[str, Any]]:
+        return [stale] if after_seq < int(stale["local_seq"]) else []
+
+    monkeypatch.setattr(outbox, "awaiting_custody", before_the_stop)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_envelopes(10**13)
     assert sent == []
+    [row] = site.rows("SELECT attempts FROM evidence_delivery_ledger")
+    assert row["attempts"] == 0
+
+
+async def test_a_reoffer_whose_view_predates_the_stop_sends_nothing(site, monkeypatch):
+    """An obligation stopped since its re-offer was read records and sends none."""
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    row = await _sealed(site)
+    _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    due_at = 10**15
+    [stale] = await outbox.registration_reoffers_due(at_ms=due_at, limit=1)
+    checkpoint = await _checkpoint(site)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                checkpoint["artifact_digest"],
+                _epoch(site),
+                DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            ),
+        )
+    ).accepted
+
+    async def before_the_stop(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+        return [stale]
+
+    monkeypatch.setattr(outbox, "registration_reoffers_due", before_the_stop)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_reoffers(due_at)
+    assert sent == []
+    [obligation] = site.obligations()
+    assert obligation["offers"] == row["offers"]
 
 
 async def test_a_retired_identitys_stopped_evidence_never_counts_for_its_replacement(

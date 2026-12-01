@@ -815,8 +815,9 @@ class EvidenceDeliveryLedger:
         """Record a handoff attempt; False when none is, as for a stopped copy.
 
         The stop is checked in the same statement, so every recorded attempt
-        began before any stop covering the copy, and a courier acknowledgement
-        can answer only a handoff that did.
+        was recorded before any stop covering the copy, and a courier
+        acknowledgement can answer only such a handoff. Bytes already on their
+        way when the stop lands still reach the courier.
         """
         cursor = self._connection.execute(
             """
@@ -1452,16 +1453,26 @@ class EvidenceDeliveryLedger:
         ).fetchone()
         return row
 
-    def note_registration_offer(self, artifact_digest: str, *, at_ms: int) -> None:
-        """Record one re-offer of an open obligation's sealed bytes."""
-        self._connection.execute(
+    def note_registration_offer(self, artifact_digest: str, *, at_ms: int) -> bool:
+        """Record one re-offer of an open obligation's sealed bytes.
+
+        False when none is recorded: the obligation is not open, or a stop
+        covers it, checked in the same statement as for `note_artifact_attempt`.
+        """
+        cursor = self._connection.execute(
             """
-            UPDATE evidence_registration_obligation
+            UPDATE evidence_registration_obligation AS o
                SET offers = offers + 1, last_offer_ms = ?
-             WHERE artifact_digest = ? AND state = ?
+             WHERE o.artifact_digest = ? AND o.state = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM evidence_offer_stop AS s
+                    WHERE s.device_id = o.device_id
+                      AND (s.scope = 'identity' OR s.anchor_epoch_id = o.anchor_epoch_id)
+               )
             """,
             (int(at_ms), str(artifact_digest), OBLIGATION_OPEN),
         )
+        return cursor.rowcount > 0
 
     # -- ingest refusals -------------------------------------------------
 
@@ -2122,8 +2133,12 @@ class EvidenceDeliveryLedger:
 
     def record_attempt(
         self, local_seq: int, *, at_ms: int, failure: str | None
-    ) -> None:
-        """Note a delivery attempt. The reason, if any, is from the closed set."""
+    ) -> bool:
+        """Note a delivery attempt; False when none is, as for a stopped envelope.
+
+        The reason, if any, is from the closed set. The stop is checked in the
+        same statement, as for `note_artifact_attempt`.
+        """
         self._require_sealed(local_seq)
         if failure is not None and failure not in FAILURE_REASONS:
             raise DeliveryLedgerError(
@@ -2135,14 +2150,20 @@ class EvidenceDeliveryLedger:
                 f"{failure!r} is the courier's answer, recorded by "
                 "apply_courier_answer; last_failure is the transport outcome"
             )
-        self._connection.execute(
+        cursor = self._connection.execute(
             """
-            UPDATE evidence_delivery_ledger
+            UPDATE evidence_delivery_ledger AS l
                SET attempts = attempts + 1, last_attempt_ms = ?, last_failure = ?
-             WHERE local_seq = ?
+             WHERE l.local_seq = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM evidence_offer_stop AS s
+                    WHERE s.device_id = l.device_id
+                      AND (s.scope = 'identity' OR s.anchor_epoch_id = l.anchor_epoch_id)
+               )
             """,
             (int(at_ms), failure, int(local_seq)),
         )
+        return cursor.rowcount > 0
 
     def record_transport_failure(self, local_seq: int, *, failure: str) -> None:
         """Note that the attempt `record_attempt` counted did not leave.
