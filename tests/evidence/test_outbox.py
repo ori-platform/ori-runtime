@@ -15,6 +15,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from ori.security.evidence.canonical import canonical_json
 from ori.security.evidence.chain import EvidenceChain, attestation_event_id
 from ori.security.evidence.device_key import EvidenceDeviceKey
+from ori.security.evidence.disposition import (
+    DispositionScope,
+    DispositionValue,
+    VerifiedDisposition,
+)
 from ori.security.evidence.ledger import (
     CHECKPOINT_DOMAIN,
     OUTBOX_ANCHOR_REGISTRATION,
@@ -95,6 +100,7 @@ def test_pending_artifacts_are_oldest_first_and_exclude_retired(rig):
     a = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(n=1), created_at_ms=1)
     b = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(n=2), created_at_ms=2)
     c = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(n=3), created_at_ms=3)
+    assert ledger.note_artifact_attempt(b["artifact_digest"], at_ms=4)
     assert ledger.retire_artifact(b["artifact_digest"], outcome=RETIRE_QUEUED, at_ms=5)
     pending = [row["artifact_digest"] for row in ledger.pending_artifacts()]
     assert pending == [a["artifact_digest"], c["artifact_digest"]]
@@ -107,6 +113,10 @@ def test_retirement_happens_once_and_is_final(rig):
     _, _, ledger = rig
     row = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(), created_at_ms=1)
     digest = row["artifact_digest"]
+    assert not ledger.retire_artifact(digest, outcome=RETIRE_QUEUED, at_ms=4), (
+        "a copy never handed off was retired"
+    )
+    assert ledger.note_artifact_attempt(digest, at_ms=4)
     assert ledger.retire_artifact(digest, outcome=RETIRE_QUEUED, at_ms=5)
     assert not ledger.retire_artifact(digest, outcome=RETIRE_QUEUED, at_ms=6)
     assert not ledger.retire_artifact(
@@ -191,6 +201,7 @@ def test_awaiting_custody_lists_only_unheld_envelopes_oldest_first(rig):
     _, chain, ledger = rig
     first = ledger.seal(_append(chain, 1), sealed_at_ms=100)
     second = ledger.seal(_append(chain, 2), sealed_at_ms=200)
+    ledger.record_attempt(int(first["local_seq"]), at_ms=250, failure=None)
     ledger._apply_verified_custody(
         int(first["local_seq"]),
         custody_at_ms=300,
@@ -204,3 +215,45 @@ def test_awaiting_custody_lists_only_unheld_envelopes_oldest_first(rig):
         == second["local_seq"]
     )
     assert ledger.find_by_envelope_digest("sha256:" + "f" * 64) is None
+
+
+def test_a_retired_identitys_stopped_envelope_never_counts_for_its_replacement(
+    tmp_path,
+):
+    """The same ledger reopened as another device: the old stop is not its own."""
+    key = EvidenceDeviceKey.load_or_create(tmp_path / "device.key", "install-secret")
+    chain = EvidenceChain(tmp_path / "chain.db", key, DEVICE)
+    ledger = EvidenceDeliveryLedger(
+        tmp_path / "ledger.db", key, DEVICE, anchor_epoch_id="epoch-1", key_id="key-1"
+    )
+    try:
+        sealed = ledger.seal(_append(chain, 1), sealed_at_ms=100)
+        ledger._apply_verified_disposition(
+            VerifiedDisposition(
+                digest="sha256:" + "d" * 64,
+                triggering_digest=str(sealed["envelope_digest"]),
+                device_id=DEVICE,
+                anchor_epoch_id="epoch-1",
+                scope=DispositionScope.IDENTITY,
+                value=DispositionValue.IDENTITY_REPLACEMENT_REQUIRED,
+                decided_at_ms=200,
+                key_id="authority-disposition-1",
+            ),
+            at_ms=300,
+        )
+        assert ledger.stopped_local()[0] == 1
+    finally:
+        chain.close()
+        ledger.close()
+
+    replacement = EvidenceDeliveryLedger(
+        tmp_path / "ledger.db",
+        key,
+        "replacement-device",
+        anchor_epoch_id="epoch-2",
+        key_id="key-2",
+    )
+    try:
+        assert replacement.stopped_local() == (0, 0, None)
+    finally:
+        replacement.close()

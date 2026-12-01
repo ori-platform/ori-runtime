@@ -247,14 +247,16 @@ class Receiver:
 
     def _hold(self, held: dict[str, Any]) -> None:
         db = self.ledger._connection
+        # Handed off once each, as the corpus's sealed_note states: custody
+        # answers only a recorded handoff.
         for n, env in enumerate(CORPUS["sealed_envelopes"], 1):
             db.execute(
                 """
                 INSERT INTO evidence_delivery_ledger (
                     local_seq, event_id, chain_seq, device_id, anchor_epoch_id,
                     key_id, envelope_json, envelope_digest, chain_row_digest,
-                    sealed_at_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    sealed_at_ms, attempts
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                 """,
                 (
                     env["local_seq"],
@@ -786,6 +788,15 @@ def test_a_nested_application_is_refused_and_the_outer_rolls_back_whole(
     held = receiver(case["held_before"])
     before = held.held()
 
+    def total_attempts() -> int:
+        return int(
+            held.ledger._connection.execute(
+                "SELECT SUM(attempts) FROM evidence_delivery_ledger"
+            ).fetchone()[0]
+        )
+
+    attempts_before = held.executor.run(total_attempts)
+
     def nested() -> None:
         with held.ledger._application():
             held.ledger._connection.execute(
@@ -798,12 +809,7 @@ def test_a_nested_application_is_refused_and_the_outer_rolls_back_whole(
         held.executor.run(nested)
 
     assert held.held() == before
-    attempts = held.executor.run(
-        lambda: held.ledger._connection.execute(
-            "SELECT SUM(attempts) FROM evidence_delivery_ledger"
-        ).fetchone()[0]
-    )
-    assert attempts == 0
+    assert held.executor.run(total_attempts) == attempts_before
 
 
 def _corrupt(held: Receiver, sql: str, params: tuple[Any, ...] = ()) -> None:

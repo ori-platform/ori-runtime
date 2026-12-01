@@ -224,6 +224,7 @@ def test_custody_does_not_make_a_row_delivered(rig):
     """A stalled gateway must not be able to look like successful delivery."""
     _, chain, ledger = rig
     row = ledger.seal(_append(chain, 1), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"], custody_at_ms=2, key_id="gw-secret-1", recorded_at_ms=2
     )
@@ -1020,6 +1021,7 @@ def test_acting_on_an_unallocated_sequence_raises(rig, call):
 def test_recorded_custody_cannot_be_withdrawn_or_rewritten(rig):
     _, chain, ledger = rig
     row = ledger.seal(_append(chain, 1), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"], custody_at_ms=2, key_id="gw-secret-1", recorded_at_ms=2
     )
@@ -1297,6 +1299,7 @@ def test_complete_delivery_state_is_still_accepted(rig):
     """The constraint must not reject the transitions the ledger itself makes."""
     _, chain, ledger = rig
     row = ledger.seal(_append(chain, 1), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"], custody_at_ms=2, key_id=CUSTODY_KEY, recorded_at_ms=2
     )
@@ -1435,6 +1438,7 @@ def test_the_cross_purpose_receipt_is_signed_by_the_epoch_key():
 
 def _held(ledger, chain, action_log_id: int, *, courier: int, recorded: int) -> int:
     row = ledger.seal(_append(chain, action_log_id), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"],
         custody_at_ms=courier,
@@ -1501,3 +1505,64 @@ def test_an_age_beyond_exact_json_integers_is_held_at_the_bound(rig):
     _, chain, ledger = rig
     _held(ledger, chain, 1, courier=-(2**62), recorded=200)
     assert ledger.awaiting_receipt(1_000) == (1, 2**53 - 1)
+
+
+# --------------------------------------------------------------------------
+# A keyed write touches its own envelope only
+# --------------------------------------------------------------------------
+
+
+def _two_handed_off(ledger, chain) -> tuple[int, int]:
+    first = int(ledger.seal(_append(chain, 1), sealed_at_ms=1)["local_seq"])
+    second = int(ledger.seal(_append(chain, 2), sealed_at_ms=2)["local_seq"])
+    for seq in (first, second):
+        assert ledger.record_attempt(seq, at_ms=3, failure=None)
+    return first, second
+
+
+def _row(ledger, seq: int) -> dict:
+    return dict(ledger.find_by_local_seq(seq))
+
+
+@pytest.mark.parametrize("answer", ["queued", "refused", "queue_full"])
+def test_a_courier_answer_records_against_its_own_envelope(rig, answer):
+    _, chain, ledger = rig
+    first, second = _two_handed_off(ledger, chain)
+    ledger.apply_courier_answer(second, answer="refused", at_ms=4, answered_at_ms=4)
+    before = _row(ledger, second)
+    ledger.apply_courier_answer(first, answer=answer, at_ms=5, answered_at_ms=5)
+    assert _row(ledger, second) == before
+
+
+def test_a_courier_answer_for_an_envelope_never_handed_off_records_nothing(rig):
+    _, chain, ledger = rig
+    seq = int(ledger.seal(_append(chain, 1), sealed_at_ms=1)["local_seq"])
+    before = _row(ledger, seq)
+    assert not ledger.apply_courier_answer(
+        seq, answer="refused", at_ms=2, answered_at_ms=2
+    )
+    assert _row(ledger, seq) == before
+
+
+def test_a_transport_failure_records_against_its_own_envelope(rig):
+    _, chain, ledger = rig
+    first, second = _two_handed_off(ledger, chain)
+    before = _row(ledger, second)
+    ledger.record_transport_failure(first, failure="unreachable")
+    assert _row(ledger, second) == before
+
+
+def test_a_custody_restatement_supplies_only_its_own_record_time(rig):
+    _, chain, ledger = rig
+    first, second = _two_handed_off(ledger, chain)
+    # Custody held with no record time, as an earlier release left it.
+    ledger._connection.execute(
+        "UPDATE evidence_delivery_ledger SET custody_state = ?, custody_at_ms = 7,"
+        " custody_key_id = ?",
+        (CUSTODY_HELD, CUSTODY_KEY),
+    )
+    ledger._apply_verified_custody(
+        first, custody_at_ms=7, key_id=CUSTODY_KEY, recorded_at_ms=9
+    )
+    assert _row(ledger, first)["custody_recorded_at_ms"] == 9
+    assert _row(ledger, second)["custody_recorded_at_ms"] is None

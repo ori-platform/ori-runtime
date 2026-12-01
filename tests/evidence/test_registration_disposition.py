@@ -25,13 +25,19 @@ from unittest.mock import patch
 
 import pytest
 
+from ori.gateway.evidence_outbound import MqttEvidenceOutboundPublisher
 from ori.security.evidence.disposition import (
     DispositionScope,
     DispositionValue,
     VerifiedDisposition,
 )
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
-from ori.security.evidence.ledger import DispositionRefusedError
+from ori.security.evidence.ledger import (
+    RETIRE_QUEUED,
+    RETIRE_REFUSED,
+    DispositionRefusedError,
+    NeverHandedOffError,
+)
 from ori.security.evidence.registration import (
     CONFIRMATION_OVERDUE_MS,
     REOFFER_BASE_S,
@@ -48,8 +54,10 @@ from .test_registration_obligation import (
     Device,
     _Client,
     _confirmation,
+    _queued,
     _registry,
     _retire_copy,
+    _router,
     _serve,
     _stop,
     _tier_d_row,
@@ -153,11 +161,35 @@ async def _envelope(site: _Site) -> tuple[str, str]:
     return str(row["envelope_digest"]), str(row["anchor_epoch_id"])
 
 
+async def _retire_copy_unless_stopped(
+    attestor: FirstPartyEvidenceAttestor, clock: Clock, digest: str
+) -> bool:
+    """Hand off and queue a copy; a stopped one records no handoff to answer."""
+    assert attestor.outbound is not None
+    handed_off = await attestor.outbound.note_artifact_attempt(digest, at_ms=clock.now)
+    routed = await _router(attestor, clock).handle_ack(_queued(digest))
+    assert routed.outcome == ("applied" if handed_off else "refused"), routed
+    return handed_off
+
+
 async def _reoffered(site: _Site, row: Any) -> list[bytes]:
-    """What a publisher far past every delay carries, after the copy is retired."""
-    assert site.attestor is not None
+    """What a publisher far past every delay carries, after the copy is retired.
+
+    Retired as queued whether or not a stop now covers it, as if the courier
+    had queued it before: only the obligation's own stop may hold its re-offer.
+    """
+    assert site.attestor is not None and site.attestor.outbound is not None
     clock = Clock(int(row["sealed_at_ms"]) + 100 * int(REOFFER_MAX_S * 1000))
-    await _retire_copy(site.attestor, clock, row["artifact_digest"])
+    await site.attestor.outbound.note_artifact_attempt(
+        row["artifact_digest"], at_ms=clock.now
+    )
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    site.attestor._executor.run(
+        lambda: ledger.retire_artifact(
+            row["artifact_digest"], outcome=RETIRE_QUEUED, at_ms=clock.now
+        )
+    )
     # The first re-offer runs from that handoff attempt, not from sealing.
     clock.now += int(REOFFER_BASE_S * 1000)
     _publisher, client, shutdown, task = await _serve(site.attestor, clock)
@@ -985,75 +1017,6 @@ async def test_a_stop_during_a_drain_holds_the_remaining_registrations(
     )
 
 
-async def test_the_per_handoff_recheck_answers_for_that_row_alone(site):
-    """A stopped row is not carriable though other rows are."""
-    row = await _sealed(site)
-    ledger = site.attestor._ledger
-    assert ledger is not None
-    earlier = dict(json.loads(row["artifact_json"]))
-    earlier["anchor_epoch_id"] = "sha256:" + "7" * 64
-    earlier_row = site.attestor._executor.run(
-        lambda: dict(ledger.seal_registration(earlier, sealed_at_ms=1))
-    )
-    assert (
-        await _apply(
-            site,
-            _disposition(
-                earlier_row["artifact_digest"],
-                earlier["anchor_epoch_id"],
-                DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
-            ),
-        )
-    ).accepted
-    run = site.attestor._executor.run
-
-    def copy_id(digest: str) -> int:
-        found = ledger.find_artifact(digest)
-        assert found is not None
-        return int(found["id"])
-
-    stopped_copy = run(lambda: copy_id(earlier_row["artifact_digest"]))
-    live_copy = run(lambda: copy_id(row["artifact_digest"]))
-    assert run(lambda: ledger.pending_artifacts(1, only_id=stopped_copy)) == []
-    assert len(run(lambda: ledger.pending_artifacts(1, only_id=live_copy))) == 1
-
-    clock = Clock(10**15)
-    for digest in (earlier_row["artifact_digest"], row["artifact_digest"]):
-        await _retire_copy(site.attestor, clock, digest)
-    clock.now += int(REOFFER_BASE_S * 1000)
-    stopped_obligation, live_obligation = (
-        int(r["id"])
-        for r in sorted(
-            site.obligations(),
-            key=lambda r: r["artifact_digest"] != earlier_row["artifact_digest"],
-        )
-    )
-
-    def due(only: int) -> list[Any]:
-        return ledger.registration_reoffers_due(at_ms=clock.now, limit=1, only_id=only)
-
-    assert run(lambda: due(stopped_obligation)) == []
-    assert len(run(lambda: due(live_obligation))) == 1
-
-
-async def test_the_envelope_recheck_answers_for_that_envelope_alone(site):
-    old_digest, old_epoch = await _envelope(site)
-    await _reprovision(site)
-    assert await site.attestor.attest_action(_tier_d_row(8)) is not None
-    assert (
-        await _apply(
-            site,
-            _disposition(
-                old_digest, old_epoch, DispositionValue.EPOCH_REPROVISIONING_REQUIRED
-            ),
-        )
-    ).accepted
-    outbound = site.attestor.outbound
-    assert outbound is not None
-    assert await outbound.awaiting_custody(1, only_seq=1) == []
-    assert len(await outbound.awaiting_custody(1, only_seq=2)) == 1
-
-
 async def test_an_earlier_epochs_registration_copy_stays_held(site):
     row = await _sealed(site)
     ledger = site.attestor._ledger
@@ -1117,12 +1080,17 @@ async def test_an_earlier_epochs_envelopes_stay_held_after_reprovisioning(site):
 
 
 def _sizes(site: _Site) -> dict[str, int]:
-    """Every retained artifact awaiting a courier, by digest, with its size."""
+    """Every artifact retained here and in no courier's queue, by digest, sized.
+
+    Withdrawn and refused copies are retained too, so the partition below
+    holds only while each of those is stopped.
+    """
     rows = site.rows(
         "SELECT envelope_digest AS d, length(CAST(envelope_json AS BLOB)) AS n"
         " FROM evidence_delivery_ledger WHERE custody_state = 'none'"
         " UNION ALL SELECT artifact_digest, length(CAST(artifact_json AS BLOB))"
-        " FROM evidence_outbox WHERE retired_at_ms IS NULL AND withdrawn_at_ms IS NULL"
+        " FROM evidence_outbox"
+        " WHERE retired_at_ms IS NULL OR retire_outcome IS NOT 'queued'"
     )
     return {str(r["d"]): int(r["n"]) for r in rows}
 
@@ -1246,8 +1214,13 @@ async def test_an_identity_stop_counts_every_epoch(site):
 
 
 async def test_custody_taken_before_the_stop_leaves_stopped_local_custody(site):
-    """Bytes the courier already holds are the courier's, not stopped locally."""
+    """Bytes handed off before the stop are the courier's once it holds them."""
     envelope_digest, _ = await _envelope(site)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    assert site.attestor._executor.run(
+        lambda: ledger.record_attempt(1, at_ms=4, failure=None)
+    )
     checkpoint = await _checkpoint(site)
     assert (
         await _apply(
@@ -1260,8 +1233,6 @@ async def test_custody_taken_before_the_stop_leaves_stopped_local_custody(site):
         )
     ).accepted
     assert (await _stopped(site))[0] == 2
-    ledger = site.attestor._ledger
-    assert ledger is not None
     site.attestor._executor.run(
         lambda: ledger._apply_verified_custody(
             1, custody_at_ms=5, key_id="hkdf-sha256:" + "a" * 64, recorded_at_ms=5
@@ -1269,6 +1240,33 @@ async def test_custody_taken_before_the_stop_leaves_stopped_local_custody(site):
     )
     await _assert_partition(site, {checkpoint["artifact_digest"]})
     assert envelope_digest not in _sizes(site)
+
+
+async def test_custody_of_an_envelope_never_handed_off_leaves_it_stopped(site):
+    """No handoff, so no custody: the stopped envelope stays counted."""
+    envelope_digest, _ = await _envelope(site)
+    checkpoint = await _checkpoint(site)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                checkpoint["artifact_digest"],
+                _epoch(site),
+                DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            ),
+        )
+    ).accepted
+    stopped = await _stopped(site)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    with pytest.raises(NeverHandedOffError):
+        site.attestor._executor.run(
+            lambda: ledger._apply_verified_custody(
+                1, custody_at_ms=5, key_id="hkdf-sha256:" + "a" * 64, recorded_at_ms=5
+            )
+        )
+    assert await _stopped(site) == stopped
+    await _assert_partition(site, {envelope_digest, checkpoint["artifact_digest"]})
 
 
 async def test_a_stop_that_fails_to_commit_leaves_everything_active(site):
@@ -1293,6 +1291,408 @@ async def test_a_stop_that_fails_to_commit_leaves_everything_active(site):
         await _apply(site, disposition)
     assert site.rows("SELECT * FROM evidence_offer_stop") == []
     await _assert_partition(site, set())
+
+
+async def _epoch_stop_over_registration_and_checkpoint(
+    site: _Site, *, handed_off: bool = False
+) -> tuple[Any, dict[str, Any], tuple[int, int, int | None]]:
+    """Both copies under an epoch stop; `handed_off` hands each off first."""
+    row = await _sealed(site)
+    checkpoint = await _checkpoint(site)
+    if handed_off:
+        assert site.attestor is not None and site.attestor.outbound is not None
+        for digest in (row["artifact_digest"], checkpoint["artifact_digest"]):
+            assert await site.attestor.outbound.note_artifact_attempt(digest, at_ms=4)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                checkpoint["artifact_digest"],
+                _epoch(site),
+                DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            ),
+        )
+    ).accepted
+    stopped = await _stopped(site)
+    assert stopped[0] == 2
+    return row, checkpoint, stopped
+
+
+def _retire(site: _Site, digest: str, outcome: str) -> None:
+    """The courier's answer for a copy already handed off, or handed off now."""
+    assert site.attestor is not None
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    run = site.attestor._executor.run
+    run(lambda: ledger.note_artifact_attempt(digest, at_ms=4))
+    assert run(lambda: ledger.retire_artifact(digest, outcome=outcome, at_ms=5))
+
+
+async def test_a_terminal_disposition_under_a_stop_leaves_the_copy_counted(site):
+    """It closes the registration attempt; the stopped bytes are still kept."""
+    row, _checkpoint_row, stopped = await _epoch_stop_over_registration_and_checkpoint(
+        site
+    )
+    outcome = await _apply(
+        site,
+        _disposition(
+            row["artifact_digest"], _epoch(site), DispositionValue.ARTIFACT_TERMINAL
+        ),
+    )
+    assert outcome.accepted
+    [copy] = site.rows(
+        "SELECT withdrawn_at_ms FROM evidence_outbox WHERE artifact_digest = ?",
+        row["artifact_digest"],
+    )
+    assert copy["withdrawn_at_ms"] is not None
+    assert await _stopped(site) == stopped
+    await _assert_partition(site, set(_sizes(site)))
+
+
+async def test_a_refused_copy_under_a_stop_stays_counted(site):
+    """Only a queued acknowledgement takes a covered copy out of the counts."""
+    row, _checkpoint_row, stopped = await _epoch_stop_over_registration_and_checkpoint(
+        site, handed_off=True
+    )
+    _retire(site, row["artifact_digest"], RETIRE_REFUSED)
+    assert await _stopped(site) == stopped
+    await _assert_partition(site, set(_sizes(site)))
+
+
+async def test_a_queued_copy_under_a_stop_leaves_the_counts(site):
+    (
+        row,
+        checkpoint,
+        (_count, size, _since),
+    ) = await _epoch_stop_over_registration_and_checkpoint(site, handed_off=True)
+    _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    sizes = _sizes(site)
+    assert (await _stopped(site))[:2] == (1, sizes[checkpoint["artifact_digest"]])
+    assert size > sizes[checkpoint["artifact_digest"]]
+
+
+async def test_a_stopped_copy_takes_no_handoff_and_its_queued_answer_is_refused(site):
+    """v3: an acknowledgement for a handoff begun after the stop lowers nothing."""
+    row, _checkpoint_row, stopped = await _epoch_stop_over_registration_and_checkpoint(
+        site
+    )
+    assert not await _retire_copy_unless_stopped(
+        site.attestor, Clock(10**13), row["artifact_digest"]
+    )
+    [copy] = site.rows(
+        "SELECT attempts FROM evidence_outbox WHERE artifact_digest = ?",
+        row["artifact_digest"],
+    )
+    assert copy["attempts"] == 0
+    assert await _stopped(site) == stopped
+
+
+async def test_a_handoff_whose_view_predates_the_stop_sends_nothing(site, monkeypatch):
+    """A stop landing after the copy was read still holds it at the handoff record."""
+    (
+        row,
+        _checkpoint_row,
+        _stopped_now,
+    ) = await _epoch_stop_over_registration_and_checkpoint(site)
+    assert site.attestor is not None and site.attestor.outbound is not None
+    [stale] = [
+        dict(r)
+        for r in site.rows(
+            "SELECT * FROM evidence_outbox WHERE artifact_digest = ?",
+            row["artifact_digest"],
+        )
+    ]
+
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._hand_off(stale, b"wire", 10**13)
+    assert sent == []
+
+
+def _recording_publisher(
+    site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> tuple[MqttEvidenceOutboundPublisher, list[bytes]]:
+    """A publisher whose every send is recorded, and every copy carriable."""
+    assert site.attestor is not None and site.attestor.outbound is not None
+    publisher = MqttEvidenceOutboundPublisher(
+        broker_url="mqtt://localhost:1883",
+        router=_router(site.attestor, Clock(1)),
+        device_id=DEVICE,
+        outbox=site.attestor.outbound,
+        client_factory=lambda **_k: _Client(),
+        retry_interval_s=3600.0,
+        now=Clock(1),
+    )
+    sent: list[bytes] = []
+
+    async def publish(_artifact_type: str, wire: bytes) -> bool:
+        sent.append(wire)
+        return True
+
+    async def carriable(*_args: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(publisher, "_publish", publish)
+    monkeypatch.setattr(publisher, "_carriable", carriable)
+    return publisher, sent
+
+
+async def test_an_envelope_drain_whose_view_predates_the_stop_sends_nothing(
+    site, monkeypatch
+):
+    """The delivery-envelope route holds the same line as the courier copy."""
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    envelope_digest, epoch = await _envelope(site)
+    [stale] = await outbox.awaiting_custody(1)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                envelope_digest, epoch, DispositionValue.EPOCH_REPROVISIONING_REQUIRED
+            ),
+        )
+    ).accepted
+
+    async def before_the_stop(
+        _limit: int, *, after_seq: int = 0
+    ) -> list[dict[str, Any]]:
+        return [stale] if after_seq < int(stale["local_seq"]) else []
+
+    monkeypatch.setattr(outbox, "awaiting_custody", before_the_stop)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_envelopes(10**13)
+    assert sent == []
+    [row] = site.rows("SELECT attempts FROM evidence_delivery_ledger")
+    assert row["attempts"] == 0
+
+
+async def test_a_reoffer_whose_view_predates_the_stop_sends_nothing(site, monkeypatch):
+    """An obligation stopped since its re-offer was read records and sends none."""
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    row = await _sealed(site)
+    _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    due_at = 10**15
+    [stale] = await outbox.registration_reoffers_due(at_ms=due_at, limit=1)
+    checkpoint = await _checkpoint(site)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                checkpoint["artifact_digest"],
+                _epoch(site),
+                DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            ),
+        )
+    ).accepted
+
+    async def before_the_stop(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+        return [stale]
+
+    monkeypatch.setattr(outbox, "registration_reoffers_due", before_the_stop)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_reoffers(due_at)
+    assert sent == []
+    [obligation] = site.obligations()
+    assert obligation["offers"] == row["offers"]
+
+
+async def test_a_copy_withdrawn_since_it_was_read_is_not_sent(site, monkeypatch):
+    """Carriable is one predicate: withdrawal holds the copy as a stop does."""
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    row = await _sealed(site)
+    [stale] = await outbox.pending_artifacts(10)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                row["artifact_digest"],
+                _epoch(site),
+                DispositionValue.ARTIFACT_TERMINAL,
+            ),
+        )
+    ).accepted
+    assert await outbox.pending_artifacts(10) == []
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._hand_off(stale, b"wire", 10**13)
+    assert sent == []
+    [copy] = site.rows(
+        "SELECT attempts FROM evidence_outbox WHERE artifact_digest = ?",
+        row["artifact_digest"],
+    )
+    assert copy["attempts"] == 0
+
+
+async def test_a_registration_suspended_since_it_was_read_is_not_reoffered(
+    site, monkeypatch
+):
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    row = await _sealed(site)
+    _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    due_at = 10**15
+    [stale] = await outbox.registration_reoffers_due(at_ms=due_at, limit=1)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                row["artifact_digest"], _epoch(site), DispositionValue.RETAINED_PENDING
+            ),
+        )
+    ).accepted
+
+    async def before_the_suspension(
+        *_args: Any, **_kwargs: Any
+    ) -> list[dict[str, Any]]:
+        return [stale]
+
+    monkeypatch.setattr(outbox, "registration_reoffers_due", before_the_suspension)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_reoffers(due_at)
+    assert sent == []
+    [obligation] = site.obligations()
+    assert obligation["offers"] == row["offers"]
+
+
+async def test_an_envelope_in_custody_since_it_was_read_is_not_resent(
+    site, monkeypatch
+):
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    await _envelope(site)
+    [stale] = await outbox.awaiting_custody(1)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    run = site.attestor._executor.run
+    assert run(lambda: ledger.record_attempt(1, at_ms=4, failure=None))
+    run(
+        lambda: ledger._apply_verified_custody(
+            1, custody_at_ms=5, key_id="hkdf-sha256:" + "a" * 64, recorded_at_ms=5
+        )
+    )
+
+    async def before_custody(
+        _limit: int, *, after_seq: int = 0
+    ) -> list[dict[str, Any]]:
+        return [stale] if after_seq < int(stale["local_seq"]) else []
+
+    monkeypatch.setattr(outbox, "awaiting_custody", before_custody)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_envelopes(10**13)
+    assert sent == []
+    [row] = site.rows("SELECT attempts FROM evidence_delivery_ledger")
+    assert row["attempts"] == 1
+
+
+async def test_offering_one_epochs_registration_leaves_another_epochs_untouched(site):
+    """Each epoch's obligation is independent: one offer records against one row."""
+    await _sealed(site)
+    await _reprovision(site)
+    assert site.attestor is not None
+    await site.attestor.reconcile_registration(REFERENCE)
+    first, second = site.obligations()
+    for row in (first, second):
+        _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    assert site.attestor._executor.run(
+        lambda: ledger.note_registration_offer(first["artifact_digest"], at_ms=10**15)
+    )
+    after_first, after_second = site.obligations()
+    assert after_first["offers"] == first["offers"] + 1
+    assert (after_second["offers"], after_second["last_offer_ms"]) == (
+        second["offers"],
+        second["last_offer_ms"],
+    )
+
+
+async def _two_epochs_and_a_checkpoint(site: _Site) -> tuple[Any, Any, dict[str, Any]]:
+    """An open obligation under each of two epochs, and a waiting checkpoint."""
+    await _sealed(site)
+    await _reprovision(site)
+    assert site.attestor is not None
+    await site.attestor.reconcile_registration(REFERENCE)
+    checkpoint = await _checkpoint(site)
+    earlier, current = site.obligations()
+    return earlier, current, checkpoint
+
+
+def _untouched(site: _Site, earlier: Any, checkpoint: dict[str, Any]) -> None:
+    [obligation] = [
+        r
+        for r in site.obligations()
+        if r["artifact_digest"] == earlier["artifact_digest"]
+    ]
+    assert obligation["state"] == "open" and obligation["suspended_at_ms"] is None
+    for digest in (earlier["artifact_digest"], checkpoint["artifact_digest"]):
+        [copy] = site.rows(
+            "SELECT withdrawn_at_ms FROM evidence_outbox WHERE artifact_digest = ?",
+            digest,
+        )
+        assert copy["withdrawn_at_ms"] is None, digest
+
+
+@pytest.mark.parametrize(
+    "value",
+    [DispositionValue.RETAINED_PENDING, DispositionValue.ARTIFACT_TERMINAL],
+)
+async def test_a_registration_disposition_touches_its_own_obligation_only(site, value):
+    earlier, current, checkpoint = await _two_epochs_and_a_checkpoint(site)
+    assert (
+        await _apply(
+            site, _disposition(current["artifact_digest"], _epoch(site), value)
+        )
+    ).accepted
+    _untouched(site, earlier, checkpoint)
+
+
+async def test_a_superseding_reference_touches_its_own_epoch_only(site):
+    earlier, current, checkpoint = await _two_epochs_and_a_checkpoint(site)
+    assert site.attestor is not None
+    await site.attestor.reconcile_registration(OTHER_REFERENCE)
+    [superseded] = [
+        r
+        for r in site.obligations()
+        if r["artifact_digest"] == current["artifact_digest"]
+    ]
+    assert superseded["state"] == "superseded"
+    _untouched(site, earlier, checkpoint)
+
+
+async def test_a_retired_identitys_stopped_evidence_never_counts_for_its_replacement(
+    tmp_path,
+):
+    """Kept intact and visible as foreign; this identity's health owes it nothing."""
+    old = _Site(tmp_path, _Verifier())
+    await old.start()
+    try:
+        await _epoch_stop_over_registration_and_checkpoint(old)
+        kept = [dict(r) for r in old.rows("SELECT * FROM evidence_outbox")]
+    finally:
+        assert old.attestor is not None
+        old.attestor.close()
+
+    new = FirstPartyEvidenceAttestor(
+        db_path=str(tmp_path / "evidence.db"),
+        key_path=str(tmp_path / "evidence.key"),
+        device_secret=SECRET,
+        device_id="replacement-device",
+        authority_keys=_registry(),
+        disposition_verifier=_Verifier(),
+    )
+    assert await new.start()
+    try:
+        health = await new.registration_health(10**13)
+        assert health is not None
+        assert health["stopped_local_artifact_count"] == 0
+        assert health["stopped_local_bytes"] == 0
+        assert health["oldest_stopped_local_since_ms"] is None
+        assert health["delivery_stop_status"] == "not_stopped"
+        assert health["foreign_identity_pending_count"] == 2
+        assert [dict(r) for r in old.rows("SELECT * FROM evidence_outbox")] == kept
+    finally:
+        new.close()
 
 
 # --------------------------------------------------------------------------

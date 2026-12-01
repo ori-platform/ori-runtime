@@ -40,6 +40,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from ori.security.evidence._eligibility import (
+    COPY_CARRIABLE,
+    ENVELOPE_CARRIABLE,
+    OBLIGATION_OFFERABLE,
+    STOPPED_LOCAL,
+)
 from ori.security.evidence._ledger_schema import CUSTODY_FINAL_TRIGGER, SCHEMA
 from ori.security.evidence.canonical import canonical_json
 from ori.security.evidence.chain import ENVELOPE_FIELDS, SCHEMA_VERSION
@@ -220,6 +226,10 @@ class DispositionRefusedError(DeliveryLedgerError):
 
 class RestatementConflictError(DeliveryLedgerError):
     """A verified artifact restates a final record and disagrees with it."""
+
+
+class NeverHandedOffError(DeliveryLedgerError):
+    """Custody claimed for an envelope this runtime never recorded handing off."""
 
 
 class UnsealedRegistrationError(DeliveryLedgerError):
@@ -706,13 +716,12 @@ class EvidenceDeliveryLedger:
         *,
         artifact_type: str | None = None,
         after_id: int = 0,
-        only_id: int | None = None,
     ) -> list[dict[str, Any]]:
         """Queued artifacts no acknowledgement has retired, oldest first.
 
         Narrowed by type and by position in the SQL itself, so every row the
-        limit admits is one the caller can carry; and by `only_id` to ask
-        whether one copy is still carriable, under the same conditions.
+        limit admits is one the caller can carry. Carriable is `COPY_CARRIABLE`,
+        which `note_artifact_attempt` also holds a handoff to.
 
         Text columns are read as bytes (`_copy`): a row whose bytes are not
         UTF-8 must not make this query fail. A copy with a recorded fault is
@@ -733,52 +742,24 @@ class EvidenceDeliveryLedger:
         query, and with it the route, fail.
         """
         rows = self._connection.execute(
-            """
+            f"""
                 SELECT b.id, b.artifact_type, b.created_at_ms, b.attempts,
                        b.last_attempt_ms,
                        CAST(b.artifact_json AS BLOB) AS artifact_bytes,
                        CAST(b.artifact_digest AS BLOB) AS digest_bytes
                   FROM evidence_outbox AS b
-                 WHERE b.retired_at_ms IS NULL AND b.withdrawn_at_ms IS NULL
-                   AND b.id > ?
-                   AND (? IS NULL OR b.id = ?)
-                   AND (? IS NULL OR b.artifact_type = ?)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_artifact_fault AS f
-                        WHERE f.holder = 'outbox' AND f.holder_id = b.id
-                   )
-                   AND NOT COALESCE(
-                       CASE WHEN json_valid(b.artifact_json)
-                            THEN json_type(b.artifact_json, '$.device_id') = 'text'
-                             AND json_extract(b.artifact_json, '$.device_id') <> ?
-                       END, 0)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_offer_stop AS s
-                        WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-                              THEN json_extract(b.artifact_json, '$.device_id') END
-                          AND (s.scope = 'identity'
-                               OR s.anchor_epoch_id = CASE
-                                  WHEN json_valid(b.artifact_json)
-                                  THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                                  END)
-                   )
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_registration_obligation AS o
-                        WHERE o.artifact_digest = b.artifact_digest
-                          AND o.suspended_at_ms IS NOT NULL
-                   )
+                 WHERE {COPY_CARRIABLE}
+                   AND b.id > :after
+                   AND (:type IS NULL OR b.artifact_type = :type)
                  ORDER BY b.id
-                 LIMIT ?
+                 LIMIT :limit
                 """,
-            (
-                int(after_id),
-                only_id,
-                only_id,
-                artifact_type,
-                artifact_type,
-                self._device_id,
-                int(limit),
-            ),
+            {
+                "device": self._device_id,
+                "after": int(after_id),
+                "type": artifact_type,
+                "limit": int(limit),
+            },
         )
         return [_copy(row, "artifact") for row in rows]
 
@@ -811,23 +792,38 @@ class EvidenceDeliveryLedger:
             (str(holder), int(holder_id), str(reason), int(at_ms)),
         )
 
-    def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> None:
-        self._connection.execute(
-            """
+    def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> bool:
+        """Record a handoff attempt; False when the copy is no longer carriable.
+
+        Carriable as `pending_artifacts` lists it, checked in the same
+        statement, so every recorded attempt was recorded before any stop
+        covering the copy, and a courier acknowledgement can answer only such
+        a handoff. Bytes already on their way when a stop lands still reach
+        the courier.
+        """
+        cursor = self._connection.execute(
+            f"""
             UPDATE evidence_outbox
-               SET attempts = attempts + 1, last_attempt_ms = ?
-             WHERE artifact_digest = ?
+               SET attempts = attempts + 1, last_attempt_ms = :at
+             WHERE id IN (SELECT b.id FROM evidence_outbox AS b
+                           WHERE b.artifact_digest = :digest AND {COPY_CARRIABLE})
             """,
-            (int(at_ms), str(artifact_digest)),
+            {
+                "at": int(at_ms),
+                "digest": str(artifact_digest),
+                "device": self._device_id,
+            },
         )
+        return cursor.rowcount > 0
 
     def retire_artifact(
         self, artifact_digest: str, *, outcome: str, at_ms: int
     ) -> bool:
         """Release an artifact the courier's queue now owns, or has refused.
 
-        Returns False when nothing was retired: an unknown digest, or one
-        already retired, which is what a re-delivered acknowledgement produces.
+        Returns False when nothing was retired: an unknown digest, one already
+        retired, which is what a re-delivered acknowledgement produces, or one
+        never handed off, since the courier can answer only what it was given.
         """
         if outcome not in (RETIRE_QUEUED, RETIRE_REFUSED):
             raise DeliveryLedgerError(f"{outcome!r} is not a retirement outcome")
@@ -835,7 +831,7 @@ class EvidenceDeliveryLedger:
             """
             UPDATE evidence_outbox
                SET retired_at_ms = ?, retire_outcome = ?
-             WHERE artifact_digest = ? AND retired_at_ms IS NULL
+             WHERE artifact_digest = ? AND retired_at_ms IS NULL AND attempts > 0
             """,
             (int(at_ms), outcome, str(artifact_digest)),
         )
@@ -1117,7 +1113,7 @@ class EvidenceDeliveryLedger:
         return sealed
 
     def registration_reoffers_due(
-        self, *, at_ms: int, limit: int = 100, only_id: int | None = None
+        self, *, at_ms: int, limit: int = 100
     ) -> list[dict[str, Any]]:
         """Open obligations whose courier copy is retired and whose delay has run.
 
@@ -1129,14 +1125,14 @@ class EvidenceDeliveryLedger:
 
         Whether the delay has run is computed here, not in SQL, so candidates
         are read page by page until `limit` due ones are found: a page of
-        obligations not yet due must not hide one that is. `only_id` asks
-        whether one obligation is still due to be offered.
+        obligations not yet due must not hide one that is. Offerable is
+        `OBLIGATION_OFFERABLE`, which `note_registration_offer` also holds.
         """
         due: list[dict[str, Any]] = []
         after_id = 0
         while len(due) < limit:
             rows = self._connection.execute(
-                """
+                f"""
                 SELECT o.id, o.device_id, o.anchor_epoch_id, o.sealed_at_ms,
                        o.offers, o.last_offer_ms,
                        (SELECT MAX(b.last_attempt_ms) FROM evidence_outbox AS b
@@ -1145,36 +1141,17 @@ class EvidenceDeliveryLedger:
                        CAST(o.artifact_json AS BLOB) AS artifact_bytes,
                        CAST(o.artifact_digest AS BLOB) AS digest_bytes
                   FROM evidence_registration_obligation AS o
-                 WHERE o.state = ?
-                   AND o.device_id = ?
-                   AND o.suspended_at_ms IS NULL
-                   AND o.id > ?
-                   AND (? IS NULL OR o.id = ?)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_artifact_fault AS f
-                        WHERE f.holder = 'obligation' AND f.holder_id = o.id
-                   )
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_outbox AS b
-                        WHERE b.artifact_digest = o.artifact_digest
-                          AND b.retired_at_ms IS NULL
-                   )
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_offer_stop AS s
-                        WHERE s.device_id = o.device_id
-                          AND (s.scope = 'identity' OR s.anchor_epoch_id = o.anchor_epoch_id)
-                   )
+                 WHERE {OBLIGATION_OFFERABLE}
+                   AND o.id > :after
                  ORDER BY o.id
-                 LIMIT ?
+                 LIMIT :limit
                 """,
-                (
-                    OBLIGATION_OPEN,
-                    self._device_id,
-                    after_id,
-                    only_id,
-                    only_id,
-                    int(limit),
-                ),
+                {
+                    "open": OBLIGATION_OPEN,
+                    "device": self._device_id,
+                    "after": after_id,
+                    "limit": int(limit),
+                },
             ).fetchall()
             if not rows:
                 break
@@ -1435,16 +1412,28 @@ class EvidenceDeliveryLedger:
         ).fetchone()
         return row
 
-    def note_registration_offer(self, artifact_digest: str, *, at_ms: int) -> None:
-        """Record one re-offer of an open obligation's sealed bytes."""
-        self._connection.execute(
-            """
+    def note_registration_offer(self, artifact_digest: str, *, at_ms: int) -> bool:
+        """Record one re-offer of an open obligation's sealed bytes.
+
+        False when none is recorded: the obligation is no longer offerable as
+        `registration_reoffers_due` selects it, checked in the same statement.
+        """
+        cursor = self._connection.execute(
+            f"""
             UPDATE evidence_registration_obligation
-               SET offers = offers + 1, last_offer_ms = ?
-             WHERE artifact_digest = ? AND state = ?
+               SET offers = offers + 1, last_offer_ms = :at
+             WHERE id IN (SELECT o.id FROM evidence_registration_obligation AS o
+                           WHERE o.artifact_digest = :digest
+                             AND {OBLIGATION_OFFERABLE})
             """,
-            (int(at_ms), str(artifact_digest), OBLIGATION_OPEN),
+            {
+                "at": int(at_ms),
+                "digest": str(artifact_digest),
+                "open": OBLIGATION_OPEN,
+                "device": self._device_id,
+            },
         )
+        return cursor.rowcount > 0
 
     # -- ingest refusals -------------------------------------------------
 
@@ -2015,7 +2004,9 @@ class EvidenceDeliveryLedger:
         Custody already held is restated, never rewritten. The same
         `custody_at_ms`, under either generation, agrees: it keeps the first
         key and supplies only a missing record time. Another time raises
-        `RestatementConflictError` and writes nothing.
+        `RestatementConflictError` and writes nothing. First custody of an
+        envelope with no recorded handoff (`record_attempt`) raises
+        `NeverHandedOffError` and writes nothing.
         """
         if not key_id:
             raise DeliveryLedgerError(
@@ -2040,6 +2031,10 @@ class EvidenceDeliveryLedger:
                         (int(recorded_at_ms), int(local_seq)),
                     )
                 return
+            if int(held["attempts"]) == 0:
+                raise NeverHandedOffError(
+                    "custody names an envelope this runtime never handed off"
+                )
             self._connection.execute(
                 """
                 UPDATE evidence_delivery_ledger
@@ -2105,8 +2100,12 @@ class EvidenceDeliveryLedger:
 
     def record_attempt(
         self, local_seq: int, *, at_ms: int, failure: str | None
-    ) -> None:
-        """Note a delivery attempt. The reason, if any, is from the closed set."""
+    ) -> bool:
+        """Note a delivery attempt; False when the envelope is no longer carriable.
+
+        The reason, if any, is from the closed set. Carriable as
+        `awaiting_custody` lists it, checked in the same statement.
+        """
         self._require_sealed(local_seq)
         if failure is not None and failure not in FAILURE_REASONS:
             raise DeliveryLedgerError(
@@ -2118,14 +2117,22 @@ class EvidenceDeliveryLedger:
                 f"{failure!r} is the courier's answer, recorded by "
                 "apply_courier_answer; last_failure is the transport outcome"
             )
-        self._connection.execute(
-            """
+        cursor = self._connection.execute(
+            f"""
             UPDATE evidence_delivery_ledger
-               SET attempts = attempts + 1, last_attempt_ms = ?, last_failure = ?
-             WHERE local_seq = ?
+               SET attempts = attempts + 1, last_attempt_ms = :at,
+                   last_failure = :failure
+             WHERE local_seq IN (SELECT l.local_seq FROM evidence_delivery_ledger AS l
+                                  WHERE l.local_seq = :seq AND {ENVELOPE_CARRIABLE})
             """,
-            (int(at_ms), failure, int(local_seq)),
+            {
+                "at": int(at_ms),
+                "failure": failure,
+                "seq": int(local_seq),
+                "unheld": CUSTODY_NONE,
+            },
         )
+        return cursor.rowcount > 0
 
     def record_transport_failure(self, local_seq: int, *, failure: str) -> None:
         """Note that the attempt `record_attempt` counted did not leave.
@@ -2147,21 +2154,23 @@ class EvidenceDeliveryLedger:
     ) -> bool:
         """Record the courier's answer on an envelope; True when it opens a refusal.
 
-        One transaction, so concurrent answers cannot both see no refusal and
-        both record one. The answer has its own column: the transport outcome
-        of a publish, written by the publisher, can neither erase it nor end a
-        refusal episode. An episode ends only when the courier answers
-        otherwise.
+        False, recording nothing, for an envelope never handed off. One
+        transaction, so concurrent answers cannot both see no refusal and both
+        record one. The answer has its own column: a publish's transport
+        outcome can neither erase it nor end a refusal episode, which ends
+        only when the courier answers otherwise.
         """
         if answer not in COURIER_ANSWERS:
             raise DeliveryLedgerError(f"{answer!r} is not a courier answer")
         with self._store.transaction():
             self._require_sealed(local_seq)
             row = self._connection.execute(
-                "SELECT courier_answer, courier_answer_at_ms"
+                "SELECT courier_answer, courier_answer_at_ms, attempts"
                 " FROM evidence_delivery_ledger WHERE local_seq = ?",
                 (int(local_seq),),
             ).fetchone()
+            if int(row["attempts"]) == 0:
+                return False
             stored = row["courier_answer"]
             if stored is not None and stored not in COURIER_ANSWERS:
                 raise DeliveryLedgerError(
@@ -2260,15 +2269,15 @@ class EvidenceDeliveryLedger:
         return row
 
     def awaiting_custody(
-        self, limit: int = 100, *, after_seq: int = 0, only_seq: int | None = None
+        self, limit: int = 100, *, after_seq: int = 0
     ) -> list[dict[str, Any]]:
         """Sealed envelopes no courier has acknowledged holding, oldest first.
 
         What the publisher carries. Retained until a verified custody
         acknowledgement arrives through ingest: a `queued` transport
         acknowledgement does not release an envelope, per gateway-api/v1.
-        `after_seq` pages through them; `only_seq` asks whether one envelope
-        is still carriable, under the same conditions.
+        `after_seq` pages through them. Carriable is `ENVELOPE_CARRIABLE`,
+        which `record_attempt` also holds a handoff to.
 
         An envelope whose epoch or identity an evidence disposition stopped
         is not handed off: it stays sealed and durable here, its delivery
@@ -2278,29 +2287,22 @@ class EvidenceDeliveryLedger:
         damaged row cannot make this query fail.
         """
         rows = self._connection.execute(
-            """
+            f"""
                 SELECT l.local_seq, l.chain_seq, l.sealed_at_ms, l.attempts,
                        l.last_attempt_ms,
                        CAST(l.envelope_json AS BLOB) AS envelope_bytes,
                        CAST(l.envelope_digest AS BLOB) AS digest_bytes
                   FROM evidence_delivery_ledger AS l
-                 WHERE l.custody_state = ?
-                   AND l.local_seq > ?
-                   AND (? IS NULL OR l.local_seq = ?)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_artifact_fault AS f
-                        WHERE f.holder = 'envelope' AND f.holder_id = l.local_seq
-                   )
-                   AND NOT EXISTS (
-                       SELECT 1 FROM evidence_offer_stop AS s
-                        WHERE s.device_id = l.device_id
-                          AND (s.scope = 'identity'
-                               OR s.anchor_epoch_id = l.anchor_epoch_id)
-                   )
+                 WHERE {ENVELOPE_CARRIABLE}
+                   AND l.local_seq > :after
                  ORDER BY l.local_seq
-                 LIMIT ?
+                 LIMIT :limit
                 """,
-            (CUSTODY_NONE, int(after_seq), only_seq, only_seq, int(limit)),
+            {
+                "unheld": CUSTODY_NONE,
+                "after": int(after_seq),
+                "limit": int(limit),
+            },
         )
         return [_copy(row, "envelope") for row in rows]
 
@@ -2345,58 +2347,21 @@ class EvidenceDeliveryLedger:
         return int(row["pending"])
 
     def stopped_local(self) -> tuple[int, int, int | None]:
-        """Count, bytes and earliest entry into stopped custody, across epochs.
+        """Count, bytes and earliest entry into stopped custody, for this identity.
 
-        Retained artifacts a durable stop covers, matched by the predicate the
-        carry queries exclude them by: envelopes no courier holds, and outbox
-        copies neither retired nor withdrawn. An artifact entered stopped
+        Retained artifacts this identity sealed, under any of its epochs, that
+        a durable stop covers: envelopes no courier holds, and outbox copies
+        the courier has not queued. A withdrawn or refused copy still counts,
+        since its bytes are kept; a queued one left only through a handoff
+        recorded before the stop (`note_artifact_attempt`). A retired
+        identity's artifacts never count, nor does a copy naming no text
+        device id. An artifact entered stopped
         custody when the first stop covering it was recorded, or when it was
         sealed if that was later. Diagnostics only.
         """
         row = self._connection.execute(
-            """
-            WITH stopped (size, since) AS (
-                SELECT length(CAST(l.envelope_json AS BLOB)),
-                       MAX(l.sealed_at_ms, (
-                           SELECT MIN(s.stopped_at_ms) FROM evidence_offer_stop AS s
-                            WHERE s.device_id = l.device_id
-                              AND (s.scope = 'identity'
-                                   OR s.anchor_epoch_id = l.anchor_epoch_id)))
-                  FROM evidence_delivery_ledger AS l
-                 WHERE l.custody_state = 'none'
-                   AND EXISTS (
-                       SELECT 1 FROM evidence_offer_stop AS s
-                        WHERE s.device_id = l.device_id
-                          AND (s.scope = 'identity'
-                               OR s.anchor_epoch_id = l.anchor_epoch_id)
-                   )
-                UNION ALL
-                SELECT length(CAST(b.artifact_json AS BLOB)),
-                       MAX(b.created_at_ms, (
-                           SELECT MIN(s.stopped_at_ms) FROM evidence_offer_stop AS s
-                            WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-                                  THEN json_extract(b.artifact_json, '$.device_id') END
-                              AND (s.scope = 'identity'
-                                   OR s.anchor_epoch_id = CASE
-                                      WHEN json_valid(b.artifact_json)
-                                      THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                                      END)))
-                  FROM evidence_outbox AS b
-                 WHERE b.retired_at_ms IS NULL AND b.withdrawn_at_ms IS NULL
-                   AND EXISTS (
-                       SELECT 1 FROM evidence_offer_stop AS s
-                        WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-                              THEN json_extract(b.artifact_json, '$.device_id') END
-                          AND (s.scope = 'identity'
-                               OR s.anchor_epoch_id = CASE
-                                  WHEN json_valid(b.artifact_json)
-                                  THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                                  END)
-                   )
-            )
-            SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS size, MIN(since) AS since
-              FROM stopped
-            """
+            STOPPED_LOCAL,
+            {"device": self._device_id},
         ).fetchone()
         count = int(row["n"])
         return count, int(row["size"]), (None if count == 0 else int(row["since"]))

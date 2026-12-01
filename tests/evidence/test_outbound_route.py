@@ -1128,6 +1128,7 @@ async def test_an_answer_that_fails_halfway_leaves_no_failure_row(rig):
     """The gap row and the answer commit together or not at all."""
     sealed = rig.seal(1)
     local_seq = int(sealed["local_seq"])
+    await rig.outbox.record_attempt(local_seq, at_ms=0, failure=None)
 
     def arm() -> None:
         rig.ledger._connection.execute(

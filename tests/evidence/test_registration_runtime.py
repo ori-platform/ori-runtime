@@ -17,6 +17,7 @@ import functools
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import textwrap
@@ -29,6 +30,12 @@ import pytest
 from ori import operator_socket as op
 from ori.operator_socket import OperatorSocketServer
 from ori.runtime import OriRuntime
+from ori.security.evidence.disposition import (
+    DispositionScope,
+    DispositionValue,
+    VerifiedDisposition,
+)
+from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from tests.package_layout import patch_runtime
 from tests.test_evidence_commission import run_installed_bridge
 from tests.waiting import settle
@@ -191,5 +198,88 @@ async def test_a_started_runtime_registers_itself_and_the_state_survives_restart
         again = await _until_status(runtime, "pending_confirmation")
         assert again["registration_pending_since_ms"] == since
         assert again["anchor_epoch_id"] == before["anchor_epoch_id"]
+    finally:
+        await _stopped(runtime, task)
+
+
+def _registration_digest(conn: sqlite3.Connection) -> str:
+    [(digest,)] = conn.execute(
+        "SELECT artifact_digest FROM evidence_registration_obligation"
+    ).fetchall()
+    return str(digest)
+
+
+class _StubVerifier:
+    """The disposition seam's stand-in: production ships one that verifies none."""
+
+    def __init__(self) -> None:
+        self.next: Any = None
+
+    def verify_disposition(self, artifact: object) -> Any:
+        return self.next
+
+
+async def test_the_snapshot_serves_stopped_local_evidence_for_this_identity_only(
+    root, monkeypatch
+):
+    """Counted, sized and dated through the snapshot; a replacement owes none."""
+    verifier = _StubVerifier()
+    patch_runtime(
+        monkeypatch,
+        "FirstPartyEvidenceAttestor",
+        functools.partial(FirstPartyEvidenceAttestor, disposition_verifier=verifier),
+    )
+    config = _config(root)
+    runtime, task = await _started(config)
+    try:
+        attestor = runtime._evidence_attestor
+        assert attestor is not None and attestor.anchor is not None
+        assert attestor.ingest is not None
+        await attestor.reconcile_registration(REFERENCE)
+        checkpoint = await attestor.issue_checkpoint()
+        assert checkpoint is not None
+        verifier.next = VerifiedDisposition(
+            digest="sha256:" + "d" * 64,
+            triggering_digest=str(checkpoint["artifact_digest"]),
+            device_id=DEVICE,
+            anchor_epoch_id=attestor.anchor.anchor_epoch_id,
+            scope=DispositionScope.EPOCH,
+            value=DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            decided_at_ms=1787000009000,
+            key_id="authority-disposition-1",
+        )
+        assert attestor.ingest.accept_disposition({"opaque": True}).accepted
+        evidence = (await runtime._build_health_snapshot())["evidence"]
+        assert evidence["delivery_stop_status"] == "epoch_stopped"
+        assert evidence["stopped_local_artifact_count"] == 2
+        conn = sqlite3.connect(str(root / "evidence.db"))
+        try:
+            copies = conn.execute(
+                "SELECT artifact_json FROM evidence_outbox"
+                " WHERE artifact_digest IN (?, ?)",
+                (
+                    str(checkpoint["artifact_digest"]),
+                    _registration_digest(conn),
+                ),
+            ).fetchall()
+        finally:
+            conn.close()
+        assert len(copies) == 2
+        stored = sum(len(str(text).encode("utf-8")) for (text,) in copies)
+        assert evidence["stopped_local_bytes"] == stored
+        assert isinstance(evidence["oldest_stopped_local_since_ms"], int)
+    finally:
+        await _stopped(runtime, task)
+
+    config.write_text(
+        config.read_text().replace(f"id: {DEVICE}", "id: replacement-01", 1)
+    )
+    runtime, task = await _started(config)
+    try:
+        evidence = (await runtime._build_health_snapshot())["evidence"]
+        assert evidence["stopped_local_artifact_count"] == 0
+        assert evidence["stopped_local_bytes"] == 0
+        assert evidence["oldest_stopped_local_since_ms"] is None
+        assert evidence["foreign_identity_pending_count"] == 2
     finally:
         await _stopped(runtime, task)

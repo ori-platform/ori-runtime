@@ -353,8 +353,10 @@ class TestHealthReadingSurface:
         assert run(ledger.awaiting_custody_count) == 1
         assert run(ledger.awaiting_receipt_count) == 0
 
-        # A courier takes custody. The envelope leaves the custody queue and
-        # enters the receipt queue -- it is held, but nothing has accepted it.
+        # A courier takes custody of what it was handed. The envelope leaves
+        # the custody queue and enters the receipt queue -- it is held, but
+        # nothing has accepted it.
+        assert run(lambda: ledger.record_attempt(1, at_ms=1787000000800, failure=None))
         run(
             lambda: ledger._apply_verified_custody(
                 1,

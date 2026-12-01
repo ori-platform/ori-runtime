@@ -711,8 +711,8 @@ async def test_a_replacement_reference_supersedes_the_open_obligation(device):
         json.loads(second["artifact_json"])["commissioning_digest"] == OTHER_REFERENCE
     )
     clock = Clock(int(second["sealed_at_ms"]) + 10 * int(REOFFER_MAX_S * 1000))
-    for row in (first, second):
-        await _retire_copy(attestor, clock, row["artifact_digest"])
+    # The superseded copy was withdrawn, so it is never handed off to retire.
+    await _retire_copy(attestor, clock, second["artifact_digest"])
     clock.now += int(REOFFER_BASE_S * 1000)
     publisher, client, shutdown, task = await _serve(attestor, clock)
     try:
