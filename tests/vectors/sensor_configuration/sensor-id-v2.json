@@ -1,0 +1,237 @@
+{
+  "contract": "sensor-configuration/v2 \u2014 the sensor id",
+  "phase": "configuration_load",
+  "note": "Each case is one sensor entry whose type, protocol and other fields are valid, so an accepted or refused outcome is decided by its id alone, under the pattern sensor-configuration/v2's Boundary 1 table gives id.",
+  "refusal_note": "`must_name` lists identifiers a conforming refusal must contain \u2014 keys, paths, protocols and schema keywords, never English wording.",
+  "cases": [
+    {
+      "name": "id_one_character_accepted",
+      "sensors": [
+        {
+          "id": "a",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "accepted"
+    },
+    {
+      "name": "id_128_characters_accepted",
+      "sensors": [
+        {
+          "id": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "accepted"
+    },
+    {
+      "name": "id_every_permitted_class_accepted",
+      "sensors": [
+        {
+          "id": "Panel-feed_ch0.v2",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "accepted"
+    },
+    {
+      "name": "id_129_characters_refused",
+      "sensors": [
+        {
+          "id": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_space_refused",
+      "sensors": [
+        {
+          "id": "load current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_leading_whitespace_refused",
+      "sensors": [
+        {
+          "id": " load-current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_newline_refused",
+      "sensors": [
+        {
+          "id": "load-current\nsensor_id=forged",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_escape_character_refused",
+      "sensors": [
+        {
+          "id": "load\u001b[31mcurrent",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_quote_refused",
+      "sensors": [
+        {
+          "id": "load\"current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_slash_refused",
+      "sensors": [
+        {
+          "id": "panel/feed",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_non_ascii_letter_refused",
+      "sensors": [
+        {
+          "id": "l\u00f3ad-current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_trailing_newline_refused",
+      "sensors": [
+        {
+          "id": "load-current\n",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_backtick_refused",
+      "sensors": [
+        {
+          "id": "load`current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_open_bracket_refused",
+      "sensors": [
+        {
+          "id": "load[current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_at_sign_refused",
+      "sensors": [
+        {
+          "id": "load@current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_colon_refused",
+      "sensors": [
+        {
+          "id": "load:current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    },
+    {
+      "name": "id_with_open_brace_refused",
+      "sensors": [
+        {
+          "id": "load{current",
+          "type": "current",
+          "protocol": "psutil"
+        }
+      ],
+      "expect": "refused",
+      "must_name": [
+        "id"
+      ]
+    }
+  ]
+}
