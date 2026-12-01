@@ -543,11 +543,11 @@ def test_the_driven_sequences_are_the_ones_named() -> None:
     assert sorted(s["name"] for s in _STOPPED_LOCAL_SEQUENCES) == sorted(
         [
             "an acknowledgement for bytes whose handoff had not begun before the stop"
-            " is inconsistent state, as is one the runtime cannot prove or one for"
-            " bytes it never sealed",
+            + " is inconsistent state, as is one the runtime cannot prove or one for"
+            + " bytes it never sealed",
             "stopped-local counts are zero and null before any stop, and a"
-            " current-epoch stop counts, keeps and only lawfully releases its local"
-            " artifacts",
+            + " current-epoch stop counts, keeps and only lawfully releases its local"
+            + " artifacts",
         ]
     )
 
