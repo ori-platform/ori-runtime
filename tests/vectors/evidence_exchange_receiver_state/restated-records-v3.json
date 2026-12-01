@@ -70,7 +70,7 @@
       "digest": "sha256:79b8116f6212401181ebe5d82759ae59220c13474f94696124df70a7b5cd15b8"
     }
   ],
-  "sealed_note": "Receiver state shared by every case. chain_row_digest and envelope_digest are SHA-256 of the UTF-8 labels 'ori-specs evidence-exchange/v3 restated records chain row N' and '... envelope N', and each sealed checkpoint digest of '... checkpoint N'; they stand for the bytes the receiver sealed. A receipt's range_digest is taken over these chain_row_digest values.",
+  "sealed_note": "Receiver state shared by every case. chain_row_digest and envelope_digest are SHA-256 of the UTF-8 labels 'ori-specs evidence-exchange/v3 restated records chain row N' and '... envelope N', and each sealed checkpoint digest of '... checkpoint N'; they stand for the bytes the receiver sealed. A receipt's range_digest is taken over these chain_row_digest values. Each sealed envelope has been handed off once, so a first custody acknowledgement for it can apply.",
   "custody_registry": {
     "active": {
       "key_id": "hkdf-sha256:d6aff3c0837ca1a07a5124e30d9612ac",
