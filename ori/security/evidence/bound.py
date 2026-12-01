@@ -159,7 +159,7 @@ class OutboundLedger(Protocol):
     ) -> None:
         raise NotImplementedError
 
-    def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> None:
+    def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> bool:
         raise NotImplementedError
 
     def retire_artifact(
@@ -280,8 +280,8 @@ class BoundOutboundQueue:
             observed_at_ms=observed_at_ms,
         )
 
-    async def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> None:
-        await self._executor.run_async(
+    async def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> bool:
+        return await self._executor.run_async(
             self._ledger.note_artifact_attempt, artifact_digest, at_ms=at_ms
         )
 

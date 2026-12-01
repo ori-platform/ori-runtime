@@ -811,15 +811,32 @@ class EvidenceDeliveryLedger:
             (str(holder), int(holder_id), str(reason), int(at_ms)),
         )
 
-    def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> None:
-        self._connection.execute(
+    def note_artifact_attempt(self, artifact_digest: str, *, at_ms: int) -> bool:
+        """Record a handoff attempt; False when none is, as for a stopped copy.
+
+        The stop is checked in the same statement, so every recorded attempt
+        began before any stop covering the copy, and a courier acknowledgement
+        can answer only a handoff that did.
+        """
+        cursor = self._connection.execute(
             """
-            UPDATE evidence_outbox
+            UPDATE evidence_outbox AS b
                SET attempts = attempts + 1, last_attempt_ms = ?
-             WHERE artifact_digest = ?
+             WHERE b.artifact_digest = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM evidence_offer_stop AS s
+                    WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
+                          THEN json_extract(b.artifact_json, '$.device_id') END
+                      AND (s.scope = 'identity'
+                           OR s.anchor_epoch_id = CASE
+                              WHEN json_valid(b.artifact_json)
+                              THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
+                              END)
+               )
             """,
             (int(at_ms), str(artifact_digest)),
         )
+        return cursor.rowcount > 0
 
     def retire_artifact(
         self, artifact_digest: str, *, outcome: str, at_ms: int
@@ -2345,12 +2362,15 @@ class EvidenceDeliveryLedger:
         return int(row["pending"])
 
     def stopped_local(self) -> tuple[int, int, int | None]:
-        """Count, bytes and earliest entry into stopped custody, this identity's.
+        """Count, bytes and earliest entry into stopped custody, for this identity.
 
         Retained artifacts this identity sealed, under any of its epochs, that
         a durable stop covers: envelopes no courier holds, and outbox copies
         the courier has not queued. A withdrawn or refused copy still counts,
-        since its bytes are kept. A retired identity's artifacts never count. An artifact entered stopped
+        since its bytes are kept; a queued one left only through a handoff
+        recorded before the stop (`note_artifact_attempt`). A retired
+        identity's artifacts never count, nor does a copy naming no text
+        device id. An artifact entered stopped
         custody when the first stop covering it was recorded, or when it was
         sealed if that was later. Diagnostics only.
         """

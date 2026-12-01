@@ -740,10 +740,12 @@ class MqttEvidenceOutboundPublisher:
         if not await self._outbox.pending_artifacts(1, only_id=int(row["id"])):
             return True
         # The attempt is recorded before the bytes leave, so an acknowledgement
-        # that overtakes this call still finds them handed off.
-        await self._outbox.note_artifact_attempt(
+        # that overtakes this call still finds them handed off; a stop that
+        # landed since the check above records none, and nothing leaves.
+        if not await self._outbox.note_artifact_attempt(
             str(row["artifact_digest"]), at_ms=at_ms
-        )
+        ):
+            return True
         if not await self._publish(str(row["artifact_type"]), wire):
             return False
         self._published += 1
