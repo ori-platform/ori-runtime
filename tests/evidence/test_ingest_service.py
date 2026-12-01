@@ -32,6 +32,11 @@ from ori.security.evidence.custody_keys import (
     derive_custody_key_id,
 )
 from ori.security.evidence.device_key import EvidenceDeviceKey
+from ori.security.evidence.disposition import (
+    DispositionScope,
+    DispositionValue,
+    VerifiedDisposition,
+)
 from ori.security.evidence.ingest import (
     REJECT_BAD_AUTHENTICATOR,
     REJECT_BINDING_MISMATCH,
@@ -46,6 +51,7 @@ from ori.security.evidence.ingest_service import (
 )
 from ori.security.evidence.ledger import (
     CUSTODY_HELD,
+    CUSTODY_NONE,
     RECEIPT_ACCEPTED,
     RECEIPT_NONE,
     EvidenceDeliveryLedger,
@@ -238,14 +244,19 @@ def _register(ledger, key, epoch: str = EPOCH) -> None:
     )
 
 
-def _custody(ledger, local_seq: int, secret=CUSTODY_SECRET, key_id=None):
+def _custody(
+    ledger, local_seq: int, secret=CUSTODY_SECRET, key_id=None, *, handed_off=True
+):
     """Build an acknowledgement, naming the generation it was actually signed with.
 
     `key_id` defaults to the identifier derived from *secret*, so a caller that
     changes the secret gets a coherent artifact rather than the mismatch case.
-    Pass `key_id` explicitly only to build that mismatch deliberately.
+    Pass `key_id` explicitly only to build that mismatch deliberately. The
+    envelope is handed off first: a courier holds only what it was given.
     """
     sealed = ledger.find_by_local_seq(local_seq)
+    if sealed is not None and handed_off:
+        ledger.record_attempt(local_seq, at_ms=1787000000800, failure=None)
     return _mac(
         {
             "v": 1,
@@ -1333,3 +1344,88 @@ def test_a_registration_copy_without_its_obligation_is_a_store_fault(rig):
     outcome = service.accept_disposition({})
 
     assert (outcome.state, outcome.reason) == ("undecided", None)
+
+
+# --------------------------------------------------------------------------
+# Custody answers only a recorded handoff (runtime-health/v3 stopped-local)
+# --------------------------------------------------------------------------
+
+
+def _identity_stop(ledger, digest: str) -> None:
+    ledger._apply_verified_disposition(
+        VerifiedDisposition(
+            digest="sha256:" + "d" * 64,
+            triggering_digest=digest,
+            device_id=DEVICE,
+            anchor_epoch_id=EPOCH,
+            scope=DispositionScope.IDENTITY,
+            value=DispositionValue.IDENTITY_REPLACEMENT_REQUIRED,
+            decided_at_ms=2000,
+            key_id="authority-disposition-1",
+        ),
+        at_ms=3000,
+    )
+
+
+def test_custody_of_an_envelope_never_handed_off_is_refused_and_redeliverable(rig):
+    """Refused as a sequence not yet handed off; the same answer applies once it is."""
+    _, chain, ledger, service = rig
+    _seal(chain, ledger, 1)
+    artifact = _custody(ledger, 1, handed_off=False)
+    outcome = service.accept_custody(artifact)
+    assert not outcome.accepted and outcome.reason == REJECT_UNKNOWN_SEQUENCE
+    assert ledger.find_by_local_seq(1)["custody_state"] == CUSTODY_NONE
+
+    assert ledger.record_attempt(1, at_ms=1787000000800, failure=None)
+    assert service.accept_custody(artifact).accepted
+    assert ledger.find_by_local_seq(1)["custody_state"] == CUSTODY_HELD
+
+
+def test_custody_of_a_handoff_begun_before_the_stop_leaves_the_counts(rig):
+    _, chain, ledger, service = rig
+    sealed = _seal(chain, ledger, 1)
+    artifact = _custody(ledger, 1)
+    _identity_stop(ledger, str(sealed["envelope_digest"]))
+    assert ledger.stopped_local()[0] == 1
+    assert service.accept_custody(artifact).accepted
+    assert ledger.stopped_local() == (0, 0, None)
+
+
+def test_custody_after_a_handoff_the_stop_refused_lowers_nothing(rig):
+    _, chain, ledger, service = rig
+    sealed = _seal(chain, ledger, 1)
+    _identity_stop(ledger, str(sealed["envelope_digest"]))
+    before = ledger.stopped_local()
+    assert before[0] == 1
+    assert not ledger.record_attempt(1, at_ms=1787000000800, failure=None)
+    outcome = service.accept_custody(_custody(ledger, 1))
+    assert not outcome.accepted and outcome.reason == REJECT_UNKNOWN_SEQUENCE
+    assert ledger.stopped_local() == before
+
+
+def test_custody_replayed_after_a_restart_restates_what_is_held(rig, tmp_path):
+    key, chain, ledger, service = rig
+    _seal(chain, ledger, 1)
+    artifact = _custody(ledger, 1)
+    assert service.accept_custody(artifact).accepted
+    held = dict(ledger.find_by_local_seq(1))
+    ledger.close()
+
+    reopened = EvidenceDeliveryLedger(
+        tmp_path / "ledger.db", key, DEVICE, anchor_epoch_id=EPOCH, key_id=KEY_ID
+    )
+    try:
+        restarted = EvidenceIngestService(
+            ledger=reopened,
+            registry=service._registry,
+            device_id=DEVICE,
+            device_pubkey_hex=key.public_key_hex,
+            custody_keys=CustodyKeyRegistry(
+                active_secret=CUSTODY_SECRET,
+                previous_secret=PREVIOUS_CUSTODY_SECRET,
+            ),
+        )
+        assert restarted.accept_custody(artifact).accepted
+        assert dict(reopened.find_by_local_seq(1)) == held
+    finally:
+        reopened.close()

@@ -224,6 +224,7 @@ def test_custody_does_not_make_a_row_delivered(rig):
     """A stalled gateway must not be able to look like successful delivery."""
     _, chain, ledger = rig
     row = ledger.seal(_append(chain, 1), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"], custody_at_ms=2, key_id="gw-secret-1", recorded_at_ms=2
     )
@@ -1020,6 +1021,7 @@ def test_acting_on_an_unallocated_sequence_raises(rig, call):
 def test_recorded_custody_cannot_be_withdrawn_or_rewritten(rig):
     _, chain, ledger = rig
     row = ledger.seal(_append(chain, 1), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"], custody_at_ms=2, key_id="gw-secret-1", recorded_at_ms=2
     )
@@ -1297,6 +1299,7 @@ def test_complete_delivery_state_is_still_accepted(rig):
     """The constraint must not reject the transitions the ledger itself makes."""
     _, chain, ledger = rig
     row = ledger.seal(_append(chain, 1), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"], custody_at_ms=2, key_id=CUSTODY_KEY, recorded_at_ms=2
     )
@@ -1435,6 +1438,7 @@ def test_the_cross_purpose_receipt_is_signed_by_the_epoch_key():
 
 def _held(ledger, chain, action_log_id: int, *, courier: int, recorded: int) -> int:
     row = ledger.seal(_append(chain, action_log_id), sealed_at_ms=1)
+    ledger.record_attempt(row["local_seq"], at_ms=1, failure=None)
     ledger._apply_verified_custody(
         row["local_seq"],
         custody_at_ms=courier,

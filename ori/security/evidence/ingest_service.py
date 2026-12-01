@@ -48,6 +48,7 @@ from ori.security.evidence.ledger import (
     INGEST_REFUSAL_RETENTION,
     DispositionRefusedError,
     EvidenceDeliveryLedger,
+    NeverHandedOffError,
     RestatementConflictError,
     UnsealedRegistrationError,
     is_store_fault,
@@ -291,6 +292,14 @@ class EvidenceIngestService:
                 artifact,
                 "custody_acknowledgement",
                 IngestRejectedError(REJECT_RESTATEMENT_CONFLICT, str(exc)),
+            )
+        except NeverHandedOffError as exc:
+            # Kept redeliverable, as for a sequence not yet sealed: a handoff
+            # whose record a crash lost is answered once it is handed off again.
+            return self._refuse(
+                artifact,
+                "custody_acknowledgement",
+                IngestRejectedError(REJECT_UNKNOWN_SEQUENCE, str(exc)),
             )
         return self._applied(
             "custody_acknowledgement", applied_sequences=(verified.local_seq,)

@@ -196,6 +196,7 @@ def test_awaiting_custody_lists_only_unheld_envelopes_oldest_first(rig):
     _, chain, ledger = rig
     first = ledger.seal(_append(chain, 1), sealed_at_ms=100)
     second = ledger.seal(_append(chain, 2), sealed_at_ms=200)
+    ledger.record_attempt(int(first["local_seq"]), at_ms=250, failure=None)
     ledger._apply_verified_custody(
         int(first["local_seq"]),
         custody_at_ms=300,

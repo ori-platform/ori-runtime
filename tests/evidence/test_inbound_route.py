@@ -346,7 +346,10 @@ def attestor(tmp_path, monkeypatch):
 
 
 async def _seal_one(attestor: FirstPartyEvidenceAttestor) -> dict:
-    """Attest an action so a sealed envelope with local_seq 1 exists."""
+    """Attest an action and hand its envelope (local_seq 1) to the courier.
+
+    Returns the custody acknowledgement's body; custody answers only a handoff.
+    """
     assert await attestor.start()
     seq = await attestor.attest_action(
         {
@@ -370,6 +373,9 @@ async def _seal_one(attestor: FirstPartyEvidenceAttestor) -> dict:
     assert ledger is not None
     sealed = attestor._executor.run(ledger.find_by_local_seq, 1)
     assert sealed is not None
+    assert attestor._executor.run(
+        lambda: ledger.record_attempt(1, at_ms=1787000000800, failure=None)
+    )
     return {
         "v": 1,
         "device_id": DEVICE,

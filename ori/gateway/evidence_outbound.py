@@ -652,13 +652,10 @@ class MqttEvidenceOutboundPublisher:
                     at_ms,
                 ):
                     continue
-                # A stop applied since the page was read holds this one too.
-                if not await self._outbox.awaiting_custody(1, only_seq=local_seq):
-                    continue
                 # The attempt is recorded before the bytes leave, so an
                 # acknowledgement that overtakes this call still finds the
-                # envelope handed off; only its transport outcome follows. A
-                # stop that landed since the check above records none.
+                # envelope handed off; only its transport outcome follows. It
+                # is recorded only while the envelope is still carriable.
                 if not await self._outbox.record_attempt(
                     local_seq, at_ms=at_ms, failure=None
                 ):
@@ -740,12 +737,10 @@ class MqttEvidenceOutboundPublisher:
 
     async def _hand_off(self, row: dict[str, Any], wire: bytes, at_ms: int) -> bool:
         """Publish one outbox copy; False only when the route failed."""
-        # A stop applied since the row was read holds it too.
-        if not await self._outbox.pending_artifacts(1, only_id=int(row["id"])):
-            return True
         # The attempt is recorded before the bytes leave, so an acknowledgement
-        # that overtakes this call still finds them handed off; a stop that
-        # landed since the check above records none, and nothing leaves.
+        # that overtakes this call still finds them handed off. It is recorded
+        # only while the copy is still carriable, so a disposition, fault or
+        # retirement since the row was read records none, and nothing leaves.
         if not await self._outbox.note_artifact_attempt(
             str(row["artifact_digest"]), at_ms=at_ms
         ):
@@ -769,14 +764,11 @@ class MqttEvidenceOutboundPublisher:
                 at_ms,
             ):
                 continue
-            if not await self._outbox.registration_reoffers_due(
-                at_ms=at_ms, limit=1, only_id=int(row["id"])
-            ):
-                continue
             # The attempt is persisted before the bytes leave, as for the
             # courier copy: the next delay runs from every attempted offer,
-            # including one the route or the process loses. A stop that landed
-            # since the check above records none, and nothing leaves.
+            # including one the route or the process loses. It is persisted
+            # only while the obligation is still offerable; the drain lock
+            # keeps its delay from changing under this read.
             if not await self._outbox.note_registration_offer(
                 str(row["artifact_digest"]), at_ms=at_ms
             ):

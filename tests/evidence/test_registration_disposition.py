@@ -36,6 +36,7 @@ from ori.security.evidence.ledger import (
     RETIRE_QUEUED,
     RETIRE_REFUSED,
     DispositionRefusedError,
+    NeverHandedOffError,
 )
 from ori.security.evidence.registration import (
     CONFIRMATION_OVERDUE_MS,
@@ -1282,8 +1283,13 @@ async def test_an_identity_stop_counts_every_epoch(site):
 
 
 async def test_custody_taken_before_the_stop_leaves_stopped_local_custody(site):
-    """Bytes the courier already holds are the courier's, not stopped locally."""
+    """Bytes handed off before the stop are the courier's once it holds them."""
     envelope_digest, _ = await _envelope(site)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    assert site.attestor._executor.run(
+        lambda: ledger.record_attempt(1, at_ms=4, failure=None)
+    )
     checkpoint = await _checkpoint(site)
     assert (
         await _apply(
@@ -1296,8 +1302,6 @@ async def test_custody_taken_before_the_stop_leaves_stopped_local_custody(site):
         )
     ).accepted
     assert (await _stopped(site))[0] == 2
-    ledger = site.attestor._ledger
-    assert ledger is not None
     site.attestor._executor.run(
         lambda: ledger._apply_verified_custody(
             1, custody_at_ms=5, key_id="hkdf-sha256:" + "a" * 64, recorded_at_ms=5
@@ -1305,6 +1309,33 @@ async def test_custody_taken_before_the_stop_leaves_stopped_local_custody(site):
     )
     await _assert_partition(site, {checkpoint["artifact_digest"]})
     assert envelope_digest not in _sizes(site)
+
+
+async def test_custody_of_an_envelope_never_handed_off_leaves_it_stopped(site):
+    """No handoff, so no custody: the stopped envelope stays counted."""
+    envelope_digest, _ = await _envelope(site)
+    checkpoint = await _checkpoint(site)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                checkpoint["artifact_digest"],
+                _epoch(site),
+                DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            ),
+        )
+    ).accepted
+    stopped = await _stopped(site)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    with pytest.raises(NeverHandedOffError):
+        site.attestor._executor.run(
+            lambda: ledger._apply_verified_custody(
+                1, custody_at_ms=5, key_id="hkdf-sha256:" + "a" * 64, recorded_at_ms=5
+            )
+        )
+    assert await _stopped(site) == stopped
+    await _assert_partition(site, {envelope_digest, checkpoint["artifact_digest"]})
 
 
 async def test_a_stop_that_fails_to_commit_leaves_everything_active(site):
@@ -1532,6 +1563,94 @@ async def test_a_reoffer_whose_view_predates_the_stop_sends_nothing(site, monkey
     assert sent == []
     [obligation] = site.obligations()
     assert obligation["offers"] == row["offers"]
+
+
+async def test_a_copy_withdrawn_since_it_was_read_is_not_sent(site, monkeypatch):
+    """Carriable is one predicate: withdrawal holds the copy as a stop does."""
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    row = await _sealed(site)
+    [stale] = await outbox.pending_artifacts(10)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                row["artifact_digest"],
+                _epoch(site),
+                DispositionValue.ARTIFACT_TERMINAL,
+            ),
+        )
+    ).accepted
+    assert await outbox.pending_artifacts(10) == []
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._hand_off(stale, b"wire", 10**13)
+    assert sent == []
+    [copy] = site.rows(
+        "SELECT attempts FROM evidence_outbox WHERE artifact_digest = ?",
+        row["artifact_digest"],
+    )
+    assert copy["attempts"] == 0
+
+
+async def test_a_registration_suspended_since_it_was_read_is_not_reoffered(
+    site, monkeypatch
+):
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    row = await _sealed(site)
+    _retire(site, row["artifact_digest"], RETIRE_QUEUED)
+    due_at = 10**15
+    [stale] = await outbox.registration_reoffers_due(at_ms=due_at, limit=1)
+    assert (
+        await _apply(
+            site,
+            _disposition(
+                row["artifact_digest"], _epoch(site), DispositionValue.RETAINED_PENDING
+            ),
+        )
+    ).accepted
+
+    async def before_the_suspension(
+        *_args: Any, **_kwargs: Any
+    ) -> list[dict[str, Any]]:
+        return [stale]
+
+    monkeypatch.setattr(outbox, "registration_reoffers_due", before_the_suspension)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_reoffers(due_at)
+    assert sent == []
+    [obligation] = site.obligations()
+    assert obligation["offers"] == row["offers"]
+
+
+async def test_an_envelope_in_custody_since_it_was_read_is_not_resent(
+    site, monkeypatch
+):
+    assert site.attestor is not None and site.attestor.outbound is not None
+    outbox = site.attestor.outbound
+    await _envelope(site)
+    [stale] = await outbox.awaiting_custody(1)
+    ledger = site.attestor._ledger
+    assert ledger is not None
+    run = site.attestor._executor.run
+    assert run(lambda: ledger.record_attempt(1, at_ms=4, failure=None))
+    run(
+        lambda: ledger._apply_verified_custody(
+            1, custody_at_ms=5, key_id="hkdf-sha256:" + "a" * 64, recorded_at_ms=5
+        )
+    )
+
+    async def before_custody(
+        _limit: int, *, after_seq: int = 0, only_seq: int | None = None
+    ) -> list[dict[str, Any]]:
+        return [stale] if after_seq < int(stale["local_seq"]) else []
+
+    monkeypatch.setattr(outbox, "awaiting_custody", before_custody)
+    publisher, sent = _recording_publisher(site, monkeypatch)
+    assert await publisher._drain_envelopes(10**13)
+    assert sent == []
+    [row] = site.rows("SELECT attempts FROM evidence_delivery_ledger")
+    assert row["attempts"] == 1
 
 
 async def test_a_retired_identitys_stopped_evidence_never_counts_for_its_replacement(
