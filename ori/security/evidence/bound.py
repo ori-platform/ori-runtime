@@ -115,9 +115,7 @@ class BoundIngestService:
 class OutboundLedger(Protocol):
     """What the outbound façade needs. Implemented by EvidenceDeliveryLedger."""
 
-    def awaiting_custody(
-        self, limit: int = 100, *, after_seq: int = 0, only_seq: int | None = None
-    ) -> list[Any]:
+    def awaiting_custody(self, limit: int = 100, *, after_seq: int = 0) -> list[Any]:
         raise NotImplementedError
 
     def pending_artifacts(
@@ -126,7 +124,6 @@ class OutboundLedger(Protocol):
         *,
         artifact_type: str | None = None,
         after_id: int = 0,
-        only_id: int | None = None,
     ) -> list[Any]:
         raise NotImplementedError
 
@@ -167,9 +164,7 @@ class OutboundLedger(Protocol):
     ) -> bool:
         raise NotImplementedError
 
-    def registration_reoffers_due(
-        self, *, at_ms: int, limit: int = 100, only_id: int | None = None
-    ) -> list[Any]:
+    def registration_reoffers_due(self, *, at_ms: int, limit: int = 100) -> list[Any]:
         raise NotImplementedError
 
     def note_registration_offer(self, artifact_digest: str, *, at_ms: int) -> bool:
@@ -197,14 +192,10 @@ class BoundOutboundQueue:
         self._ledger = ledger
 
     async def awaiting_custody(
-        self, limit: int = 100, *, after_seq: int = 0, only_seq: int | None = None
+        self, limit: int = 100, *, after_seq: int = 0
     ) -> list[dict[str, Any]]:
         return await self._executor.run_async(
-            lambda: _rows(
-                self._ledger.awaiting_custody(
-                    limit, after_seq=after_seq, only_seq=only_seq
-                )
-            )
+            lambda: _rows(self._ledger.awaiting_custody(limit, after_seq=after_seq))
         )
 
     async def pending_artifacts(
@@ -213,7 +204,6 @@ class BoundOutboundQueue:
         *,
         artifact_type: str | None = None,
         after_id: int = 0,
-        only_id: int | None = None,
     ) -> list[dict[str, Any]]:
         return await self._executor.run_async(
             lambda: _rows(
@@ -221,7 +211,6 @@ class BoundOutboundQueue:
                     limit,
                     artifact_type=artifact_type,
                     after_id=after_id,
-                    only_id=only_id,
                 )
             )
         )
@@ -293,13 +282,11 @@ class BoundOutboundQueue:
         )
 
     async def registration_reoffers_due(
-        self, *, at_ms: int, limit: int = 100, only_id: int | None = None
+        self, *, at_ms: int, limit: int = 100
     ) -> list[dict[str, Any]]:
         return await self._executor.run_async(
             lambda: _rows(
-                self._ledger.registration_reoffers_due(
-                    at_ms=at_ms, limit=limit, only_id=only_id
-                )
+                self._ledger.registration_reoffers_due(at_ms=at_ms, limit=limit)
             )
         )
 

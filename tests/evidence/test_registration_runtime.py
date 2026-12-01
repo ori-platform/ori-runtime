@@ -17,6 +17,7 @@ import functools
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import textwrap
@@ -201,6 +202,13 @@ async def test_a_started_runtime_registers_itself_and_the_state_survives_restart
         await _stopped(runtime, task)
 
 
+def _registration_digest(conn: sqlite3.Connection) -> str:
+    [(digest,)] = conn.execute(
+        "SELECT artifact_digest FROM evidence_registration_obligation"
+    ).fetchall()
+    return str(digest)
+
+
 class _StubVerifier:
     """The disposition seam's stand-in: production ships one that verifies none."""
 
@@ -244,7 +252,19 @@ async def test_the_snapshot_serves_stopped_local_evidence_for_this_identity_only
         evidence = (await runtime._build_health_snapshot())["evidence"]
         assert evidence["delivery_stop_status"] == "epoch_stopped"
         assert evidence["stopped_local_artifact_count"] == 2
-        assert evidence["stopped_local_bytes"] > 0
+        conn = sqlite3.connect(str(root / "evidence.db"))
+        try:
+            [(stored,)] = conn.execute(
+                "SELECT SUM(length(CAST(artifact_json AS BLOB))) FROM evidence_outbox"
+                " WHERE artifact_digest IN (?, ?)",
+                (
+                    str(checkpoint["artifact_digest"]),
+                    _registration_digest(conn),
+                ),
+            ).fetchall()
+        finally:
+            conn.close()
+        assert evidence["stopped_local_bytes"] == stored
         assert isinstance(evidence["oldest_stopped_local_since_ms"], int)
     finally:
         await _stopped(runtime, task)

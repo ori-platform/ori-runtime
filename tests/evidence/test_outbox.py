@@ -100,6 +100,7 @@ def test_pending_artifacts_are_oldest_first_and_exclude_retired(rig):
     a = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(n=1), created_at_ms=1)
     b = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(n=2), created_at_ms=2)
     c = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(n=3), created_at_ms=3)
+    assert ledger.note_artifact_attempt(b["artifact_digest"], at_ms=4)
     assert ledger.retire_artifact(b["artifact_digest"], outcome=RETIRE_QUEUED, at_ms=5)
     pending = [row["artifact_digest"] for row in ledger.pending_artifacts()]
     assert pending == [a["artifact_digest"], c["artifact_digest"]]
@@ -112,6 +113,10 @@ def test_retirement_happens_once_and_is_final(rig):
     _, _, ledger = rig
     row = ledger.queue_artifact(OUTBOX_CHECKPOINT, _artifact(), created_at_ms=1)
     digest = row["artifact_digest"]
+    assert not ledger.retire_artifact(digest, outcome=RETIRE_QUEUED, at_ms=4), (
+        "a copy never handed off was retired"
+    )
+    assert ledger.note_artifact_attempt(digest, at_ms=4)
     assert ledger.retire_artifact(digest, outcome=RETIRE_QUEUED, at_ms=5)
     assert not ledger.retire_artifact(digest, outcome=RETIRE_QUEUED, at_ms=6)
     assert not ledger.retire_artifact(

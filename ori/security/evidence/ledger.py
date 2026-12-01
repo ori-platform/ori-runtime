@@ -40,6 +40,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from ori.security.evidence._eligibility import (
+    COPY_CARRIABLE,
+    ENVELOPE_CARRIABLE,
+    OBLIGATION_OFFERABLE,
+    STOPPED_LOCAL,
+)
 from ori.security.evidence._ledger_schema import CUSTODY_FINAL_TRIGGER, SCHEMA
 from ori.security.evidence.canonical import canonical_json
 from ori.security.evidence.chain import ENVELOPE_FIELDS, SCHEMA_VERSION
@@ -425,71 +431,6 @@ def _copy(row: sqlite3.Row, name: str) -> dict[str, Any]:
     return out
 
 
-# What may be handed to the courier, per route. Each listing selects by its
-# fragment and each handoff record updates only where it still holds, in one
-# statement, so a row a disposition, fault, retirement or custody has removed
-# since it was read is never recorded as handed off, and the publisher sends
-# only what was recorded. Named parameters: `:device`, `:open`, `:unheld`.
-_COPY_CARRIABLE = """
-    b.retired_at_ms IS NULL AND b.withdrawn_at_ms IS NULL
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_artifact_fault AS f
-         WHERE f.holder = 'outbox' AND f.holder_id = b.id
-    )
-    AND NOT COALESCE(
-        CASE WHEN json_valid(b.artifact_json)
-             THEN json_type(b.artifact_json, '$.device_id') = 'text'
-              AND json_extract(b.artifact_json, '$.device_id') <> :device
-        END, 0)
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_offer_stop AS s
-         WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-               THEN json_extract(b.artifact_json, '$.device_id') END
-           AND (s.scope = 'identity'
-                OR s.anchor_epoch_id = CASE
-                   WHEN json_valid(b.artifact_json)
-                   THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                   END)
-    )
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_registration_obligation AS o
-         WHERE o.artifact_digest = b.artifact_digest
-           AND o.suspended_at_ms IS NOT NULL
-    )
-"""
-_OBLIGATION_OFFERABLE = """
-    o.state = :open
-    AND o.device_id = :device
-    AND o.suspended_at_ms IS NULL
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_artifact_fault AS f
-         WHERE f.holder = 'obligation' AND f.holder_id = o.id
-    )
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_outbox AS b
-         WHERE b.artifact_digest = o.artifact_digest
-           AND b.retired_at_ms IS NULL
-    )
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_offer_stop AS s
-         WHERE s.device_id = o.device_id
-           AND (s.scope = 'identity' OR s.anchor_epoch_id = o.anchor_epoch_id)
-    )
-"""
-_ENVELOPE_CARRIABLE = """
-    l.custody_state = :unheld
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_artifact_fault AS f
-         WHERE f.holder = 'envelope' AND f.holder_id = l.local_seq
-    )
-    AND NOT EXISTS (
-        SELECT 1 FROM evidence_offer_stop AS s
-         WHERE s.device_id = l.device_id
-           AND (s.scope = 'identity' OR s.anchor_epoch_id = l.anchor_epoch_id)
-    )
-"""
-
-
 class EvidenceDeliveryLedger:
     """Seals chain rows into signed envelopes and tracks what became of them."""
 
@@ -775,13 +716,12 @@ class EvidenceDeliveryLedger:
         *,
         artifact_type: str | None = None,
         after_id: int = 0,
-        only_id: int | None = None,
     ) -> list[dict[str, Any]]:
         """Queued artifacts no acknowledgement has retired, oldest first.
 
         Narrowed by type and by position in the SQL itself, so every row the
-        limit admits is one the caller can carry; and by `only_id` to ask
-        whether one copy is still carriable, under the same conditions.
+        limit admits is one the caller can carry. Carriable is `COPY_CARRIABLE`,
+        which `note_artifact_attempt` also holds a handoff to.
 
         Text columns are read as bytes (`_copy`): a row whose bytes are not
         UTF-8 must not make this query fail. A copy with a recorded fault is
@@ -808,9 +748,8 @@ class EvidenceDeliveryLedger:
                        CAST(b.artifact_json AS BLOB) AS artifact_bytes,
                        CAST(b.artifact_digest AS BLOB) AS digest_bytes
                   FROM evidence_outbox AS b
-                 WHERE {_COPY_CARRIABLE}
+                 WHERE {COPY_CARRIABLE}
                    AND b.id > :after
-                   AND (:only IS NULL OR b.id = :only)
                    AND (:type IS NULL OR b.artifact_type = :type)
                  ORDER BY b.id
                  LIMIT :limit
@@ -818,7 +757,6 @@ class EvidenceDeliveryLedger:
             {
                 "device": self._device_id,
                 "after": int(after_id),
-                "only": only_id,
                 "type": artifact_type,
                 "limit": int(limit),
             },
@@ -865,9 +803,10 @@ class EvidenceDeliveryLedger:
         """
         cursor = self._connection.execute(
             f"""
-            UPDATE evidence_outbox AS b
+            UPDATE evidence_outbox
                SET attempts = attempts + 1, last_attempt_ms = :at
-             WHERE b.artifact_digest = :digest AND {_COPY_CARRIABLE}
+             WHERE id IN (SELECT b.id FROM evidence_outbox AS b
+                           WHERE b.artifact_digest = :digest AND {COPY_CARRIABLE})
             """,
             {
                 "at": int(at_ms),
@@ -882,8 +821,9 @@ class EvidenceDeliveryLedger:
     ) -> bool:
         """Release an artifact the courier's queue now owns, or has refused.
 
-        Returns False when nothing was retired: an unknown digest, or one
-        already retired, which is what a re-delivered acknowledgement produces.
+        Returns False when nothing was retired: an unknown digest, one already
+        retired, which is what a re-delivered acknowledgement produces, or one
+        never handed off, since the courier can answer only what it was given.
         """
         if outcome not in (RETIRE_QUEUED, RETIRE_REFUSED):
             raise DeliveryLedgerError(f"{outcome!r} is not a retirement outcome")
@@ -891,7 +831,7 @@ class EvidenceDeliveryLedger:
             """
             UPDATE evidence_outbox
                SET retired_at_ms = ?, retire_outcome = ?
-             WHERE artifact_digest = ? AND retired_at_ms IS NULL
+             WHERE artifact_digest = ? AND retired_at_ms IS NULL AND attempts > 0
             """,
             (int(at_ms), outcome, str(artifact_digest)),
         )
@@ -1173,7 +1113,7 @@ class EvidenceDeliveryLedger:
         return sealed
 
     def registration_reoffers_due(
-        self, *, at_ms: int, limit: int = 100, only_id: int | None = None
+        self, *, at_ms: int, limit: int = 100
     ) -> list[dict[str, Any]]:
         """Open obligations whose courier copy is retired and whose delay has run.
 
@@ -1185,8 +1125,8 @@ class EvidenceDeliveryLedger:
 
         Whether the delay has run is computed here, not in SQL, so candidates
         are read page by page until `limit` due ones are found: a page of
-        obligations not yet due must not hide one that is. `only_id` asks
-        whether one obligation is still due to be offered.
+        obligations not yet due must not hide one that is. Offerable is
+        `OBLIGATION_OFFERABLE`, which `note_registration_offer` also holds.
         """
         due: list[dict[str, Any]] = []
         after_id = 0
@@ -1201,9 +1141,8 @@ class EvidenceDeliveryLedger:
                        CAST(o.artifact_json AS BLOB) AS artifact_bytes,
                        CAST(o.artifact_digest AS BLOB) AS digest_bytes
                   FROM evidence_registration_obligation AS o
-                 WHERE {_OBLIGATION_OFFERABLE}
+                 WHERE {OBLIGATION_OFFERABLE}
                    AND o.id > :after
-                   AND (:only IS NULL OR o.id = :only)
                  ORDER BY o.id
                  LIMIT :limit
                 """,
@@ -1211,7 +1150,6 @@ class EvidenceDeliveryLedger:
                     "open": OBLIGATION_OPEN,
                     "device": self._device_id,
                     "after": after_id,
-                    "only": only_id,
                     "limit": int(limit),
                 },
             ).fetchall()
@@ -1482,9 +1420,11 @@ class EvidenceDeliveryLedger:
         """
         cursor = self._connection.execute(
             f"""
-            UPDATE evidence_registration_obligation AS o
+            UPDATE evidence_registration_obligation
                SET offers = offers + 1, last_offer_ms = :at
-             WHERE o.artifact_digest = :digest AND {_OBLIGATION_OFFERABLE}
+             WHERE id IN (SELECT o.id FROM evidence_registration_obligation AS o
+                           WHERE o.artifact_digest = :digest
+                             AND {OBLIGATION_OFFERABLE})
             """,
             {
                 "at": int(at_ms),
@@ -2181,10 +2121,11 @@ class EvidenceDeliveryLedger:
             )
         cursor = self._connection.execute(
             f"""
-            UPDATE evidence_delivery_ledger AS l
+            UPDATE evidence_delivery_ledger
                SET attempts = attempts + 1, last_attempt_ms = :at,
                    last_failure = :failure
-             WHERE l.local_seq = :seq AND {_ENVELOPE_CARRIABLE}
+             WHERE local_seq IN (SELECT l.local_seq FROM evidence_delivery_ledger AS l
+                                  WHERE l.local_seq = :seq AND {ENVELOPE_CARRIABLE})
             """,
             {
                 "at": int(at_ms),
@@ -2328,15 +2269,15 @@ class EvidenceDeliveryLedger:
         return row
 
     def awaiting_custody(
-        self, limit: int = 100, *, after_seq: int = 0, only_seq: int | None = None
+        self, limit: int = 100, *, after_seq: int = 0
     ) -> list[dict[str, Any]]:
         """Sealed envelopes no courier has acknowledged holding, oldest first.
 
         What the publisher carries. Retained until a verified custody
         acknowledgement arrives through ingest: a `queued` transport
         acknowledgement does not release an envelope, per gateway-api/v1.
-        `after_seq` pages through them; `only_seq` asks whether one envelope
-        is still carriable, under the same conditions.
+        `after_seq` pages through them. Carriable is `ENVELOPE_CARRIABLE`,
+        which `record_attempt` also holds a handoff to.
 
         An envelope whose epoch or identity an evidence disposition stopped
         is not handed off: it stays sealed and durable here, its delivery
@@ -2352,16 +2293,14 @@ class EvidenceDeliveryLedger:
                        CAST(l.envelope_json AS BLOB) AS envelope_bytes,
                        CAST(l.envelope_digest AS BLOB) AS digest_bytes
                   FROM evidence_delivery_ledger AS l
-                 WHERE {_ENVELOPE_CARRIABLE}
+                 WHERE {ENVELOPE_CARRIABLE}
                    AND l.local_seq > :after
-                   AND (:only IS NULL OR l.local_seq = :only)
                  ORDER BY l.local_seq
                  LIMIT :limit
                 """,
             {
                 "unheld": CUSTODY_NONE,
                 "after": int(after_seq),
-                "only": only_seq,
                 "limit": int(limit),
             },
         )
@@ -2421,53 +2360,7 @@ class EvidenceDeliveryLedger:
         sealed if that was later. Diagnostics only.
         """
         row = self._connection.execute(
-            """
-            WITH stopped (size, since) AS (
-                SELECT length(CAST(l.envelope_json AS BLOB)),
-                       MAX(l.sealed_at_ms, (
-                           SELECT MIN(s.stopped_at_ms) FROM evidence_offer_stop AS s
-                            WHERE s.device_id = l.device_id
-                              AND (s.scope = 'identity'
-                                   OR s.anchor_epoch_id = l.anchor_epoch_id)))
-                  FROM evidence_delivery_ledger AS l
-                 WHERE l.custody_state = 'none'
-                   AND l.device_id = :device
-                   AND EXISTS (
-                       SELECT 1 FROM evidence_offer_stop AS s
-                        WHERE s.device_id = l.device_id
-                          AND (s.scope = 'identity'
-                               OR s.anchor_epoch_id = l.anchor_epoch_id)
-                   )
-                UNION ALL
-                SELECT length(CAST(b.artifact_json AS BLOB)),
-                       MAX(b.created_at_ms, (
-                           SELECT MIN(s.stopped_at_ms) FROM evidence_offer_stop AS s
-                            WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-                                  THEN json_extract(b.artifact_json, '$.device_id') END
-                              AND (s.scope = 'identity'
-                                   OR s.anchor_epoch_id = CASE
-                                      WHEN json_valid(b.artifact_json)
-                                      THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                                      END)))
-                  FROM evidence_outbox AS b
-                 WHERE (b.retired_at_ms IS NULL OR b.retire_outcome IS NOT 'queued')
-                   AND CASE WHEN json_valid(b.artifact_json)
-                            THEN json_extract(b.artifact_json, '$.device_id') END
-                       = :device
-                   AND EXISTS (
-                       SELECT 1 FROM evidence_offer_stop AS s
-                        WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-                              THEN json_extract(b.artifact_json, '$.device_id') END
-                          AND (s.scope = 'identity'
-                               OR s.anchor_epoch_id = CASE
-                                  WHEN json_valid(b.artifact_json)
-                                  THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                                  END)
-                   )
-            )
-            SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS size, MIN(since) AS since
-              FROM stopped
-            """,
+            STOPPED_LOCAL,
             {"device": self._device_id},
         ).fetchone()
         count = int(row["n"])

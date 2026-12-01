@@ -8,13 +8,15 @@ and is driven here through the real ledger, restarts included. `wire_cases`
 fix a disposition's canonical bytes, which the runtime's canonical form must
 reproduce before any verifier can check a signature over them. The
 `mapping_cases` and `rollback_sequences` are the authority's emission rules
-and are not driven here; `runtime_sequences` are covered case by case in
-`test_registration_disposition.py`.
+and are not driven here. The `runtime_sequences` that fix the stopped-local
+counts are driven through the ledger here where seeded bytes can reproduce
+them; the rest are covered case by case in `test_registration_disposition.py`.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import pathlib
 from typing import Any
@@ -265,3 +267,284 @@ def test_each_disposition_key_is_selected_by_purpose_and_key_id(case) -> None:
     with pytest.raises(AuthorityKeyError) as refused:
         select_verifying_key(registry, PURPOSE_DISPOSITION, key_id)
     assert refused.value.rule == case["reject_reason"]
+
+
+# --------------------------------------------------------------------------
+# runtime_sequences: the stopped-local counts, driven through the real ledger
+# --------------------------------------------------------------------------
+
+_STOPPED_LOCAL_FIELDS = (
+    "stopped_local_artifact_count",
+    "stopped_local_bytes",
+    "oldest_stopped_local_since_ms",
+)
+# Sequences the ledger reproduces from seeded bytes. A fresh reference or an
+# identity replacement needs a real registration and chain, which seeded bytes
+# cannot be; those are covered case by case in test_registration_disposition.py,
+# test_outbox.py and test_registration_runtime.py.
+_LEDGER_EVENTS = {
+    "seal",
+    "disposition",
+    "queued_ack",
+    "restart",
+    "epoch_change",
+    "configuration_change",
+    "tier_c_approved",
+    "tier_d_condition",
+}
+_STOPPED_LOCAL_SEQUENCES = [
+    s
+    for s in VECTOR["runtime_sequences"]
+    if any(
+        f in step.get("expect", {})
+        for step in s["steps"]
+        for f in _STOPPED_LOCAL_FIELDS
+    )
+    and {step["event"] for step in s["steps"]} <= _LEDGER_EVENTS
+]
+_WIRE = {c["name"]: c for c in VECTOR["wire_cases"]}
+_PUBKEY = "00" * 32
+_REFERENCE = "sha256:" + "ab" * 32
+
+
+def _sized(fields: dict[str, Any], size: int) -> str:
+    """A JSON object naming *fields*, padded to exactly *size* bytes."""
+    bare = json.dumps({**fields, "pad": ""}, separators=(",", ":"))
+    assert len(bare) <= size, (fields, size)
+    return json.dumps(
+        {**fields, "pad": "x" * (size - len(bare))}, separators=(",", ":")
+    )
+
+
+def _no_handoff_record(step: dict[str, Any]) -> bool:
+    """Not begun, or begun with no durable record: either way none is written."""
+    return bool(step.get("handoff_deferred") or step.get("handoff_unrecorded"))
+
+
+class _SequenceLedger:
+    """One device's ledger, reopened as the sequence restarts or changes identity."""
+
+    def __init__(self, root: pathlib.Path, device: str, epoch: str) -> None:
+        from ori.security.evidence.device_key import EvidenceDeviceKey
+
+        self.root = root
+        self.key = EvidenceDeviceKey.load_or_create(root / "device.key", "secret")
+        self.device = device
+        self.epoch = epoch
+        self.ledger = self._open()
+        self.digests: dict[str, str] = {}
+
+    def _open(self) -> Any:
+        from ori.security.evidence.ledger import EvidenceDeliveryLedger
+
+        return EvidenceDeliveryLedger(
+            self.root / "ledger.db",
+            self.key,
+            self.device,
+            anchor_epoch_id=self.epoch,
+            key_id="corpus-key",
+        )
+
+    def reopen(self, *, device: str | None = None, epoch: str | None = None) -> None:
+        self.ledger.close()
+        self.device = device or self.device
+        self.epoch = epoch or self.epoch
+        self.ledger = self._open()
+
+    def seal(self, step: dict[str, Any]) -> str:
+        """Seal as the corpus says, then hand off; the delivery state that follows.
+
+        The corpus names digests, not bytes: each artifact is stored under the
+        digest of the bytes seeded for it, and the corpus digest maps to that.
+        """
+        from ori.security.evidence.ledger import (
+            OUTBOX_ANCHOR_REGISTRATION,
+            OUTBOX_CHECKPOINT,
+        )
+
+        conn = self.ledger._connection
+        envelope = step["event"] == "seal" and step["kind"] == "delivery_envelope"
+        registration = not envelope and step.get("kind", "registration") == (
+            "registration"
+        )
+        fields = {"device_id": self.device, "anchor_epoch_id": step["epoch"]}
+        if registration:
+            fields |= {"pubkey_hex": _PUBKEY, "commissioning_digest": _REFERENCE}
+        wire = _sized(fields, int(step["bytes"]))
+        digest = "sha256:" + hashlib.sha256(wire.encode()).hexdigest()
+        self.digests[step["digest"]] = digest
+        at_ms = int(step["at_ms"])
+        if envelope:
+            seq = int(
+                conn.execute(
+                    "SELECT COALESCE(MAX(local_seq), 0) + 1 FROM evidence_delivery_ledger"
+                ).fetchone()[0]
+            )
+            conn.execute(
+                """
+                INSERT INTO evidence_delivery_ledger (
+                    local_seq, event_id, chain_seq, device_id, anchor_epoch_id,
+                    key_id, envelope_json, envelope_digest, chain_row_digest,
+                    sealed_at_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    seq,
+                    f"corpus-event-{seq}",
+                    seq,
+                    self.device,
+                    step["epoch"],
+                    "corpus-key",
+                    wire,
+                    digest,
+                    "sha256:" + f"{seq:064x}",
+                    at_ms,
+                ),
+            )
+            if _no_handoff_record(step):
+                handed = any(
+                    int(r["local_seq"]) == seq for r in self.ledger.awaiting_custody()
+                )
+            else:
+                handed = self.ledger.record_attempt(seq, at_ms=at_ms, failure=None)
+            return "handed_off" if handed else "stopped"
+        if registration:
+            conn.execute(
+                """
+                INSERT INTO evidence_registration_obligation (
+                    device_id, anchor_epoch_id, pubkey_hex, commissioning_reference,
+                    artifact_json, artifact_digest, sealed_at_ms, state
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')
+                """,
+                (
+                    self.device,
+                    step["epoch"],
+                    _PUBKEY,
+                    _REFERENCE,
+                    wire,
+                    digest,
+                    at_ms,
+                ),
+            )
+        conn.execute(
+            """
+            INSERT INTO evidence_outbox (
+                artifact_type, artifact_json, artifact_digest, created_at_ms
+            ) VALUES (?, ?, ?, ?)
+            """,
+            (
+                OUTBOX_ANCHOR_REGISTRATION if registration else OUTBOX_CHECKPOINT,
+                wire,
+                digest,
+                at_ms,
+            ),
+        )
+        if _no_handoff_record(step):
+            handed = any(
+                str(r["artifact_digest"]) == digest
+                for r in self.ledger.pending_artifacts()
+            )
+        else:
+            handed = self.ledger.note_artifact_attempt(digest, at_ms=at_ms)
+        return "handed_off" if handed else "stopped"
+
+    def dispose(self, step: dict[str, Any]) -> str:
+        from ori.security.evidence.disposition import (
+            DispositionScope,
+            DispositionValue,
+            VerifiedDisposition,
+        )
+        from ori.security.evidence.ledger import DispositionRefusedError
+
+        case = _WIRE[step["wire_case"]]
+        if case["expected"] == "reject":
+            return f"refused:{case['reject_reason']}"
+        artifact = case["artifact"]
+        try:
+            self.ledger._apply_verified_disposition(
+                VerifiedDisposition(
+                    digest="sha256:"
+                    + hashlib.sha256(case["name"].encode()).hexdigest(),
+                    triggering_digest=self.digests.get(
+                        artifact["triggering_digest"], artifact["triggering_digest"]
+                    ),
+                    device_id=artifact["device_id"],
+                    anchor_epoch_id=artifact["anchor_epoch_id"],
+                    scope=DispositionScope(artifact["scope"]),
+                    value=DispositionValue(artifact["disposition"]),
+                    decided_at_ms=int(artifact["decided_at_ms"]),
+                    key_id=artifact["key_id"],
+                ),
+                at_ms=int(step["at_ms"]),
+            )
+        except DispositionRefusedError as exc:
+            return f"refused:{exc.reason}"
+        return "applied"
+
+    def queued_ack(self, digest: str) -> str:
+        """The courier's acknowledgement; inconsistent state when it answers no handoff."""
+        from ori.security.evidence.ledger import RETIRE_QUEUED, NeverHandedOffError
+
+        digest = self.digests.get(digest, digest)
+        conn = self.ledger._connection
+        envelope = conn.execute(
+            "SELECT local_seq FROM evidence_delivery_ledger WHERE envelope_digest = ?",
+            (digest,),
+        ).fetchone()
+        if envelope is not None:
+            try:
+                self.ledger._apply_verified_custody(
+                    int(envelope[0]),
+                    custody_at_ms=1,
+                    key_id="hkdf-sha256:" + "a" * 32,
+                    recorded_at_ms=1,
+                )
+            except NeverHandedOffError:
+                return "refused:inconsistent_state"
+            return "applied"
+        if self.ledger.retire_artifact(digest, outcome=RETIRE_QUEUED, at_ms=1):
+            return "applied"
+        return "refused:inconsistent_state"
+
+    def stopped_local(self) -> dict[str, Any]:
+        return dict(
+            zip(_STOPPED_LOCAL_FIELDS, self.ledger.stopped_local(), strict=True)
+        )
+
+
+@pytest.mark.parametrize(
+    "sequence",
+    _STOPPED_LOCAL_SEQUENCES,
+    ids=[s["name"] for s in _STOPPED_LOCAL_SEQUENCES],
+)
+def test_runtime_sequence_stopped_local_counts(sequence, tmp_path) -> None:
+    """Counts, acknowledgements and delivery states, as runtime-health/v3 defines them.
+
+    Steps that concern dispatch or re-offers (`tier_c_approved`,
+    `tier_d_condition`, `configuration_change`) change no ledger state, so
+    only their counts are checked here.
+    """
+    first = sequence["steps"][0]
+    run = _SequenceLedger(tmp_path, sequence["device"], first.get("epoch", ""))
+    try:
+        for index, step in enumerate(sequence["steps"]):
+            event, expect = step["event"], step.get("expect", {})
+            seen: dict[str, Any] = {}
+            if event in ("seal", "fresh_reference"):
+                seen["delivery_state"] = run.seal(step)
+            elif event == "disposition":
+                seen["ack"] = run.dispose(step)
+            elif event == "queued_ack":
+                seen["ack"] = run.queued_ack(step["digest"])
+            elif event == "restart":
+                run.reopen()
+            elif event == "epoch_change":
+                run.reopen(epoch=step["epoch"])
+            elif event == "identity_replacement":
+                run.reopen(device=step["device"], epoch=step["epoch"])
+            seen.update(run.stopped_local())
+            for field, value in expect.items():
+                if field in seen:
+                    assert seen[field] == value, (index, step, field, seen[field])
+    finally:
+        run.ledger.close()
