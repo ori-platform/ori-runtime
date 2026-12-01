@@ -184,6 +184,11 @@ markers = [
     "disclosure_release: evidence-disclosure checks needing real release inputs",
 ]
 python_files = ["test_*.py"]
+# A test that never yields fails named instead of holding its job until the job
+# timeout. The signal method raises inside the test, so an xdist worker survives
+# it; the thread method kills the worker and hangs `--dist loadgroup`.
+timeout = 600
+timeout_method = "signal"
 
 [tool.ruff]
 line-length = 88

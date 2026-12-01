@@ -371,6 +371,7 @@ def test_a_receipt_reaching_past_the_sealed_head_is_unknown_sequence(rig):
     assert [r["local_seq"] for r in ledger.undelivered()] == [1, 2]
 
 
+@pytest.mark.timeout(0)  # Owns ITIMER_REAL, which the suite's ceiling also uses.
 def test_a_receipt_at_the_largest_json_integer_is_refused_promptly(rig):
     """The signed interval's width is counted, never enumerated.
 
