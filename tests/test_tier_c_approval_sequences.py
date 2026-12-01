@@ -909,23 +909,18 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             else:
                 replay.outcome_write = "ok"
                 replay.outcome_released.set()
-                state_before = await replay.state_of(main)
-                if state_before in (
-                    adm.APPROVED_PENDING_DISPATCH,
-                    adm.DISPATCH_STARTED,
-                ):
-                    # The append the store now takes, and the bookkeeping
-                    # after it: the task ends once both are done.
-                    assert replay.dispatcher is not None
-                    await settle(
-                        {
-                            t
-                            for t in replay.dispatcher.get_inflight_tier_d_tasks()
-                            if t.get_name().startswith("tier-c-outcome:")
-                        },
-                        what=f"step {index}: the released outcome append",
-                    )
-                # A settled outcome takes no further write.
+                # Waited for whatever the row reads: the store commits the
+                # append before the task's bookkeeping runs, so a row already
+                # settled does not mean the task has finished.
+                assert replay.dispatcher is not None
+                await settle(
+                    {
+                        t
+                        for t in replay.dispatcher.get_inflight_tier_d_tasks()
+                        if t.get_name().startswith("tier-c-outcome:")
+                    },
+                    what=f"step {index}: the released outcome append",
+                )
             await replay.at_rest(f"step {index} outcome")
             unrepresented += await _check(replay, step, main, caplog)
             continue

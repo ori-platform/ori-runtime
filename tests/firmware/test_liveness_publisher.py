@@ -200,7 +200,9 @@ async def test_a_tick_within_the_interval_is_silent(caplog) -> None:
     )
     with caplog.at_level(logging.WARNING):
         await scheduler.publish_once()
-    assert caplog.text == ""
+    assert not [
+        r for r in caplog.records if r.name == "ori.gateway.firmware_liveness_publisher"
+    ]
 
 
 def test_the_scheduler_refuses_the_transport_publisher() -> None:

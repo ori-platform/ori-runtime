@@ -132,7 +132,11 @@ async def test_a_flood_of_unauthenticated_export_requests_writes_one_line(
         with caplog.at_level(logging.WARNING, logger="ori.gateway.export"):
             for _ in range(50):
                 assert await responder.handle_payload(request) is None
-        lines = [r.getMessage() for r in caplog.records if "dropped" in r.getMessage()]
+        lines = [
+            r.getMessage()
+            for r in caplog.records
+            if r.name == "ori.gateway.export" and "dropped" in r.getMessage()
+        ]
         assert lines == [
             "[gateway-export] unauthenticated request dropped: missing_auth "
             "(1 since the last report)"
@@ -166,7 +170,11 @@ async def test_a_flood_of_refused_acknowledgements_writes_one_line(caplog):
     with caplog.at_level(logging.WARNING, logger="ori.gateway.evidence_outbound"):
         for _ in range(50):
             await publisher._apply_ack(b"{}")
-    assert [r.getMessage() for r in caplog.records if "refused" in r.getMessage()] == [
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "ori.gateway.evidence_outbound" and "refused" in r.getMessage()
+    ] == [
         "[evidence-outbound] acknowledgement refused: envelope unauthenticated: "
         "missing_auth (1 since the last report)"
     ]
@@ -196,7 +204,11 @@ async def test_a_flood_of_inbound_transport_refusals_writes_one_line(caplog):
     with caplog.at_level(logging.WARNING, logger="ori.gateway.evidence_inbound"):
         for _ in range(50):
             await subscriber._route_admitted(b"{}")
-    assert [r.getMessage() for r in caplog.records if "refused" in r.getMessage()] == [
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "ori.gateway.evidence_inbound" and "refused" in r.getMessage()
+    ] == [
         "[evidence-inbound] message refused before ingest: envelope_unauthenticated "
         "(missing_auth) (1 since the last report)"
     ]

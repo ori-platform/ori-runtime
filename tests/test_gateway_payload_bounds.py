@@ -2463,3 +2463,21 @@ async def test_a_refused_inbound_message_is_recorded_with_its_reason():
     subscriber._loop = asyncio.get_running_loop()
     await subscriber._route_admitted(_REPEATED)
     assert subscriber._ingress.refusals()[DUPLICATE_MEMBER] == 1
+
+
+def test_a_deferred_refusal_summary_is_written_before_the_next_test(caplog):
+    """tests/conftest.py flushes at teardown, so a summary deferred to a timer
+    is never counted by a later test's log assertions."""
+    from tests.ingress_flush import flush_pending_ingress_logs
+
+    bound = IngressBound(EXPORT_REQUEST, clock=_Clock())
+    with caplog.at_level(logging.WARNING, logger="ori.gateway.payload_bounds"):
+        bound.admit(b"a" * 70_000)
+        bound.admit(b"a" * 70_000)
+        timer = bound._flush[PAYLOAD_TOO_LARGE]
+        assert timer is not None
+        assert caplog.text.count("refused 1 message(s)") == 1
+        flush_pending_ingress_logs()
+    assert bound._flush[PAYLOAD_TOO_LARGE] is None
+    assert not timer.is_alive()
+    assert caplog.text.count("refused 1 message(s)") == 2
