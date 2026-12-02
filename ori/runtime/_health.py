@@ -9,6 +9,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from ori.gateway.node_heartbeat import (
+    CLOCK_REFUSED,
+    DELIVERY_STOPPED,
+    REGISTRATION_OVERDUE,
+)
 from ori.hal.base import silence_bound_ms
 from ori.runtime._alert_outbox_health import (
     ALERT_OUTBOX_CONDITIONS,
@@ -19,7 +24,9 @@ from ori.runtime._commissioning import Commissioning
 from ori.runtime._health_status import (
     degradation_reasons,
     firmware_liveness_severity,
+    floor_conditions,
     fold_health_status,
+    named_floor_conditions,
     past_startup_deadline,
 )
 from ori.security.evidence.chain import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
@@ -366,6 +373,7 @@ class HealthSnapshot(Commissioning):
 
         snapshot["degradation_reasons"] = degradation_reasons(
             firmware_liveness_degraded=bool(snapshot["firmware_liveness"]["degraded"]),
+            floor_conditions=named_floor_conditions(snapshot),
         )
         return snapshot
 
@@ -431,13 +439,17 @@ class HealthSnapshot(Commissioning):
             # Evidence trust not established is degraded, not critical: the
             # safety path is unaffected, and what is at risk is the record.
             severities.append("degraded")
-        publication = snapshot["gateway_publication"]
-        if publication.get("heartbeat_clock_out_of_range") or publication.get(
-            "signing_clock_refusing"
-        ):
-            # runtime-health/v4 `gateway_publication_clock_refused`, degraded.
-            # The token is adopted gateway first, so the block is served
-            # without it until the gateways accept it.
+        held = floor_conditions(snapshot)
+        if CLOCK_REFUSED in held:
+            # A refused clock stops publication, so it degrades with or
+            # without a gateway floor; only naming the token waits on one.
+            severities.append("degraded")
+        # Evidence registration overdue and delivery stopped fold, degraded,
+        # only once named: with no floor, v4 lets status read ok while they hold.
+        named = named_floor_conditions(snapshot)
+        if REGISTRATION_OVERDUE in named:
+            severities.append("degraded")
+        if DELIVERY_STOPPED in named:
             severities.append("degraded")
         if snapshot["evidence"].get("application_storage_fault") is True:
             # The record of what the authority said is what is at risk, so

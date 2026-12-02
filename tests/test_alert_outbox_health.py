@@ -108,6 +108,9 @@ async def test_each_mandatory_notice_counts_by_its_queued_kind(tmp_path: Path) -
             "protection_degraded_alert_delivery_unconfirmed",
         }
         assert snapshot["status"] == "critical"
+        # Both tokens are critical, and the heartbeat still publishes a local
+        # critical as degraded, so neither is named before that mapping.
+        assert snapshot["degradation_reasons"] == []
     finally:
         await store.close()
 

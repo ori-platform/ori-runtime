@@ -457,10 +457,17 @@ def test_degradation_reasons_helper_omits_and_names():
     from ori.gateway.node_heartbeat import DEGRADATION_REASON_FIRMWARE_LIVENESS
     from ori.runtime._health_status import degradation_reasons as _degradation_reasons
 
-    assert _degradation_reasons(firmware_liveness_degraded=False) == []
-    assert _degradation_reasons(firmware_liveness_degraded=True) == [
-        DEGRADATION_REASON_FIRMWARE_LIVENESS
-    ]
+    assert (
+        _degradation_reasons(firmware_liveness_degraded=False, floor_conditions=[])
+        == []
+    )
+    assert _degradation_reasons(
+        firmware_liveness_degraded=True, floor_conditions=[]
+    ) == [DEGRADATION_REASON_FIRMWARE_LIVENESS]
+    assert _degradation_reasons(
+        firmware_liveness_degraded=True,
+        floor_conditions=["gateway_publication_clock_refused"],
+    ) == [DEGRADATION_REASON_FIRMWARE_LIVENESS, "gateway_publication_clock_refused"]
 
 
 @pytest.mark.asyncio

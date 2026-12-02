@@ -101,6 +101,7 @@ async def test_an_out_of_range_tick_degrades_until_an_in_range_tick(
     assert client.published == []
     assert snapshot["gateway_publication"]["heartbeat_clock_out_of_range"] is True
     assert snapshot["status"] == "degraded"
+    assert snapshot["degradation_reasons"] == ["gateway_publication_clock_refused"]
 
     monkeypatch.setattr(node_heartbeat_module, "now_ms", lambda: good_ms)
     await publisher._publish_once(client)
@@ -108,6 +109,7 @@ async def test_an_out_of_range_tick_degrades_until_an_in_range_tick(
     assert len(client.published) == 1
     assert snapshot["gateway_publication"]["heartbeat_clock_out_of_range"] is False
     assert "status" not in snapshot and snapshot["critical"] is False
+    assert snapshot["degradation_reasons"] == []
 
 
 async def test_the_wall_clock_recovers_while_signing_still_refuses(
@@ -142,6 +144,7 @@ async def test_the_wall_clock_recovers_while_signing_still_refuses(
         "signing_clock_refusing": True,
     }
     assert snapshot["status"] == "degraded"
+    assert snapshot["degradation_reasons"] == ["gateway_publication_clock_refused"]
 
 
 def test_the_condition_folds_at_runtime_health_v4s_severity() -> None:

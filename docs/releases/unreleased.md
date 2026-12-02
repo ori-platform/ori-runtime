@@ -5,6 +5,16 @@ release is cut.
 
 ## Upgrade notes
 
+- **Gateway floor: ori-gateway `v1.0.0-rc.1`.** Upgrade each site's gateway
+  to at least this release before the runtime (gateway-api/v2, *The gateway
+  floor*). The node heartbeat now names three runtime-health/v4 tokens that
+  an older gateway refuses: `gateway_publication_clock_refused`,
+  `evidence_registration_overdue` and `evidence_delivery_stopped`. Out of
+  that order, an older gateway refuses each heartbeat naming one, and reports
+  the node stale once its site health TTL passes. Health `status` is now
+  `degraded` while evidence registration confirmation is overdue or evidence
+  delivery is stopped; before, these conditions left it absent (healthy).
+
 - A sensor `id` must now be 1 to 128 characters from `A-Z`, `a-z`, `0-9`,
   `.`, `_` and `-`, matched as written: the same rule as `device.id`
   (sensor-configuration/v2, runtime-config/v2). A configuration with any
@@ -301,9 +311,9 @@ release is cut.
   `last_seen_ms` gateway-api/v2 refuses, so no node heartbeat is sent, and
   clears on the first in-range tick. `signing_clock_refusing` is true while no
   signed gateway envelope can be sent. Either reads `degraded`, as both did
-  before without saying which. The token `gateway_publication_clock_refused`
-  waits for the gateways to accept it. The block is `disabled` with no gateway
-  configured.
+  before without saying which, and `degradation_reasons` names
+  `gateway_publication_clock_refused` under the gateway floor above. The block
+  is `disabled` with no gateway configured.
 
 - The Tier C approver registry, built against the `tier-c-approvers/v1`
   draft: the runtime-owned record of who may approve a Tier C action, bound to

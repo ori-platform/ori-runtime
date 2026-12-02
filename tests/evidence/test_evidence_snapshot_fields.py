@@ -24,7 +24,10 @@ from ori.security.evidence.disposition import (
     DispositionValue,
     VerifiedDisposition,
 )
-from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
+from ori.security.evidence.first_party import (
+    FirstPartyEvidenceAttestor,
+    RegistrationUnreadableError,
+)
 from ori.security.evidence.registration import CONFIRMATION_OVERDUE_MS
 from tests.evidence.test_registration_runtime import (  # noqa: F401 (fixture)
     DEVICE,
@@ -216,3 +219,142 @@ async def test_another_identitys_copies_are_served_as_foreign(site_root: Path) -
         assert (await _evidence(runtime))["foreign_identity_pending_count"] == waiting
     finally:
         await _stopped(runtime, task)
+
+
+# runtime-health/v4 tokens for the two evidence conditions, adopted under the
+# gateway floor: each named while its member holds and gone once it clears.
+
+REGISTRATION_OVERDUE = "evidence_registration_overdue"
+DELIVERY_STOPPED = "evidence_delivery_stopped"
+
+
+async def _snapshot(runtime: OriRuntime) -> dict[str, Any]:
+    return await runtime._build_health_snapshot()
+
+
+async def test_an_overdue_registration_is_named_until_it_is_not(
+    site_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime, task = await _started(_config(site_root))
+    try:
+        attestor = _attestor(runtime)
+        await attestor.reconcile_registration(REFERENCE)
+        since = (await _evidence(runtime))["registration_pending_since_ms"]
+        assert (
+            REGISTRATION_OVERDUE
+            not in (await _snapshot(runtime))["degradation_reasons"]
+        )
+
+        patch_runtime(monkeypatch, "now_ms", lambda: since + CONFIRMATION_OVERDUE_MS)
+        held = await _snapshot(runtime)
+        assert REGISTRATION_OVERDUE in held["degradation_reasons"]
+        assert held["status"] == "degraded"
+
+        # Coexists with a critical condition: named, and status stays critical.
+        runtime._decision_records_lost = lambda: 1  # type: ignore[method-assign]
+        both = await _snapshot(runtime)
+        assert both["status"] == "critical"
+        assert REGISTRATION_OVERDUE in both["degradation_reasons"]
+        del runtime._decision_records_lost
+
+        patch_runtime(
+            monkeypatch, "now_ms", lambda: since + CONFIRMATION_OVERDUE_MS - 1
+        )
+        cleared = await _snapshot(runtime)
+        assert cleared["evidence"]["registration_confirmation_overdue"] is False
+        assert REGISTRATION_OVERDUE not in cleared["degradation_reasons"]
+    finally:
+        await _stopped(runtime, task)
+
+
+async def test_an_unread_registration_section_names_neither_token(
+    site_root: Path, verifier: _StubVerifier, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime, task = await _started(_config(site_root))
+    try:
+        attestor = _attestor(runtime)
+        await attestor.reconcile_registration(REFERENCE)
+        checkpoint = await attestor.issue_checkpoint()
+        assert checkpoint is not None
+        _apply(
+            attestor,
+            verifier,
+            str(checkpoint["artifact_digest"]),
+            DispositionValue.EPOCH_REPROVISIONING_REQUIRED,
+            DispositionScope.EPOCH,
+        )
+        since = (await _evidence(runtime))["registration_pending_since_ms"]
+        patch_runtime(monkeypatch, "now_ms", lambda: since + CONFIRMATION_OVERDUE_MS)
+        held = await _snapshot(runtime)
+        assert {REGISTRATION_OVERDUE, DELIVERY_STOPPED} <= set(
+            held["degradation_reasons"]
+        )
+
+        async def _unreadable(at_ms: int) -> dict[str, Any]:
+            raise RegistrationUnreadableError("disk I/O error")
+
+        monkeypatch.setattr(attestor, "read_registration_health", _unreadable)
+        unread = await _snapshot(runtime)
+        assert "registration_confirmation_overdue" not in unread["evidence"]
+        assert "delivery_stop_status" not in unread["evidence"]
+        assert not {REGISTRATION_OVERDUE, DELIVERY_STOPPED} & set(
+            unread["degradation_reasons"]
+        )
+    finally:
+        await _stopped(runtime, task)
+
+
+async def test_a_stop_is_named_and_a_replacement_identity_recovers(
+    site_root: Path, verifier: _StubVerifier
+) -> None:
+    config = _config(site_root)
+    runtime, task = await _started(config)
+    try:
+        attestor = _attestor(runtime)
+        await attestor.reconcile_registration(REFERENCE)
+        checkpoint = await attestor.issue_checkpoint()
+        assert checkpoint is not None
+        _apply(
+            attestor,
+            verifier,
+            str(checkpoint["artifact_digest"]),
+            DispositionValue.IDENTITY_REPLACEMENT_REQUIRED,
+            DispositionScope.IDENTITY,
+        )
+        stopped = await _snapshot(runtime)
+        assert stopped["evidence"]["delivery_stop_status"] == "identity_stopped"
+        assert DELIVERY_STOPPED in stopped["degradation_reasons"]
+        assert stopped["status"] == "degraded"
+    finally:
+        await _stopped(runtime, task)
+    retained = _outbox_rows(site_root)
+    assert retained
+
+    config.write_text(
+        config.read_text().replace(f"id: {DEVICE}", "id: replacement-01", 1)
+    )
+    runtime, task = await _started(config)
+    try:
+        replaced = await _snapshot(runtime)
+        evidence = replaced["evidence"]
+        assert evidence["delivery_stop_status"] == "not_stopped"
+        assert evidence["foreign_identity_pending_count"] == len(retained)
+        assert DELIVERY_STOPPED not in replaced["degradation_reasons"]
+        assert "status" not in replaced, replaced.get("degradation_reasons")
+    finally:
+        await _stopped(runtime, task)
+    assert set(_outbox_rows(site_root)) >= set(retained)
+
+
+def _outbox_rows(files: Path) -> list[str]:
+    conn = sqlite3.connect(str(files / "evidence.db"))
+    try:
+        return [
+            str(digest)
+            for (digest,) in conn.execute(
+                "SELECT artifact_digest FROM evidence_outbox"
+                " WHERE retired_at_ms IS NULL AND withdrawn_at_ms IS NULL"
+            )
+        ]
+    finally:
+        conn.close()
