@@ -27,6 +27,7 @@ from ori.hal.base import (
     timeout_seconds,
 )
 from ori.utils.mqtt_suback import subscription_refusal
+from ori.utils.net_utils import tls_client_context
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
@@ -719,8 +720,8 @@ class MqttCachedAdapter(BaseAdapter):
 
         if needs_tls_context:
             try:
-                context = ssl.create_default_context(
-                    cafile=str(tls_ca_certfile) if tls_ca_certfile else None
+                context = tls_client_context(
+                    str(tls_ca_certfile) if tls_ca_certfile else None
                 )
                 if tls_certfile:
                     context.load_cert_chain(
