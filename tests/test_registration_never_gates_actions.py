@@ -509,6 +509,7 @@ _READERS = {
 #: DDL, and imports.
 _SCOPED_READERS: dict[str, set[str]] = {
     "runtime/_health.py": {"_evidence_health", "<import>"},
+    "runtime/_health_status.py": {"floor_conditions", "<import>"},
     "runtime/_services.py": {"_commission_from_operator", "<import>"},
     "runtime/_evidence.py": {
         "_evidence_registration_loop",

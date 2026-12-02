@@ -428,6 +428,7 @@ jobs:
             tests/test_audit_releases.py \
             tests/test_ci_scopes.py \
             tests/test_docs_registration_status.py \
+            tests/test_gateway_floor.py \
             tests/test_guard_capability_matrix.py \
             tests/test_linux_bootstrap.py \
             tests/test_release_publication.py \
