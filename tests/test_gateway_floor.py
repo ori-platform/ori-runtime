@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import tomllib
 from typing import Any
 
 import pytest
@@ -26,10 +27,10 @@ from ori.gateway.node_heartbeat import (
 from ori.runtime import OriRuntime
 from ori.runtime._health_status import named_floor_conditions
 from tests.empty_outbox import EmptyOutboxStore
-from tests.test_release_notes_unreleased import newest_release
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RELEASES = ROOT / "docs" / "releases"
+PYPROJECT = ROOT / "pyproject.toml"
 UNRELEASED = RELEASES / "unreleased.md"
 FLOOR_NOTE = re.compile(r"\*\*Gateway floor: ori-gateway `([^`]+)`\.\*\*")
 HEALTH_V4 = json.loads(
@@ -43,16 +44,35 @@ def _named_floors(text: str) -> list[str]:
     return FLOOR_NOTE.findall(" ".join(text.split()))
 
 
-def _shipping_notes(releases: pathlib.Path) -> pathlib.Path:
-    """The notes describing this build: `unreleased.md`, or the newest
-    `vX.Y.Z.md` once release prep has reset it to `_No changes yet._`."""
+def _packaged_version() -> str:
+    """The build's PEP 440 version, which the release workflow holds to its tag."""
+    return str(
+        tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
+    )
+
+
+def _shipping_notes(releases: pathlib.Path, version: str) -> list[pathlib.Path]:
+    """The notes describing the build packaged as *version*.
+
+    `unreleased.md` until release prep resets it to `_No changes yet._`; then
+    the notes of the release being prepared, from the packaged version: an
+    rc's notes may be `vX.Y.Z-rc.N.md` or, as prep has written them, `vX.Y.Z.md`.
+    A missing file is returned too, so the check reports it.
+    """
     unreleased = releases / "unreleased.md"
     if "_No changes yet._" not in unreleased.read_text(encoding="utf-8"):
-        return unreleased
-    return releases / f"{newest_release([path.name for path in releases.iterdir()])}.md"
+        return [unreleased]
+    found = re.fullmatch(r"(\d+\.\d+\.\d+)(?:rc(\d+))?", version)
+    assert found, f"unrecognised packaged version {version!r}"
+    base, rc = found.groups()
+    names = [f"v{base}.md"] + ([f"v{base}-rc.{rc}.md"] if rc else [])
+    present = [releases / name for name in names if (releases / name).exists()]
+    return present or [releases / names[-1]]
 
 
 def _floor_problem(path: pathlib.Path, floor: str | None) -> str | None:
+    if not path.exists():
+        return f"docs/releases/{path.name}, the notes of this build, is missing"
     floors = _named_floors(path.read_text(encoding="utf-8"))
     expected = [] if floor is None else [floor]
     if floors == expected:
@@ -67,30 +87,57 @@ def _floor_problem(path: pathlib.Path, floor: str | None) -> str | None:
 def test_the_release_notes_name_the_floor_this_build_emits_under() -> None:
     """A build naming floor tokens has notes naming its gateway release, and
     notes naming a floor belong to a build that emits under it."""
-    problem = _floor_problem(_shipping_notes(RELEASES), GATEWAY_FLOOR_RELEASE)
-    assert problem is None, problem
+    for notes in _shipping_notes(RELEASES, _packaged_version()):
+        problem = _floor_problem(notes, GATEWAY_FLOOR_RELEASE)
+        assert problem is None, problem
 
 
-def test_after_release_prep_the_versioned_notes_must_name_the_floor(
+FLOOR_LINE = "- **Gateway floor: ori-gateway `v1.0.0-rc.1`.** Upgrade.\n"
+RESET = "# Unreleased\n\n_No changes yet._\n"
+
+
+def _problems(releases: pathlib.Path, version: str) -> list[str]:
+    return [
+        problem
+        for notes in _shipping_notes(releases, version)
+        if (problem := _floor_problem(notes, "v1.0.0-rc.1")) is not None
+    ]
+
+
+def test_before_release_prep_the_unreleased_notes_are_checked(
     tmp_path: pathlib.Path,
 ) -> None:
-    floor_line = "- **Gateway floor: ori-gateway `v1.0.0-rc.1`.** Upgrade.\n"
     (tmp_path / "v2.5.0.md").write_text("# v2.5.0\n", encoding="utf-8")
-    (tmp_path / "unreleased.md").write_text(
-        "# Unreleased\n\n" + floor_line, encoding="utf-8"
-    )
-    assert _shipping_notes(tmp_path).name == "unreleased.md"
+    (tmp_path / "unreleased.md").write_text("# Unreleased\n\n" + FLOOR_LINE)
+    assert _shipping_notes(tmp_path, "2.5.0") == [tmp_path / "unreleased.md"]
+    assert _problems(tmp_path, "2.5.0") == []
 
+
+@pytest.mark.parametrize(
+    ("version", "notes"),
+    [
+        ("2.5.1", "v2.5.1.md"),
+        ("2.5.1rc1", "v2.5.1.md"),
+        ("2.5.1rc1", "v2.5.1-rc.1.md"),
+    ],
+)
+def test_after_release_prep_the_build_s_own_notes_must_name_the_floor(
+    tmp_path: pathlib.Path, version: str, notes: str
+) -> None:
+    """An older release naming the floor never stands in for this build's notes."""
+    (tmp_path / "v2.5.0.md").write_text("# v2.5.0\n\n" + FLOOR_LINE)
     # A leftover bullet beside the reset marker still reads as reset.
-    (tmp_path / "unreleased.md").write_text(
-        "# Unreleased\n\n_No changes yet._\n\n" + floor_line, encoding="utf-8"
-    )
-    (tmp_path / "v2.5.1.md").write_text("# v2.5.1\n\n## Upgrade notes\n")
-    shipped = _shipping_notes(tmp_path)
-    assert shipped.name == "v2.5.1.md"
-    assert _floor_problem(shipped, "v1.0.0-rc.1") is not None
-    shipped.write_text("# v2.5.1\n\n## Upgrade notes\n\n" + floor_line)
-    assert _floor_problem(shipped, "v1.0.0-rc.1") is None
+    (tmp_path / "unreleased.md").write_text(RESET + "\n" + FLOOR_LINE)
+    (tmp_path / notes).write_text("# notes\n\n## Upgrade notes\n")
+    assert _problems(tmp_path, version) != []
+    (tmp_path / notes).write_text("# notes\n\n## Upgrade notes\n\n" + FLOOR_LINE)
+    assert _problems(tmp_path, version) == []
+
+
+def test_after_release_prep_missing_notes_are_refused(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "v2.5.0.md").write_text("# v2.5.0\n\n" + FLOOR_LINE)
+    (tmp_path / "unreleased.md").write_text(RESET)
+    assert _problems(tmp_path, "2.5.1rc1") != []
 
 
 def test_the_floor_check_reads_a_floor_across_a_line_wrap() -> None:
