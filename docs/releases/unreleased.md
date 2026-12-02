@@ -1008,6 +1008,13 @@ release is cut.
 
 ## Security
 
+- The MQTT TLS contexts the runtime builds, for the gateway broker and for MQTT
+  sensors, refuse anything older than TLS 1.2. Before, their floor was the
+  interpreter's default: TLS 1.2 on Python 3.12, and `MINIMUM_SUPPORTED` on
+  the Raspberry Pi's Python 3.13, leaving the floor to the system OpenSSL
+  configuration. A broker that offers only TLS 1.0 or 1.1 is now
+  refused on every host.
+
 - The gateway `tier_c_decision_log` export carries only the members
   gateway-api/v2's item table names. It no longer carries the row `id`, the
   operator reply's sender number (`operator_response_from_number`) or its

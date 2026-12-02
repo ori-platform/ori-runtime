@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
+from ori.utils.net_utils import tls_client_context
+
 
 @dataclass(frozen=True)
 class GatewayBrokerEndpoint:
@@ -119,7 +121,7 @@ def build_gateway_tls_context(
         )
 
     try:
-        context = ssl.create_default_context(cafile=ca_certfile or None)
+        context = tls_client_context(ca_certfile or None)
         if certfile:
             context.load_cert_chain(
                 certfile=certfile,

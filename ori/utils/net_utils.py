@@ -21,6 +21,7 @@ bypass above existed.
 
 from __future__ import annotations
 
+import ssl
 from ipaddress import ip_address
 
 # The one hostname treated as loopback without being an address. Matched
@@ -49,3 +50,14 @@ def is_loopback_host(host: str | None) -> bool:
         # Not an address. A hostname is never loopback on the strength of how
         # it is spelled, however much it resembles one.
         return False
+
+
+def tls_client_context(cafile: str | None = None) -> ssl.SSLContext:
+    """A verifying client context whose floor is TLS 1.2 on every interpreter.
+
+    `ssl.create_default_context` leaves the floor to the interpreter and the
+    system OpenSSL configuration, which differ between supported hosts.
+    """
+    context = ssl.create_default_context(cafile=cafile)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
