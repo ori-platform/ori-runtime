@@ -5,7 +5,18 @@
 
 from typing import Any
 
-from ori.gateway.node_heartbeat import DEGRADATION_REASON_FIRMWARE_LIVENESS
+from ori.gateway.node_heartbeat import (
+    CLOCK_REFUSED,
+    DEGRADATION_REASON_FIRMWARE_LIVENESS,
+    DELIVERY_STOPPED,
+    REGISTRATION_OVERDUE,
+    adopted_degradation_reasons,
+)
+from ori.security.evidence.registration import (
+    DELIVERY_EPOCH_STOPPED,
+    DELIVERY_IDENTITY_STOPPED,
+    DELIVERY_STATUS_FIELD,
+)
 
 _HEALTH_SEVERITY_RANK = {"degraded": 1, "critical": 2}
 
@@ -51,7 +62,40 @@ def firmware_liveness_severity(block: dict[str, Any]) -> str | None:
     return fold_health_status(severities)
 
 
-def degradation_reasons(*, firmware_liveness_degraded: bool) -> list[str]:
+def floor_conditions(snapshot: dict[str, Any]) -> list[str]:
+    """The adopted-gateway-first runtime-health/v4 conditions the snapshot holds.
+
+    Returned whether or not this build's gateway floor names them; the
+    snapshot names only those in `adopted_degradation_reasons()`.
+    """
+    held: list[str] = []
+    publication = snapshot["gateway_publication"]
+    if publication.get("heartbeat_clock_out_of_range") or publication.get(
+        "signing_clock_refusing"
+    ):
+        held.append(CLOCK_REFUSED)
+    # Both evidence members come from the one registration read; an unread
+    # section leaves them absent, and absence holds neither condition.
+    evidence = snapshot["evidence"]
+    if evidence.get("registration_confirmation_overdue") is True:
+        held.append(REGISTRATION_OVERDUE)
+    if evidence.get(DELIVERY_STATUS_FIELD) in (
+        DELIVERY_EPOCH_STOPPED,
+        DELIVERY_IDENTITY_STOPPED,
+    ):
+        held.append(DELIVERY_STOPPED)
+    return held
+
+
+def named_floor_conditions(snapshot: dict[str, Any]) -> list[str]:
+    """The held floor conditions this build's gateway floor lets it name."""
+    adopted = adopted_degradation_reasons()
+    return [token for token in floor_conditions(snapshot) if token in adopted]
+
+
+def degradation_reasons(
+    *, firmware_liveness_degraded: bool, floor_conditions: list[str]
+) -> list[str]:
     """Named degradation reasons for the node heartbeat.
 
     Returns an empty list when nothing is degraded; the heartbeat omits the
@@ -63,7 +107,7 @@ def degradation_reasons(*, firmware_liveness_degraded: bool) -> list[str]:
     boundary that enforces it, so a token cannot be named here without also
     being publishable there.
     """
-    reasons: list[str] = []
+    reasons: list[str] = list(floor_conditions)
     if firmware_liveness_degraded:
         reasons.append(DEGRADATION_REASON_FIRMWARE_LIVENESS)
     return sorted(set(reasons))

@@ -107,6 +107,14 @@ async def _evidence_storage_fault() -> dict[str, Any]:
     return {"application_storage_fault": True}
 
 
+async def _evidence_registration_overdue() -> dict[str, Any]:
+    return {"registration_confirmation_overdue": True}
+
+
+async def _evidence_delivery_stopped() -> dict[str, Any]:
+    return {"delivery_stop_status": "identity_stopped"}
+
+
 class _RefusingClock:
     def refusing(self) -> bool:
         return True
@@ -173,6 +181,14 @@ CONDITIONS: dict[str, tuple[str, Callable[[OriRuntime], None]]] = {
     "evidence_application_storage_fault": (
         "degraded",
         _set("_evidence_health", _evidence_storage_fault),
+    ),
+    "evidence_registration_overdue": (
+        "degraded",
+        _set("_evidence_health", _evidence_registration_overdue),
+    ),
+    "evidence_delivery_stopped": (
+        "degraded",
+        _set("_evidence_health", _evidence_delivery_stopped),
     ),
     "gateway_signing_refused": ("degraded", _signing_refused),
     "heartbeat_clock_out_of_range": ("degraded", _heartbeat_clock_out_of_range),

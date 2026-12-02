@@ -48,7 +48,7 @@ except ImportError:  # pragma: no cover - exercised by monkeypatch in tests
 
 logger = logging.getLogger(__name__)
 
-# ── degradation_reasons (gateway-api/v1) ─────────────────────────────
+# ── degradation_reasons (gateway-api/v1, and v2 under the floor) ─────
 #
 # The closed v1 vocabulary lives at the wire boundary because that is where
 # the contract is enforced. A gateway refuses an unrecognised token, so
@@ -58,11 +58,39 @@ logger = logging.getLogger(__name__)
 # would recreate exactly that.
 DEGRADATION_REASON_FIRMWARE_LIVENESS = "firmware_liveness_degraded"
 
+#: gateway-api/v2 *The gateway floor*: the earliest gateway release this
+#: runtime release requires, named in its release notes and checked against
+#: them by `tests/test_gateway_floor.py`. None means no floor: only v1 tokens.
+GATEWAY_FLOOR_RELEASE: str | None = "v1.0.0-rc.1"
+
+#: runtime-health/v4 tokens adopted gateway first, which the floor's gateway
+#: release accepts. Named in the snapshot and on the wire only under a floor.
+#: Only `degraded` ones: a local `critical` is still published as `degraded`
+#: (`_mapped`), and gateway-api/v2 refuses a token more severe than `status`.
+CLOCK_REFUSED = "gateway_publication_clock_refused"
+REGISTRATION_OVERDUE = "evidence_registration_overdue"
+DELIVERY_STOPPED = "evidence_delivery_stopped"
+FLOOR_DEGRADATION_REASONS: frozenset[str] = frozenset(
+    {
+        CLOCK_REFUSED,
+        REGISTRATION_OVERDUE,
+        DELIVERY_STOPPED,
+    }
+)
+
 DEGRADATION_REASONS: frozenset[str] = frozenset(
     {
         DEGRADATION_REASON_FIRMWARE_LIVENESS,
     }
 )
+
+
+def adopted_degradation_reasons() -> frozenset[str]:
+    """The tokens this build may name: v1's, plus the floor's when one is named."""
+    if GATEWAY_FLOOR_RELEASE is None:
+        return DEGRADATION_REASONS
+    return DEGRADATION_REASONS | FLOOR_DEGRADATION_REASONS
+
 
 DEGRADATION_REASONS_MAX = 16
 
@@ -83,13 +111,14 @@ def _wire_degradation_reasons(raw: Any) -> list[str]:
         return []
 
     accepted: set[str] = set()
+    vocabulary = adopted_degradation_reasons()
     for item in raw:
         if not isinstance(item, str):
             logger.warning(
                 "[runtime-heartbeat] dropping non-string degradation reason %r", item
             )
             continue
-        if item not in DEGRADATION_REASONS:
+        if item not in vocabulary:
             # Never emitted: a receiver is contractually required to refuse
             # an unratified token, and refusing it here costs one reason
             # while emitting it costs the whole heartbeat.
@@ -342,9 +371,9 @@ class MqttRuntimeNodeHeartbeatPublisher:
         }
 
     def _mapped(self, snapshot: dict[str, Any], current_ms: int) -> dict[str, Any]:
-        # gateway-api/v2 holds `critical` back until a gateway claims its
-        # heartbeat rules, and until then a runtime emits only what v1
-        # accepts, so a local critical is published as degraded.
+        # gateway-api/v2 holds `critical` back until a runtime release adopts
+        # its heartbeat mapping, so a local critical is published as degraded;
+        # the gateway floor adds only degraded tokens to what v1 accepts.
         status = "degraded" if "status" in snapshot else "healthy"
 
         active_triggers = snapshot.get("active_triggers", [])

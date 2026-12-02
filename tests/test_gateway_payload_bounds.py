@@ -39,8 +39,8 @@ from ori.gateway.export import (
 )
 from ori.gateway.heartbeat import MqttGatewayHeartbeatSubscriber
 from ori.gateway.node_heartbeat import (
-    DEGRADATION_REASONS,
     MqttRuntimeNodeHeartbeatPublisher,
+    adopted_degradation_reasons,
 )
 from ori.gateway.payload_bounds import (
     ACTIVE_TRIGGERS_MAX,
@@ -353,7 +353,7 @@ def _snapshot(active_triggers: list[str]) -> dict[str, Any]:
         "status": "critical",
         "critical": True,
         "active_triggers": active_triggers,
-        "degradation_reasons": sorted(DEGRADATION_REASONS),
+        "degradation_reasons": sorted(adopted_degradation_reasons()),
         "evidence": {
             "enabled": True,
             "available": True,
