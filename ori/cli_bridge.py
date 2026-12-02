@@ -87,11 +87,11 @@ from ori.state.store import (
     StateStore,
 )
 from ori.utils.bool_utils import is_truthy
+from ori.utils.net_utils import is_loopback_host
 
 _SCHEMA_VERSION = 1
 _DEFAULT_HEALTH_TIMEOUT_MS = 3000
 _MAX_STATE_LIMIT = 1000
-_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _LEGACY_COMMANDS = {
     "config-validate": "config validate",
     "config-show": "config show",
@@ -540,7 +540,7 @@ def _gateway_posture(config: Config) -> dict[str, Any]:
         broker_scheme=endpoint.scheme,
         broker_host=endpoint.host,
         broker_port=endpoint.port,
-        broker_is_loopback=endpoint.host in _LOOPBACK_HOSTS,
+        broker_is_loopback=is_loopback_host(endpoint.host),
     )
     return posture
 
@@ -557,7 +557,7 @@ def _telemetry_export_posture(config: Config) -> dict[str, Any]:
         "endpoint_path": parsed.path,
         "endpoint_uses_https": parsed.scheme == "https",
         "endpoint_is_loopback_http": (
-            parsed.scheme == "http" and hostname in _LOOPBACK_HOSTS
+            parsed.scheme == "http" and is_loopback_host(hostname)
         ),
         "api_key_env": config.telemetry_export.api_key_env,
         "flush_interval_s": config.telemetry_export.flush_interval_s,

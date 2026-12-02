@@ -1008,6 +1008,16 @@ release is cut.
 
 ## Security
 
+- A broker host is loopback, and so exempt from the non-loopback hardening,
+  only when it is `localhost`, a dotted-quad address in 127.0.0.0/8, or `::1`
+  in any valid spelling (ori-specs#539). An IPv4-mapped address such as
+  `::ffff:127.0.0.1`, and `::1` with a zone id such as `::1%lo0`, are no
+  longer loopback; before, the mapped answer depended on the Python patch
+  release. The same rule applies to the SMS webhook and remote-command bind
+  hosts. `ori` posture output (`broker_is_loopback` and the
+  telemetry endpoint's loopback flag) now uses the same rule, where it had
+  counted only `localhost`, `127.0.0.1` and `::1`.
+
 - The MQTT TLS contexts the runtime builds, for the gateway broker and for MQTT
   sensors, refuse anything older than TLS 1.2. Before, their floor was the
   interpreter's default: TLS 1.2 on Python 3.12, and `MINIMUM_SUPPORTED` on

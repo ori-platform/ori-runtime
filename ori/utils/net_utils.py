@@ -22,7 +22,7 @@ bypass above existed.
 from __future__ import annotations
 
 import ssl
-from ipaddress import ip_address
+from ipaddress import IPv6Address, ip_address
 
 # The one hostname treated as loopback without being an address. Matched
 # exactly, so `localhost.attacker.example` is not loopback.
@@ -41,15 +41,24 @@ def is_loopback_host(host: str | None) -> bool:
         return False
     if value in _LOOPBACK_HOSTNAMES:
         return True
-    # Brackets survive some hand-built URLs even though urlparse strips them.
-    if value.startswith("[") and value.endswith("]"):
+    # Brackets survive some hand-built URLs even though urlparse strips them;
+    # they belong to IPv6 literals only.
+    if value.startswith("[") and value.endswith("]") and ":" in value:
         value = value[1:-1]
+    # A zone id is not part of an address's value (ori-specs#539).
+    if "%" in value:
+        return False
     try:
-        return ip_address(value).is_loopback
+        address = ip_address(value)
     except ValueError:
         # Not an address. A hostname is never loopback on the strength of how
         # it is spelled, however much it resembles one.
         return False
+    # ori-specs#539: an IPv4-mapped address is not loopback. The stdlib's
+    # answer for one differs between patch releases of supported interpreters.
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        return False
+    return address.is_loopback
 
 
 def tls_client_context(cafile: str | None = None) -> ssl.SSLContext:
