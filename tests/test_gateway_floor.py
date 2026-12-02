@@ -154,6 +154,7 @@ def test_every_floor_token_is_a_degraded_v4_condition() -> None:
         "gateway_publication_clock_refused",
         "evidence_registration_overdue",
         "evidence_delivery_stopped",
+        "evidence_application_defect",
     }
     for token in FLOOR_DEGRADATION_REASONS:
         assert HEALTH_V4["conditions"][token] == "degraded", token
@@ -222,6 +223,7 @@ def _holding_every_floor_condition() -> dict[str, Any]:
         "evidence": {
             "registration_confirmation_overdue": True,
             "delivery_stop_status": "epoch_stopped",
+            "application_defect_fault": True,
         },
     }
 
@@ -234,6 +236,7 @@ def test_with_no_floor_the_snapshot_names_no_floor_token(
         "gateway_publication_clock_refused",
         "evidence_registration_overdue",
         "evidence_delivery_stopped",
+        "evidence_application_defect",
     ]
     monkeypatch.setattr(node_heartbeat_module, "GATEWAY_FLOOR_RELEASE", None)
     assert named_floor_conditions(snapshot) == []
@@ -244,8 +247,9 @@ def test_with_no_floor_the_snapshot_names_no_floor_token(
     [
         {"registration_confirmation_overdue": True},
         {"delivery_stop_status": "identity_stopped"},
+        {"application_defect_fault": True},
     ],
-    ids=["registration-overdue", "delivery-stopped"],
+    ids=["registration-overdue", "delivery-stopped", "application-defect"],
 )
 async def test_with_no_floor_the_evidence_conditions_fold_nothing(
     monkeypatch: pytest.MonkeyPatch, evidence: dict[str, Any]

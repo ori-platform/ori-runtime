@@ -111,6 +111,10 @@ async def _evidence_registration_overdue() -> dict[str, Any]:
     return {"registration_confirmation_overdue": True}
 
 
+async def _evidence_application_defect() -> dict[str, Any]:
+    return {"application_defect_fault": True}
+
+
 async def _evidence_delivery_stopped() -> dict[str, Any]:
     return {"delivery_stop_status": "identity_stopped"}
 
@@ -189,6 +193,10 @@ CONDITIONS: dict[str, tuple[str, Callable[[OriRuntime], None]]] = {
     "evidence_delivery_stopped": (
         "degraded",
         _set("_evidence_health", _evidence_delivery_stopped),
+    ),
+    "evidence_application_defect": (
+        "degraded",
+        _set("_evidence_health", _evidence_application_defect),
     ),
     "gateway_signing_refused": ("degraded", _signing_refused),
     "heartbeat_clock_out_of_range": ("degraded", _heartbeat_clock_out_of_range),
@@ -431,21 +439,13 @@ def test_the_storage_fault_folds_at_runtime_health_v4s_severity() -> None:
     )
 
 
-def test_the_application_defect_is_not_adopted_before_the_gateway_accepts_it() -> None:
-    """runtime-health/v4 names `evidence_application_defect`; the runtime does
-    not emit it until gateways accept the token, so neither the heartbeat
-    vocabulary nor any runtime source names it. Adoption flips this test."""
-    from ori.gateway.node_heartbeat import DEGRADATION_REASONS
+def test_the_application_defect_is_adopted_under_the_gateway_floor() -> None:
+    """runtime-health/v4 adopts `evidence_application_defect` gateway first, at
+    `degraded`; the floor names it and the heartbeat carries it."""
+    from ori.gateway.node_heartbeat import adopted_degradation_reasons
 
-    assert "evidence_application_defect" in HEALTH_V4["conditions"]
-    assert "evidence_application_defect" not in DEGRADATION_REASONS
-    root = pathlib.Path(__file__).resolve().parent.parent / "ori"
-    named = [
-        str(path.relative_to(root))
-        for path in root.rglob("*.py")
-        if "application_defect" in path.read_text(encoding="utf-8")
-    ]
-    assert named == []
+    assert HEALTH_V4["conditions"]["evidence_application_defect"] == "degraded"
+    assert "evidence_application_defect" in adopted_degradation_reasons()
 
 
 class _StorageFaultAttestor:
@@ -454,8 +454,10 @@ class _StorageFaultAttestor:
     action_event_type = ""
     anchor = None
 
-    def __init__(self, raised: bool) -> None:
-        self.application_storage_fault = raised
+    def __init__(self, signal: str, raised: bool) -> None:
+        self.application_storage_fault = False
+        self.application_defect_fault = False
+        setattr(self, signal, raised)
 
     async def chain_head_hash(self) -> None:
         return None
@@ -471,6 +473,9 @@ class _StorageFaultAttestor:
 
 
 @pytest.mark.parametrize(
+    "signal", ["application_storage_fault", "application_defect_fault"]
+)
+@pytest.mark.parametrize(
     "enabled, available, raised, reported",
     [
         (True, True, True, True),
@@ -480,8 +485,8 @@ class _StorageFaultAttestor:
         (True, False, True, False),
     ],
 )
-async def test_the_evidence_block_reports_the_storage_fault_signal(
-    enabled: bool, available: bool, raised: bool, reported: bool
+async def test_the_evidence_block_reports_each_application_fault_signal(
+    signal: str, enabled: bool, available: bool, raised: bool, reported: bool
 ) -> None:
     runtime = object.__new__(OriRuntime)
     setattr(
@@ -491,13 +496,19 @@ async def test_the_evidence_block_reports_the_storage_fault_signal(
     )
     runtime._state_store = None
     runtime._evidence_inbound_subscriber = None
-    attestor = _StorageFaultAttestor(raised)
+    attestor = _StorageFaultAttestor(signal, raised)
     attestor.available = available
     setattr(runtime, "_evidence_attestor", attestor)
 
     health = await runtime._evidence_health()
 
-    assert health["application_storage_fault"] is reported
+    assert health[signal] is reported
+    other = next(
+        name
+        for name in ("application_storage_fault", "application_defect_fault")
+        if name != signal
+    )
+    assert health[other] is False
 
 
 @pytest.mark.parametrize("case", HEALTH_V4["fold_cases"], ids=lambda c: c["name"])

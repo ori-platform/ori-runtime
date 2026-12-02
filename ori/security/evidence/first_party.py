@@ -189,6 +189,12 @@ class FirstPartyEvidenceAttestor:
         ingest = self._ingest
         return bool(ingest is not None and ingest.application_storage_fault)
 
+    @property
+    def application_defect_fault(self) -> bool:
+        """runtime-health/v4's application-defect fault signal; False with no ingest."""
+        ingest = self._ingest
+        return bool(ingest is not None and ingest.application_defect_fault)
+
     async def ingest_refusal_summary(self) -> dict[str, Any] | None:
         """Retained refusal count and the latest refusal; None when unavailable."""
         if self._ledger is None:

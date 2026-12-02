@@ -6,6 +6,7 @@
 from typing import Any
 
 from ori.gateway.node_heartbeat import (
+    APPLICATION_DEFECT,
     CLOCK_REFUSED,
     DEGRADATION_REASON_FIRMWARE_LIVENESS,
     DELIVERY_STOPPED,
@@ -84,6 +85,8 @@ def floor_conditions(snapshot: dict[str, Any]) -> list[str]:
         DELIVERY_IDENTITY_STOPPED,
     ):
         held.append(DELIVERY_STOPPED)
+    if evidence.get("application_defect_fault") is True:
+        held.append(APPLICATION_DEFECT)
     return held
 
 

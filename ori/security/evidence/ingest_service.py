@@ -132,14 +132,20 @@ class EvidenceIngestService:
         # got it.
         self._custody_keys = custody_keys
         self._refused: OrderedDict[tuple[str, str, str], None] = OrderedDict()
-        # In memory and never in the store, so it reports a store that cannot
-        # be read or written; a restart starts it clear.
+        # In memory and never in the store, so they report a store that cannot
+        # be read or written; a restart starts both clear.
         self._application_storage_fault = False
+        self._application_defect_fault = False
 
     @property
     def application_storage_fault(self) -> bool:
         """runtime-health/v4's signal: a store fault since the last application."""
         return self._application_storage_fault
+
+    @property
+    def application_defect_fault(self) -> bool:
+        """runtime-health/v4's signal: a receiver defect since the last application."""
+        return self._application_defect_fault
 
     @property
     def rejections(self) -> tuple[IngestOutcome, ...]:
@@ -188,11 +194,7 @@ class EvidenceIngestService:
             if is_store_fault(fault):
                 self._raise_storage_fault(artifact, "recording its refusal", fault)
             else:
-                logger.error(
-                    "[evidence] the refusal of a %s could not be recorded (%s)",
-                    artifact,
-                    safe_failure_reason(fault),
-                )
+                self._raise_defect_fault(artifact, "recording its refusal", fault)
             return outcome
         self._refused[key] = None
         while len(self._refused) > INGEST_REFUSAL_RETENTION:
@@ -211,6 +213,26 @@ class EvidenceIngestService:
             safe_failure_reason(fault),
         )
 
+    def _raise_defect_fault(
+        self, artifact: str, stage: str, fault: BaseException
+    ) -> None:
+        self._application_defect_fault = True
+        logger.error(
+            "[evidence] the receiver failed while %s a %s (%s); nothing was "
+            "decided from it",
+            stage,
+            artifact,
+            safe_failure_reason(fault),
+        )
+
+    def _left_undecided(self, artifact: str, fault: Exception) -> IngestOutcome:
+        """Answer a failure while deciding *artifact*: a store fault is undecided;
+        any other is a receiver defect, raised again once recorded."""
+        if is_store_fault(fault):
+            return self._undecided(artifact, fault)
+        self._raise_defect_fault(artifact, "deciding or applying", fault)
+        raise fault
+
     def _undecided(self, artifact: str, fault: BaseException) -> IngestOutcome:
         self._raise_storage_fault(artifact, "deciding or applying", fault)
         return IngestOutcome(
@@ -225,6 +247,7 @@ class EvidenceIngestService:
         detail: str | None = None,
     ) -> IngestOutcome:
         self._application_storage_fault = False
+        self._application_defect_fault = False
         return IngestOutcome(
             artifact=artifact,
             state=ACCEPTED,
@@ -237,9 +260,7 @@ class EvidenceIngestService:
         try:
             return self._accept_custody(artifact)
         except Exception as fault:
-            if not is_store_fault(fault):
-                raise
-            return self._undecided("custody_acknowledgement", fault)
+            return self._left_undecided("custody_acknowledgement", fault)
 
     def _accept_custody(self, artifact: object) -> IngestOutcome:
         local_seq = _int_field(artifact, "local_seq")
@@ -310,9 +331,7 @@ class EvidenceIngestService:
         try:
             return self._accept_receipt(artifact)
         except Exception as fault:
-            if not is_store_fault(fault):
-                raise
-            return self._undecided("delivery_receipt", fault)
+            return self._left_undecided("delivery_receipt", fault)
 
     def _accept_receipt(self, artifact: object) -> IngestOutcome:
         from_seq = _int_field(artifact, "from_seq")
@@ -353,9 +372,7 @@ class EvidenceIngestService:
         try:
             return self._accept_disposition(artifact)
         except Exception as fault:
-            if not is_store_fault(fault):
-                raise
-            return self._undecided("disposition", fault)
+            return self._left_undecided("disposition", fault)
 
     def _accept_disposition(self, artifact: object) -> IngestOutcome:
         try:
@@ -402,9 +419,7 @@ class EvidenceIngestService:
         try:
             return self._accept_epoch_confirmation(artifact)
         except Exception as fault:
-            if not is_store_fault(fault):
-                raise
-            return self._undecided("epoch_confirmation", fault)
+            return self._left_undecided("epoch_confirmation", fault)
 
     def _accept_epoch_confirmation(self, artifact: object) -> IngestOutcome:
         try:

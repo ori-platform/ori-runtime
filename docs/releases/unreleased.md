@@ -7,13 +7,15 @@ release is cut.
 
 - **Gateway floor: ori-gateway `v1.0.0-rc.1`.** Upgrade each site's gateway
   to at least this release before the runtime (gateway-api/v2, *The gateway
-  floor*). The node heartbeat now names three runtime-health/v4 tokens that
+  floor*). The node heartbeat now names four runtime-health/v4 tokens that
   an older gateway refuses: `gateway_publication_clock_refused`,
-  `evidence_registration_overdue` and `evidence_delivery_stopped`. Out of
+  `evidence_registration_overdue`, `evidence_delivery_stopped` and
+  `evidence_application_defect`. Out of
   that order, an older gateway refuses each heartbeat naming one, and reports
   the node stale once its site health TTL passes. Health `status` is now
-  `degraded` while evidence registration confirmation is overdue or evidence
-  delivery is stopped; before, these conditions left it absent (healthy).
+  `degraded` while evidence registration confirmation is overdue, evidence
+  delivery is stopped, or a receiver defect left an inbound evidence artifact
+  undecided; before, these conditions left it absent (healthy).
 
 - A sensor `id` must now be 1 to 128 characters from `A-Z`, `a-z`, `0-9`,
   `.`, `_` and `-`, matched as written: the same rule as `device.id`
@@ -531,6 +533,14 @@ release is cut.
   script importing one of the old module paths must use the new one.
 
 ## Fixed
+
+- A receiver defect while deciding an inbound evidence artifact, such as a
+  store constraint refusing the write or a programming error, is now reported
+  as `evidence.application_defect_fault` and `evidence_application_defect`
+  (`degraded`), as runtime-health/v4 defines them. Before, it was logged and
+  the artifact left for redelivery, with health healthy. A store fault still
+  raises `application_storage_fault` only; the next applied artifact clears
+  either signal, a refusal never does, and neither gates any action.
 
 - A gateway reasoning result that claims a tier other than its trigger's is
   now logged whenever it is held to the trigger's tier, naming the trigger

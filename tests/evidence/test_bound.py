@@ -34,6 +34,7 @@ class _RecordingIngest:
     """
 
     application_storage_fault = False
+    application_defect_fault = False
 
     def __init__(self) -> None:
         self.threads: dict[str, int] = {}

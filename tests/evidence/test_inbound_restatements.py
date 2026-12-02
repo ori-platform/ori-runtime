@@ -217,6 +217,13 @@ def test_nothing_raised_inside_ingest_escapes_the_route(sealed, monkeypatch, err
     assert routed.acknowledgement is None
     assert _row(attestor) == held
     assert attestor.application_storage_fault is False
+    assert attestor.application_defect_fault is True
+
+    # The defect removed, the same artifact redelivered and applied clears it.
+    monkeypatch.undo()
+    again = _route(router, _custody(base, CUSTODY_SECRET, 1787000000900))
+    assert again.outcome.accepted and again.acknowledgement is not None
+    assert attestor.application_defect_fault is False
 
 
 def test_a_store_fault_is_undecided_and_raises_the_signal(sealed, monkeypatch):

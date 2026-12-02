@@ -301,7 +301,7 @@ REVIEWED_OPERATOR_MESSAGES = frozenset(
         # stage phrase, and a sanitised failure category. No path, identity,
         # key, digest or exception text.
         "[evidence] the store failed while %s a %s (%s); nothing was decided from it",
-        "[evidence] the refusal of a %s could not be recorded (%s)",
+        "[evidence] the receiver failed while %s a %s (%s); nothing was decided from it",
         "[evidence] rollback failed (%s)",
         # Reviewed: a sanitised category and this device's own behaviour.
         "[evidence] a failed connection did not close (%s)",
@@ -495,8 +495,9 @@ EVIDENCE_HEALTH_KEYS = {
     "status_counts",
     "ingest_refusal_count",
     "last_ingest_refusal",
-    # runtime-health/v4's application-storage fault signal, carried in v3.
+    # runtime-health/v4's application-storage and -defect fault signals, carried in v3.
     "application_storage_fault",
+    "application_defect_fault",
     "posture_problems",
     # runtime-health/v3: the Tier C action-outcome records, None until the
     # dispatcher exists.
