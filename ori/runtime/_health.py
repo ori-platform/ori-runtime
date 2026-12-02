@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ori.gateway.node_heartbeat import (
+    APPLICATION_DEFECT,
     CLOCK_REFUSED,
     DELIVERY_STOPPED,
     REGISTRATION_OVERDUE,
@@ -116,6 +117,14 @@ class HealthSnapshot(Commissioning):
                 and attestor is not None
                 and attestor.available
                 and getattr(attestor, "application_storage_fault", False)
+            ),
+            # Its defect sibling: the receiver, not the store, failed deciding
+            # one; the remedy is a release, not a store repair.
+            "application_defect_fault": bool(
+                enabled
+                and attestor is not None
+                and attestor.available
+                and getattr(attestor, "application_defect_fault", False)
             ),
             # Why evidence trust is not established, from a closed vocabulary;
             # empty when it is. Signing can be available while trust is not.
@@ -450,6 +459,10 @@ class HealthSnapshot(Commissioning):
         if REGISTRATION_OVERDUE in named:
             severities.append("degraded")
         if DELIVERY_STOPPED in named:
+            severities.append("degraded")
+        if APPLICATION_DEFECT in named:
+            # The receiver's own release failed; like the storage fault it
+            # gates no action, no Tier D and no safety binding.
             severities.append("degraded")
         if snapshot["evidence"].get("application_storage_fault") is True:
             # The record of what the authority said is what is at risk, so

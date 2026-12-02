@@ -70,11 +70,13 @@ GATEWAY_FLOOR_RELEASE: str | None = "v1.0.0-rc.1"
 CLOCK_REFUSED = "gateway_publication_clock_refused"
 REGISTRATION_OVERDUE = "evidence_registration_overdue"
 DELIVERY_STOPPED = "evidence_delivery_stopped"
+APPLICATION_DEFECT = "evidence_application_defect"
 FLOOR_DEGRADATION_REASONS: frozenset[str] = frozenset(
     {
         CLOCK_REFUSED,
         REGISTRATION_OVERDUE,
         DELIVERY_STOPPED,
+        APPLICATION_DEFECT,
     }
 )
 

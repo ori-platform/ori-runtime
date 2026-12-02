@@ -358,3 +358,43 @@ def _outbox_rows(files: Path) -> list[str]:
         ]
     finally:
         conn.close()
+
+
+APPLICATION_DEFECT = "evidence_application_defect"
+
+
+async def test_a_receiver_defect_is_named_until_an_application_clears_it(
+    site_root: Path, verifier: _StubVerifier, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime, task = await _started(_config(site_root))
+    try:
+        attestor = _attestor(runtime)
+        await attestor.reconcile_registration(REFERENCE)
+        assert attestor.ingest is not None
+        service = attestor.ingest._service
+
+        def _defect(artifact: object) -> object:
+            raise RuntimeError("receiver defect")
+
+        monkeypatch.setattr(service, "_accept_disposition", _defect)
+        with pytest.raises(RuntimeError, match="receiver defect"):
+            attestor.ingest.accept_disposition({"opaque": True})
+        held = await _snapshot(runtime)
+        assert held["evidence"]["application_defect_fault"] is True
+        assert held["evidence"]["application_storage_fault"] is False
+        assert APPLICATION_DEFECT in held["degradation_reasons"]
+        assert held["status"] == "degraded"
+
+        monkeypatch.undo()
+        _apply(
+            attestor,
+            verifier,
+            _registration_digest(site_root),
+            DispositionValue.RETAINED_PENDING,
+            DispositionScope.ARTIFACT,
+        )
+        cleared = await _snapshot(runtime)
+        assert cleared["evidence"]["application_defect_fault"] is False
+        assert APPLICATION_DEFECT not in cleared["degradation_reasons"]
+    finally:
+        await _stopped(runtime, task)

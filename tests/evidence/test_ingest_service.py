@@ -1431,3 +1431,121 @@ def test_custody_replayed_after_a_restart_restates_what_is_held(rig, tmp_path):
         assert restated is not None and dict(restated) == held
     finally:
         reopened.close()
+
+
+# runtime-health/v4 *Application-defect fault*: a receiver failure other than a
+# store fault, answered neither applied nor refused and left for redelivery.
+
+_DEFECT_TRIGGER = (
+    "CREATE TEMP TRIGGER defect_injected BEFORE UPDATE ON evidence_delivery_ledger"
+    " BEGIN SELECT RAISE(ABORT, 'defect injected'); END"
+)
+
+
+def test_a_constraint_refusing_the_application_is_a_defect_not_a_store_fault(rig):
+    import sqlite3
+
+    _, chain, ledger, service = rig
+    for n in (1, 2):
+        _seal(chain, ledger, n)
+    artifact = _receipt(ledger, 1, 2)
+    ledger._connection.execute(_DEFECT_TRIGGER)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        service.accept_receipt(artifact)
+    assert service.application_defect_fault is True
+    assert service.application_storage_fault is False
+    assert service.rejections == ()
+    assert [r["local_seq"] for r in ledger.undelivered()] == [1, 2]
+
+    # A refusal never clears it.
+    refused = service.accept_receipt(_receipt(ledger, 1, 2, over="envelope_digest"))
+    assert refused.reason == REJECT_BINDING_MISMATCH
+    assert service.application_defect_fault is True
+
+    # The defect removed, the same artifact redelivered and applied clears it.
+    ledger._connection.execute("DROP TRIGGER defect_injected")
+    assert service.accept_receipt(artifact).accepted
+    assert service.application_defect_fault is False
+
+
+def test_a_store_fault_raises_only_the_storage_signal(rig):
+    _, chain, ledger, service = rig
+    for n in (1, 2):
+        _seal(chain, ledger, n)
+    artifact = _receipt(ledger, 1, 2)
+    ledger._connection.execute("DROP TRIGGER evidence_ledger_no_sealed_update")
+    ledger._connection.execute(
+        "UPDATE evidence_delivery_ledger SET chain_row_digest = 'sha256:zz'"
+        " WHERE local_seq = 2"
+    )
+
+    assert service.accept_receipt(artifact).state == "undecided"
+    assert service.application_storage_fault is True
+    assert service.application_defect_fault is False
+
+
+def test_a_refused_artifact_raises_neither_signal(rig):
+    _, _, _, service = rig
+
+    outcome = service.accept_receipt({"not": "a receipt"})
+    assert not outcome.accepted and outcome.decided
+    assert service.application_defect_fault is False
+    assert service.application_storage_fault is False
+
+
+def test_a_defect_recording_a_decided_refusal_raises_it_and_still_answers(
+    rig, monkeypatch
+):
+    _, chain, ledger, service = rig
+    for n in (1, 2):
+        _seal(chain, ledger, n)
+
+    def _broken(**_: object) -> None:
+        raise TypeError("receiver defect")
+
+    monkeypatch.setattr(ledger, "record_ingest_refusal", _broken)
+    outcome = service.accept_receipt(_receipt(ledger, 1, 2, over="envelope_digest"))
+    assert outcome.reason == REJECT_BINDING_MISMATCH
+    assert service.application_defect_fault is True
+    assert service.application_storage_fault is False
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["custody", "receipt", "disposition", "epoch_confirmation"],
+)
+def test_every_accept_path_reports_a_defect_and_leaves_it_undecided(
+    rig, monkeypatch, path
+):
+    _, _, _, service = rig
+
+    def _defect(artifact: object) -> object:
+        raise RuntimeError("receiver defect")
+
+    monkeypatch.setattr(service, f"_accept_{path}", _defect)
+    with pytest.raises(RuntimeError, match="receiver defect"):
+        getattr(service, f"accept_{path}")({})
+    assert service.application_defect_fault is True
+    assert service.application_storage_fault is False
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["custody", "receipt", "disposition", "epoch_confirmation"],
+)
+def test_every_accept_path_answers_a_store_fault_undecided_and_not_a_defect(
+    rig, monkeypatch, path
+):
+    import sqlite3
+
+    _, _, _, service = rig
+
+    def _store_fault(artifact: object) -> object:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(service, f"_accept_{path}", _store_fault)
+    outcome = getattr(service, f"accept_{path}")({})
+    assert outcome.state == "undecided"
+    assert service.application_storage_fault is True
+    assert service.application_defect_fault is False
