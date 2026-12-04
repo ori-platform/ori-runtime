@@ -2821,6 +2821,211 @@
           "holder": null
         }
       ]
+    },
+    {
+      "name": "a holder's key also carried by a row that fails step 3: the contributor naming it is unresolved",
+      "pages": [
+        [
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_kind": "dispatch",
+            "record_key": "0000000000000000000000000000001f",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": false,
+            "action_taken": "coalesced",
+            "record_kind": "contributor",
+            "record_key": "00000000000000000000000000000020",
+            "contributed_to": "0000000000000000000000000000001f"
+          }
+        ],
+        [
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_kind": "bogus",
+            "record_key": "0000000000000000000000000000001f",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_kind": "dispatch",
+            "record_key": "00000000000000000000000000000021",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": false,
+            "action_taken": "coalesced",
+            "record_kind": "contributor",
+            "record_key": "00000000000000000000000000000022",
+            "contributed_to": "00000000000000000000000000000021"
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "record_key": "00000000000000000000000000000020",
+          "holder": null
+        },
+        {
+          "record_key": "00000000000000000000000000000022",
+          "holder": "00000000000000000000000000000021"
+        }
+      ]
+    },
+    {
+      "name": "a holder's key also carried by a row with no record_kind: the contributor naming it is unresolved",
+      "pages": [
+        [
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_kind": "dispatch",
+            "record_key": "0000000000000000000000000000001f",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": false,
+            "action_taken": "coalesced",
+            "record_kind": "contributor",
+            "record_key": "00000000000000000000000000000020",
+            "contributed_to": "0000000000000000000000000000001f"
+          }
+        ],
+        [
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_key": "0000000000000000000000000000001f"
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_kind": "dispatch",
+            "record_key": "00000000000000000000000000000021",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": false,
+            "action_taken": "coalesced",
+            "record_kind": "contributor",
+            "record_key": "00000000000000000000000000000022",
+            "contributed_to": "00000000000000000000000000000021"
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "record_key": "00000000000000000000000000000020",
+          "holder": null
+        },
+        {
+          "record_key": "00000000000000000000000000000022",
+          "holder": "00000000000000000000000000000021"
+        }
+      ]
+    },
+    {
+      "name": "a holder's key also carried by a refusal of an unknown tier, which a consumer disregards: the contributor naming it is unresolved",
+      "pages": [
+        [
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_kind": "dispatch",
+            "record_key": "0000000000000000000000000000001f",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": false,
+            "action_taken": "coalesced",
+            "record_kind": "contributor",
+            "record_key": "00000000000000000000000000000020",
+            "contributed_to": "0000000000000000000000000000001f"
+          }
+        ],
+        [
+          {
+            "action_name": "trip_relay",
+            "tier": "Z",
+            "timestamp": 1717000000950,
+            "executed": false,
+            "action_taken": "refused_unknown_tier",
+            "record_kind": "dispatch",
+            "record_key": "0000000000000000000000000000001f",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": true,
+            "action_taken": "trip_relay",
+            "record_kind": "dispatch",
+            "record_key": "00000000000000000000000000000021",
+            "contributed_to": null
+          },
+          {
+            "action_name": "trip_relay",
+            "tier": "D",
+            "timestamp": 1717000000950,
+            "executed": false,
+            "action_taken": "coalesced",
+            "record_kind": "contributor",
+            "record_key": "00000000000000000000000000000022",
+            "contributed_to": "00000000000000000000000000000021"
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "record_key": "00000000000000000000000000000020",
+          "holder": null
+        },
+        {
+          "record_key": "00000000000000000000000000000022",
+          "holder": "00000000000000000000000000000021"
+        }
+      ]
     }
   ],
   "tokens": {
