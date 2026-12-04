@@ -337,3 +337,41 @@ async def test_fetch_remote_policy_reference_accepts_hash_and_signed_payload(
 
     assert fetched.raw_payload == body.decode("utf-8")
     assert fetched.policy.policy_version == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_remote_policy_reference_refuses_a_malformed_url_without_echoing_it():
+    for url in ("https://[::1", "https://u:hunter2@host／x/p"):
+        with pytest.raises(RemotePolicyFetchError, match="not a valid URL") as exc:
+            await fetch_remote_device_policy_bundle_by_reference(
+                _base_config("abc"),
+                url=url,
+                expected_sha256="a" * 64,
+            )
+        assert exc.value.code == "invalid_config"
+        assert "hunter2" not in str(exc.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://u:hunter2@ho st/p",
+        "https://u:hunter2@host/p\n",
+        "https://u:hunter2@host/p\x00",
+        "https://u:hunter2@host／x/p",
+    ],
+)
+async def test_a_url_urllib_refuses_is_invalid_config_and_never_echoed(url):
+    """Every path from the configured URL to the request refuses the same way."""
+    with pytest.raises(RemotePolicyFetchError) as direct:
+        await fetch_remote_device_policy_bundle(
+            {**_base_config("abc"), "url": url}, current_policy_version=None
+        )
+    with pytest.raises(RemotePolicyFetchError) as referenced:
+        await fetch_remote_device_policy_bundle_by_reference(
+            _base_config("abc"), url=url, expected_sha256="a" * 64
+        )
+    for exc in (direct.value, referenced.value):
+        assert exc.code == "invalid_config"
+        assert "hunter2" not in str(exc)

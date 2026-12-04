@@ -5,9 +5,11 @@
 
 import asyncio
 import hashlib
+import http.client
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -165,20 +167,25 @@ def _http_get_json(cfg: RemotePolicyFetchConfig) -> tuple[str, dict[str, Any]]:
 
 
 def _http_get_json_bytes(cfg: RemotePolicyFetchConfig) -> bytes:
-    req = urllib.request.Request(
-        cfg.url,
-        headers={
-            "Accept": "application/json",
-            "Authorization": f"Bearer {cfg.auth_token}",
-        },
-        method="GET",
-    )
     timeout_s = max(0.1, cfg.request_timeout_ms / 1000.0)
     try:
+        req = urllib.request.Request(
+            cfg.url,
+            headers={
+                "Accept": "application/json",
+                "Authorization": f"Bearer {cfg.auth_token}",
+            },
+            method="GET",
+        )
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             raw_body = resp.read()
             body = raw_body if isinstance(raw_body, bytes) else bytes(raw_body)
             status = int(getattr(resp, "status", 200))
+    except (ValueError, http.client.InvalidURL) as exc:
+        # Never echoed: urllib's message can quote the URL's userinfo.
+        raise RemotePolicyFetchError(
+            "invalid_config", "device_policy.url is not a valid URL"
+        ) from exc
     except urllib.error.HTTPError as exc:
         raise RemotePolicyFetchError(
             "auth_or_http_error",
@@ -292,6 +299,12 @@ def _validate_fetch_config(cfg: RemotePolicyFetchConfig) -> None:
             "invalid_config",
             "device_policy.url must start with https://",
         )
+    try:
+        urllib.parse.urlsplit(cfg.url)
+    except ValueError as exc:  # never echoed: it can quote the URL's userinfo
+        raise RemotePolicyFetchError(
+            "invalid_config", "device_policy.url is not a valid URL"
+        ) from exc
     if not cfg.auth_token:
         raise RemotePolicyFetchError(
             "invalid_config", "device_policy.auth_token is empty"

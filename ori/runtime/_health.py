@@ -796,8 +796,13 @@ class HealthSnapshot(Commissioning):
             }
         broker_posture = self._config.gateway.broker_posture
         broker_url = str(self._config.gateway.broker_url or "").strip()
-        parsed = urlparse(broker_url if "://" in broker_url else f"mqtt://{broker_url}")
-        credentials_configured = bool(parsed.username and parsed.password)
+        try:
+            parsed = urlparse(
+                broker_url if "://" in broker_url else f"mqtt://{broker_url}"
+            )
+            credentials_configured = bool(parsed.username and parsed.password)
+        except ValueError:  # unparsed at load while the gateway is disabled
+            credentials_configured = False
         hardened = (
             broker_posture.get("deployment_check") == "required"
             and broker_posture.get("anonymous_access") == "disabled"

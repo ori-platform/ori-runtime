@@ -5,9 +5,8 @@
 
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse
 
-from ori.config._fields import DEVICE_ID_RE, ConfigValidationError
+from ori.config._fields import DEVICE_ID_RE, ConfigValidationError, parse_config_url
 from ori.hal.base import AdapterConnectionError
 from ori.hal.config_schema import (
     DocumentError,
@@ -249,7 +248,8 @@ def validate_coap_sensor_allowlist(
 
     for index, sensor in coap_sensors:
         uri = str(sensor.metadata.get("uri", "")).strip()
-        host = (urlparse(uri).hostname or "").strip().lower()
+        where = f"{sensor_where(index, sensor.id)}: coap uri"
+        host = (parse_config_url(uri, where).hostname or "").strip().lower()
         if not host:
             raise ConfigValidationError(
                 f"{sensor_where(index, sensor.id)}: coap uri must include a host."

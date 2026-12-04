@@ -9,6 +9,7 @@ import re
 from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import ParseResult, urlparse
 
 from ori.utils.bool_utils import is_truthy
 
@@ -80,6 +81,18 @@ def checked_device_endpoint(value: str, field: str, *, urls_supported: bool) -> 
             f"{field} must be an absolute device path{supported}: {value!r}"
         )
     return value
+
+
+def parse_config_url(value: str, field: str) -> ParseResult:
+    """`urlparse` of a configured URL, refused under *field*'s name if malformed.
+
+    Neither the value nor the parser's message is echoed: both can carry the
+    URL's userinfo, a password included.
+    """
+    try:
+        return urlparse(value)
+    except ValueError as exc:
+        raise ConfigValidationError(f"{field} is not a valid URL.") from exc
 
 
 DEVICE_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")

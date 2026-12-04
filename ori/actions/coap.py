@@ -123,7 +123,11 @@ class CoAPAction:
             )
             return False
 
-        parsed = urlparse(uri)
+        try:
+            parsed = urlparse(uri)
+        except ValueError:  # a malformed bracketed host
+            logger.error("CoAPAction: uri is not a valid URL.")
+            return False
         if parsed.scheme not in {"coap", "coaps"}:
             logger.error("CoAPAction: uri must use coap/coaps scheme, got %r", uri)
             return False

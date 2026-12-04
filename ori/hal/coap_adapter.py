@@ -94,7 +94,10 @@ def refuse_unusable_config(config: dict) -> None:
     if int(config.get("poll_interval_ms", _DEFAULT_POLL_INTERVAL_MS)) < 100:
         raise AdapterConnectionError("CoapAdapter: poll_interval_ms must be >= 100")
 
-    parsed = urlparse(str(config.get("uri", "")).strip())
+    try:
+        parsed = urlparse(str(config.get("uri", "")).strip())
+    except ValueError as exc:  # a malformed bracketed host
+        raise AdapterConnectionError("CoapAdapter: uri is not a valid URL.") from exc
     if parsed.scheme not in {"coap", "coaps"}:
         raise AdapterConnectionError("CoapAdapter: uri must use coap/coaps scheme")
     host = (parsed.hostname or "").strip().lower()

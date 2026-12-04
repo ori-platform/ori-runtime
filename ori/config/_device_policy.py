@@ -5,7 +5,7 @@
 
 from typing import Any
 
-from ori.config._fields import ConfigValidationError
+from ori.config._fields import ConfigValidationError, parse_config_url
 from ori.utils.bool_utils import is_truthy
 
 
@@ -58,6 +58,7 @@ def parse_device_policy(data: Any) -> dict:
             raise ConfigValidationError(
                 "device_policy.url must start with https:// when enabled."
             )
+        parse_config_url(url, "device_policy.url")
         if not auth_token or "${" in auth_token:
             raise ConfigValidationError(
                 "device_policy.auth_token is missing or not properly interpolated."

@@ -5,10 +5,9 @@
 
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlparse
 
 from ori.config._env import ENV_NAME_RE
-from ori.config._fields import ConfigValidationError
+from ori.config._fields import ConfigValidationError, parse_config_url
 from ori.utils.bool_utils import is_truthy
 from ori.utils.net_utils import is_loopback_host, strip_white_space
 
@@ -68,7 +67,7 @@ def parse_telemetry_export(data: Any) -> TelemetryExportConfig:
             raise ConfigValidationError(
                 "telemetry_export.endpoint is required when telemetry_export.enabled=true."
             )
-        parsed = urlparse(endpoint)
+        parsed = parse_config_url(endpoint, "telemetry_export.endpoint")
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ConfigValidationError(
                 "telemetry_export.endpoint must be an absolute http(s) URL."

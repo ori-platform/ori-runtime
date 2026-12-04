@@ -36,7 +36,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/reasoning/action_dispatcher.py::ActionDispatcher._admit_and_run": 265,
     "ori/runtime/_startup_foundation.py::StartupFoundation._stage_dispatcher": 266,
     "ori/reasoning/action_dispatcher.py::ActionDispatcher.dispatch": 244,
-    "ori/config/_actions.py::parse_actions": 245,
+    "ori/config/_actions.py::parse_actions": 222,
     "ori/gateway/reasoning.py::MqttGatewayReasoner._round_trip": 246,
     "ori/reasoning/rule_engine.py::RuleEngine.evaluate_all": 225,
     "ori/state/_migrations.py::StoreMigrations._migrate_sync": 200,

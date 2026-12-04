@@ -6,7 +6,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from ori.config._fields import ConfigValidationError, read_flag
+from ori.config._fields import ConfigValidationError, parse_config_url, read_flag
 from ori.security.remote_commands.commands import configured_sender_is_ascii
 from ori.utils.bool_utils import is_truthy
 
@@ -32,6 +32,34 @@ class ActionChannelConfig:
     offline_tokens: dict = field(default_factory=dict)
     alert_outbox: dict = field(default_factory=dict)
     setup_notifications: dict = field(default_factory=dict)
+
+
+def _check_coap_commands(commands: Any) -> None:
+    """Refuse a CoAP command table that names no usable target or method."""
+    if not isinstance(commands, dict):
+        raise ConfigValidationError(
+            "actions.coap.commands must be a mapping when coap is enabled."
+        )
+    for command_name, spec in commands.items():
+        if not isinstance(spec, dict):
+            raise ConfigValidationError(
+                f"actions.coap.commands.{command_name} must be a mapping."
+            )
+        uri = str(spec.get("uri", "")).strip()
+        method = str(spec.get("method", "POST")).strip().upper()
+        if not uri:
+            raise ConfigValidationError(
+                f"actions.coap.commands.{command_name}.uri is required."
+            )
+        if not uri.startswith(("coap://", "coaps://")):
+            raise ConfigValidationError(
+                f"actions.coap.commands.{command_name}.uri must start with coap:// or coaps://."
+            )
+        parse_config_url(uri, f"actions.coap.commands.{command_name}.uri")
+        if method not in {"GET", "POST", "PUT", "DELETE"}:
+            raise ConfigValidationError(
+                f"actions.coap.commands.{command_name}.method must be one of GET/POST/PUT/DELETE."
+            )
 
 
 def _check_coap_reads(coap: dict) -> None:
@@ -115,30 +143,7 @@ def parse_actions(data: Any) -> ActionChannelConfig:
 
     coap_enabled = read_flag(coap, "enabled")
     if coap_enabled:
-        commands = coap.get("commands") or {}
-        if not isinstance(commands, dict):
-            raise ConfigValidationError(
-                "actions.coap.commands must be a mapping when coap is enabled."
-            )
-        for command_name, spec in commands.items():
-            if not isinstance(spec, dict):
-                raise ConfigValidationError(
-                    f"actions.coap.commands.{command_name} must be a mapping."
-                )
-            uri = str(spec.get("uri", "")).strip()
-            method = str(spec.get("method", "POST")).strip().upper()
-            if not uri:
-                raise ConfigValidationError(
-                    f"actions.coap.commands.{command_name}.uri is required."
-                )
-            if not uri.startswith(("coap://", "coaps://")):
-                raise ConfigValidationError(
-                    f"actions.coap.commands.{command_name}.uri must start with coap:// or coaps://."
-                )
-            if method not in {"GET", "POST", "PUT", "DELETE"}:
-                raise ConfigValidationError(
-                    f"actions.coap.commands.{command_name}.method must be one of GET/POST/PUT/DELETE."
-                )
+        _check_coap_commands(coap.get("commands") or {})
 
         allowed_hosts = coap.get("allowed_hosts") or []
         if (
