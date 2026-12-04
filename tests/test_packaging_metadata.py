@@ -17,7 +17,7 @@ _DEP_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+")
 def _dependency_name(requirement: str) -> str:
     match = _DEP_NAME_RE.match(requirement)
     assert match is not None
-    return match.group(0).lower()
+    return re.sub(r"[-_.]+", "-", match.group(0)).lower()
 
 
 def test_base_package_dependencies_stay_slim_for_integration_consumers() -> None:
@@ -58,6 +58,64 @@ def test_phone_extra_carries_only_phone_wedge_dependencies() -> None:
         "tzdata",
         "twilio",
     }
+
+
+def _lock_input_names(path: Path) -> set[str]:
+    names: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        assert not line.startswith("-"), (
+            f"{path} line {line!r}: an option or include line is not read by "
+            "this check; list the packages directly or extend the check"
+        )
+        if line and not line.startswith("#"):
+            names.add(_dependency_name(line))
+    return names
+
+
+# Pinned in requirements/runtime.in only because a runtime-extra package needs it.
+_RUNTIME_TRANSITIVE_PINS = {"wait-for2": "asyncua"}
+
+
+def test_runtime_extra_carries_every_runtime_lock_input() -> None:
+    """An install through the runtime extra carries what the release lock installs."""
+    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]
+    base = {_dependency_name(dep) for dep in project["dependencies"]}
+    runtime = {
+        _dependency_name(dep) for dep in project["optional-dependencies"]["runtime"]
+    }
+    lock_inputs = _lock_input_names(Path("requirements/runtime.in"))
+
+    missing = lock_inputs - base - runtime - set(_RUNTIME_TRANSITIVE_PINS)
+    assert not missing, (
+        f"requirements/runtime.in installs {sorted(missing)} but the 'runtime' "
+        "extra does not declare them, so an extras install lacks them. Add them "
+        "to the extra, or to _RUNTIME_TRANSITIVE_PINS with the runtime-extra "
+        "package that requires them. This compares top-level names only, not "
+        "versions or environment markers."
+    )
+    for pin, parent in _RUNTIME_TRANSITIVE_PINS.items():
+        assert pin in lock_inputs, f"{pin} is no longer pinned; drop it from the list"
+        assert parent in runtime, f"{pin} is pinned for {parent}, which left the extra"
+
+
+def test_all_extra_carries_runtime_pi_llm_and_cloud() -> None:
+    optional = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["optional-dependencies"]
+    parts = {
+        _dependency_name(dep)
+        for extra in ("runtime", "pi", "llm", "cloud")
+        for dep in optional[extra]
+    }
+    everything = {_dependency_name(dep) for dep in optional["all"]}
+
+    assert parts <= everything, (
+        f"the 'all' extra lacks {sorted(parts - everything)} from runtime, pi, "
+        "llm or cloud"
+    )
 
 
 def test_phone_inverter_extras_extend_phone_without_bloating_base() -> None:

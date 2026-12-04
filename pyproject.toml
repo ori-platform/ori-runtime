@@ -32,6 +32,7 @@ dependencies = [
 eval = []
 runtime = [
     "paho-mqtt>=2.0",
+    "aiomqtt>=2.0",
     "psutil>=5.9",
     "pyserial>=3.5",
     "pysolarmanv5>=3.0",
@@ -85,6 +86,7 @@ cloud = [
 ]
 all = [
     "paho-mqtt>=2.0",
+    "aiomqtt>=2.0",
     "psutil>=5.9",
     "pyserial>=3.5",
     "pysolarmanv5>=3.0",
