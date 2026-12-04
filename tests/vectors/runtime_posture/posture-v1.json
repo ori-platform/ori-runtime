@@ -4225,12 +4225,23 @@
     },
     {
       "name": "no_pins_no_directory",
-      "note": "No pin needs no state directory.",
+      "note": "No pin and no state directory: refused, since every gateway needs one.",
       "device_ids": [
         "site-a-edge-01"
       ],
       "runtime_keys": {},
       "state_directory": null,
+      "valid": false,
+      "rule": "required"
+    },
+    {
+      "name": "no_pins_with_directory",
+      "note": "No pin, with a state directory: valid.",
+      "device_ids": [
+        "site-a-edge-01"
+      ],
+      "runtime_keys": {},
+      "state_directory": "/var/lib/ori-gateway/state",
       "valid": true
     },
     {

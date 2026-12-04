@@ -1,10 +1,10 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "runtime-posture/vectors",
-  "source_commit": "d46e280278f4401fc4ebf6a57bb98da91791d6fb",
+  "source_commit": "f57ce4dc37794e1f7ef1725c596a024caaaaf1af",
   "contract_version": "v1",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
-    "posture-v1.json": "792c437ba6f5ec8ba372234224fa24841ec955c21208275dab7d62f98fba1042"
+    "posture-v1.json": "6c713932379b701ad0cdc4854b60bf10aace3d3e87af3ba3d4d73df989986d2f"
   }
 }
