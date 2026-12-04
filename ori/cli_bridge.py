@@ -26,7 +26,6 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import yaml
 
@@ -36,6 +35,7 @@ from ori.config import (
     SensorConfig,
     requires_production_posture,
 )
+from ori.config._fields import parse_config_url
 from ori.gateway.mqtt_security import parse_gateway_broker_endpoint
 from ori.network.events import StoredReading
 from ori.operator_socket import (
@@ -467,7 +467,7 @@ def _device_path_kind(sensor: SensorConfig) -> str:
         return "socket"
     if device_path.startswith("/dev/"):
         return "direct_serial"
-    parsed = urlparse(device_path)
+    parsed = parse_config_url(device_path, f"device_path of sensor {sensor.id!r}")
     if parsed.scheme:
         return "url"
     return "path"
@@ -547,7 +547,7 @@ def _gateway_posture(config: Config) -> dict[str, Any]:
 
 def _telemetry_export_posture(config: Config) -> dict[str, Any]:
     endpoint = strip_white_space(str(config.telemetry_export.endpoint or ""))
-    parsed = urlparse(endpoint)
+    parsed = parse_config_url(endpoint, "telemetry_export.endpoint")
     hostname = parsed.hostname or ""
     return {
         "enabled": bool(config.telemetry_export.enabled),
@@ -570,7 +570,7 @@ def _telemetry_export_posture(config: Config) -> dict[str, Any]:
 def _device_policy_posture(config: Config) -> dict[str, Any]:
     policy = config.device_policy if isinstance(config.device_policy, dict) else {}
     url = str(policy.get("url", "") or "").strip()
-    parsed = urlparse(url)
+    parsed = parse_config_url(url, "device_policy.url")
     return {
         "enabled": bool(policy.get("enabled")),
         "url_configured": bool(url),

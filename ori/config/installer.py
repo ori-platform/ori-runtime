@@ -152,7 +152,10 @@ def _read_source(
     allow_insecure_loopback: bool,
     timeout_s: float,
 ) -> bytes:
-    parsed = urlparse(source)
+    try:
+        parsed = urlparse(source)
+    except ValueError as exc:  # a malformed bracketed host
+        raise ConfigInstallError("source is not a valid URL.") from exc
     if parsed.scheme in {"http", "https"}:
         return _fetch_https_source(
             source=source,
