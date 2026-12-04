@@ -87,7 +87,7 @@ from ori.state.store import (
     StateStore,
 )
 from ori.utils.bool_utils import is_truthy
-from ori.utils.net_utils import is_loopback_host
+from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 _SCHEMA_VERSION = 1
 _DEFAULT_HEALTH_TIMEOUT_MS = 3000
@@ -504,7 +504,7 @@ def _gateway_posture(config: Config) -> dict[str, Any]:
     own environment file, which this process does not inherit, so any answer
     would describe the caller rather than the service.
     """
-    broker_url = str(config.gateway.broker_url or "").strip()
+    broker_url = strip_white_space(str(config.gateway.broker_url or ""))
     posture: dict[str, Any] = {
         "enabled": bool(config.gateway.enabled),
         "broker_configured": bool(broker_url),
@@ -546,7 +546,7 @@ def _gateway_posture(config: Config) -> dict[str, Any]:
 
 
 def _telemetry_export_posture(config: Config) -> dict[str, Any]:
-    endpoint = str(config.telemetry_export.endpoint or "").strip()
+    endpoint = strip_white_space(str(config.telemetry_export.endpoint or ""))
     parsed = urlparse(endpoint)
     hostname = parsed.hostname or ""
     return {

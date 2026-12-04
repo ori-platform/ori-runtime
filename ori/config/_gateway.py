@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 from ori.config._fields import ConfigValidationError
 from ori.utils.bool_utils import is_truthy
-from ori.utils.net_utils import is_loopback_host
+from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 logger = logging.getLogger("ori.config")
 
@@ -413,7 +413,7 @@ def warn_gateway_network_posture(gateway: GatewayConfig) -> None:
     if not bool(gateway.enabled):
         return
 
-    broker_url = str(gateway.broker_url or "").strip()
+    broker_url = strip_white_space(str(gateway.broker_url or ""))
     if not broker_url:
         return
     parsed = urlparse(broker_url if "://" in broker_url else f"mqtt://{broker_url}")

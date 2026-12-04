@@ -28,6 +28,19 @@ from ipaddress import IPv6Address, ip_address
 # exactly, so `localhost.attacker.example` is not loopback.
 _LOOPBACK_HOSTNAMES = frozenset({"localhost"})
 
+# Unicode White_Space, the trim ori-specs#553 names. `str.strip()` also removes
+# U+001C to U+001F, which are not White_Space.
+WHITE_SPACE = (
+    "\t\n\v\f\r \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
+
+
+def strip_white_space(value: str) -> str:
+    """*value* with surrounding Unicode White_Space removed, and nothing else."""
+    return value.strip(WHITE_SPACE)
+
 
 def is_loopback_host(host: str | None) -> bool:
     """True when *host* is unambiguously loopback.
@@ -36,7 +49,7 @@ def is_loopback_host(host: str | None) -> bool:
     parse first, because userinfo (`user:pass@127.0.0.1`) precedes the host and
     defeats any comparison against the raw string.
     """
-    value = str(host or "").strip().lower()
+    value = strip_white_space(str(host or "")).lower()
     if not value:
         return False
     if value in _LOOPBACK_HOSTNAMES:

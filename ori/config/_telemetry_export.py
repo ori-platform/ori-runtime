@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from ori.config._env import ENV_NAME_RE
 from ori.config._fields import ConfigValidationError
 from ori.utils.bool_utils import is_truthy
-from ori.utils.net_utils import is_loopback_host
+from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 
 @dataclass
@@ -31,7 +31,7 @@ def parse_telemetry_export(data: Any) -> TelemetryExportConfig:
         raise ConfigValidationError("'telemetry_export' section must be a mapping.")
 
     enabled = is_truthy(data.get("enabled", False))
-    endpoint = str(data.get("endpoint", "") or "").strip()
+    endpoint = strip_white_space(str(data.get("endpoint", "") or ""))
     api_key_env = str(data.get("api_key_env", "") or "").strip()
 
     try:
