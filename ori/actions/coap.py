@@ -128,8 +128,13 @@ class CoAPAction:
         except ValueError:  # a malformed bracketed host
             logger.error("CoAPAction: uri is not a valid URL.")
             return False
+        if "@" in parsed.netloc:
+            logger.error("CoAPAction: uri must not carry a username or password.")
+            return False
         if parsed.scheme not in {"coap", "coaps"}:
-            logger.error("CoAPAction: uri must use coap/coaps scheme, got %r", uri)
+            logger.error(
+                "CoAPAction: uri must use coap/coaps scheme, got %r", parsed.scheme
+            )
             return False
         host = (parsed.hostname or "").strip().lower()
         if not host:

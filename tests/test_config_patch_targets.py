@@ -314,10 +314,10 @@ def test_patching_every_named_binding_reaches_config_load(
     """The refusal's advice works: Config.load calls what was patched."""
     for target in bindings_of(_actions.parse_actions):
         monkeypatch.setattr(target, _reached)
-    # Config.load reports a parser's exception as its own, with the cause kept.
+    # Config.load reports a parser's exception as its own, naming its type.
     with pytest.raises(ori.config.ConfigValidationError) as refused:
         ori.config.Config.load(str(EXAMPLE))
-    assert isinstance(refused.value.__cause__, _ReachedError)
+    assert str(refused.value).endswith("could not be interpreted: _ReachedError")
 
 
 def test_patching_only_where_it_is_defined_does_not(

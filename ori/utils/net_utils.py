@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ssl
 from ipaddress import IPv6Address, ip_address
+from urllib.parse import urlsplit, urlunsplit
 
 # The one hostname treated as loopback without being an address. Matched
 # exactly, so `localhost.attacker.example` is not loopback.
@@ -40,6 +41,28 @@ WHITE_SPACE = (
 def strip_white_space(value: str) -> str:
     """*value* with surrounding Unicode White_Space removed, and nothing else."""
     return value.strip(WHITE_SPACE)
+
+
+def split_userinfo(url: str) -> tuple[str, str | None]:
+    """*url* without its userinfo, and the userinfo, split as `urllib.parse` splits it.
+
+    The userinfo is ``None`` when the authority has none. Raises ``ValueError``
+    for a URL `urllib.parse` refuses.
+    """
+    parts = urlsplit(url)
+    userinfo, at, host = parts.netloc.rpartition("@")
+    if not at:
+        return url, None
+    return urlunsplit(parts._replace(netloc=host)), userinfo
+
+
+def without_userinfo(text: str) -> str:
+    """*text* for a message: a URL loses its userinfo, and one urllib refuses
+    is not shown at all if it may carry some."""
+    try:
+        return split_userinfo(text)[0]
+    except ValueError:
+        return "<an invalid URL>" if "@" in text else text
 
 
 def is_loopback_host(host: str | None) -> bool:

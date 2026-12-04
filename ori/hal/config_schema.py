@@ -25,6 +25,8 @@ import logging
 import math
 from typing import Any, cast
 
+from ori.utils.net_utils import without_userinfo
+
 logger = logging.getLogger(__name__)
 
 _TYPES: dict[str, type | tuple[type, ...]] = {
@@ -141,6 +143,8 @@ def _show(value: Any, _depth: int = 0, _seen: frozenset[int] = frozenset()) -> s
     if isinstance(value, float):
         return repr(value)
     if isinstance(value, (str, bytes)):
+        if isinstance(value, str):
+            value = without_userinfo(value)
         if len(value) > _SHOW_MAX_TEXT:
             unit = "bytes" if isinstance(value, bytes) else "characters"
             return f"{value[:_SHOW_MAX_TEXT]!r}... ({len(value)} {unit})"

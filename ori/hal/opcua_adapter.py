@@ -15,6 +15,7 @@ from ori.hal.base import (
 )
 from ori.hal.producer_paths import READ_CLOCK, producer_time_for
 from ori.network.events import SensorReading
+from ori.utils.net_utils import split_userinfo
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,16 @@ def refuse_unusable_config(config: dict) -> None:
     for key in ("sensor_type", "url", "node_id"):
         if not str(config.get(key, "")).strip():
             raise AdapterConnectionError(f"OpcUaAdapter: '{key}' is required")
+    # asyncua logs a session's credentials in its protocol diagnostics, so
+    # none is handed to it: an endpoint needing user authentication is refused.
+    try:
+        userinfo = split_userinfo(str(config.get("url", "")).strip())[1]
+    except ValueError:
+        raise AdapterConnectionError("OpcUaAdapter: url is not a valid URL.") from None
+    if userinfo is not None:
+        raise AdapterConnectionError(
+            "OpcUaAdapter: url must not carry a username or password."
+        )
 
 
 class OpcUaAdapter(BaseAdapter):

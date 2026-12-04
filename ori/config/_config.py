@@ -223,9 +223,9 @@ class Config:
         would leave startup as an interpreter traceback and a restart loop.
 
         A defect in a section parser is classified here too. That is the
-        deliberate cost: the exception type and the original traceback are
-        both preserved through the chained cause, and a loader whose contract
-        is refusal must not have a second, unclassified way to fail.
+        deliberate cost: only the exception type survives, since its message
+        and traceback can carry a configured secret, and a loader whose
+        contract is refusal must not have a second, unclassified way to fail.
 
         The file is admitted before it is parsed: opened with ``O_NOFOLLOW``
         and ``O_NONBLOCK``, refused unless ``fstat`` on that descriptor says it
@@ -238,10 +238,12 @@ class Config:
         except ConfigValidationError:
             raise
         except Exception as exc:
+            # The type only, unchained: a library's message can quote a
+            # configured value, a secret included, and startup prints the chain.
             raise ConfigValidationError(
                 f"Config file {shown(path)} could not be interpreted: "
-                f"{type(exc).__name__}: {exc}"
-            ) from exc
+                f"{type(exc).__name__}"
+            ) from None
 
     @classmethod
     def _interpret(cls, path: str) -> "Config":

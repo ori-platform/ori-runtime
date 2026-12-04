@@ -67,7 +67,11 @@ def parse_telemetry_export(data: Any) -> TelemetryExportConfig:
             raise ConfigValidationError(
                 "telemetry_export.endpoint is required when telemetry_export.enabled=true."
             )
-        parsed = parse_config_url(endpoint, "telemetry_export.endpoint")
+        parsed = parse_config_url(
+            endpoint,
+            "telemetry_export.endpoint",
+            credentials="the device authenticates with api_key_env",
+        )
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ConfigValidationError(
                 "telemetry_export.endpoint must be an absolute http(s) URL."
