@@ -32,7 +32,7 @@ from ori.security.gateway_messages import (
     GatewayMessageEncryptionConfig,
     GatewayMessageEncryptor,
 )
-from ori.utils.net_utils import is_loopback_host
+from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 logger = logging.getLogger("ori.runtime")
 
@@ -296,7 +296,7 @@ def warn_gateway_security_posture(config: Config) -> None:
 
     auth_cfg = getattr(config.gateway, "auth", {}) or {}
     tls_cfg = getattr(config.gateway, "tls", {}) or {}
-    broker_url = str(getattr(config.gateway, "broker_url", "") or "")
+    broker_url = strip_white_space(str(getattr(config.gateway, "broker_url", "") or ""))
 
     auth_enabled = bool(auth_cfg.get("enabled", False))
     tls_enabled = bool(tls_cfg.get("enabled", False))

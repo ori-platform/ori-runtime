@@ -18,7 +18,7 @@ from ori.config._state import StateConfig
 from ori.security.config_signatures import CONFIG_REQUIRE_SIGNED_ENV
 from ori.security.remote_commands.commands import normalize_configured_sender
 from ori.utils.bool_utils import is_truthy
-from ori.utils.net_utils import is_loopback_host
+from ori.utils.net_utils import is_loopback_host, strip_white_space
 from ori.utils.path_utils import path_is_relative_to
 
 
@@ -149,7 +149,7 @@ def validate_production_security_posture(
             )
 
     if gateway.enabled:
-        broker_url = str(gateway.broker_url or "").strip()
+        broker_url = strip_white_space(str(gateway.broker_url or ""))
         if not broker_url:
             raise ConfigValidationError(
                 "production posture requires gateway.broker_url when gateway is enabled"
@@ -221,7 +221,7 @@ def validate_production_security_posture(
     sms_cfg = actions.sms if isinstance(actions.sms, dict) else {}
     incoming = sms_cfg.get("incoming_webhook") or {}
     if isinstance(incoming, dict) and is_truthy(incoming.get("enabled", False)):
-        host = str(incoming.get("host", "127.0.0.1") or "").strip()
+        host = strip_white_space(str(incoming.get("host", "127.0.0.1") or ""))
         if not is_loopback_host(host):
             allowed_source_cidrs = incoming.get("allowed_source_cidrs")
             if not sms_webhook_source_cidrs_present(allowed_source_cidrs):

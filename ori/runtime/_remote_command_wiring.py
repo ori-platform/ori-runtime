@@ -15,7 +15,7 @@ from ori.security.remote_commands.commands import (
 )
 from ori.security.remote_commands.lockout import default_remote_command_lockout_config
 from ori.utils.bool_utils import is_truthy
-from ori.utils.net_utils import is_loopback_host
+from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 logger = logging.getLogger("ori.runtime")
 
@@ -126,7 +126,7 @@ def warn_sms_webhook_security_posture(config: Config) -> None:
     if not is_truthy(webhook_cfg.get("enabled", False)):
         return
 
-    host = str(webhook_cfg.get("host", "127.0.0.1") or "").strip()
+    host = strip_white_space(str(webhook_cfg.get("host", "127.0.0.1") or ""))
     if is_loopback_host(host):
         return
 

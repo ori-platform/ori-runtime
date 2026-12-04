@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
-from ori.utils.net_utils import tls_client_context
+from ori.utils.net_utils import strip_white_space, tls_client_context
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ def parse_gateway_broker_endpoint(broker_url: str) -> GatewayBrokerEndpoint:
     ``ValueError`` for anything it cannot resolve — including a non-numeric
     port, which :func:`urlparse` only rejects when the port is read.
     """
-    raw = str(broker_url or "").strip()
+    raw = strip_white_space(str(broker_url or ""))
     if not raw:
         raise ValueError("gateway.broker_url is required when gateway.enabled is true")
     parsed = urlparse(raw if "://" in raw else f"mqtt://{raw}")
