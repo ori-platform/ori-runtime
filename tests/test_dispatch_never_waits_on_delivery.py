@@ -1061,12 +1061,16 @@ class TestTheDefaultExecutorIsNotTheEvidenceRoutes:
             await site.start_routes()
             site.lock("evidence.db")
             site.flood_inbound(_MALFORMED_RECEIPT)
-            await asyncio.sleep(0.3)
+            subscriber = site.subscriber
+            assert subscriber is not None
+            # The probe runs only once the flood is past the in-flight bound.
+            await wait_until(
+                lambda: subscriber.shed_count > 0, what="subscriber.shed_count > 0"
+            )
             started = time.monotonic()
             await asyncio.wait_for(asyncio.to_thread(lambda: None), _PROMPT_S)
             if latency_bounds_apply():
                 assert time.monotonic() - started < _TRIP_BOUND_S
-            assert site.subscriber is not None and site.subscriber.shed_count > 0
             site.release()
 
 
