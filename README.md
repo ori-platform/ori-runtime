@@ -497,8 +497,10 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting, supported versions, 
   chain, reconciled after restart, and surfaced through runtime health and
   gateway heartbeat evidence. The gateway carries it to the evidence authority,
   and the device verifies the receipts that come back; the round trip is
-  proven live with Tier D actions, while an approved Tier C action's round trip
-  is host-tested only. Device-origin telemetry is now consumed by the
+  proven live with Tier D actions and with an approved Tier C action on the
+  bench Raspberry Pi
+  ([record](docs/evidence/2026-12-05-pi4-tier-c-evidence-round-trip.md)).
+  Device-origin telemetry is now consumed by the
   runtime verification gate: firmware signs readings at the physical edge, the
   runtime verifies and trust-grades them, and the runtime's own evidence chain
   verifies the shared golden bytes/signatures without owning firmware
