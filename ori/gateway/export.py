@@ -35,10 +35,10 @@ from ori.gateway.payload_bounds import (
     routing_id,
 )
 from ori.gateway.route_io import Slots
+from ori.security.gateway_export_encryption import GatewayExportSealer
 from ori.security.gateway_messages import (
     GatewayMessageAuthenticator,
     GatewayMessageAuthError,
-    GatewayMessageEncryptor,
 )
 from ori.security.payload_members import (
     EXPORT_REQUEST_MEMBERS,
@@ -107,15 +107,17 @@ class ExportResponse:
     def to_json_bytes(
         self,
         message_auth: GatewayMessageAuthenticator | None = None,
-        message_encryptor: GatewayMessageEncryptor | None = None,
+        message_encryptor: GatewayExportSealer | None = None,
     ) -> bytes:
         payload = self.as_dict()
         if message_encryptor is not None and self.export_type in SENSITIVE_EXPORT_TYPES:
             if message_auth is None:
                 raise ValueError("gateway export encryption requires message_auth")
-            payload = message_encryptor.encrypt(
+            payload = message_encryptor.seal(
                 payload,
-                message_type="export_response",
+                request_id=self.request_id,
+                device_id=self.device_id,
+                export_type=self.export_type,
             )
         if message_auth is not None:
             payload = message_auth.sign(payload, message_type="export_response")
@@ -136,7 +138,7 @@ class GatewayExportResponder:
             [], dict[str, Any] | Awaitable[dict[str, Any]]
         ],
         message_auth: GatewayMessageAuthenticator | None = None,
-        message_encryptor: GatewayMessageEncryptor | None = None,
+        message_encryptor: GatewayExportSealer | None = None,
     ) -> None:
         if message_encryptor is not None and message_auth is None:
             raise ValueError("gateway export encryption requires message_auth")

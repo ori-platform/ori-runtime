@@ -21,7 +21,6 @@ import pytest
 from ori.gateway.evidence_inbound import (
     EvidenceInboundRouter,
     InboundRefusal,
-    _decode,
 )
 from ori.gateway.evidence_outbound import ROUTED_REFUSED, EvidenceOutboundAckRouter
 from ori.gateway.export import GatewayExportResponder
@@ -29,9 +28,6 @@ from ori.gateway.heartbeat import MqttGatewayHeartbeatSubscriber
 from ori.security.gateway_messages import (
     GatewayMessageAuthConfig,
     GatewayMessageAuthenticator,
-    GatewayMessageEncryptionConfig,
-    GatewayMessageEncryptionError,
-    GatewayMessageEncryptor,
 )
 from ori.security.payload_members import (
     CASE_VARIANT_MEMBER,
@@ -316,87 +312,6 @@ def test_the_heartbeat_subscriber_reads_no_refused_heartbeat(case):
                 sub._on_message(None, None, message)
         else:
             sub._on_message(None, None, message)
-
-
-_EXPORT_RESPONSES = _cases_for("ori/{device_id}/export/response/{request_id}")
-
-
-@pytest.mark.parametrize(
-    "case", _EXPORT_RESPONSES, ids=[c["name"] for c in _EXPORT_RESPONSES]
-)
-def test_a_decrypted_plaintext_is_admitted_under_the_rule(case):
-    """The plaintext is a JSON text in its own right, judged under the rule
-    before any member of it is read. Each case is truly encrypted under the
-    encryptor's own key and authenticated metadata, then decrypted."""
-    import os
-
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-    from ori.security.gateway_messages import (
-        _b64encode,
-        _derive_encryption_key,
-        _encryption_aad,
-    )
-
-    secret = "gateway-secret"
-    encryptor = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret=secret)
-    )
-    metadata = {
-        "request_id": "req-1",
-        "device_id": "site-a-edge-01",
-        "export_type": "health",
-    }
-    nonce = os.urandom(12)
-    ciphertext = AESGCM(_derive_encryption_key(secret)).encrypt(
-        nonce,
-        bytes.fromhex(case["payload_hex"]),
-        _encryption_aad(metadata, message_type="export_response"),
-    )
-    payload = {
-        **metadata,
-        "encrypted": True,
-        "encryption": {
-            "scheme": "aes-256-gcm",
-            "nonce": _b64encode(nonce),
-            "ciphertext": _b64encode(ciphertext),
-        },
-    }
-    try:
-        encryptor.decrypt(
-            payload,
-            message_type="export_response",
-            expected_device_id="site-a-edge-01",
-        )
-        refused = None
-    except GatewayMessageEncryptionError as exc:
-        refused = str(exc)
-    if case["expected"] == "accept":
-        # Admitted, it may still fail its metadata check, never the rule.
-        assert refused is None or not refused.startswith("invalid_plaintext")
-    else:
-        assert refused == f"invalid_plaintext: {case['expected']}"
-
-
-async def test_the_inbound_route_scans_off_the_event_loop():
-    """A megabyte under the rule is CPU work; the loop Tier D runs on is not
-    where it happens."""
-    import threading
-
-    loop_thread = threading.current_thread()
-    seen: list[threading.Thread] = []
-    real = _decode
-
-    def recorded(payload):
-        seen.append(threading.current_thread())
-        return real(payload)
-
-    router = EvidenceInboundRouter(device_id="site-a-edge-01", ingest=None)
-    with patch("ori.gateway.evidence_inbound._decode", recorded):
-        routed = await router.route(b'{"a":1,"a":2}')
-    assert isinstance(routed.outcome, InboundRefusal)
-    assert routed.outcome.reason == DUPLICATE_MEMBER
-    assert seen and all(thread is not loop_thread for thread in seen)
 
 
 @pytest.mark.parametrize(

@@ -687,8 +687,18 @@ VECTOR_CONSUMERS = {
         "::test_the_export_responder_reads_no_refused_request",
         "test_gateway_payload_members.py"
         "::test_the_heartbeat_subscriber_reads_no_refused_heartbeat",
-        "test_gateway_payload_members.py"
-        "::test_a_decrypted_plaintext_is_admitted_under_the_rule",
+    ),
+    # The runtime seals and never opens; the reader verdicts are the gateway's.
+    ("gateway_api", "export-encryption-v2"): (
+        "test_gateway_export_encryption.py"
+        "::test_each_key_id_is_derived_as_the_contract_states",
+        "test_gateway_export_encryption.py"
+        "::test_derivation_trims_exactly_the_contracts_white_space",
+        "test_gateway_export_encryption.py"
+        "::test_the_secret_floor_starts_or_refuses_as_the_contract_states",
+        "test_gateway_export_encryption.py::test_the_known_answer_is_reproduced",
+        "test_gateway_export_encryption.py"
+        "::test_an_accepted_response_is_what_the_runtime_seals",
     ),
     ("gateway_api", "health-transition-baselines-v2"): (
         "test_health_transition_baselines.py"
