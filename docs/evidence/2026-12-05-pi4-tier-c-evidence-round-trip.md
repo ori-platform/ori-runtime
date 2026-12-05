@@ -43,8 +43,8 @@ deployment.
   (`token_and_hmac`, `require_nonce`). Neither bridge is product code.
 - **Broker**: mosquitto on the Pi. For the first approved run, the runtime
   used the plaintext listener on loopback, and the gateway reached the broker
-  through an SSH tunnel. For the second, the runtime connected over TLS to
-  `127.0.0.1:8883` and the gateway over the LAN to `192.168.0.104:8883`. Each
+  through an SSH tunnel. For the second, the runtime connected over TLS on
+  loopback port 8883, and the gateway over the LAN to the Pi's port 8883. Each
   verified the broker's certificate against a bench CA
   (`gateway.tls.ca_certfile` on the runtime, `tls.ca_certfile` on the gateway).
   Every broker connection either client logged or held during that run was on

@@ -1343,7 +1343,10 @@ def test_installed_distributions_disclose_nothing_supplied():
 # Every paragraph is audited, not only the ones a keyword selects — the point
 # of the whole-document mode is that no selector stands between the document
 # and the invariant.
-WHOLE_DOCUMENT_AUDITS = ("docs/FIRMWARE_MQTT_OPERATOR_SERVICE.md",)
+WHOLE_DOCUMENT_AUDITS = (
+    "docs/FIRMWARE_MQTT_OPERATOR_SERVICE.md",
+    "docs/evidence/2026-12-05-pi4-tier-c-evidence-round-trip.md",
+)
 
 # Documents where the evidence boundary is one topic among many, so passages
 # are selected. The value is the minimum number of passages the selector must
