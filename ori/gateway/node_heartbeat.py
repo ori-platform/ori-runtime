@@ -61,7 +61,7 @@ DEGRADATION_REASON_FIRMWARE_LIVENESS = "firmware_liveness_degraded"
 #: gateway-api/v2 *The gateway floor*: the earliest gateway release this
 #: runtime release requires, named in its release notes and checked against
 #: them by `tests/test_gateway_floor.py`. None means no floor: only v1 tokens.
-GATEWAY_FLOOR_RELEASE: str | None = "v1.0.0-rc.1"
+GATEWAY_FLOOR_RELEASE: str | None = "v1.0.0"
 
 #: runtime-health/v4 tokens adopted gateway first, which the floor's gateway
 #: release accepts. Named in the snapshot and on the wire only under a floor.

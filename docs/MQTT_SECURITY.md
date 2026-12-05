@@ -230,6 +230,21 @@ both sides use persistent MQTT sessions so a message published during a
 restart is not lost. Broker ACLs are defence in depth on these topics, never
 the authentication: each artifact is verified under its own key material.
 
+That protects authenticity, not availability. A client that can publish on a
+device's `ori/{device_id}/evidence/outbound` topic forges nothing, but it can
+fill that device's courier capacity, or send a well-formed artifact the
+evidence authority refuses terminally, which the gateway then holds at the
+head of the device's evidence lane. A per-device authenticated publish ACL on
+each device's evidence outbound topic is therefore a deployment requirement
+for the availability of evidence delivery. Ori does not verify it:
+`acl_policy: per_device_required` declares it, and enforcing it is the
+operator's broker configuration.
+The gateway's per-device capacity shares keep traffic charged to one device
+ID from starving the others, but they neither authenticate the publisher nor
+confine a principal allowed to publish on several devices' topics: no
+principal should hold publish on more than one device's evidence topic.
+ori-specs records this as an accepted risk (ori-platform/ori-specs#207).
+
 Do not grant normal clients broad `#` wildcard access. Use exact topics where
 possible and `+` only where the protocol requires a request ID segment.
 
