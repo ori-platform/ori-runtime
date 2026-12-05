@@ -16,15 +16,17 @@ from ori.gateway.export import (
 from ori.gateway.mqtt_security import parse_gateway_broker_url
 from ori.network.events import ActionResult, OriEvent, SensorReading
 from ori.reasoning.elevator import ReasoningResult
+from ori.security.gateway_export_encryption import GatewayExportSealer
 from ori.security.gateway_messages import (
     GatewayMessageAuthConfig,
     GatewayMessageAuthenticator,
-    GatewayMessageEncryptionConfig,
-    GatewayMessageEncryptor,
 )
 from ori.state.store import StateStore
 from tests.gateway_auth_helpers import cache_for
+from tests.gateway_export_reader import open_export_page
 from tests.store_layout import store_clock_at
+
+_SEALING_SECRET = "gateway-sealing-secret-0123456789abcdef"
 
 
 @pytest.fixture
@@ -637,9 +639,7 @@ async def test_mqtt_server_encrypts_sensitive_export_response_when_configured(st
             GatewayMessageAuthConfig(shared_secret="gateway-secret")
         ),
     )
-    encryptor = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret="gateway-secret")
-    )
+    encryptor = GatewayExportSealer(_SEALING_SECRET)
     published = []
 
     class _FakeClient:
@@ -680,11 +680,12 @@ async def test_mqtt_server_encrypts_sensitive_export_response_when_configured(st
         expected_device_id="dev-01",
         expected_request_id="req-001",
     )
-    decrypted = encryptor.decrypt(
+    decrypted = open_export_page(
         verified,
-        message_type="export_response",
-        expected_device_id="dev-01",
-        expected_request_id="req-001",
+        secret=_SEALING_SECRET,
+        request_id="req-001",
+        device_id="dev-01",
+        export_type="action_log",
     )
     assert decrypted["items"][0]["action_name"] == "alert_whatsapp"
 
@@ -698,9 +699,7 @@ async def test_health_export_response_remains_plaintext_when_encryption_configur
             GatewayMessageAuthConfig(shared_secret="gateway-secret")
         ),
     )
-    encryptor = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret="gateway-secret")
-    )
+    encryptor = GatewayExportSealer(_SEALING_SECRET)
     response = await _responder(
         store,
         message_auth=auth,
@@ -722,18 +721,14 @@ async def test_health_export_response_remains_plaintext_when_encryption_configur
 
 
 def test_export_responder_rejects_encryption_without_auth(store):
-    encryptor = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret="gateway-secret")
-    )
+    encryptor = GatewayExportSealer(_SEALING_SECRET)
 
     with pytest.raises(ValueError, match="requires message_auth"):
         _responder(store, message_encryptor=encryptor)
 
 
 def test_sensitive_export_response_rejects_encryption_without_auth():
-    encryptor = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret="gateway-secret")
-    )
+    encryptor = GatewayExportSealer(_SEALING_SECRET)
     response = gateway_export.ExportResponse(
         request_id="req-001",
         export_type="action_log",

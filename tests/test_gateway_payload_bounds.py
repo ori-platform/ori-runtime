@@ -74,16 +74,16 @@ from ori.gateway.reasoning import GatewayReasoningError, MqttGatewayReasoner
 from ori.gateway.route_io import Slots
 from ori.security.evidence.ingest import REJECT_REASONS
 from ori.security.evidence.ingest_service import REJECTED, IngestOutcome
+from ori.security.gateway_export_encryption import GatewayExportSealer
 from ori.security.gateway_messages import (
     GatewayMessageAuthConfig,
     GatewayMessageAuthenticator,
-    GatewayMessageEncryptionConfig,
-    GatewayMessageEncryptor,
     GatewayReplayCache,
 )
 from ori.security.payload_members import DUPLICATE_MEMBER
 from ori.state.store import StateStore
 from tests.gateway_auth_helpers import cache_for
+from tests.gateway_export_reader import open_export_page
 from tests.waiting import quiesce, wait_until
 
 CORPUS = json.loads(
@@ -94,7 +94,7 @@ CORPUS = json.loads(
         / "payload-size-v2.json"
     ).read_text(encoding="utf-8")
 )
-SECRET = "payload-bounds-secret"
+SECRET = "payload-bounds-secret-0123456789abcdef"
 LONG_ID = "a" * 128
 #: An `error` of 128 U+1F600, the widest the floor must hold once escaped.
 WIDE_ERROR = "\U0001f600" * 128
@@ -228,11 +228,7 @@ async def _responder(tmp_path, *, encrypted: bool = False, device_id: str = "dev
         state_store=store,
         health_snapshot_provider=lambda: {"device_id": device_id},
         message_auth=_auth(),
-        message_encryptor=GatewayMessageEncryptor(
-            GatewayMessageEncryptionConfig(shared_secret=SECRET)
-        )
-        if encrypted
-        else None,
+        message_encryptor=GatewayExportSealer(SECRET) if encrypted else None,
     )
     return responder, store
 
@@ -258,9 +254,13 @@ async def test_an_export_page_holds_only_what_fits_and_continues_from_the_rest(
             expected_device_id="dev-01",
             expected_request_id="req-1",
         )
-        page = GatewayMessageEncryptor(
-            GatewayMessageEncryptionConfig(shared_secret=SECRET)
-        ).decrypt(plain, message_type="export_response", expected_device_id="dev-01")
+        page = open_export_page(
+            plain,
+            secret=SECRET,
+            request_id="req-1",
+            device_id="dev-01",
+            export_type="action_log",
+        )
         held = len(page["items"])
         assert 1 <= held < len(items)
         assert page["items"] == items[:held]

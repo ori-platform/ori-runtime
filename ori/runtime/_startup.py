@@ -58,6 +58,7 @@ from ori.runtime._gateway_wiring import (
     build_gateway_reasoner,
     build_runtime_node_heartbeat_publisher,
     build_runtime_posture_publisher,
+    refuse_unusable_export_secrets,
     warn_gateway_security_posture,
 )
 from ori.runtime._loops import BackgroundLoops
@@ -142,6 +143,7 @@ class StartupStages(
                 and local_llm_requested(context.config.reasoning)
             ),
         )
+        refuse_unusable_export_secrets(context.config)
         # One envelope state for every gateway route; see
         # _build_gateway_envelope_state. It raises only when another runtime
         # owns this state database's replay store, which refuses the start.

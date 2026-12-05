@@ -1,18 +1,19 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "gateway-api/vectors",
-  "source_commit": "f57ce4dc37794e1f7ef1725c596a024caaaaf1af",
+  "source_commit": "de46c3c1286030342cd25fb40dd9bbfbfa3997e2",
   "contract_version": "v2",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
+    "export-encryption-v2.json": "1225b2ed2760e49b865c3ca57f734e2633267fc6a31c2383822dd93f0b4daf84",
     "export-rows-v2.json": "81f4102776be52e9b483441ee9298e28caf3751e6d545ce710c310b69227062a",
     "health-transition-baselines-v2.json": "180d83c7074616d11b4dea4fa5908829b8c9e99b07b9acda26787f5d7d1685f9",
     "health-transition-v2.json": "9dd7da008ace72e434bbd43093980957a7d476d6686e8d5280b12b0b8de2882f",
     "heartbeat-evidence-v2.json": "1651206b0244ccc0db7e271443fdaf33c4bed41068d92c9926e7aef0114e2f69",
     "inbound-evidence.json": "cb18d5f6fad051f6ca1924b20ef1040d2d67185c41a9a9eccee6159db0eb0473",
     "outbound-evidence.json": "91475546a540ed81637af193b2e78f22c9092e287ebfcf3e6e68b156152a42b8",
-    "payload-members-v2.json": "e6dcfe31f48df5222a252a21d9f039c51bb062ecfd6bd99aa248032d4e71902c",
-    "payload-size-v2.json": "33f0fec4486abc5b9b9ebc05fcb88c09cd8d4568840e40020e41d97473a81827",
+    "payload-members-v2.json": "481043e7e82e64c0d38f44de4c6dcd54a6071302172d4652372306f12b191732",
+    "payload-size-v2.json": "55a39b0e99e4c5c98604b1d1401853817c6f1c0478de90f06e834ec21f1a1fe5",
     "replay-v2.json": "8038ba42c8569e6ce26c29ea2473a5478f2b8032df143a6c9241d999a8144daf"
   }
 }

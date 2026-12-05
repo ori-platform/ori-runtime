@@ -33,23 +33,12 @@ import os
 import re
 import sqlite3
 import threading
-from base64 import urlsafe_b64decode, urlsafe_b64encode
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Callable, Mapping, NoReturn, TypeVar
 
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-
-from ori.security.payload_members import (
-    EXPORT_RESPONSE_ITEM_MEMBERS,
-    EXPORT_RESPONSE_MEMBERS,
-    PayloadMemberError,
-    admitted_object,
-)
 from ori.security.replay_ownership import (
     ReplayStoreAccessError,
     ReplayStoreOwnedError,
@@ -63,10 +52,6 @@ from ori.utils.time_utils import now_ms
 AUTH_FIELD = "auth"
 AUTH_SCHEME = "hmac-sha256"
 SIGNATURE_PREFIX = "hmac-sha256:"
-ENCRYPTION_FIELD = "encryption"
-ENCRYPTION_SCHEME = "aes-256-gcm"
-ENCRYPTION_KEY_INFO = b"ori.gateway-mqtt.export-encryption.v1"
-ENCRYPTION_SALT = b"ori-runtime-gateway-mqtt-v1"
 DEFAULT_GATEWAY_AUTH_SKEW_MS = 300_000
 DEFAULT_GATEWAY_AUTH_REPLAY_TTL_MS = 300_000
 _MAX_REPLAY_ENTRIES = 4096
@@ -114,7 +99,6 @@ def replay_retention_ms(replay_ttl_ms: int, max_skew_ms: int) -> int:
 REPLAY_REFUSALS = frozenset({"before_replay_floor", "replay_detected"})
 
 _T = TypeVar("_T")
-_AES_GCM_NONCE_BYTES = 12
 logger = logging.getLogger(__name__)
 
 
@@ -142,21 +126,12 @@ _UNVERIFIABLE = (ValueError, TypeError, RecursionError)
 _SIGNATURE_RE = re.compile(r"\Ahmac-sha256:[0-9a-f]{64}\Z")
 
 
-class GatewayMessageEncryptionError(ValueError):
-    """Raised when a runtime-gateway MQTT envelope cannot be decrypted."""
-
-
 @dataclass(frozen=True)
 class GatewayMessageAuthConfig:
     shared_secret: str
     previous_shared_secret: str = ""
     max_skew_ms: int = DEFAULT_GATEWAY_AUTH_SKEW_MS
     replay_ttl_ms: int = DEFAULT_GATEWAY_AUTH_REPLAY_TTL_MS
-
-
-@dataclass(frozen=True)
-class GatewayMessageEncryptionConfig:
-    shared_secret: str
 
 
 @dataclass(frozen=True)
@@ -1299,7 +1274,7 @@ class GatewayMessageAuthenticator:
                 device_id,
                 request_id,
                 str(int(signed_at_ms)),
-                _canonical_json(payload),
+                canonical_gateway_json(payload),
             ]
         )
         digest = hmac.new(
@@ -1308,101 +1283,6 @@ class GatewayMessageAuthenticator:
             sha256,
         ).hexdigest()
         return f"{SIGNATURE_PREFIX}{digest}"
-
-
-class GatewayMessageEncryptor:
-    """Encrypt sensitive runtime-gateway MQTT payloads with AES-GCM."""
-
-    def __init__(self, config: GatewayMessageEncryptionConfig) -> None:
-        secret = str(config.shared_secret or "").strip()
-        if not secret:
-            raise ValueError("gateway message shared_secret must not be empty")
-        self._key = _derive_encryption_key(secret)
-
-    def encrypt(
-        self,
-        payload: Mapping[str, Any],
-        *,
-        message_type: str,
-        nonce: bytes | None = None,
-    ) -> dict[str, Any]:
-        """Return an encrypted envelope for *payload*.
-
-        Routing metadata stays visible so MQTT topics and request correlation do
-        not depend on decryption. The original payload is recovered by
-        :meth:`decrypt`.
-        """
-        plaintext_payload = _payload_without_auth(payload)
-        metadata = _encryption_metadata(plaintext_payload)
-        nonce_bytes = nonce if nonce is not None else os.urandom(_AES_GCM_NONCE_BYTES)
-        if len(nonce_bytes) != _AES_GCM_NONCE_BYTES:
-            raise GatewayMessageEncryptionError("invalid_nonce_length")
-        aad = _encryption_aad(metadata, message_type=message_type)
-        ciphertext = AESGCM(self._key).encrypt(
-            nonce_bytes,
-            _canonical_json(plaintext_payload).encode("utf-8"),
-            aad,
-        )
-        return {
-            **metadata,
-            "encrypted": True,
-            ENCRYPTION_FIELD: {
-                "scheme": ENCRYPTION_SCHEME,
-                "nonce": _b64encode(nonce_bytes),
-                "ciphertext": _b64encode(ciphertext),
-            },
-        }
-
-    def decrypt(
-        self,
-        payload: Mapping[str, Any],
-        *,
-        message_type: str,
-        expected_device_id: str,
-        expected_request_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Decrypt *payload* and return the original JSON object."""
-        if payload.get("encrypted") is not True:
-            raise GatewayMessageEncryptionError("missing_encrypted_flag")
-        envelope = payload.get(ENCRYPTION_FIELD)
-        if not isinstance(envelope, Mapping):
-            raise GatewayMessageEncryptionError("missing_encryption")
-        if str(envelope.get("scheme", "") or "") != ENCRYPTION_SCHEME:
-            raise GatewayMessageEncryptionError("unsupported_encryption_scheme")
-
-        metadata = _encryption_metadata(payload)
-        if metadata["device_id"] != str(expected_device_id):
-            raise GatewayMessageEncryptionError("device_mismatch")
-        if expected_request_id is not None and metadata["request_id"] != str(
-            expected_request_id
-        ):
-            raise GatewayMessageEncryptionError("request_id_mismatch")
-
-        try:
-            nonce = _b64decode(str(envelope.get("nonce", "") or ""))
-            ciphertext = _b64decode(str(envelope.get("ciphertext", "") or ""))
-            plaintext = AESGCM(self._key).decrypt(
-                nonce,
-                ciphertext,
-                _encryption_aad(metadata, message_type=message_type),
-            )
-        except Exception as exc:
-            raise GatewayMessageEncryptionError("decryption_failed") from exc
-        # The plaintext is a JSON text in its own right, admitted under the
-        # Payload Member Rule before any member of it is read.
-        try:
-            decoded = admitted_object(
-                plaintext,
-                defined=EXPORT_RESPONSE_MEMBERS,
-                item_defined=EXPORT_RESPONSE_ITEM_MEMBERS,
-            )
-        except PayloadMemberError as exc:
-            raise GatewayMessageEncryptionError(
-                f"invalid_plaintext: {exc.reason}"
-            ) from exc
-        if _encryption_metadata(decoded) != metadata:
-            raise GatewayMessageEncryptionError("metadata_mismatch")
-        return decoded
 
 
 def _wall_now_ms() -> int:
@@ -1417,7 +1297,8 @@ def _payload_without_auth(payload: Mapping[str, Any]) -> dict[str, Any]:
     return clean
 
 
-def _canonical_json(value: Any) -> str:
+def canonical_gateway_json(value: Any) -> str:
+    """The canonical JSON text gateway MQTT signs and seals."""
     # allow_nan=False refuses NaN and Infinity, which json.dumps would otherwise
     # emit as bare NaN/Infinity tokens that no conforming JSON parser accepts --
     # the Go gateway rejects them outright, so the message would be unverifiable.
@@ -1430,44 +1311,3 @@ def _canonical_json(value: Any) -> str:
         ensure_ascii=False,
         allow_nan=False,
     )
-
-
-def _derive_encryption_key(shared_secret: str) -> bytes:
-    return HKDF(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=ENCRYPTION_SALT,
-        info=ENCRYPTION_KEY_INFO,
-    ).derive(shared_secret.encode("utf-8"))
-
-
-def _encryption_metadata(payload: Mapping[str, Any]) -> dict[str, str]:
-    metadata = {
-        "request_id": str(payload.get("request_id", "") or "").strip(),
-        "device_id": str(payload.get("device_id", "") or "").strip(),
-        "export_type": str(payload.get("export_type", "") or "").strip(),
-    }
-    for key, value in metadata.items():
-        if not value:
-            raise GatewayMessageEncryptionError(f"missing_{key}")
-    return metadata
-
-
-def _encryption_aad(metadata: Mapping[str, str], *, message_type: str) -> bytes:
-    return _canonical_json(
-        {
-            "message_type": str(message_type),
-            "request_id": metadata["request_id"],
-            "device_id": metadata["device_id"],
-            "export_type": metadata["export_type"],
-        }
-    ).encode("utf-8")
-
-
-def _b64encode(value: bytes) -> str:
-    return urlsafe_b64encode(value).decode("ascii").rstrip("=")
-
-
-def _b64decode(value: str) -> bytes:
-    padded = value + "=" * (-len(value) % 4)
-    return urlsafe_b64decode(padded.encode("ascii"))

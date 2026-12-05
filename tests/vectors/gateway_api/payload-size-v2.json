@@ -1990,8 +1990,8 @@
       "name": "export_error_encrypted",
       "topic": "ori/{device_id}/export/response/{request_id}",
       "configured_maximum": 4096,
-      "length": 3157,
-      "sha256": "98e4819c959e20354c6a1c30bda89b6938b29b2d13d616983cee7e1ae5da7c83",
+      "length": 3223,
+      "sha256": "a0e048c18d6fdf8456f925e8a594d7b596bc303ba66630c4a68d74e59cca267e",
       "verdict": "admitted"
     },
     {

@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlparse
 
-from ori.config import Config
+from ori.config import Config, ConfigValidationError
 from ori.gateway.envelope_auth import (
     build_gateway_message_auth as _build_gateway_message_auth,
 )
@@ -27,11 +27,13 @@ from ori.gateway.posture_publisher import (
 from ori.gateway.reasoning import MqttGatewayReasoner
 from ori.reasoning.capability_posture import CapabilityPostureTracker
 from ori.reasoning.context_enricher import ContextEnricher, ContextEnricherConfig
-from ori.security.gateway_messages import (
-    GatewayEnvelopeState,
-    GatewayMessageEncryptionConfig,
-    GatewayMessageEncryptor,
+from ori.security.gateway_export_encryption import (
+    ExportSecretError,
+    GatewayExportSealer,
+    check_export_secret,
+    export_secret_bytes,
 )
+from ori.security.gateway_messages import GatewayEnvelopeState
 from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 logger = logging.getLogger("ori.runtime")
@@ -66,24 +68,51 @@ def build_gateway_reasoner(
     return reasoner
 
 
-def build_gateway_message_encryptor(config: Config) -> GatewayMessageEncryptor | None:
-    """Build optional AES-GCM encryption for sensitive export payloads."""
+def _export_encryption_secrets(config: Config) -> list[tuple[str, str]]:
+    """The current secret, then any previous one, each with its config key.
+
+    Empty when export encryption is off. A previous secret that is unset, or
+    only white space, is no secret, as for envelope auth.
+    """
     raw_encryption = getattr(config.gateway, "encryption", {})
     encryption_cfg = raw_encryption if isinstance(raw_encryption, dict) else {}
     if not bool(encryption_cfg.get("enabled", False)):
+        return []
+    raw_auth = getattr(config.gateway, "auth", {})
+    auth_cfg = raw_auth if isinstance(raw_auth, dict) else {}
+    current_env = str(auth_cfg.get("shared_secret_env", "") or "").strip()
+    current = os.environ.get(current_env, "") if current_env else ""
+    secrets = [("gateway.auth.shared_secret_env", current)]
+    previous_env = str(auth_cfg.get("previous_shared_secret_env", "") or "").strip()
+    previous = os.environ.get(previous_env, "") if previous_env else ""
+    if export_secret_bytes(previous):
+        secrets.append(("gateway.auth.previous_shared_secret_env", previous))
+    return secrets
+
+
+def refuse_unusable_export_secrets(config: Config) -> None:
+    """Refuse the start when export encryption is on and a secret is unusable.
+
+    gateway-api/v2 *Export Encryption* applies the floor to the current and
+    the previous secret, in every deployment profile.
+    """
+    for key, secret in _export_encryption_secrets(config):
+        try:
+            check_export_secret(secret, name=f"the secret {key} names")
+        except ExportSecretError as exc:
+            raise ConfigValidationError(str(exc)) from exc
+
+
+def build_gateway_export_sealer(config: Config) -> GatewayExportSealer | None:
+    """Build the sealer for sensitive export responses, when encryption is on."""
+    secrets = _export_encryption_secrets(config)
+    if not secrets:
         return None
     raw_auth = getattr(config.gateway, "auth", {})
     auth_cfg = raw_auth if isinstance(raw_auth, dict) else {}
     if not bool(auth_cfg.get("enabled", False)):
         raise ValueError("gateway encryption requires gateway auth")
-    env_name = str(auth_cfg.get("shared_secret_env", "") or "").strip()
-    secret = os.environ.get(env_name, "") if env_name else ""
-    if not secret:
-        raise ValueError(
-            "gateway encryption is enabled but configured shared-secret "
-            "environment variable is empty"
-        )
-    return GatewayMessageEncryptor(GatewayMessageEncryptionConfig(shared_secret=secret))
+    return GatewayExportSealer(secrets[0][1])
 
 
 def build_gateway_heartbeat_subscriber(
