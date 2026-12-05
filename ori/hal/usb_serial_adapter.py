@@ -118,9 +118,16 @@ def refuse_unusable_config(config: dict) -> None:
             f"UsbSerialAdapter: unsupported sensor_type '{sensor_type}'. "
             f"Supported: {sorted(_SUPPORTED)}"
         )
+    written = config.get("device_path")
+    # pyserial ignores a URL's userinfo, and this adapter's messages, logs and
+    # readings name the path, so no credential has anywhere to go but a leak.
+    if isinstance(written, str) and "://" in written and "@" in written:
+        raise AdapterConnectionError(
+            "UsbSerialAdapter: a device_path URL must not contain '@'; "
+            "pyserial URLs carry no username or password."
+        )
     # Written blank only: an absent path is refused by the schema at load, and
     # at connect is first explained by what termux-usb can see.
-    written = config.get("device_path")
     if (
         isinstance(written, str)
         and not written.strip()

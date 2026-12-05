@@ -65,12 +65,17 @@ def _split_credentials(url: str) -> tuple[str, tuple[str, str] | None]:
 
     httpx logs and quotes the URL it is given, so it is never given the
     userinfo: the same credentials go as Basic auth, which httpx would derive
-    from them anyway.
+    from them anyway. The split follows RFC 3986, where httpx is lenient: a
+    literal '[' or ']' in the userinfo is refused, and its percent-encoding
+    sends the same credentials.
     """
     try:
         bare, userinfo = split_userinfo(url)
     except ValueError:
-        raise AdapterConnectionError("HttpAdapter: url is not a valid URL.") from None
+        raise AdapterConnectionError(
+            "HttpAdapter: url is not a valid URL; percent-encode a '[' or ']' "
+            "in its username or password as %5B or %5D."
+        ) from None
     username, _, password = (userinfo or "").partition(":")
     if not username and not password:  # httpx sends no auth for `http://:@h/`
         return bare, None

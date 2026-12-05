@@ -20,7 +20,7 @@ import traceback
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -135,15 +135,19 @@ async def _idle(*_args: object, **_kwargs: object) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("password", PASSWORDS)
+@pytest.mark.parametrize(
+    "userinfo",
+    [f"tok:{password}" for password in PASSWORDS]
+    + ["hunter2tok", "hunter2tok:", "hun%40ter2:x", "u:pa%5Bss%5D"],
+)
 async def test_http_sensor_sends_basic_auth_and_logs_no_userinfo(
-    server: int, password: str, caplog: pytest.LogCaptureFixture
+    server: int, userinfo: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     from urllib.parse import unquote
 
     from ori.hal.http_adapter import HttpAdapter
 
-    url = f"http://tok:{password}@127.0.0.1:{server}/m"
+    url = f"http://{userinfo}@127.0.0.1:{server}/m"
     adapter = HttpAdapter()
     caplog.set_level(logging.DEBUG)
     with patch.object(HttpAdapter, "_poll_loop", new=_idle):
@@ -158,9 +162,9 @@ async def test_http_sensor_sends_basic_auth_and_logs_no_userinfo(
             await adapter.connect(_http_config(url))
         await adapter.close()
 
-    expected = "Basic " + base64.b64encode(f"tok:{unquote(password)}".encode()).decode(
-        "ascii"
-    )
+    username, _, password = userinfo.partition(":")
+    pair = f"{unquote(username)}:{unquote(password)}"
+    expected = "Basic " + base64.b64encode(pair.encode()).decode("ascii")
     assert _Handler.seen == [expected, expected]
     assert "HTTP Request: GET" in caplog.text  # httpx's own record was captured
     assert f"127.0.0.1:{server}/m" in str(failed.value)
@@ -180,6 +184,14 @@ async def test_http_sensor_without_userinfo_sends_no_auth(server: int) -> None:
         await adapter._poll_once()
         await adapter.close()
     assert _Handler.seen == [None]
+
+
+def test_http_sensor_refuses_a_literal_bracket_in_userinfo_with_a_remedy() -> None:
+    from ori.hal.http_adapter import refuse_unusable_config
+
+    with pytest.raises(AdapterConnectionError, match="as %5B or %5D") as excinfo:
+        refuse_unusable_config(_http_config("http://u:hunter2[x@h/x"))
+    assert _secret_free(_everything(excinfo.value))
 
 
 def test_http_sensor_refuses_a_malformed_url_without_echoing_it() -> None:
@@ -538,6 +550,64 @@ def test_a_refused_value_is_not_quoted_with_its_userinfo(
     refused = _refusal(tmp_path, document)
     assert str(refused).startswith("sensors[0] (id='s'")
     assert _secret_free(_everything(refused))
+
+
+# "http://u:hunter2@h/x" as YAML !!binary, which decodes to bytes.
+_BINARY = "!!binary aHR0cDovL3U6aHVudGVyMkBoL3g="
+
+
+@pytest.mark.parametrize(
+    "url",
+    [_BINARY, f"[{_BINARY}]", "{k: " + _BINARY + "}"],
+)
+def test_a_binary_value_under_a_url_key_is_shown_by_length(
+    tmp_path: Path, url: str
+) -> None:
+    refused = _refusal(
+        tmp_path,
+        "sensors:\n  - id: s\n    type: temperature\n    protocol: http\n"
+        f"    json_path: t\n    url: {url}\n",
+    )
+    assert str(refused).startswith("sensors[0] (id='s', protocol='http').url")
+    assert "<20 bytes>" in str(refused)
+    assert _secret_free(_everything(refused))
+
+
+@pytest.mark.parametrize(
+    "path", ["socket://u:hunter2@127.0.0.1:7000", "rfc2217://hunter2@h:1"]
+)
+def test_a_usb_serial_url_with_userinfo_is_refused_at_load(
+    tmp_path: Path, path: str
+) -> None:
+    refused = _refusal(
+        tmp_path,
+        "sensors:\n  - id: s\n    type: usb_voltage\n    protocol: usb_serial\n"
+        f"    device_path: {path}\n",
+    )
+    assert "must not contain '@'" in str(refused)
+    assert _secret_free(_everything(refused))
+
+
+@pytest.mark.asyncio
+async def test_a_usb_serial_url_with_userinfo_never_reaches_pyserial() -> None:
+    from ori.hal import usb_serial_adapter
+
+    opened = MagicMock()
+    adapter = usb_serial_adapter.UsbSerialAdapter()
+    with (
+        patch.object(usb_serial_adapter, "_PYSERIAL_AVAILABLE", True),
+        patch.object(usb_serial_adapter, "_serial_module", opened),
+        pytest.raises(AdapterConnectionError, match="must not contain '@'") as excinfo,
+    ):
+        await adapter.connect(
+            {
+                "sensor_id": "s",
+                "sensor_type": "usb_voltage",
+                "device_path": "socket://u:hunter2@127.0.0.1:7000",
+            }
+        )
+    assert not opened.serial_for_url.called and not opened.Serial.called
+    assert _secret_free(_everything(excinfo.value))
 
 
 def test_a_non_string_field_names_its_type_not_its_value(tmp_path: Path) -> None:

@@ -142,12 +142,14 @@ def _show(value: Any, _depth: int = 0, _seen: frozenset[int] = frozenset()) -> s
         return repr(value)
     if isinstance(value, float):
         return repr(value)
-    if isinstance(value, (str, bytes)):
-        if isinstance(value, str):
-            value = without_userinfo(value)
+    if isinstance(value, bytes):
+        # Bytes are shown by length only: YAML's !!binary decodes to bytes
+        # that may be a credentialed URL, and there is no text to split.
+        return f"<{len(value)} bytes>"
+    if isinstance(value, str):
+        value = without_userinfo(value)
         if len(value) > _SHOW_MAX_TEXT:
-            unit = "bytes" if isinstance(value, bytes) else "characters"
-            return f"{value[:_SHOW_MAX_TEXT]!r}... ({len(value)} {unit})"
+            return f"{value[:_SHOW_MAX_TEXT]!r}... ({len(value)} characters)"
         return repr(value)
 
     if isinstance(value, (list, tuple, set, frozenset, dict)):
