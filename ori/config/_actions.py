@@ -55,7 +55,11 @@ def _check_coap_commands(commands: Any) -> None:
             raise ConfigValidationError(
                 f"actions.coap.commands.{command_name}.uri must start with coap:// or coaps://."
             )
-        parse_config_url(uri, f"actions.coap.commands.{command_name}.uri")
+        parse_config_url(
+            uri,
+            f"actions.coap.commands.{command_name}.uri",
+            credentials="a CoAP URI has no userinfo",
+        )
         if method not in {"GET", "POST", "PUT", "DELETE"}:
             raise ConfigValidationError(
                 f"actions.coap.commands.{command_name}.method must be one of GET/POST/PUT/DELETE."

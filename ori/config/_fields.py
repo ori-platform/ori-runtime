@@ -51,7 +51,7 @@ def _string_or_refuse(value: Any, context: str, requirement: str) -> str:
             "so quote the value, e.g. '1.0'"
         )
     raise ConfigValidationError(
-        f"{context} {requirement}, got {type(value).__name__}: {value!r}{hint}"
+        f"{context} {requirement}, got {type(value).__name__}{hint}"
     )
 
 
@@ -78,21 +78,29 @@ def checked_device_endpoint(value: str, field: str, *, urls_supported: bool) -> 
     if not Path(value).is_absolute():
         supported = " or a URL its transport can open" if urls_supported else ""
         raise ConfigValidationError(
-            f"{field} must be an absolute device path{supported}: {value!r}"
+            f"{field} must be an absolute device path{supported}."
         )
     return value
 
 
-def parse_config_url(value: str, field: str) -> ParseResult:
+def parse_config_url(
+    value: str, field: str, *, credentials: str | None = None
+) -> ParseResult:
     """`urlparse` of a configured URL, refused under *field*'s name if malformed.
 
     Neither the value nor the parser's message is echoed: both can carry the
-    URL's userinfo, a password included.
+    URL's userinfo, a password included. With *credentials*, naming where this
+    key's credentials belong instead, a URL carrying userinfo is refused too.
     """
     try:
-        return urlparse(value)
-    except ValueError as exc:
-        raise ConfigValidationError(f"{field} is not a valid URL.") from exc
+        parsed = urlparse(value)
+    except ValueError:
+        raise ConfigValidationError(f"{field} is not a valid URL.") from None
+    if credentials is not None and "@" in parsed.netloc:
+        raise ConfigValidationError(
+            f"{field} must not carry a username or password; {credentials}."
+        )
+    return parsed
 
 
 DEVICE_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")

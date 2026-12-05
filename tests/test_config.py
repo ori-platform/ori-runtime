@@ -5897,7 +5897,7 @@ class TestHostileDocumentIsRefused:
         with pytest.raises(ConfigValidationError) as excinfo:
             self._load(tmp_path, "device:\n  id: x\n  t: 2026-13-45T99:99:99\n")
         assert "line 3" in str(excinfo.value)
-        assert isinstance(excinfo.value.__cause__, yaml.YAMLError)
+        assert "YAML parse error" in str(excinfo.value)
 
     def test_a_constructor_failure_that_is_not_the_digit_limit_is_also_refused(
         self, tmp_path
@@ -5906,7 +5906,8 @@ class TestHostileDocumentIsRefused:
         with pytest.raises(ConfigValidationError) as excinfo:
             self._load(tmp_path, "device:\n  id: x\n  t: 2026-13-45T99:99:99\n")
         assert "ori.yaml" in str(excinfo.value)
-        assert "month must be in 1..12" in str(excinfo.value)
+        # The conversion's own message is withheld, as a document's text is.
+        assert "cannot construct value: ValueError (line 3" in str(excinfo.value)
 
     @pytest.mark.parametrize(
         "document",
@@ -5992,7 +5993,7 @@ class TestHostileDocumentIsRefused:
         message = str(excinfo.value)
         assert "ori.yaml" in message
         assert "OverflowError" in message
-        assert isinstance(excinfo.value.__cause__, OverflowError)
+        assert "parser exploded" not in message
         # The parse step classifies it, not the wrapper around interpretation.
         # Both catch it, and each has to be a boundary in its own right; asserting
         # only the exception type would pass with the parse guard deleted.

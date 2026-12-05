@@ -45,16 +45,16 @@ def parse_gateway_broker_endpoint(broker_url: str) -> GatewayBrokerEndpoint:
         raise ValueError("gateway.broker_url is required when gateway.enabled is true")
     try:
         parsed = urlparse(raw if "://" in raw else f"mqtt://{raw}")
-    except ValueError as exc:  # a malformed bracketed host
-        raise ValueError("gateway.broker_url is not a valid URL.") from exc
+    except ValueError:  # a malformed bracketed host
+        raise ValueError("gateway.broker_url is not a valid URL.") from None
     if parsed.scheme not in {"mqtt", "tcp", "mqtts"}:
         raise ValueError("gateway.broker_url must use mqtt://, tcp://, or mqtts://")
     if not parsed.hostname:
         raise ValueError("gateway.broker_url must include a broker host")
     try:
         port = parsed.port
-    except ValueError as exc:  # non-numeric or out-of-range port
-        raise ValueError("gateway.broker_url has an invalid port.") from exc
+    except ValueError:  # non-numeric or out-of-range port
+        raise ValueError("gateway.broker_url has an invalid port.") from None
     return GatewayBrokerEndpoint(
         host=parsed.hostname,
         port=port or (8883 if parsed.scheme == "mqtts" else 1883),

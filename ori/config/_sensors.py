@@ -249,7 +249,8 @@ def validate_coap_sensor_allowlist(
     for index, sensor in coap_sensors:
         uri = str(sensor.metadata.get("uri", "")).strip()
         where = f"{sensor_where(index, sensor.id)}: coap uri"
-        host = (parse_config_url(uri, where).hostname or "").strip().lower()
+        parsed = parse_config_url(uri, where, credentials="a CoAP URI has no userinfo")
+        host = (parsed.hostname or "").strip().lower()
         if not host:
             raise ConfigValidationError(
                 f"{sensor_where(index, sensor.id)}: coap uri must include a host."

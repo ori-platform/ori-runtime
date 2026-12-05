@@ -154,8 +154,12 @@ def _read_source(
 ) -> bytes:
     try:
         parsed = urlparse(source)
-    except ValueError as exc:  # a malformed bracketed host
-        raise ConfigInstallError("source is not a valid URL.") from exc
+    except ValueError:  # a malformed bracketed host
+        raise ConfigInstallError("source is not a valid URL.") from None
+    if "@" in parsed.netloc:
+        raise ConfigInstallError(
+            "source must not carry a username or password; use --bearer-token-env."
+        )
     if parsed.scheme in {"http", "https"}:
         return _fetch_https_source(
             source=source,

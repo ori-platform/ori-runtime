@@ -13,6 +13,7 @@ import yaml
 
 from ori.config._env import _ENV_VAR_RE, expand_env_vars
 from ori.config._fields import ConfigValidationError
+from ori.utils.net_utils import without_userinfo
 from ori.utils.path_utils import shown
 
 
@@ -66,9 +67,8 @@ class _BoundedConfigSafeLoader(yaml.SafeLoader):
 
     def compose_node(self, parent: Any, index: Any) -> Any:
         if self.check_event(yaml.events.AliasEvent):
-            event = self.peek_event()
             raise self._limit_error(
-                f"YAML aliases are not permitted (*{event.anchor}). Write the "
+                "YAML aliases are not permitted. Write the "
                 "value out in full — a device configuration is a declaration, "
                 "not a program."
             )
@@ -197,7 +197,7 @@ class _BoundedConfigSafeLoader(yaml.SafeLoader):
                 raise yaml.constructor.ConstructorError(
                     "while constructing a configuration mapping",
                     node.start_mark,
-                    f"duplicate configuration key {key!r}",
+                    f"duplicate configuration key {without_userinfo(key)!r}",
                     key_node.start_mark,
                 )
             mapping[key] = self.construct_object(value_node, deep=deep)
@@ -221,9 +221,9 @@ class _BoundedConfigSafeLoader(yaml.SafeLoader):
             raise yaml.constructor.ConstructorError(
                 None,
                 None,
-                f"cannot construct value: {exc}",
+                f"cannot construct value: {type(exc).__name__}",
                 node.start_mark,
-            ) from exc
+            ) from None
 
 
 _BoundedConfigSafeLoader.add_constructor(
@@ -252,15 +252,30 @@ def _load_config_document(text: str, path: str, *, expand_env: bool = False) -> 
     except _ConfigDocumentLimitError as exc:
         raise ConfigValidationError(
             f"Config file {shown(path)} exceeds document limits: {exc}"
-        ) from exc
+        ) from None
     except yaml.YAMLError as exc:
         raise ConfigValidationError(
-            f"YAML parse error in {shown(path)}: {exc}"
-        ) from exc
+            f"YAML parse error in {shown(path)}: {_yaml_refusal(exc)}"
+        ) from None
     except Exception as exc:
         raise ConfigValidationError(
-            f"Config file {shown(path)} could not be parsed: {type(exc).__name__}: {exc}"
-        ) from exc
+            f"Config file {shown(path)} could not be parsed: {type(exc).__name__}"
+        ) from None
+
+
+def _yaml_refusal(exc: yaml.YAMLError) -> str:
+    """What went wrong and where, never the document's text.
+
+    The parser's own rendering quotes the offending line, which can hold a
+    secret; its problem and context name tokens, not scalar values.
+    """
+    if not isinstance(exc, yaml.MarkedYAMLError):
+        return type(exc).__name__
+    detail = "; ".join(part for part in (exc.context, exc.problem) if part)
+    mark = exc.problem_mark or exc.context_mark
+    if mark is not None:
+        detail += f" (line {mark.line + 1}, column {mark.column + 1})"
+    return detail or type(exc).__name__
 
 
 # A configuration document is admitted before it is parsed. The largest shipped

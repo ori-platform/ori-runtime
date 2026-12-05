@@ -4,6 +4,7 @@
 import asyncio
 import logging
 from typing import Any
+from urllib.parse import unquote
 
 from ori.hal.base import (
     MIN_TIMEOUT_S,
@@ -17,6 +18,7 @@ from ori.hal.base import (
 )
 from ori.hal.producer_paths import READ_CLOCK, producer_time_for
 from ori.network.events import SensorReading
+from ori.utils.net_utils import split_userinfo
 from ori.utils.path_utils import shown
 from ori.utils.time_utils import now_ms
 
@@ -55,6 +57,30 @@ def refuse_unusable_config(config: dict) -> None:
             raise AdapterConnectionError(f"HttpAdapter: '{key}' is required")
     if int(config.get("poll_interval_ms", _DEFAULT_POLL_INTERVAL_MS)) < 100:
         raise AdapterConnectionError("HttpAdapter: poll_interval_ms must be >= 100")
+    _split_credentials(str(config.get("url", "")).strip())
+
+
+def _split_credentials(url: str) -> tuple[str, tuple[str, str] | None]:
+    """*url* without its userinfo, and that userinfo as a Basic auth pair.
+
+    httpx logs and quotes the URL it is given, so it is never given the
+    userinfo: the same credentials go as Basic auth, which httpx would derive
+    from them anyway. The split is urllib's, stricter than httpx: a credential
+    character it refuses, such as a literal '[' or one NFKC folds into a
+    delimiter, is refused here, and its percent-encoding sends the same
+    credentials.
+    """
+    try:
+        bare, userinfo = split_userinfo(url)
+    except ValueError:
+        raise AdapterConnectionError(
+            "HttpAdapter: url is not a valid URL; percent-encode any character "
+            "a URL does not allow in its username or password, such as '[' or ']'."
+        ) from None
+    username, _, password = (userinfo or "").partition(":")
+    if not username and not password:  # httpx sends no auth for `http://:@h/`
+        return bare, None
+    return bare, (unquote(username), unquote(password))
 
 
 class HttpAdapter(BaseAdapter):
@@ -66,6 +92,7 @@ class HttpAdapter(BaseAdapter):
         self._sensor_type: str = ""
         self._unit: str = ""
         self._url: str = ""
+        self._credentials: tuple[str, str] | None = None
         self._json_path: str = ""
         self._poll_interval_ms: int = _DEFAULT_POLL_INTERVAL_MS
         self._timeout_s: float = _DEFAULT_TIMEOUT_S
@@ -91,7 +118,7 @@ class HttpAdapter(BaseAdapter):
         # adapter stays connected and its poll loop keeps running.
         sensor_id = str(config.get("sensor_id", "")).strip()
         sensor_type = str(config.get("sensor_type", "")).strip()
-        url = str(config.get("url", "")).strip()
+        url, credentials = _split_credentials(str(config.get("url", "")).strip())
         json_path = str(config.get("json_path", "")).strip()
         unit = str(config.get("unit", "")).strip()
         poll_interval_ms = int(
@@ -106,6 +133,7 @@ class HttpAdapter(BaseAdapter):
             self._sensor_id = sensor_id
             self._sensor_type = sensor_type
             self._url = url
+            self._credentials = credentials
             self._json_path = json_path
             self._unit = unit
             self._poll_interval_ms = poll_interval_ms
@@ -200,7 +228,12 @@ class HttpAdapter(BaseAdapter):
 
         async with self._breaker:
             try:
-                async with _httpx.AsyncClient(timeout=self._timeout_s) as client:
+                auth: dict[str, Any] = (
+                    {} if self._credentials is None else {"auth": self._credentials}
+                )
+                async with _httpx.AsyncClient(
+                    timeout=self._timeout_s, **auth
+                ) as client:
                     response = await client.get(self._url)
                     raise_for_status = getattr(response, "raise_for_status", None)
                     if callable(raise_for_status):

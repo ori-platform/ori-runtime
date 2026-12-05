@@ -1633,10 +1633,17 @@ def test_a_dict_with_unorderable_keys_is_rendered() -> None:
 
 def test_an_oversized_text_value_is_truncated_with_its_length() -> None:
     schema = validate_schema({"a": {"type": "integer"}}, name="test")
-    for value, unit in ((("z" * 10**6), "characters"), ((b"z" * 10**6), "bytes")):
-        with pytest.raises(DocumentError) as excinfo:
-            validate_document({"a": value}, schema, context="s")
-        assert f"(1000000 {unit})" in str(excinfo.value)
+    with pytest.raises(DocumentError) as excinfo:
+        validate_document({"a": "z" * 10**6}, schema, context="s")
+    assert "(1000000 characters)" in str(excinfo.value)
+
+
+def test_a_bytes_value_is_shown_by_length_only() -> None:
+    schema = validate_schema({"a": {"type": "integer"}}, name="test")
+    with pytest.raises(DocumentError) as excinfo:
+        validate_document({"a": b"z" * 10**6}, schema, context="s")
+    assert "<1000000 bytes>" in str(excinfo.value)
+    assert "zz" not in str(excinfo.value)
 
 
 def _well_formed(rng: random.Random, depth: int = 0) -> dict:

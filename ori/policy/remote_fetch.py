@@ -181,11 +181,11 @@ def _http_get_json_bytes(cfg: RemotePolicyFetchConfig) -> bytes:
             raw_body = resp.read()
             body = raw_body if isinstance(raw_body, bytes) else bytes(raw_body)
             status = int(getattr(resp, "status", 200))
-    except (ValueError, http.client.InvalidURL) as exc:
+    except (ValueError, http.client.InvalidURL):
         # Never echoed: urllib's message can quote the URL's userinfo.
         raise RemotePolicyFetchError(
             "invalid_config", "device_policy.url is not a valid URL"
-        ) from exc
+        ) from None
     except urllib.error.HTTPError as exc:
         raise RemotePolicyFetchError(
             "auth_or_http_error",
@@ -300,11 +300,17 @@ def _validate_fetch_config(cfg: RemotePolicyFetchConfig) -> None:
             "device_policy.url must start with https://",
         )
     try:
-        urllib.parse.urlsplit(cfg.url)
-    except ValueError as exc:  # never echoed: it can quote the URL's userinfo
+        netloc = urllib.parse.urlsplit(cfg.url).netloc
+    except ValueError:  # never echoed: it can quote the URL's userinfo
         raise RemotePolicyFetchError(
             "invalid_config", "device_policy.url is not a valid URL"
-        ) from exc
+        ) from None
+    if "@" in netloc:
+        raise RemotePolicyFetchError(
+            "invalid_config",
+            "device_policy.url must not carry a username or password; "
+            "set device_policy.auth_token",
+        )
     if not cfg.auth_token:
         raise RemotePolicyFetchError(
             "invalid_config", "device_policy.auth_token is empty"

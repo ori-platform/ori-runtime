@@ -58,7 +58,9 @@ def parse_device_policy(data: Any) -> dict:
             raise ConfigValidationError(
                 "device_policy.url must start with https:// when enabled."
             )
-        parse_config_url(url, "device_policy.url")
+        parse_config_url(
+            url, "device_policy.url", credentials="set device_policy.auth_token"
+        )
         if not auth_token or "${" in auth_token:
             raise ConfigValidationError(
                 "device_policy.auth_token is missing or not properly interpolated."

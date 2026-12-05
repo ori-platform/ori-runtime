@@ -96,8 +96,13 @@ def refuse_unusable_config(config: dict) -> None:
 
     try:
         parsed = urlparse(str(config.get("uri", "")).strip())
-    except ValueError as exc:  # a malformed bracketed host
-        raise AdapterConnectionError("CoapAdapter: uri is not a valid URL.") from exc
+    except ValueError:  # a malformed bracketed host
+        raise AdapterConnectionError("CoapAdapter: uri is not a valid URL.") from None
+    if "@" in parsed.netloc:
+        raise AdapterConnectionError(
+            "CoapAdapter: uri must not carry a username or password; "
+            "a CoAP URI has no userinfo."
+        )
     if parsed.scheme not in {"coap", "coaps"}:
         raise AdapterConnectionError("CoapAdapter: uri must use coap/coaps scheme")
     host = (parsed.hostname or "").strip().lower()
