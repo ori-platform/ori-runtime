@@ -41,6 +41,10 @@ PASSWORDS = [
 ]
 
 
+# "http://u:hunter2@h/x" as YAML !!binary, which decodes to bytes.
+_BINARY = "!!binary aHR0cDovL3U6aHVudGVyMkBoL3g="
+
+
 def _everything(exc: BaseException) -> str:
     """Every message the interpreter prints for *exc*'s chain, frames aside."""
     lines: list[str] = []
@@ -186,12 +190,45 @@ async def test_http_sensor_without_userinfo_sends_no_auth(server: int) -> None:
     assert _Handler.seen == [None]
 
 
-def test_http_sensor_refuses_a_literal_bracket_in_userinfo_with_a_remedy() -> None:
+@pytest.mark.parametrize(
+    "url", ["http://u:hunter2[x@h/x", "http://u:hunter2\uff20x@h/x"]
+)
+def test_http_sensor_refuses_a_credential_urllib_refuses_with_a_remedy(
+    url: str,
+) -> None:
     from ori.hal.http_adapter import refuse_unusable_config
 
-    with pytest.raises(AdapterConnectionError, match="as %5B or %5D") as excinfo:
-        refuse_unusable_config(_http_config("http://u:hunter2[x@h/x"))
+    with pytest.raises(AdapterConnectionError, match="percent-encode any") as excinfo:
+        refuse_unusable_config(_http_config(url))
     assert _secret_free(_everything(excinfo.value))
+
+
+@pytest.mark.parametrize("output", [["--json"], []])
+@pytest.mark.parametrize(
+    "sensor",
+    [
+        "type: usb_voltage\n    protocol: usb_serial\n"
+        "    device_path: socket://u:hunter2@127.0.0.1:7000",
+        "type: usb_voltage\n    protocol: usb_serial\n    device_path: " + _BINARY,
+        "type: usb_voltage\n    protocol: usb_serial\n"
+        "    device_path: ['socket://u:hunter2@h:1']",
+        "type: usb_voltage\n    protocol: usb_serial\n"
+        "    device_path: {k: 'socket://u:hunter2@h:1'}",
+        "type: growatt_power\n    protocol: growatt\n    host: u:hunter2@h",
+        "type: victron_power\n    protocol: victron\n    broker_host: u:hunter2@h",
+    ],
+)
+def test_doctor_shows_no_endpoint_from_a_refused_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], sensor: str, output: list[str]
+) -> None:
+    from ori import phone_doctor
+
+    path = tmp_path / "ori.yaml"
+    path.write_text(f"sensors:\n  - id: s\n    {sensor}\n", encoding="utf-8")
+    assert phone_doctor.main(["--config", str(path), *output]) == 1
+    printed = capsys.readouterr().out
+    assert "not shown from a refused document" in printed
+    assert _secret_free(printed)
 
 
 def test_http_sensor_refuses_a_malformed_url_without_echoing_it() -> None:
@@ -550,10 +587,6 @@ def test_a_refused_value_is_not_quoted_with_its_userinfo(
     refused = _refusal(tmp_path, document)
     assert str(refused).startswith("sensors[0] (id='s'")
     assert _secret_free(_everything(refused))
-
-
-# "http://u:hunter2@h/x" as YAML !!binary, which decodes to bytes.
-_BINARY = "!!binary aHR0cDovL3U6aHVudGVyMkBoL3g="
 
 
 @pytest.mark.parametrize(

@@ -298,6 +298,10 @@ def _check_phone_config(config: Config) -> list[DoctorCheck]:
     return checks
 
 
+_ENDPOINT_KEYS = frozenset({"device_path", "host", "broker_host"})
+_WITHHELD = "<set; not shown from a refused document>"
+
+
 def _phone_profile_hints_from_invalid_config(config_path: str) -> list[DoctorCheck]:
     """Keep Phone Doctor's profile diagnosis useful after strict config refusal.
 
@@ -317,16 +321,20 @@ def _phone_profile_hints_from_invalid_config(config_path: str) -> list[DoctorChe
     for item in raw["sensors"]:
         if not isinstance(item, dict):
             continue
+        metadata = {
+            key: value
+            for key, value in item.items()
+            if key not in {"id", "type", "protocol", "poll_interval_ms", "calibration"}
+        }
+        # The document was refused, possibly for a credential in an endpoint,
+        # so an endpoint is reported as present or missing, never by value.
+        for key in _ENDPOINT_KEYS & metadata.keys():
+            metadata[key] = _WITHHELD if str(metadata[key] or "").strip() else ""
         sensor = SimpleNamespace(
             id=str(item.get("id", "<unknown>")),
             type=str(item.get("type", "")),
             protocol=str(item.get("protocol", "")),
-            metadata={
-                key: value
-                for key, value in item.items()
-                if key
-                not in {"id", "type", "protocol", "poll_interval_ms", "calibration"}
-            },
+            metadata=metadata,
         )
         if _phone_sensor_profile(sensor) is not None:
             sensors.append(sensor)
