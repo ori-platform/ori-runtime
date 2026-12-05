@@ -163,3 +163,43 @@ def test_a_nonce_of_the_wrong_length_is_refused(length):
             export_type="action_log",
             nonce=bytes(length),
         )
+
+
+_CONTRACT_WHITE_SPACE = [
+    *range(0x09, 0x0E),
+    0x20,
+    0x85,
+    0xA0,
+    0x1680,
+    *range(0x2000, 0x200B),
+    0x2028,
+    0x2029,
+    0x202F,
+    0x205F,
+    0x3000,
+]
+
+
+@pytest.mark.parametrize("code", _CONTRACT_WHITE_SPACE, ids=lambda c: f"U+{c:04X}")
+def test_each_contract_white_space_is_trimmed(code):
+    secret = CORPUS["secrets"]["current"]
+    padded = chr(code) + secret + chr(code)
+    assert export_key_id(padded) == export_key_id(secret)
+
+
+@pytest.mark.parametrize("code", [0x1B, 0x200B, 0xFEFF], ids=lambda c: f"U+{c:04X}")
+def test_other_characters_are_kept(code):
+    secret = CORPUS["secrets"]["current"]
+    assert export_key_id(chr(code) + secret) != export_key_id(secret)
+
+
+@pytest.mark.parametrize("code", range(0x1C, 0x20), ids=lambda c: f"U+{c:04X}")
+def test_each_separator_refuses_the_secret_wherever_it_sits(code):
+    secret = CORPUS["secrets"]["current"]
+    for placed in (
+        chr(code) + secret,
+        secret + chr(code),
+        secret[:8] + chr(code) + secret[8:],
+    ):
+        with pytest.raises(ExportSecretError):
+            check_export_secret(placed, name="ORI_SECRET")

@@ -31,6 +31,7 @@ from ori.security.gateway_export_encryption import (
     ExportSecretError,
     GatewayExportSealer,
     check_export_secret,
+    export_secret_bytes,
 )
 from ori.security.gateway_messages import GatewayEnvelopeState
 from ori.utils.net_utils import is_loopback_host, strip_white_space
@@ -70,8 +71,8 @@ def build_gateway_reasoner(
 def _export_encryption_secrets(config: Config) -> list[tuple[str, str]]:
     """The current secret, then any previous one, each with its config key.
 
-    Empty when export encryption is off. An unset previous secret is no
-    secret, as for envelope auth.
+    Empty when export encryption is off. A previous secret that is unset, or
+    only white space, is no secret, as for envelope auth.
     """
     raw_encryption = getattr(config.gateway, "encryption", {})
     encryption_cfg = raw_encryption if isinstance(raw_encryption, dict) else {}
@@ -84,7 +85,7 @@ def _export_encryption_secrets(config: Config) -> list[tuple[str, str]]:
     secrets = [("gateway.auth.shared_secret_env", current)]
     previous_env = str(auth_cfg.get("previous_shared_secret_env", "") or "").strip()
     previous = os.environ.get(previous_env, "") if previous_env else ""
-    if previous:
+    if export_secret_bytes(previous):
         secrets.append(("gateway.auth.previous_shared_secret_env", previous))
     return secrets
 

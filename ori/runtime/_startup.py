@@ -143,10 +143,10 @@ class StartupStages(
                 and local_llm_requested(context.config.reasoning)
             ),
         )
+        refuse_unusable_export_secrets(context.config)
         # One envelope state for every gateway route; see
         # _build_gateway_envelope_state. It raises only when another runtime
         # owns this state database's replay store, which refuses the start.
-        refuse_unusable_export_secrets(context.config)
         context.gateway_envelope_state = _build_gateway_envelope_state(context.config)
         self._gateway_envelope_state = context.gateway_envelope_state
         gateway_reasoner = build_gateway_reasoner(

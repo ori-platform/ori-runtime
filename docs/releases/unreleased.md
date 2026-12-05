@@ -17,6 +17,18 @@ release is cut.
   delivery is stopped, or a receiver defect left an inbound evidence artifact
   undecided; before, these conditions left it absent (healthy).
 
+- **Export encryption: upgrade the runtime and the gateway together.** With
+  `gateway.encryption.enabled`, sensitive export responses (`sensor_history`,
+  `action_log`, `reasoning_log`, `tier_c_decision_log`) are sealed in the
+  format `ori.gateway_export.v1` (gateway-api/v2, *Export Encryption*), whose
+  envelope carries `format` and `key_id` in place of `scheme`. A gateway that
+  has not adopted the format refuses these envelopes, and those exports fail
+  until both sides run it; health exports stay plaintext and are unaffected.
+  The runtime now refuses to start, in every deployment profile, when the
+  current or previous shared secret holds fewer than 32 bytes once leading and
+  trailing white space is removed, or holds any of U+001C to U+001F. Replace
+  such a secret on both sides before upgrading.
+
 - A sensor `id` must now be 1 to 128 characters from `A-Z`, `a-z`, `0-9`,
   `.`, `_` and `-`, matched as written: the same rule as `device.id`
   (sensor-configuration/v2, runtime-config/v2). A configuration with any
@@ -1105,8 +1117,7 @@ release is cut.
 - Every gateway payload the runtime receives is admitted under gateway-api/v2's
   Payload Member Rule before any member is read or its envelope verified:
   gateway heartbeats, reasoning responses, export requests, outbound evidence
-  acknowledgements and inbound evidence. `GatewayMessageEncryptor.decrypt`
-  admits its plaintext under the same rule. A payload is refused, unanswered
+  acknowledgements and inbound evidence. A payload is refused, unanswered
   and changing nothing, when it:
   - is not valid UTF-8 (`invalid_unicode`), or holds a lone surrogate escape;
   - is not one JSON value (`malformed_json`), `NaN` and `Infinity` included;

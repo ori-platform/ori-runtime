@@ -710,6 +710,17 @@ def test_build_gateway_export_sealer_uses_gateway_secret(monkeypatch):
     assert sealer.key_id == export_key_id(_LONG_SECRET)
 
 
+def test_build_gateway_export_sealer_seals_under_the_current_secret_only(monkeypatch):
+    monkeypatch.setenv("GATEWAY_SHARED_SECRET", _LONG_SECRET)
+    monkeypatch.setenv("GATEWAY_PREVIOUS_SECRET", _LONG_SECRET[::-1])
+    config = _encryption_config(previous_shared_secret_env="GATEWAY_PREVIOUS_SECRET")
+
+    sealer = _build_gateway_export_sealer(config)
+
+    assert sealer is not None
+    assert sealer.key_id == export_key_id(_LONG_SECRET)
+
+
 def test_build_gateway_export_sealer_refuses_a_missing_secret(monkeypatch):
     monkeypatch.delenv("GATEWAY_SHARED_SECRET", raising=False)
 
@@ -740,6 +751,7 @@ def test_build_gateway_export_sealer_requires_auth_enabled():
         ("", "", "gateway.auth.shared_secret_env"),
         (_LONG_SECRET, "short-previous", "gateway.auth.previous_shared_secret_env"),
         (_LONG_SECRET + "\x1f", "", "gateway.auth.shared_secret_env"),
+        (_LONG_SECRET, " \t\u3000", None),
         (_LONG_SECRET, _LONG_SECRET[::-1] + "\x1c", "previous_shared_secret_env"),
     ],
 )
@@ -1673,6 +1685,66 @@ async def test_startup_refuses_a_dotenv_loaded_before_a_hardened_document(
         # Bounded: a startup that does not refuse runs its loop forever, and an
         # unbounded await would hang rather than report the missing refusal.
         with pytest.raises(ConfigValidationError, match="ORI_AUTOLOAD_DOTENV"):
+            await asyncio.wait_for(start_task, timeout=10.0)
+    finally:
+        await _stop_and_join(runtime, start_task)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("current", "previous", "refused"),
+    [
+        ("short-secret", "", "gateway.auth.shared_secret_env"),
+        (_LONG_SECRET, "short-previous", "gateway.auth.previous_shared_secret_env"),
+    ],
+)
+async def test_startup_refuses_an_unusable_export_secret(
+    tmp_path, monkeypatch, current, previous, refused
+):
+    """Export encryption's secret floor refuses the start itself, in development
+    too, not only the export responder that the services stage would skip."""
+    _patch_external(monkeypatch)
+    monkeypatch.setenv("GATEWAY_SHARED_SECRET", current)
+    monkeypatch.setenv("GATEWAY_PREVIOUS_SECRET", previous)
+    home = tmp_path / "data"
+    home.mkdir()
+    (home / "ori.yaml").write_text(
+        textwrap.dedent("""\
+            device:
+              id: test-device-01
+              name: Test Device
+              location: Test Lab
+            sensors: []
+            skills: []
+            reasoning:
+              default_tier: rule
+            gateway:
+              enabled: false
+              broker_url: ""
+              auth:
+                enabled: true
+                shared_secret_env: GATEWAY_SHARED_SECRET
+                previous_shared_secret_env: GATEWAY_PREVIOUS_SECRET
+              encryption:
+                enabled: true
+            actions:
+              primary_alert_channel: sms
+              whatsapp:
+                enabled: false
+              sms:
+                enabled: false
+            database:
+              path: ori_state.db
+        """),
+        encoding="utf-8",
+    )
+
+    runtime = OriRuntime(
+        config_path=str(home / "ori.yaml"), dotenv_variables=frozenset()
+    )
+    start_task = asyncio.create_task(runtime.start())
+    try:
+        with pytest.raises(ConfigValidationError, match=refused):
             await asyncio.wait_for(start_task, timeout=10.0)
     finally:
         await _stop_and_join(runtime, start_task)
