@@ -1,0 +1,1189 @@
+{
+  "contract": "gateway-api/v2",
+  "section": "Export Encryption",
+  "format": "ori.gateway_export.v1",
+  "secrets": {
+    "current": "export-current-secret-0123456789abcdef",
+    "previous": "export-previous-secret-fedcba9876543210",
+    "other": "export-other-site-secret-00112233445566"
+  },
+  "derived": {
+    "current": {
+      "secret": "export-current-secret-0123456789abcdef",
+      "key_hex": "44b4ffbc328334b4ad89fdbd20066484ce336aee996f32289a97ece0919910f9",
+      "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7"
+    },
+    "previous": {
+      "secret": "export-previous-secret-fedcba9876543210",
+      "key_hex": "bf6d9679d365b897d8748b6ecc86763c48be7738657f88528bf1c0038862aab8",
+      "key_id": "hkdf-sha256:db5b123d4d810af46e0c9ebc4a3cb6c6"
+    }
+  },
+  "derivation_strips_white_space": {
+    "secret": "　  export-current-secret-0123456789abcdef\r\n ",
+    "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7"
+  },
+  "known_answer": {
+    "key_hex": "44b4ffbc328334b4ad89fdbd20066484ce336aee996f32289a97ece0919910f9",
+    "nonce_hex": "010101010101010101010101",
+    "aad": "{\"device_id\":\"site-a-edge-01\",\"export_type\":\"action_log\",\"format\":\"ori.gateway_export.v1\",\"key_id\":\"hkdf-sha256:354551534312b6603d27b1b303a922b7\",\"message_type\":\"export_response\",\"request_id\":\"6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60\"}",
+    "plaintext": "{\"complete\":true,\"device_id\":\"site-a-edge-01\",\"error\":null,\"export_type\":\"action_log\",\"items\":[{\"action_name\":\"notify_operator\",\"approved\":true,\"device_id\":\"site-a-edge-01\",\"executed\":true,\"tier\":\"B\",\"timestamp\":\"2026-12-05T10:00:00Z\"}],\"next_page_token\":\"\",\"request_id\":\"6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60\"}",
+    "ciphertext_hex": "a8db4d25aa55b1ad02408fca04a54a5ef6c8721e59e1e7df97d4328a590f581c9aa0035bb7a111a1e7474f34d2fbd5474d1e1512062210f2baeb7618245cfe2caf9374dca6db99b74da6b16b092958912aa6ab79e40c0bb072c1d02bdccf1a05b1fee8a5f17a65bccb5f04593528c2d64340cc88f9c44d78a9bfa2ab474bfe63fcbb37135b9cd6e9853c009d2a413ec9a80221b904155fa2a65f761d75e7a9bd9adf641c00223f6c26d1a0deb12aedb110c97db0297566386aa6461a5444d09793ac9aed5a0bbaa1c0b3f4c804c3c420d962da5ba83dd465b2318e7d0a5216edc1227befa1d062b0c36af3fdf97ddbec7174a234cb335ce81b425654ac7526c9d23e592f48f7d0927f9f4dc49c53443b995e12d19698153e6e3a2a876a163f9ecb64abb1ea93928311e4813bc47115858856bb9f582fd2ccb0e6f742bf45053a848c"
+  },
+  "secret_floor": [
+    {
+      "name": "thirty_two_ascii",
+      "secret": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "utf8_length_after_strip": 32,
+      "expected": "starts"
+    },
+    {
+      "name": "thirty_one_ascii",
+      "secret": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "utf8_length_after_strip": 31,
+      "expected": "refused"
+    },
+    {
+      "name": "thirty_one_with_surrounding_space",
+      "secret": "  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t\n",
+      "utf8_length_after_strip": 31,
+      "expected": "refused"
+    },
+    {
+      "name": "eleven_three_byte_characters",
+      "secret": "€€€€€€€€€€€",
+      "utf8_length_after_strip": 33,
+      "expected": "starts"
+    },
+    {
+      "name": "ten_three_byte_characters",
+      "secret": "€€€€€€€€€€",
+      "utf8_length_after_strip": 30,
+      "expected": "refused"
+    },
+    {
+      "name": "thirty_one_inside_no_break_spaces",
+      "secret": " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ",
+      "utf8_length_after_strip": 31,
+      "expected": "refused"
+    },
+    {
+      "name": "thirty_two_inside_ideographic_spaces",
+      "secret": "　aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　",
+      "utf8_length_after_strip": 32,
+      "expected": "starts"
+    },
+    {
+      "name": "unit_separator_at_end",
+      "secret": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u001f",
+      "utf8_length_after_strip": 41,
+      "expected": "refused"
+    },
+    {
+      "name": "file_separator_inside",
+      "secret": "aaaaaaaaaaaaaaaaaaaa\u001caaaaaaaaaaaaaaaaaaaa",
+      "utf8_length_after_strip": 41,
+      "expected": "refused"
+    }
+  ],
+  "cases": [
+    {
+      "name": "known_answer_current",
+      "description": "Sealed under the current secret and opened.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "accepted",
+      "plaintext": {
+        "complete": true,
+        "device_id": "site-a-edge-01",
+        "error": null,
+        "export_type": "action_log",
+        "items": [
+          {
+            "action_name": "notify_operator",
+            "approved": true,
+            "device_id": "site-a-edge-01",
+            "executed": true,
+            "tier": "B",
+            "timestamp": "2026-12-05T10:00:00Z"
+          }
+        ],
+        "next_page_token": "",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      }
+    },
+    {
+      "name": "known_answer_previous",
+      "description": "Sealed under the previous secret, which the gateway still holds.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "pIepUJPObXZTvRYf2rEjG-oE1rN3xSsHJHb2NkKivml-PhdCmBBVJSSTPDmFf8qt3UGNWrk7vtIKw3OlsM-Kv1hhuaqbCwUG6ipTu6KDp1ecBIcXix2LzIpd3fs8nfoFtyv4vXR934yUkuFadRG5OV5yO6tW7jJE2oBQL0BFnjT-Y519--8pfdDwA1zyr6x4H0JUzLMr_XyEI2QKDL--1_kou3TMvIx2SjmGSwTlw9oU5AL6OnVlgubpPBp9aN7tuscRD44B_R4wWPk9OBZIS8HYyubddAPoTtPLdiihSu94lbJ1mTRzpI4V2Wkv5QQ-PaY39ocRFpDLc0FYfwE1RLy96d0jGWde5AVsdjv0bQxrGLxRna_xMETx4_jfn_O3hXRlYLvDRs4Bsm-OAMRE67Po1Xrv2MluPisFdwajElSwqA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:db5b123d4d810af46e0c9ebc4a3cb6c6",
+          "nonce": "AgICAgICAgICAgIC"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "accepted",
+      "plaintext": {
+        "complete": true,
+        "device_id": "site-a-edge-01",
+        "error": null,
+        "export_type": "action_log",
+        "items": [
+          {
+            "action_name": "notify_operator",
+            "approved": true,
+            "device_id": "site-a-edge-01",
+            "executed": true,
+            "tier": "B",
+            "timestamp": "2026-12-05T10:00:00Z"
+          }
+        ],
+        "next_page_token": "",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      }
+    },
+    {
+      "name": "format_unknown",
+      "description": "A format identifier the reader does not know.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v2",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_format_unknown"
+    },
+    {
+      "name": "format_absent_earlier_envelope",
+      "description": "The earlier envelope: a scheme, no format and no key_id.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "nonce": "AQEBAQEBAQEBAQEB",
+          "scheme": "aes-256-gcm"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_format_unknown"
+    },
+    {
+      "name": "not_encrypted",
+      "description": "A sensitive export response in the clear.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "complete": true,
+        "device_id": "site-a-edge-01",
+        "error": null,
+        "export_type": "action_log",
+        "items": [
+          {
+            "action_name": "notify_operator",
+            "approved": true,
+            "device_id": "site-a-edge-01",
+            "executed": true,
+            "tier": "B",
+            "timestamp": "2026-12-05T10:00:00Z"
+          }
+        ],
+        "next_page_token": "",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_format_unknown"
+    },
+    {
+      "name": "encryption_not_object",
+      "description": "encryption is a string.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_format_unknown"
+    },
+    {
+      "name": "key_unknown",
+      "description": "A key_id of a secret the gateway does not hold.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "vfJklDleT82h4_zKe96A4ooE84AR0oi7MXjGV_Rh1VRH3tu_t1VX0CDIqndn92odHDuXGtHEXVwQUNAKKL1N7ymlDECG-gcyYKB30dXd69Ac480plNKNcqs51dc57U8RlCE9ubMXH3wmaDL0AmkkJ8-awS1me6BOB7oOwwoRRjZYBCHpTBblQA4PLQprfUHR9d8a-bmDSxVA8Zee9dnYL4amQ6YvvbdI7mW3ECMc1Z9-wlPyYulM40b9gNUQkuskyAVU7Ptc8rL9Ls-cSo5mci2s2ddljd6TITH2-sv046Jnqpz0xGTComiBTKCXkRlSzri0UskqZrWN4Ysi3dTM_KH2X8vKP1XLVa6Ny5sWkivrV5nn2p-WjMgLcOzjS5ImVZ0_x8SHOcfTv0SH0rNjwNenhe8kXKi1V0mPq6yW2cAIqg",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:a244646684f10ad846f6ae71c16315d0",
+          "nonce": "AwMDAwMDAwMDAwMD"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_key_unknown"
+    },
+    {
+      "name": "key_previous_not_held",
+      "description": "Sealed under the previous secret after the gateway dropped it.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "75k_c2wQtlQLwRXPVVjT9ZTiV1qKY_XbEpyWIx5wElVZGLUGlz3Ksj1WqYNDnVErvo-3ArtpfoNkNl2yfAPhGXSkXcBxPx2GEQTmh0wD4mb5_8c57UyKX5DCbTNgBw5AO5Or82vC8s63uFWawiQgTeZMYrqE_cQi1iHCcogrJhYjcJCU3PE0dU7SyoY6LsP9rnedYjAZyCEQCTj4csDaXwTZmuQIgnRF-F9FFK5nZVydNuIewU6kNqCUP5TMk1G6nAt9TunqbL-CuIgbSb_wKiQV8TZZoDX2XQBnbs9C5Mwawt3PAMkk22KbrnTHg2zejJR9rNYhV7kndHJ1I95ZSN7akBhXI4PlAOUmVOa3JkHyr4LWjKMkDUEF03jxElD-VxXQuCeRdgmE7oqCXuQQjcdoQwzvO4x8_Sdngx9w8NJAiQ",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:db5b123d4d810af46e0c9ebc4a3cb6c6",
+          "nonce": "BAQEBAQEBAQEBAQE"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_key_unknown"
+    },
+    {
+      "name": "key_id_uppercase",
+      "description": "The current key_id in upper-case hex.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312B6603D27B1B303A922B7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_key_unknown"
+    },
+    {
+      "name": "key_id_absent",
+      "description": "No key_id.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_key_unknown"
+    },
+    {
+      "name": "nonce_padded",
+      "description": "The nonce with Base64 padding appended.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB="
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "ciphertext_standard_alphabet",
+      "description": "The ciphertext in the standard Base64 alphabet.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "yxX19k9Hv0WJHpAi1F1G0V4eDzmQPAEwZIkwC+QaBt7hB9bXHp4xRFM3VoHzucdvEfM+KyR/inFXvs58FjNHxy1xAJXXxhJDrK3xIKHsTHKf3p1ab7KKDtE4uWT1DyPQcWDXth83MwwisjtH8Lf5Q4Ga+IS5Dqg/jP5VsTtVrU3Nrm/jvenuWHswDlOFcp1Xjy+pnJwRFcMZnxYD5Jem+JNIR3DJ5mLsHLiBghEuWU5bNmPISVTx07/oEm7KEUmDPypxDD87UPF2Y6ZiEZHLxzd6fuVUt/uuik37qD6X3Ue2wwA4FPQZNC0CT272PZS0/wSGxcfvY5j7TVgaxu/2tl+CxJO2/vlORKTvNuuzGw/gs3b2qbRHPjyJoGF9Tq6UmhiMo5c4fi85fJ5nNJjmBr0EZcIHpgwRo0yTcBDJukeKNw",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "gICAgICAgICAgICA"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "nonce_line_break",
+      "description": "The nonce with a line break in its middle.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEB\nAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "ciphertext_trailing_bits",
+      "description": "The ciphertext with a non-zero unused bit in its last character.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjB",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "nonce_eleven_bytes",
+      "description": "A nonce of 11 bytes.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AAAAAAAAAAAAAAA"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "ciphertext_shorter_than_tag",
+      "description": "A ciphertext of 15 bytes.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVK",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "ciphertext_length_remainder_one",
+      "description": "An encoding whose length leaves a remainder of 1.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjAAAA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "nonce_not_string",
+      "description": "A nonce that is a number.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": 12
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_encoding_malformed"
+    },
+    {
+      "name": "clear_device_id_changed",
+      "description": "The clear device_id changed after sealing.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-02",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_destination_mismatch"
+    },
+    {
+      "name": "clear_request_id_changed",
+      "description": "The clear request_id changed after sealing.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      },
+      "expected": "export_destination_mismatch"
+    },
+    {
+      "name": "clear_export_type_changed",
+      "description": "The clear export_type changed after sealing.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "reasoning_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_destination_mismatch"
+    },
+    {
+      "name": "aad_device_id_changed",
+      "description": "Sealed with associated data whose device_id differs from the reader's.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "GDuzWtOWcu8t9GwtcTTWZ4f1xNpal1rvkoEy5Jo0MhAn1ry7kyBEcIt-plZ75d3GkUIPjKGJzCozHG75rYajsgd7n3MhEMMZUunX4zMWovfOEy9SL62pN21yoyB5POXYJS0rjgANCRFGDBnq5OGQMkhNTy2Iy9wq63fDkQZklVQ8Uhw0SuKRTWXs78WbCB2kJMzFUx-s7Y6Y8tZHgxGoMh7EteICrlspnvy0Qfln1rt3bie2oC0_5llhEzMuL5J3v5NdMRBztdvrN0YYS0brOezQocIA9ueN9jvAiyZ4FOoMmmDHtVJS06v8H_OHDu_LmQlkyt-IdS3H8W_zsuWx_VdBDtPcKAvvqwv0mW36uUx06GsTsghAYB_WuehdekLvPY-EHyhw7HeGsNll9vqh5pNazT9JiHyFD-9TOMJFsK654w",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "ERERERERERERERER"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "aad_request_id_changed",
+      "description": "Sealed with associated data whose request_id differs from the reader's.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "Qe8ZvG3QJaeHeUhL1gPKplu85gzJCY8YNEUd2SFlFvi-9CtjokksuZ-HGp7Fdfj1rFlvGuX9tUlUkSQiMHtmcj0_3-i_5D6Bi8cv5lkEqhViX5vVF7sotiMFh_UmPYEriv46lftunj3sn2H943Q83zArCu72I_FuOQqPydQdB6p5X4MBuiqZyg2hhEnLY74_X920-g16WZ7M7nviaNCHxEvK-r8e35ILvlv7Hul7xRfPyWpwCqpvhQI5w82bfUiIsBEqids_NNK8Qba8fEf6ObFCvmAmYicLIRa3D3xz3fzUzjyHBcHvjRzrNxS5r3s-Cellnx3nk_wt1z2pQA1Vg4twls19jystoy-jC5C4GPMMBG2jHg6WvMQZZj0f2_95iKo96_CCv2iQTEOsMdowX_N1C-X1Lw7DUx16vacQ_kLBag",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "EhISEhISEhISEhIS"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "aad_export_type_changed",
+      "description": "Sealed with associated data whose export_type differs from the reader's.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qyBkS7-yIjRnmE6osZOAot516MAkLpeJuly-KZOPv-eAw94eFnMCxqYzZ7jn3z3D-5wmBmOpbOY2FbG2myUrtrPdeW8x9MTbxytKYGqtS7GAQNJa036fAOxFPKPVcDEjqoN4nBrmcQa-zv5qoSPLC44IHKj4dWN3xggZOz2Utvgu-qXg9oyBeyVMN9caw-waob4mnN3Rd68aCPQsCP4DBUyM4jj3bOC9XLjE8lnb4X40hH4zZhDGbD8R0a17VbSqc4DYVU4lrlZtY4PY4KNp_cJDRCK1Ddcfz1F79pi93HRpIwLxMe6ophjKeVLWothTOsuABcKs0sQJ8EmB1fV_Ep7nvg2mIAsnYlFLulV_VUzUBDeSOk9TEq_ce2F_nVsicP3-cKx6MkG-2uMxNTIfBZJwngTH-fFOZVfACghw4wea1A",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "ExMTExMTExMTExMT"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "aad_format_changed",
+      "description": "Sealed with associated data whose format differs from the reader's.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "LA1ao1R9c_yOzZkUYx_pF0rwISSE1d2V3pTApDy2thwHo-MtZMssxcTwUx2R2oTwtmNPvu85nuv688EemcDac351jvav0qxla0FAN8ioVsLOQLdudXClb2P2AdhQLxuId4p_syttwGhN5E3ev1cj31W7T9xuvCCqLgvgt43q9hdUvR2DbYXaAFfHJiDTDhkwEJwn0Ts1w9tLw0Kdpxp4GwifkEuv0nZ5u8R6dWX_0nfh-rDG3EXoVshjLIQSXL_5TDnT2YaHsDX6LVQwJ3UUUobPtzI_XMCTdbmjonpsijHI_M-FKDvWnVh0QkETgVgLvstc0OWIaQea88XqxynfLwJu0FAJZNDd-doplU92sH9sCi_J6waJPGcSABvqgKw8MLZm6cGBZz04vwNmfbZgMmvAyIMgvdKCl40S7U66RqohUA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "FBQUFBQUFBQUFBQU"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "aad_key_id_changed",
+      "description": "Sealed with associated data whose key_id differs from the reader's.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "rNYcY4PdiBBiUb2qhScn8n4gMpCiajb01YQae7pBEk7xjyoF--jRsOI6L7A7y8vT-6_nYZ1bG3yM--7GiBHbB-2MjGmjvNVvAAKASt_R2GKYrmMVRhMOsiNa4_rHCS02pE7DydGfoCb1pSSGjHqO9PIOQ-bbLzcvv4FSnvpPZMWrRBoWWd3vDEvQmgPZGM0TC5bzFtH0nSMW6efDD3Y_RfKV9tPBaPgkEtzhsuQTQW8HrRXZOm6_Lipok1rLLFctxRdoC42WONlq64nIy_ApoM0DMPRoOLzoLw80v2YLi8SznEnNIKrpZkhj-Mnp0ovaOig9nSUDDgyWHmWg3jIDfLCsuJoXdQDm77ebmNrDtDJHHGDItAtXhiuquzoeFJHMDTsgdkPSj-WfJtQSTCo7iaepjiOrxsYvUpabwyKx8QnJLA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "FRUVFRUVFRUVFRUV"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "aad_message_type_changed",
+      "description": "Sealed with associated data whose message_type differs from the reader's.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "3c6rz6CA7QrSRZ_fnWGFE1R8nh07LPmGeurI6Q7gHE2uz2EO5JcIF295rA7HFYAodyTpyLitT2Y6Bu9a54xqP7qR661lxd1aJAurZtCi_vQletXY2UspPM7VLb3xHGXV6Jl8pFKUWmlY53jrKtfu9WzgIgm0dzXsI8tzeczpRkWSC77TkGCNdo2b-LmP-2ERZBcql4yGaqSlCNSFBHMpZtVTMZIe1eDIVbyIf1CPCdvFd5bnMgXaIrt225xU6ufYROr2gJm58W_4BQA5w7GaMhtF_IcqtMJEH6bN0QxU5OBCvHxmCX2oCp7XSKkl_JzMQW5kLOh5a5mVqoDUVjHtn3iK0J0cqqOtW4cwFvB10ZZFTIZiZFL8yT4thjrY9aBOx4DLspw5gmegXrH4QeXCVk_GPQkkdL7CEq5DOPp8U0FjCA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "FhYWFhYWFhYWFhYW"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "truncated_ciphertext",
+      "description": "The ciphertext with its last byte removed.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqE",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "tag_bit_flipped",
+      "description": "The low bit of the tag's last byte flipped.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qNtNJapVsa0CQI_KBKVKXvbIch5Z4effl9QyilkPWByaoANbt6ERoedHTzTS-9VHTR4VEgYiEPK663YYJFz-LK-TdNym25m3TaaxawkpWJEqpqt55AwLsHLB0CvczxoFsf7opfF6ZbzLXwRZNSjC1kNAzIj5xE14qb-iq0dL_mP8uzcTW5zW6YU8AJ0qQT7JqAIhuQQVX6KmX3YddeepvZrfZBwAIj9sJtGg3rEq7bEQyX2wKXVmOGqmRhpURNCXk6ya7VoLuqHAs_TIBMPEINli2luoPdRlsjGOfQpSFu3BInvvodBisMNq8_35fdvscXSiNMszXOgbQlZUrHUmydI-WS9I99CSf59NxJxTRDuZXhLRlpgVPm46KodqFj-ey2SrseqTkoMR5IE7xHEVhYhWu59YL9LMsOb3Qr9FBTqEjQ",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "AQEBAQEBAQEBAQEB"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "key_id_names_another_held_secret",
+      "description": "Sealed under the previous secret, labelled with the current key_id.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "xakVj05Xk1P7Yw8kCIPzA9Lz3fv-4s1X6NU3VDwMSPnE9XVIWJx2iS_jPc65nvgQG48y6mBjFrP1lTZRlE7e1syMlcXY2h3r0ySOHhq-WCDOB5dY91WXnS7JvdsIgj-Q8gxG3ZdYOIqglw0tWTag2LmpxMK8jubVPPIYp2050vqwutfZ2wtP_L6LuRlgnTNOTF3qdMwzyXniik1kRAYeopNLA8UsgmUidADfB8vQJpurPI5_pOtFnyB58fFPEtfTJriRYUAp59gCY1ofgn8Lzb7jXtuCi7b3buGBNyqbqkBe12pne9B6JQ76CyJCb5LTDjeAlt3AxITweAdbgNfV_Cb-_ADpRWyriAjFWF2k1QWwBS84tMDuf5jDkF-Yh8H2RP77_Qg7Wm097RvbKAcVH2xh5qhlNuA68vQ8huE6mIa49g",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "BgYGBgYGBgYGBgYG"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "moved_request_id_header_copied",
+      "description": "A page sealed for another request_id, its header copied along.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "WrbbbkUmPEw8Z8uIdENiqcPwB2AGizg3o4LrPGZqVdQGN24zyM2mdmmpIw9gXCbTkj5yn3vV0Yz_LJJTwGFnzSjgub-UJfbrCAMzqmMZz3HKDIlB3yyDsAuQ92RbTO9lSSslHx8YYVD0xbW_3PqG2ssMSdst-GY7Eqz5TBmL-3_pUQE86MFNONIyAzdTqoXS7xqA3jYAgliiHl3d4b3cnV4HZXNz7he9BN58IvNepOacLNC3PkQpNVO7PEhU4Pddv3luQr6dLjtvgZwJlFfu4d-53GNv9v6SISCJEjlo151EgaAlosJNMUfk1yUnOuYN7N0tO0Pe-lxQKmuoCnuAwT0dnIvz5V6G1sTmCcrOUInexoKt-_zsvzq40R2ZMVfcktSELODHVc4Gxm97TLGD-txF-WeeKDfaPIUnwsuNIjIsWA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "FxcXFxcXFxcXFxcX"
+        },
+        "export_type": "action_log",
+        "request_id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      },
+      "expected": "export_destination_mismatch"
+    },
+    {
+      "name": "moved_request_id_header_rewritten",
+      "description": "A page sealed for another request_id, its clear header rewritten to the reader's request.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "WrbbbkUmPEw8Z8uIdENiqcPwB2AGizg3o4LrPGZqVdQGN24zyM2mdmmpIw9gXCbTkj5yn3vV0Yz_LJJTwGFnzSjgub-UJfbrCAMzqmMZz3HKDIlB3yyDsAuQ92RbTO9lSSslHx8YYVD0xbW_3PqG2ssMSdst-GY7Eqz5TBmL-3_pUQE86MFNONIyAzdTqoXS7xqA3jYAgliiHl3d4b3cnV4HZXNz7he9BN58IvNepOacLNC3PkQpNVO7PEhU4Pddv3luQr6dLjtvgZwJlFfu4d-53GNv9v6SISCJEjlo151EgaAlosJNMUfk1yUnOuYN7N0tO0Pe-lxQKmuoCnuAwT0dnIvz5V6G1sTmCcrOUInexoKt-_zsvzq40R2ZMVfcktSELODHVc4Gxm97TLGD-txF-WeeKDfaPIUnwsuNIjIsWA",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "FxcXFxcXFxcXFxcX"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "moved_export_type_header_copied",
+      "description": "A page sealed for another export_type, its header copied along.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "FlfXL74zBQU0fzIggSE4JqdG5oR2vr5gJvD6dVS-ADiR9X9UOU4gOm3MI3BfpvY3wuYE8R4AyvrS9SqiI7XiihHf3DzXwVb2xAdkuUYtT_pfT1ZVC3RYOi9LiP_PXDOPw8WSLMtMd_k9c3Q0nndQbL_glDFq5yWJeEC9i2BbHNQwT9tTgIdJjFL-0pUHzkw6JiPK1Ixg0b_24EyKPMn53ug7GXAy1yxptGqs8TOC1SHr49RcTa67g2iNxc7RbbLNReRQ9sLmtkp0ShtKSr1mo_4tClIgPwhGrKh3N_x0jeKcaGdsLn2G_ehOlZ4J7R8FomTsbXBMFUHvqY6-EjHEgmRrreLnFlbaWccSQs_fpbBbzFIMZv6VQ0wdHuXgwvdztPWRfu_OjtyH9Xr9732G4iSzfk-d1G3an4mQwss9b5OEjIcuNw",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "GBgYGBgYGBgYGBgY"
+        },
+        "export_type": "reasoning_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_destination_mismatch"
+    },
+    {
+      "name": "moved_export_type_header_rewritten",
+      "description": "A page sealed for another export_type, its clear header rewritten to the reader's request.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "FlfXL74zBQU0fzIggSE4JqdG5oR2vr5gJvD6dVS-ADiR9X9UOU4gOm3MI3BfpvY3wuYE8R4AyvrS9SqiI7XiihHf3DzXwVb2xAdkuUYtT_pfT1ZVC3RYOi9LiP_PXDOPw8WSLMtMd_k9c3Q0nndQbL_glDFq5yWJeEC9i2BbHNQwT9tTgIdJjFL-0pUHzkw6JiPK1Ixg0b_24EyKPMn53ug7GXAy1yxptGqs8TOC1SHr49RcTa67g2iNxc7RbbLNReRQ9sLmtkp0ShtKSr1mo_4tClIgPwhGrKh3N_x0jeKcaGdsLn2G_ehOlZ4J7R8FomTsbXBMFUHvqY6-EjHEgmRrreLnFlbaWccSQs_fpbBbzFIMZv6VQ0wdHuXgwvdztPWRfu_OjtyH9Xr9732G4iSzfk-d1G3an4mQwss9b5OEjIcuNw",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "GBgYGBgYGBgYGBgY"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "moved_device_id_header_copied",
+      "description": "A page sealed for another device_id, its header copied along.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-02",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "LywkTbuYwlvtTkRqILqGKE8mmj3hr88hXQh771qM3XyqRtmQixfrbzlxxy2aNDNOxSHSVI64LOPE842BN2q4e7WKJv2AS3tokM1mEA_b_30WZOUj5Qkm1wJudMIrGV5eep51BWj8vxCASPpIPG4A8b3lAM4SU0v4TfjCjs8aWzuvO_eVLCdCfJsgAKRa7q24Ebemy-QbWvuh6kJNgZhJuna8NnHfipccfCsg4mLBt3WdBrWfOGyqjCK4zlAWMvUKU7PYwsL9-cayf7Tqd1FMSeRQ-p69mAfwbreOrgKJKrRoyglp8GtVuJtDIEOeqtElIy2EXQJgkjqhKrixMUI9audKPoQjig_QmYO__Vlj_obLXcQiDlBAYjlr2HFC2scrCT-O7ueJhmmtxX30ljiErdc62fM5cHbTNOKeZ6Bj0_3HEQ",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "GRkZGRkZGRkZGRkZ"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_destination_mismatch"
+    },
+    {
+      "name": "moved_device_id_header_rewritten",
+      "description": "A page sealed for another device_id, its clear header rewritten to the reader's request.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "LywkTbuYwlvtTkRqILqGKE8mmj3hr88hXQh771qM3XyqRtmQixfrbzlxxy2aNDNOxSHSVI64LOPE842BN2q4e7WKJv2AS3tokM1mEA_b_30WZOUj5Qkm1wJudMIrGV5eep51BWj8vxCASPpIPG4A8b3lAM4SU0v4TfjCjs8aWzuvO_eVLCdCfJsgAKRa7q24Ebemy-QbWvuh6kJNgZhJuna8NnHfipccfCsg4mLBt3WdBrWfOGyqjCK4zlAWMvUKU7PYwsL9-cayf7Tqd1FMSeRQ-p69mAfwbreOrgKJKrRoyglp8GtVuJtDIEOeqtElIy2EXQJgkjqhKrixMUI9audKPoQjig_QmYO__Vlj_obLXcQiDlBAYjlr2HFC2scrCT-O7ueJhmmtxX30ljiErdc62fM5cHbTNOKeZ6Bj0_3HEQ",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "GRkZGRkZGRkZGRkZ"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_decryption_failed"
+    },
+    {
+      "name": "plaintext_names_another_device",
+      "description": "Sealed for the request, but the plaintext names another device.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "g1CYIeSno5Bh8c_KTrvZBZpkh9r-E_be3EITLlhmvOFgG3ZgKSgbfKjojGST2NsDnixr45MkjDETXSpqv26PMyoduQuI1bkBetG3gfNKXDhG4iR5jWcMvaG67xT-OQ43F7bzlCylPdHMfVDRYnM7el7OSK1lVxXlmeaew80s1_MG1bL2PDOP8Yhe6GrZ_KEj8kdONGaZ4lFV7fqgoo8A2KJ2TGgREDBE7RbjsrBRELej-l5JEiCMrpcoQr0DpEV3RY7awUoij_A0g98Mg39slUyQOIaSpJl-T-v2nXzwZeYzDNsA2hMjZjwcB4wZtWngEkuGfcxnLYU1ibgL_tkYFXfPRUljtq0vaEt-5D_4I-NymZ-TaJavMB23oio8fzOZMa35JXhxagXNnV_nLWDS-ysBfXBQYfLwIqb46XLlHtGDww",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "CAgICAgICAgICAgI"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "export_destination_mismatch"
+    },
+    {
+      "name": "plaintext_duplicate_member",
+      "description": "Sealed for the request, but the plaintext holds a duplicate member.",
+      "reader": {
+        "request": {
+          "device_id": "site-a-edge-01",
+          "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60",
+          "export_type": "action_log"
+        },
+        "holds": [
+          "current",
+          "previous"
+        ]
+      },
+      "response": {
+        "device_id": "site-a-edge-01",
+        "encrypted": true,
+        "encryption": {
+          "ciphertext": "qrVQgTm-ITizqpjZyA4KIOYZKr4INQtJw2QUZqPQHlcw0nU4aWXZept09HDdayf90bOfpE8eC6sZccTehC1lrodOaJf8i5OWNw11CZMDdaNJY6V_csa_scb05yGH07naaz6VYVI7R-iVrOM0zvJxfAvOXn8GMq2FY_1T60fJKbTu_ivXYhM5JKnXRGDKCyUKsP7Yb_RC6C-iRQ2QstQTGyrSX6VtJlzFXa6MRWCEsv0z9augbDFAm3Mgp4WYnLru_btWKopWSaS_kI5IyhrJOgHztNhmGVhCFl2pLFESiKaX-8lMFtgedRY8jBOhkZEdmUmVYjMyJZljTLgvLrDRbTrqedx4yjmcjOh7WlVsXJObGvTr9sTTtnn654TWqDSldpAzHfEa3YmHX_e0XSGR5xFuPDxtS_gUZjJdynL9uMAP6XPzWbvpHEnYa5KqxKjkHJW9",
+          "format": "ori.gateway_export.v1",
+          "key_id": "hkdf-sha256:354551534312b6603d27b1b303a922b7",
+          "nonce": "CQkJCQkJCQkJCQkJ"
+        },
+        "export_type": "action_log",
+        "request_id": "6f1c2a9e0b7d4c3f8e5a1b2c3d4e5f60"
+      },
+      "expected": "duplicate_member"
+    }
+  ]
+}

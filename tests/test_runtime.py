@@ -74,13 +74,16 @@ from ori.runtime._device_io import (
     coap_command_from_context as _coap_command_from_context,
 )
 from ori.runtime._gateway_wiring import (
-    build_gateway_message_encryptor as _build_gateway_message_encryptor,
+    build_gateway_export_sealer as _build_gateway_export_sealer,
 )
 from ori.runtime._gateway_wiring import (
     build_gateway_reasoner as _build_gateway_reasoner,
 )
 from ori.runtime._gateway_wiring import (
     build_runtime_node_heartbeat_publisher as _build_runtime_node_heartbeat_publisher,
+)
+from ori.runtime._gateway_wiring import (
+    refuse_unusable_export_secrets as _refuse_unusable_export_secrets,
 )
 from ori.runtime._main import _maybe_autoload_dotenv
 from ori.runtime._remote_command_wiring import (
@@ -90,6 +93,7 @@ from ori.runtime._remote_command_wiring import (
     warn_sms_webhook_security_posture as _warn_sms_webhook_security_posture,
 )
 from ori.security.evidence.authority_keys import ReleaseAuthorityKeys
+from ori.security.gateway_export_encryption import export_key_id
 from ori.security.gateway_messages import (
     GatewayMessageAuthConfig,
     GatewayMessageAuthenticator,
@@ -679,48 +683,42 @@ def test_build_remote_command_verifier_passes_previous_env_secret(monkeypatch):
     assert verifier is not None
 
 
-def test_build_gateway_message_encryptor_uses_gateway_secret(monkeypatch):
-    monkeypatch.setenv("GATEWAY_SHARED_SECRET", "site-local-secret")
-    config: Any = SimpleNamespace(
+def _encryption_config(**auth: Any) -> Any:
+    return SimpleNamespace(
         gateway=GatewayConfig(
             enabled=True,
             broker_url="mqtt://broker.local",
             auth={
                 "enabled": True,
                 "shared_secret_env": "GATEWAY_SHARED_SECRET",
+                **auth,
             },
             encryption={"enabled": True},
         )
     )
 
-    encryptor = _build_gateway_message_encryptor(config)
 
-    assert encryptor is not None
+_LONG_SECRET = "site-local-secret-0123456789abcdef"
 
 
-def test_build_gateway_message_encryptor_rejects_missing_env_secret(monkeypatch):
+def test_build_gateway_export_sealer_uses_gateway_secret(monkeypatch):
+    monkeypatch.setenv("GATEWAY_SHARED_SECRET", _LONG_SECRET)
+
+    sealer = _build_gateway_export_sealer(_encryption_config())
+
+    assert sealer is not None
+    assert sealer.key_id == export_key_id(_LONG_SECRET)
+
+
+def test_build_gateway_export_sealer_refuses_a_missing_secret(monkeypatch):
     monkeypatch.delenv("GATEWAY_SHARED_SECRET", raising=False)
-    config: Any = SimpleNamespace(
-        gateway=GatewayConfig(
-            enabled=True,
-            broker_url="mqtt://broker.local",
-            auth={
-                "enabled": True,
-                "shared_secret_env": "GATEWAY_SHARED_SECRET",
-            },
-            encryption={"enabled": True},
-        )
-    )
 
     with pytest.raises(ValueError) as excinfo:
-        _build_gateway_message_encryptor(config)
+        _build_gateway_export_sealer(_encryption_config())
     assert "GATEWAY_SHARED_SECRET" not in str(excinfo.value)
-    assert "configured shared-secret environment variable is empty" in str(
-        excinfo.value
-    )
 
 
-def test_build_gateway_message_encryptor_requires_auth_enabled():
+def test_build_gateway_export_sealer_requires_auth_enabled():
     config: Any = SimpleNamespace(
         gateway=GatewayConfig(
             enabled=True,
@@ -731,7 +729,47 @@ def test_build_gateway_message_encryptor_requires_auth_enabled():
     )
 
     with pytest.raises(ValueError, match="gateway auth"):
-        _build_gateway_message_encryptor(config)
+        _build_gateway_export_sealer(config)
+
+
+@pytest.mark.parametrize(
+    ("current", "previous", "refused"),
+    [
+        (_LONG_SECRET, "", None),
+        ("short-secret", "", "gateway.auth.shared_secret_env"),
+        ("", "", "gateway.auth.shared_secret_env"),
+        (_LONG_SECRET, "short-previous", "gateway.auth.previous_shared_secret_env"),
+        (_LONG_SECRET + "\x1f", "", "gateway.auth.shared_secret_env"),
+        (_LONG_SECRET, _LONG_SECRET[::-1] + "\x1c", "previous_shared_secret_env"),
+    ],
+)
+def test_an_unusable_export_secret_refuses_the_start(
+    monkeypatch, current, previous, refused
+):
+    monkeypatch.setenv("GATEWAY_SHARED_SECRET", current)
+    monkeypatch.setenv("GATEWAY_PREVIOUS_SECRET", previous)
+    config = _encryption_config(previous_shared_secret_env="GATEWAY_PREVIOUS_SECRET")
+
+    if refused is None:
+        _refuse_unusable_export_secrets(config)
+        return
+    with pytest.raises(ConfigValidationError, match=refused) as excinfo:
+        _refuse_unusable_export_secrets(config)
+    assert "GATEWAY_" not in str(excinfo.value)
+
+
+def test_export_secrets_are_not_checked_when_encryption_is_off(monkeypatch):
+    monkeypatch.setenv("GATEWAY_SHARED_SECRET", "short")
+    config: Any = SimpleNamespace(
+        gateway=GatewayConfig(
+            enabled=True,
+            broker_url="mqtt://broker.local",
+            auth={"enabled": True, "shared_secret_env": "GATEWAY_SHARED_SECRET"},
+            encryption={"enabled": False},
+        )
+    )
+
+    _refuse_unusable_export_secrets(config)
 
 
 async def _stop_and_join(runtime, start_task: asyncio.Task) -> None:

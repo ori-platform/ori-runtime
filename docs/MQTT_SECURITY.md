@@ -78,7 +78,8 @@ Use layered controls:
    floor an earlier run stored, and never writes one. Tier D and dispatch
    never consult the floor.
 2. **Payload encryption**: enable `gateway.encryption` so sensitive runtime
-   export responses are AES-GCM encrypted before the broker sees them.
+   export responses are sealed (AES-256-GCM, format `ori.gateway_export.v1`)
+   before the broker sees them.
 3. **Broker authentication and ACLs**: require MQTT usernames/passwords and
    restrict each client to the smallest topic set it needs.
 4. **Network isolation**: keep the broker on the site LAN/VLAN, never exposed to
@@ -154,13 +155,23 @@ accepts inbound envelopes signed with either current or previous. Remove
 `previous_shared_secret_env` after the gateway and runtime are both confirmed on
 the new secret.
 
-`gateway.encryption.enabled` requires `gateway.auth.enabled`. The runtime derives
-a separate AES-GCM key from `GATEWAY_SHARED_SECRET` with HKDF domain separation;
-the raw HMAC key is not reused as the encryption key. Encryption currently
-applies to sensitive export responses: `sensor_history`, `action_log`,
-`reasoning_log`, and `tier_c_decision_log`. Health export responses remain
-plaintext so basic operational posture can be inspected without decrypting
-historical business/audit data.
+`gateway.encryption.enabled` requires `gateway.auth.enabled`. Sensitive export
+responses (`sensor_history`, `action_log`, `reasoning_log` and
+`tier_c_decision_log`) are sealed in the format `ori.gateway_export.v1`, as
+gateway-api/v2 *Export Encryption* defines it. The runtime derives a separate
+AES-256-GCM key from `GATEWAY_SHARED_SECRET` with HKDF domain separation, so the
+raw HMAC key is never the encryption key, and seals under the current secret
+only. Each envelope names its secret by `key_id`. Health export responses
+remain plaintext, so basic operational posture can be inspected without
+decrypting historical business and audit data.
+
+With encryption enabled, in every deployment profile, the runtime refuses to
+start when the current or previous shared secret holds fewer than 32 bytes once
+leading and trailing white space is removed, or holds any of U+001C to U+001F.
+Replace a shorter secret on both the runtime and the gateway before upgrading.
+A gateway that has not adopted `ori.gateway_export.v1` refuses these envelopes
+and its sensitive exports fail, so upgrade the runtime and the gateway
+together.
 
 ## Topic Contract
 

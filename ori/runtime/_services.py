@@ -32,7 +32,7 @@ from ori.operator_socket import (
 )
 from ori.runtime._constants import HEALTH_SOCKET_DEFAULT_PATH
 from ori.runtime._gateway_wiring import (
-    build_gateway_message_encryptor,
+    build_gateway_export_sealer,
     read_private_key_file,
     read_public_pem_file,
 )
@@ -72,7 +72,7 @@ class OperatorServices(HealthSnapshot):
                 state_store=self._state_store,
                 health_snapshot_provider=self._exported_health_snapshot,
                 message_auth=_build_gateway_message_auth(config, envelope_state),
-                message_encryptor=build_gateway_message_encryptor(config),
+                message_encryptor=build_gateway_export_sealer(config),
             )
             server = MqttGatewayExportServer(
                 broker_url=config.gateway.broker_url,

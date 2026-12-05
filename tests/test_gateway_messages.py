@@ -10,11 +10,8 @@ from ori.security.gateway_messages import (
     GatewayMessageAuthConfig,
     GatewayMessageAuthenticator,
     GatewayMessageAuthError,
-    GatewayMessageEncryptionConfig,
-    GatewayMessageEncryptionError,
-    GatewayMessageEncryptor,
     GatewayReplayCache,
-    _canonical_json,
+    canonical_gateway_json,
 )
 
 
@@ -308,77 +305,6 @@ def test_signature_is_bound_to_message_type():
         )
 
 
-def test_encrypt_and_decrypt_returns_original_payload():
-    encryptor = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret="site-local-secret")
-    )
-
-    encrypted = encryptor.encrypt(
-        _payload() | {"items": [{"value": 42.0}]},
-        message_type="export_response",
-        nonce=b"0" * 12,
-    )
-
-    assert encrypted["encrypted"] is True
-    assert encrypted["request_id"] == "req-001"
-    assert encrypted["device_id"] == "dev-01"
-    assert encrypted["export_type"] == "health"
-    assert "items" not in encrypted
-
-    decrypted = encryptor.decrypt(
-        encrypted,
-        message_type="export_response",
-        expected_device_id="dev-01",
-        expected_request_id="req-001",
-    )
-    assert decrypted == _payload() | {"items": [{"value": 42.0}]}
-
-
-def test_decrypt_rejects_wrong_secret():
-    encrypted = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret="right-secret")
-    ).encrypt(
-        _payload() | {"items": [{"value": 42.0}]},
-        message_type="export_response",
-        nonce=b"1" * 12,
-    )
-
-    with pytest.raises(GatewayMessageEncryptionError, match="decryption_failed"):
-        GatewayMessageEncryptor(
-            GatewayMessageEncryptionConfig(shared_secret="wrong-secret")
-        ).decrypt(
-            encrypted,
-            message_type="export_response",
-            expected_device_id="dev-01",
-            expected_request_id="req-001",
-        )
-
-
-def test_decrypt_rejects_tampered_ciphertext():
-    encryptor = GatewayMessageEncryptor(
-        GatewayMessageEncryptionConfig(shared_secret="site-local-secret")
-    )
-    encrypted = encryptor.encrypt(
-        _payload() | {"items": [{"value": 42.0}]},
-        message_type="export_response",
-        nonce=b"2" * 12,
-    )
-    ciphertext = encrypted["encryption"]["ciphertext"]
-    replacement = "A" if ciphertext[-1] != "A" else "B"
-    encrypted["encryption"]["ciphertext"] = ciphertext[:-1] + replacement
-
-    with pytest.raises(GatewayMessageEncryptionError, match="decryption_failed"):
-        encryptor.decrypt(
-            encrypted,
-            message_type="export_response",
-            expected_device_id="dev-01",
-            expected_request_id="req-001",
-        )
-
-
-# ── verify_broadcast tests ────────────────────────────────────────────────────
-
-
 def _broadcast_payload() -> dict:
     return {
         "status": "healthy",
@@ -588,7 +514,7 @@ def test_canonical_json_refuses_non_finite_numbers() -> None:
     """
     for value in (float("nan"), float("inf"), float("-inf")):
         with pytest.raises(ValueError):
-            _canonical_json({"reading": value})
+            canonical_gateway_json({"reading": value})
 
 
 def test_canonical_json_keeps_operational_telemetry_range() -> None:
@@ -598,9 +524,9 @@ def test_canonical_json_keeps_operational_telemetry_range() -> None:
     serializer to the evidence agreement zone would turn it into an authentication
     failure.
     """
-    assert _canonical_json({"value": 5e-05}) == '{"value":5e-05}'
-    assert _canonical_json({"value": 1e-05}) == '{"value":1e-05}'
-    assert _canonical_json({"value": 1e300}) == '{"value":1e+300}'
+    assert canonical_gateway_json({"value": 5e-05}) == '{"value":5e-05}'
+    assert canonical_gateway_json({"value": 1e-05}) == '{"value":1e-05}'
+    assert canonical_gateway_json({"value": 1e300}) == '{"value":1e+300}'
 
 
 @pytest.mark.parametrize(
