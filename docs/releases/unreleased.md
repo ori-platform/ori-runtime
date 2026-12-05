@@ -5,7 +5,7 @@ release is cut.
 
 ## Upgrade notes
 
-- **Gateway floor: ori-gateway `v1.0.0-rc.1`.** Upgrade each site's gateway
+- **Gateway floor: ori-gateway `v1.0.0`.** Upgrade each site's gateway
   to at least this release before the runtime (gateway-api/v2, *The gateway
   floor*). The node heartbeat now names four runtime-health/v4 tokens that
   an older gateway refuses: `gateway_publication_clock_refused`,
@@ -21,7 +21,8 @@ release is cut.
   `gateway.encryption.enabled`, sensitive export responses (`sensor_history`,
   `action_log`, `reasoning_log`, `tier_c_decision_log`) are sealed in the
   format `ori.gateway_export.v1` (gateway-api/v2, *Export Encryption*), whose
-  envelope carries `format` and `key_id` in place of `scheme`. A gateway that
+  envelope carries `format` and `key_id` in place of `scheme`. ori-gateway
+  `v1.0.0` opens this format and refuses the earlier one. A gateway that
   has not adopted the format refuses these envelopes, and those exports fail
   until both sides run it; health exports stay plaintext and are unaffected.
   The runtime now refuses to start, in every deployment profile, when the
