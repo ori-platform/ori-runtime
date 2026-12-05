@@ -145,7 +145,6 @@ GATEWAY_RECEIVERS = (
     "gateway/export.py",
     "gateway/heartbeat.py",
     "gateway/reasoning.py",
-    "security/gateway_messages.py",
 )
 
 _LIMIT = (
