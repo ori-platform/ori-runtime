@@ -207,13 +207,19 @@ def test_http_sensor_refuses_a_credential_urllib_refuses_with_a_remedy(
 @pytest.mark.parametrize(
     "sensor",
     [
-        "type: usb_voltage\n    protocol: usb_serial\n"
-        "    device_path: socket://u:hunter2@127.0.0.1:7000",
+        (
+            "type: usb_voltage\n    protocol: usb_serial\n"
+            "    device_path: socket://u:hunter2@127.0.0.1:7000"
+        ),
         "type: usb_voltage\n    protocol: usb_serial\n    device_path: " + _BINARY,
-        "type: usb_voltage\n    protocol: usb_serial\n"
-        "    device_path: ['socket://u:hunter2@h:1']",
-        "type: usb_voltage\n    protocol: usb_serial\n"
-        "    device_path: {k: 'socket://u:hunter2@h:1'}",
+        (
+            "type: usb_voltage\n    protocol: usb_serial\n"
+            "    device_path: ['socket://u:hunter2@h:1']"
+        ),
+        (
+            "type: usb_voltage\n    protocol: usb_serial\n"
+            "    device_path: {k: 'socket://u:hunter2@h:1'}"
+        ),
         "type: growatt_power\n    protocol: growatt\n    host: u:hunter2@h",
         "type: victron_power\n    protocol: victron\n    broker_host: u:hunter2@h",
     ],
@@ -568,17 +574,27 @@ async def test_malformed_policy_url_refusals_do_not_chain(url: str) -> None:
     "document",
     [
         # A value of the wrong type, rendered by the sensor schema.
-        "sensors:\n  - id: s\n    type: temperature\n    protocol: http\n"
-        "    url: ['http://u:hunter2@h/x']\n    json_path: t\n",
-        "sensors:\n  - id: s\n    type: temperature\n    protocol: http\n"
-        "    url: http://h/x\n    json_path: t\n    poll_interval_ms: http://u:hunter2@h\n",
-        "sensors:\n  - id: s\n    type: temperature\n    protocol: http\n"
-        "    url: http://h/x\n    json_path: t\n    poll_interval_ms: 'http://u:hunter2@[::1'\n",
+        (
+            "sensors:\n  - id: s\n    type: temperature\n    protocol: http\n"
+            "    url: ['http://u:hunter2@h/x']\n    json_path: t\n"
+        ),
+        (
+            "sensors:\n  - id: s\n    type: temperature\n    protocol: http\n"
+            "    url: http://h/x\n    json_path: t\n    poll_interval_ms: http://u:hunter2@h\n"
+        ),
+        (
+            "sensors:\n  - id: s\n    type: temperature\n    protocol: http\n"
+            "    url: http://h/x\n    json_path: t\n    poll_interval_ms: 'http://u:hunter2@[::1'\n"
+        ),
         # Device paths, which a refusal used to quote.
-        "sensors:\n  - id: s\n    type: voltage\n    protocol: serial\n"
-        "    port: socket://u:hunter2@h:1\n",
-        "sensors:\n  - id: s\n    type: voltage\n    protocol: usb_serial\n"
-        "    device_path: u:hunter2@h\n",
+        (
+            "sensors:\n  - id: s\n    type: voltage\n    protocol: serial\n"
+            "    port: socket://u:hunter2@h:1\n"
+        ),
+        (
+            "sensors:\n  - id: s\n    type: voltage\n    protocol: usb_serial\n"
+            "    device_path: u:hunter2@h\n"
+        ),
     ],
 )
 def test_a_refused_value_is_not_quoted_with_its_userinfo(
