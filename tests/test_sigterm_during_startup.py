@@ -156,7 +156,7 @@ def test_startup_acts_on_the_handoff_rather_than_only_calling_it() -> None:
     source = runtime_source()
 
     assert (
-        "if await self._complete_startup():\n            await self.stop()\n            return"
+        "if await self._complete_startup():\n            await self._stop_once()\n            return"
         in source
     )
 

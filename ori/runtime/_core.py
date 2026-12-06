@@ -83,6 +83,8 @@ class RuntimeCore:
         self._config_env_placeholders: frozenset[str] | None = None
         self._config: Config | None = None
         self._shutdown_event: asyncio.Event = asyncio.Event()
+        #: A signal's stop, which `start()` outlives so the loop stays up for it.
+        self._stop_task: asyncio.Task[None] | None = None
         self._adapters: list[BaseAdapter] = []
         self._startup_skill_configs: dict[str, dict] = {}
         self._state_store: StateStore | None = None

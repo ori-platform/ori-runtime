@@ -38,6 +38,8 @@ class Shutdown(MeasurementSupervision, EvidenceLoops, SkillReload):
         exactly when an operator sends the first signal and exactly when no
         checkpoint is coming. An operator who has asked twice is left with a
         way out, at the cost of the untidy teardown the first signal avoids.
+        Once a stop is running, a further signal waits for it: the stop has one
+        owner, which `start()` outlives.
         """
         if self._startup_complete or self._stop_requested_during_startup:
             if not self._startup_complete:
@@ -45,7 +47,8 @@ class Shutdown(MeasurementSupervision, EvidenceLoops, SkillReload):
                     "[runtime] second stop signal during startup; tearing down "
                     "now without waiting for a checkpoint"
                 )
-            asyncio.create_task(self.stop())
+            if self._stop_task is None:
+                self._stop_task = asyncio.create_task(self.stop())
             return
         self._stop_requested_during_startup = True
         logger.info(
@@ -61,15 +64,28 @@ class Shutdown(MeasurementSupervision, EvidenceLoops, SkillReload):
         if not self._stop_requested_during_startup:
             return False
         logger.info("[runtime] startup interrupted by a stop request")
-        await self.stop()
+        await self._stop_once()
         return True
+
+    async def _stop_once(self) -> None:
+        """Run the runtime's one stop, or wait for the one a signal started.
+
+        A second `stop()` returns at once while the first is still draining, so
+        waiting on it would let `start()` return and the runner cancel the first.
+        """
+        if self._stop_task is None:
+            self._stop_task = asyncio.create_task(self.stop())
+        await asyncio.shield(self._stop_task)
 
     async def _cancel_background_tasks(self) -> None:
         """Cancel the tracked background tasks and wait for each to end.
 
         The SMS webhook binds before its serve task runs, and a task cancelled
         before its first step never reaches the stop in its `finally`, so it
-        is stopped here too.
+        is stopped here too. The coordinator then stops scheduling and its work
+        is cancelled, so the records of that work are written before the
+        proposals, the records and the store close, and ingress that outlives
+        its source, such as a firmware callback, starts no act after them.
         """
         tasks = [t for t in self._background_tasks if not t.done()]
         for task in tasks:
@@ -82,6 +98,8 @@ class Shutdown(MeasurementSupervision, EvidenceLoops, SkillReload):
                 await webhook.stop()
             except Exception:
                 logger.exception("[shutdown] the SMS webhook did not stop cleanly")
+        if self._dispatch_coordinator is not None:
+            await self._dispatch_coordinator.cancel_scheduled()
 
     async def stop(self) -> None:
         """Graceful shutdown. Called by SIGTERM/SIGINT signal handlers."""
@@ -121,9 +139,9 @@ class Shutdown(MeasurementSupervision, EvidenceLoops, SkillReload):
             await asyncio.wait(tier_d_tasks, timeout=TIER_D_DRAIN_TIMEOUT)
 
         # 2. Cancel tracked background tasks only — never cancel the task
-        #    running start() itself, which returns naturally once the shutdown
-        #    event is set. This stops the sensor loops, so no act starts after
-        #    its records have been closed below.
+        #    running start() itself, which returns once this stop has
+        #    finished. This stops the sensor loops, so no act starts after its
+        #    records have been closed below.
         await self._cancel_background_tasks()
 
         # 2a. An open proposal has no live process to admit its reply once this

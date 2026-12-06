@@ -1233,6 +1233,315 @@ async def test_a_failed_sensor_connect_is_non_fatal_under_hardened_posture_too(
         await _stop_and_join(runtime, start_task)
 
 
+def _shutdown_log(runtime: OriRuntime, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record each stop's entry and end, and the store's close."""
+    from ori.state.store import StateStore
+
+    log: list[str] = []
+    real_close = StateStore.close
+
+    async def closing(self: StateStore) -> None:
+        log.append("store_closed")
+        await real_close(self)
+
+    monkeypatch.setattr(StateStore, "close", closing)
+    real_stop = runtime.stop
+
+    async def stop() -> None:
+        log.append("stop")
+        try:
+            await real_stop()
+            log.append("stop_done")
+        except asyncio.CancelledError:
+            log.append("stop_cancelled")
+            raise
+
+    monkeypatch.setattr(runtime, "stop", stop)
+    return log
+
+
+@pytest.mark.parametrize("signals", ["one", "two_at_once", "two_during_the_flush"])
+def test_a_signal_stop_finishes_under_asyncio_run(
+    minimal_config: Path, monkeypatch: pytest.MonkeyPatch, signals: str
+) -> None:
+    """Run as `_main` runs it: the stop has one owner, and `start()` holds the
+    loop until it has finished, so the runner never cancels the shutdown."""
+    runtime = OriRuntime(config_path=str(minimal_config))
+    log = _shutdown_log(runtime, monkeypatch)
+    flushing = asyncio.Event()
+    if signals == "two_during_the_flush":
+        real_flush = runtime._issue_shutdown_checkpoint
+
+        async def flush() -> None:
+            flushing.set()
+            await real_flush()
+
+        monkeypatch.setattr(runtime, "_issue_shutdown_checkpoint", flush)
+
+    async def main() -> None:
+        start = asyncio.ensure_future(runtime.start())
+        await wait_until(
+            lambda: runtime._startup_complete or start.done(), what="startup"
+        )
+        assert not start.done()
+        runtime._request_stop()
+        if signals == "two_during_the_flush":
+            await asyncio.wait_for(flushing.wait(), DEADLINE_S)
+        if signals != "one":
+            runtime._request_stop()
+        await start
+
+    asyncio.run(main())
+    assert log == ["stop", "store_closed", "stop_done"]
+
+
+def test_a_second_signal_during_startup_stops_once_and_finishes(
+    minimal_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second signal's stop is the one the next checkpoint waits for."""
+    runtime = OriRuntime(config_path=str(minimal_config))
+    log = _shutdown_log(runtime, monkeypatch)
+    real_stage = runtime._stage_health_and_reconciliation
+
+    async def stage(context: Any) -> None:
+        await real_stage(context)
+        runtime._request_stop()
+        runtime._request_stop()
+
+    monkeypatch.setattr(runtime, "_stage_health_and_reconciliation", stage)
+    asyncio.run(runtime.start())
+    assert log == ["stop", "store_closed", "stop_done"]
+
+
+def test_signals_after_the_last_checkpoint_stop_once_and_finish(
+    minimal_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Signals during the announce are honoured there, by the one stop."""
+    runtime = OriRuntime(config_path=str(minimal_config))
+    log = _shutdown_log(runtime, monkeypatch)
+    real_notify = runtime._send_setup_success_notifications
+
+    async def notify(*args: Any) -> None:
+        await real_notify(*args)
+        runtime._request_stop()
+        runtime._request_stop()
+
+    monkeypatch.setattr(runtime, "_send_setup_success_notifications", notify)
+    asyncio.run(runtime.start())
+    assert log == ["stop", "store_closed", "stop_done"]
+
+
+def test_a_stage_that_fails_after_a_second_signal_lets_the_stop_finish(
+    minimal_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`start()` raising still outlives the stop the second signal began."""
+    runtime = OriRuntime(config_path=str(minimal_config))
+    log = _shutdown_log(runtime, monkeypatch)
+
+    async def stage(context: Any) -> None:
+        runtime._request_stop()
+        runtime._request_stop()
+        await asyncio.sleep(0)
+        raise RuntimeError("stage failed under the stop")
+
+    monkeypatch.setattr(runtime, "_stage_operator_services", stage)
+    with pytest.raises(RuntimeError, match="stage failed under the stop"):
+        asyncio.run(runtime.start())
+    assert log == ["stop", "store_closed", "stop_done"]
+
+
+def test_shutdown_ends_the_coordinator_s_work_before_the_store_closes(
+    minimal_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dispatch the coordinator scheduled is cancelled and ends inside the stop,
+    before the records and the store close, not at the runner's teardown."""
+    from ori.reasoning.dispatch_coordinator import DispatchCoordinator
+
+    runtime = OriRuntime(config_path=str(minimal_config))
+    log = _shutdown_log(runtime, monkeypatch)
+    held: list[str] = []
+
+    async def dispatch_event(self: DispatchCoordinator, event: OriEvent) -> None:
+        held.append(str(event.event_id))
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            log.append("dispatch_ended")
+            raise
+
+    monkeypatch.setattr(DispatchCoordinator, "dispatch_event", dispatch_event)
+    reading = SensorReading(
+        sensor_id="held",
+        sensor_type="cpu_percent",
+        value=1.0,
+        unit="percent",
+        timestamp=1_000,
+        quality=1.0,
+    )
+    event = OriEvent.from_reading(reading, "test-device")
+
+    async def main() -> None:
+        start = asyncio.ensure_future(runtime.start())
+        await wait_until(
+            lambda: runtime._startup_complete or start.done(), what="startup"
+        )
+        coordinator = runtime._dispatch_coordinator
+        assert coordinator is not None
+        await coordinator.handle_event(event)
+        await wait_until(lambda: str(event.event_id) in held, what="the dispatch")
+        runtime._request_stop()
+        await start
+        assert not coordinator._tasks
+
+    asyncio.run(main())
+    assert "dispatch_ended" in log
+    last_dispatch = max(i for i, entry in enumerate(log) if entry == "dispatch_ended")
+    assert last_dispatch < log.index("store_closed")
+    assert [e for e in log if e != "dispatch_ended"] == [
+        "stop",
+        "store_closed",
+        "stop_done",
+    ]
+
+
+async def test_cancel_scheduled_ends_work_scheduled_while_it_cancels() -> None:
+    """Work a cancelled task schedules on its way out is cancelled too."""
+    from ori.reasoning.dispatch_coordinator import DispatchCoordinator
+
+    coordinator = object.__new__(DispatchCoordinator)
+    coordinator._tasks = set()
+    ended: list[str] = []
+
+    def schedule(coro: Any) -> None:
+        task = asyncio.ensure_future(coro)
+        coordinator._tasks.add(task)
+        task.add_done_callback(coordinator._tasks.discard)
+
+    async def late() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.append("late")
+
+    async def first() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            schedule(late())
+            ended.append("first")
+
+    schedule(first())
+    await asyncio.sleep(0)
+    await asyncio.wait_for(coordinator.cancel_scheduled(), DEADLINE_S)
+    assert ended == ["first", "late"]
+    assert not coordinator._tasks
+
+
+def test_an_event_delivered_after_the_cancel_is_not_dispatched(
+    minimal_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ingress that outlives its source, such as a firmware callback released
+    after its subscriber closed, cannot start an act once the records close."""
+    from ori.reasoning.action_dispatcher import ActionDispatcher
+    from ori.reasoning.dispatch_coordinator import DispatchCoordinator
+
+    runtime = OriRuntime(config_path=str(minimal_config))
+    log = _shutdown_log(runtime, monkeypatch)
+    dispatched: list[str] = []
+
+    async def dispatch_event(self: DispatchCoordinator, event: OriEvent) -> None:
+        dispatched.append(str(event.event_id))
+
+    monkeypatch.setattr(DispatchCoordinator, "dispatch_event", dispatch_event)
+    reading = SensorReading(
+        sensor_id="late",
+        sensor_type="cpu_percent",
+        value=1.0,
+        unit="percent",
+        timestamp=1_000,
+        quality=1.0,
+    )
+    late = OriEvent.from_reading(reading, "test-device")
+    real_close = ActionDispatcher.close_open_proposals
+
+    async def close_open_proposals(
+        self: ActionDispatcher, *args: Any, **kwargs: Any
+    ) -> int:
+        coordinator = runtime._dispatch_coordinator
+        assert coordinator is not None
+        # Every skill handler funnels into this call; the fixture's skill is
+        # unsigned and never subscribes, so the bus would deliver to no one.
+        await coordinator.handle_event(late)
+        log.append("late_delivered")
+        return await real_close(self, *args, **kwargs)
+
+    monkeypatch.setattr(ActionDispatcher, "close_open_proposals", close_open_proposals)
+
+    async def main() -> None:
+        start = asyncio.ensure_future(runtime.start())
+        await wait_until(
+            lambda: runtime._startup_complete or start.done(), what="startup"
+        )
+        runtime._request_stop()
+        await start
+
+    asyncio.run(main())
+    assert "late_delivered" in log
+    assert str(late.event_id) not in dispatched
+    assert [e for e in log if e != "late_delivered"] == [
+        "stop",
+        "store_closed",
+        "stop_done",
+    ]
+
+
+@pytest.mark.parametrize("signalled", ["after_startup", "at_a_checkpoint"])
+def test_cancelling_start_leaves_the_signal_s_stop_to_finish(
+    minimal_config: Path, monkeypatch: pytest.MonkeyPatch, signalled: str
+) -> None:
+    """A cancellation of `start()` is not passed on to the stop it waits for;
+    the stop still finishes while the loop runs."""
+    from ori.state.store import StateStore
+
+    runtime = OriRuntime(config_path=str(minimal_config))
+    log = _shutdown_log(runtime, monkeypatch)
+    logged_close = StateStore.close
+    if signalled == "at_a_checkpoint":
+        real_stage = runtime._stage_health_and_reconciliation
+
+        async def stage(context: Any) -> None:
+            await real_stage(context)
+            runtime._request_stop()
+
+        monkeypatch.setattr(runtime, "_stage_health_and_reconciliation", stage)
+
+    async def main() -> None:
+        closing, release = asyncio.Event(), asyncio.Event()
+
+        async def held_close(self: StateStore) -> None:
+            closing.set()
+            await release.wait()
+            await logged_close(self)
+
+        monkeypatch.setattr(StateStore, "close", held_close)
+        start = asyncio.ensure_future(runtime.start())
+        if signalled == "after_startup":
+            await wait_until(
+                lambda: runtime._startup_complete or start.done(), what="startup"
+            )
+            runtime._request_stop()
+        await asyncio.wait_for(closing.wait(), DEADLINE_S)
+        start.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        assert runtime._stop_task is not None
+        await settle({start, runtime._stop_task}, what="start and the stop")
+        assert start.cancelled()
+
+    asyncio.run(main())
+    assert log == ["stop", "store_closed", "stop_done"]
+
+
 @pytest.fixture
 def minimal_config(tmp_path: Path) -> Path:
     """Write a minimal valid ori.yaml that uses only the psutil adapter."""
