@@ -15,7 +15,7 @@ from ori.reasoning.local_llm import (
     LocalLLM,
     ModelNotAvailableError,
 )
-from tests.waiting import wait_until
+from tests.waiting import HOLD_S, wait_until
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -583,7 +583,7 @@ class TestOneLoad:
         def _slow_load():
             loads.append(threading.get_ident())
             load_entered.set()
-            release.wait(5)
+            release.wait(HOLD_S)
             return model
 
         with (
@@ -593,16 +593,16 @@ class TestOneLoad:
             patch.object(llm, "_load_model", side_effect=_slow_load),
         ):
             callers = [asyncio.create_task(llm.reason(f"cold{i}")) for i in range(5)]
-            await asyncio.wait_for(asyncio.to_thread(load_entered.wait, 5), timeout=6)
-            await wait_until(
-                lambda: llm._admitted_requests == 5,
-                what="all cold-load callers admitted",
-            )
+            await wait_until(load_entered.is_set, what="the cold load started")
             outcomes = await asyncio.gather(*callers, return_exceptions=True)
 
+        # Each caller was admitted (none refused as queue-full) and its deadline
+        # ran out while the one load was held, never in a decode.
         assert all(
-            isinstance(outcome, LocalInferenceTimeoutError) for outcome in outcomes
-        )
+            isinstance(outcome, LocalInferenceTimeoutError)
+            and "while waiting for the model" in str(outcome)
+            for outcome in outcomes
+        ), outcomes
         assert llm._admitted_requests == 0
         assert len(loads) == 1
         assert llm._load_task is not None
