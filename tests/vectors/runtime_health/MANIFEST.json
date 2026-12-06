@@ -1,10 +1,10 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "runtime-health",
-  "source_commit": "9705a0d30cccc3238e4f905a82859407a3a98cdb",
+  "source_commit": "b7dd954b4dbbed2f868b3b0a25f7c3818165bdc0",
   "contract_version": "v4",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
-    "health-vectors-v4.json": "b071f754fc9307f61a0d2e2e7aaefffb513271c4596de97e962c470ad258991b"
+    "health-vectors-v4.json": "a7e351cc9185d2744f3c99f23cddcf756252093d2f135d2f6e156906ce3ab453"
   }
 }
