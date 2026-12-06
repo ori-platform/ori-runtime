@@ -49,7 +49,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/runtime/_startup_foundation.py::StartupFoundation._stage_safety_envelope": 187,
     "ori/reasoning/elevator.py::IntelligenceElevator._reason_with_rule_result": 179,
     "ori/state/_history.py::HistoryStore._compact_sync": 184,
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._log_action": 178,
+    "ori/reasoning/action_dispatcher.py::ActionDispatcher._log_action": 175,
     "ori/runtime/_shutdown.py::Shutdown.stop": 170,
     "ori/config/_hal.py::parse_hal": 168,
     "ori/state/_firmware.py::FirmwareStore._approve_firmware_device_sync": 168,
