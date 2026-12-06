@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import logging
 import sqlite3
+import threading
 from typing import Any
 from unittest.mock import patch
 
@@ -22,6 +23,7 @@ import pytest
 
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning import tier_c_admission as adm
+from ori.reasoning import tier_c_settlement as settlement
 from ori.reasoning.action_dispatcher import (
     ActionDispatcher,
 )
@@ -32,7 +34,7 @@ from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.approvers_seed import admitting, answering_approver, seed_sms_approver
 from tests.host_tier_c_approver import install
-from tests.waiting import drained, settle, wait_until
+from tests.waiting import HOLD_S, drained, settle, wait_until
 
 DEVICE = "energy-monitor-ikeja-01"
 ZONE = "zone-feeder-a"
@@ -777,6 +779,151 @@ class TestGracefulStop:
         assert row["executed"] == 0, row
         assert row["action_taken"].startswith(taken), row
         assert "act:trip_relay" not in journal
+
+    @pytest.mark.parametrize(
+        ("answer", "approved", "state"),
+        [
+            ("committed", 1, adm.APPROVED_PENDING_DISPATCH),
+            ("committed_cancelled_twice", 1, adm.APPROVED_PENDING_DISPATCH),
+            ("binding_changed", None, adm.APPROVAL_BINDING_CHANGED),
+            ("raises", None, adm.PROPOSED),
+        ],
+    )
+    async def test_a_cancellation_during_the_admission_records_the_store_s_answer(
+        self, tmp_path: Any, answer: str, approved: int | None, state: str
+    ) -> None:
+        """The admission runs on after the cancellation, and the row names the
+        approval only if the store's own answer is `committed`."""
+        journal: list[str] = []
+        store = StateStore(str(tmp_path / "s.db"))
+        await store.open()
+        admit_sync = store._admit_tier_c_approval_sync
+        on_thread, release = threading.Event(), threading.Event()
+
+        def held(proposal_id: str, binding: str, *args: Any, **kwargs: Any) -> str:
+            on_thread.set()
+            release.wait(HOLD_S)
+            if answer == "raises":
+                raise sqlite3.OperationalError("disk I/O error")
+            if answer == "binding_changed":
+                binding = "sha256:" + "c" * 64
+            return admit_sync(proposal_id, binding, *args, **kwargs)
+
+        store._admit_tier_c_approval_sync = held  # type: ignore[method-assign]
+        try:
+            dispatcher = await _dispatcher(store, _Operator(), journal)
+            task = asyncio.create_task(_propose(dispatcher, store))
+            await wait_until(on_thread.is_set, what="the admission on its thread")
+            task.cancel()
+            # One loop step delivers the cancellation before the write answers.
+            await asyncio.sleep(0)
+            if answer == "committed_cancelled_twice":
+                task.cancel()
+                await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(task, return_exceptions=True)
+            await _settle(dispatcher)
+            log = await store.get_action_log(limit=50)
+            (proposal,) = await store.get_tier_c_proposals()
+        finally:
+            release.set()
+            await store.close()
+        proposal_id = proposal["proposal_id"]
+        (row,) = [r for r in log if r["action_name"] == "trip_relay"]
+        assert proposal["decision_state"] == state
+        assert row["approved"] == approved, row
+        assert row["proposal_id"] == proposal_id, row
+        assert row["operator_response"] == f"YES-{proposal_id}", row
+        assert row["executed"] == 0, row
+        assert row["action_taken"] == ("not_performed" if approved else ""), row
+        assert "act:trip_relay" not in journal
+
+    async def test_a_held_admission_survives_the_shutdown_order(
+        self, tmp_path: Any
+    ) -> None:
+        """A workflow the coordinator owns, cancelled by the stop while its
+        approval is on the write thread: the stop's own order (cancel the
+        coordinator, close proposals, drain records, close the store) keeps the
+        committed approval in the row, and the executor never runs."""
+        from ori.reasoning.dispatch_coordinator import DispatchCoordinator
+
+        journal: list[str] = []
+        store = StateStore(str(tmp_path / "s.db"))
+        await store.open()
+        admit_sync = store._admit_tier_c_approval_sync
+        on_thread, release = threading.Event(), threading.Event()
+
+        def held(*args: Any, **kwargs: Any) -> str:
+            on_thread.set()
+            release.wait(HOLD_S)
+            return admit_sync(*args, **kwargs)
+
+        store._admit_tier_c_approval_sync = held  # type: ignore[method-assign]
+        closed = False
+        try:
+            dispatcher = await _dispatcher(store, _Operator(), journal)
+            coordinator = DispatchCoordinator(dispatcher=dispatcher, state_store=store)
+
+            async def dispatch_event(event: OriEvent) -> None:
+                await _propose(dispatcher, store)
+
+            with patch.object(coordinator, "dispatch_event", dispatch_event):
+                await coordinator.handle_event(_event())
+                await wait_until(on_thread.is_set, what="the admission on its thread")
+                cancelling = asyncio.create_task(coordinator.cancel_scheduled())
+                # One loop step delivers the cancellation before the write answers.
+                await asyncio.sleep(0)
+                release.set()
+                await settle({cancelling}, what="the coordinator's cancellation")
+            await dispatcher.close_open_proposals(store, reason="graceful_shutdown")
+            await _settle(dispatcher)
+            log = await store.get_action_log(limit=50)
+            (proposal,) = await store.get_tier_c_proposals()
+            await store.close()
+            closed = True
+        finally:
+            release.set()
+            if not closed:
+                await store.close()
+        proposal_id = proposal["proposal_id"]
+        (row,) = [r for r in log if r["action_name"] == "trip_relay"]
+        assert proposal["decision_state"] == adm.APPROVED_PENDING_DISPATCH
+        assert row["approved"] == 1, row
+        assert row["proposal_id"] == proposal_id, row
+        assert row["action_taken"] == "not_performed", row
+        assert row["executed"] == 0, row
+        assert "act:trip_relay" not in journal
+
+    async def test_an_admission_call_that_cannot_be_built_is_not_an_approval(
+        self, tmp_path: Any
+    ) -> None:
+        """A failure building the call is the store not answering: the reply is
+        not an approval, the proposal stays open, and a later reply admits."""
+        journal: list[str] = []
+        store = StateStore(str(tmp_path / "s.db"))
+        await store.open()
+        operator = _Operator()
+        real = settlement.admitted_as
+        failures = ["registry unavailable"]
+
+        def admitted_as_once_failing(*args: Any, **kwargs: Any) -> Any:
+            if failures:
+                raise RuntimeError(failures.pop())
+            return real(*args, **kwargs)
+
+        try:
+            dispatcher = await _dispatcher(store, operator, journal)
+            with patch.object(settlement, "admitted_as", admitted_as_once_failing):
+                outcome = await asyncio.wait_for(_propose(dispatcher, store), 10)
+            await _settle(dispatcher)
+            states = await _states(store)
+        finally:
+            await store.close()
+        assert failures == []
+        assert outcome.approved is True and outcome.executed is True
+        assert states == [(outcome.proposal_id, adm.EXECUTED)]
+        assert journal.count("act:trip_relay") == 1
+        assert any("reply again" in n for n in operator.notices)
 
     async def test_a_stale_yes_after_the_stop_approves_nothing(
         self, tmp_path: Any
