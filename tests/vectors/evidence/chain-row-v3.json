@@ -113,6 +113,173 @@
       "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2230303030303030332d303030302d353030302d383030302d303030303030303030303033222c226576656e745f74797065223a225341464554595f414354494f4e5f4558454355544544222c227061796c6f6164223a7b22616374696f6e5f6c6f675f6964223a342c226174746573746174696f6e223a2261745f656d697373696f6e222c22617574686f72697479223a7b2262696e64696e675f736571223a342c22666978747572655f68617368223a227368613235363a62626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262222c226b696e64223a22746965725f645f7175616c696669636174696f6e222c2270726f66696c655f6964223a22656c656374726963616c2e6f76657263757272656e742e7631222c227a6f6e655f6964223a227a6f6e652d6d61696e2d696e636f6d6572227d2c226b696e64223a2272756e74696d655f616374696f6e227d2c22707265765f6576656e745f68617368223a2233626230653030376338616430633434316539646132363232663235643837323964353830633439623666366333623061626532633335346464366139383830222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a347d",
       "event_hash": "7cb8de79edd0fce930f68d6889eeda0560ae4e7510b31b08a50238c954b5047e",
       "signature": "ed25519:GhP3JBHi1Jy7TX6tXsIHYBJPHwLtUgj2XWuR+UReMAiQUhw0pzVw4mh3JvRNCAnDwBJRur7E8n+I9Iv8wk9YBw=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751500800000,
+        "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+        "event_type": "TIER_C_DECLINED",
+        "payload": {
+          "kind": "tier_c_declined",
+          "attestation": "at_emission",
+          "proposal_id": "X1K5CT9Z",
+          "decision": "rejected",
+          "proposed": {
+            "action": "trip_relay",
+            "outcome": "open_protected_circuit",
+            "zone_id": "zone-feeder-a"
+          },
+          "safe_default": {
+            "action": "log_to_dashboard",
+            "executed": true
+          },
+          "replied_by": {
+            "kind": "registry_credential",
+            "credential_id": "cred-7f3a",
+            "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+            "registry_revision": 7,
+            "channel": "sms"
+          }
+        },
+        "prev_event_hash": "7cb8de79edd0fce930f68d6889eeda0560ae4e7510b31b08a50238c954b5047e",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 5
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"7cb8de79edd0fce930f68d6889eeda0560ae4e7510b31b08a50238c954b5047e\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":5}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2237636238646537396564643066636539333066363864363838396565646130353630616534653735313062333162303861353032333863393534623530343765222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a357d",
+      "event_hash": "718e0a10bccba183831048e8ff1597843f06460f3578124ae11976f5a5656871",
+      "signature": "ed25519:YskctHCdnw5JEPx3TCn9VVhRYNnt/v5YMMN0G6L4g0FNmZO2/wExqmp036n/BYye/ofi9k0YqDIc92STXgvvDA=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751500800000,
+        "event_id": "db75eec5-e747-5bf4-b442-ed622bf8f4d4",
+        "event_type": "TIER_C_DECLINED",
+        "payload": {
+          "kind": "tier_c_declined",
+          "attestation": "at_emission",
+          "proposal_id": "U1B8NOQU",
+          "decision": "proposal_expired",
+          "proposed": {
+            "action": "trip_relay",
+            "outcome": "open_protected_circuit",
+            "zone_id": "zone-feeder-a"
+          },
+          "safe_default": {
+            "action": "log_to_dashboard",
+            "executed": false
+          }
+        },
+        "prev_event_hash": "718e0a10bccba183831048e8ff1597843f06460f3578124ae11976f5a5656871",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 6
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"db75eec5-e747-5bf4-b442-ed622bf8f4d4\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"proposal_expired\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"U1B8NOQU\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":false}},\"prev_event_hash\":\"718e0a10bccba183831048e8ff1597843f06460f3578124ae11976f5a5656871\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":6}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2264623735656563352d653734372d356266342d623434322d656436323262663866346434222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2270726f706f73616c5f65787069726564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a22553142384e4f5155222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a66616c73657d7d2c22707265765f6576656e745f68617368223a2237313865306131306263636261313833383331303438653866663135393738343366303634363066333537383132346165313139373666356135363536383731222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a367d",
+      "event_hash": "d5daaf3a10ac6c566a0383fb441be89dab65ed94ac50e9750ca980409ce85469",
+      "signature": "ed25519:ziQlMxTsQNyVmMbT1sbI9MGv525yUxV7/WCgmODPUGFnz+goLpB/cvcHXncwv0Sb+QAUvl/qdPQS59HSue5ODg=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751500740000,
+        "event_id": "628facb4-6929-5ef2-9d5e-ac02b1663f5f",
+        "event_type": "TIER_C_DECLINED",
+        "payload": {
+          "kind": "tier_c_declined",
+          "attestation": "reconciled_late",
+          "proposal_id": "R3ST4RT0",
+          "decision": "proposal_aborted_restart",
+          "proposed": {
+            "action": "trip_relay",
+            "outcome": "open_protected_circuit",
+            "zone_id": "zone-feeder-a"
+          },
+          "safe_default": {
+            "action": "log_to_dashboard",
+            "executed": true
+          }
+        },
+        "prev_event_hash": "d5daaf3a10ac6c566a0383fb441be89dab65ed94ac50e9750ca980409ce85469",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 7
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500740000,\"event_id\":\"628facb4-6929-5ef2-9d5e-ac02b1663f5f\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"reconciled_late\",\"decision\":\"proposal_aborted_restart\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"R3ST4RT0\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"d5daaf3a10ac6c566a0383fb441be89dab65ed94ac50e9750ca980409ce85469\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":7}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303734303030302c226576656e745f6964223a2236323866616362342d363932392d356566322d396435652d616330326231363633663566222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a227265636f6e63696c65645f6c617465222c226465636973696f6e223a2270726f706f73616c5f61626f727465645f72657374617274222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a225233535434525430222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2264356461616633613130616336633536366130333833666234343162653839646162363565643934616335306539373530636139383034303963653835343639222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a377d",
+      "event_hash": "96dbbbf0024284f2f2a42abc759ac28510f63a09121dd3247bd3b3db0d298c5b",
+      "signature": "ed25519:mxdLPxf3S79XcI+/yg5ZgWCoIiF+i7HyGD78vpP4W9s4CBuyOHrVwAcwyuotGQdaxlcJDH7xrXR9UJktJt3pCg=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751500800000,
+        "event_id": "f3d04fbe-0748-5741-9409-6b6df8a18025",
+        "event_type": "TIER_C_DECLINED",
+        "payload": {
+          "kind": "tier_c_declined",
+          "attestation": "at_emission",
+          "proposal_id": "B1ND1NG0",
+          "decision": "approval_binding_changed",
+          "proposed": {
+            "action": "trip_relay",
+            "outcome": "open_protected_circuit",
+            "zone_id": "zone-feeder-a"
+          },
+          "safe_default": {
+            "action": "log_to_dashboard",
+            "executed": true
+          },
+          "replied_by": {
+            "kind": "offline_token"
+          }
+        },
+        "prev_event_hash": "96dbbbf0024284f2f2a42abc759ac28510f63a09121dd3247bd3b3db0d298c5b",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 8
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f3d04fbe-0748-5741-9409-6b6df8a18025\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"approval_binding_changed\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"B1ND1NG0\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"kind\":\"offline_token\"},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"96dbbbf0024284f2f2a42abc759ac28510f63a09121dd3247bd3b3db0d298c5b\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":8}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266336430346662652d303734382d353734312d393430392d366236646638613138303235222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a22617070726f76616c5f62696e64696e675f6368616e676564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2242314e44314e4730222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226b696e64223a226f66666c696e655f746f6b656e227d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2239366462626266303032343238346632663261343261626337353961633238353130663633613039313231646433323437626433623364623064323938633562222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a387d",
+      "event_hash": "a785e2bdbf8d564a4f8d32e32c30ce8ff0d110c038ba35d52296cfc5e88777e0",
+      "signature": "ed25519:DmV4C+pca6gpv9XS7HgYZSWJPnIr6D0CLcASDn+1w+JmC3NMPxtV2MUDrVYggir5S8Rq5Y3phFAkbv2rXLTzAw=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751500800000,
+        "event_id": "01e6f7cf-b5f3-507d-a331-72c11519bc88",
+        "event_type": "TIER_C_DECLINED",
+        "payload": {
+          "kind": "tier_c_declined",
+          "attestation": "at_emission",
+          "proposal_id": "BL0CKED0",
+          "decision": "proposal_blocked_uncertain_outcome",
+          "proposed": {
+            "action": "trip_relay",
+            "outcome": "open_protected_circuit",
+            "zone_id": "zone-feeder-a"
+          },
+          "safe_default": {
+            "action": "log_to_dashboard",
+            "executed": true
+          },
+          "replied_by": {
+            "kind": "registry_credential",
+            "credential_id": "cred-7f3a",
+            "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+            "registry_revision": 9,
+            "channel": "lan_ed25519"
+          }
+        },
+        "prev_event_hash": "a785e2bdbf8d564a4f8d32e32c30ce8ff0d110c038ba35d52296cfc5e88777e0",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 9
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"01e6f7cf-b5f3-507d-a331-72c11519bc88\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"proposal_blocked_uncertain_outcome\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"BL0CKED0\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"lan_ed25519\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":9},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"a785e2bdbf8d564a4f8d32e32c30ce8ff0d110c038ba35d52296cfc5e88777e0\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":9}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2230316536663763662d623566332d353037642d613333312d373263313135313962633838222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2270726f706f73616c5f626c6f636b65645f756e6365727461696e5f6f7574636f6d65222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a22424c30434b454430222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a226c616e5f65643235353139222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a397d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2261373835653262646266386435363461346638643332653332633330636538666630643131306330333862613335643532323936636663356538383737376530222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a397d",
+      "event_hash": "843ffc697e8d80efd9c7e3360a5a4a047920d60b2a0b525e9695382f93f9d3f8",
+      "signature": "ed25519:fl9XyEU7r4+CoX3cWas0FCHUqAyBFvea/ij9Q6IMVJlVMl2E9BKdFyMwB7OS0CsgQRkSvU4KK6mQnaZk5Mz+CQ=="
     }
   ],
   "rejection_cases": [
@@ -944,6 +1111,1117 @@
           "emitted_at_ms": 1751500800000
         },
         "payload_json": "{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"kind\":\"tier_c_approval\",\"proposal_id\":\"AB12CD34\",\"zone_id\":\"zone-main-incomer\"},\"kind\":\"runtime_action\"}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 18,
+      "name": "proposal_id valid but for a trailing newline",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "The kind and field set are exact; proposal_id is its valid value plus a final newline, which its grammar does not admit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "payload": {
+            "kind": "runtime_action",
+            "attestation": "at_emission",
+            "action_log_id": 1,
+            "authority": {
+              "kind": "tier_c_approval",
+              "proposal_id": "AB12CD34\n"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"0f8bedda-5214-50f0-8d92-ba387ff55b19\",\"event_type\":\"SAFETY_ACTION_EXECUTED\",\"payload\":{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"kind\":\"tier_c_approval\",\"proposal_id\":\"AB12CD34\\n\"},\"kind\":\"runtime_action\"},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2230663862656464612d353231342d353066302d386439322d626133383766663535623139222c226576656e745f74797065223a225341464554595f414354494f4e5f4558454355544544222c227061796c6f6164223a7b22616374696f6e5f6c6f675f6964223a312c226174746573746174696f6e223a2261745f656d697373696f6e222c22617574686f72697479223a7b226b696e64223a22746965725f635f617070726f76616c222c2270726f706f73616c5f6964223a2241423132434433345c6e227d2c226b696e64223a2272756e74696d655f616374696f6e227d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "943428ac7a6ae660274d1e3cade690ccf301786409219ff1c606eefbc6f2f65a",
+        "signature": "ed25519:09jHa42QzNNiZylP6ZyzT/DTSL5RC2hBl95GRIE8xIs9eNgbAWkoMzjrKIdaK0HeIVrZm524Obdqp2IkCy7BDQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"kind\":\"tier_c_approval\",\"proposal_id\":\"AB12CD34\\n\"},\"kind\":\"runtime_action\"}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 18,
+      "name": "profile_id valid but for a trailing newline",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "The kind and field set are exact; profile_id is its valid value plus a final newline, which its grammar does not admit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "payload": {
+            "kind": "runtime_action",
+            "attestation": "at_emission",
+            "action_log_id": 1,
+            "authority": {
+              "kind": "tier_d_profile",
+              "profile_id": "electrical.overcurrent.v1\n",
+              "zone_id": "zone-main-incomer",
+              "binding_seq": 4
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"0f8bedda-5214-50f0-8d92-ba387ff55b19\",\"event_type\":\"SAFETY_ACTION_EXECUTED\",\"payload\":{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"binding_seq\":4,\"kind\":\"tier_d_profile\",\"profile_id\":\"electrical.overcurrent.v1\\n\",\"zone_id\":\"zone-main-incomer\"},\"kind\":\"runtime_action\"},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2230663862656464612d353231342d353066302d386439322d626133383766663535623139222c226576656e745f74797065223a225341464554595f414354494f4e5f4558454355544544222c227061796c6f6164223a7b22616374696f6e5f6c6f675f6964223a312c226174746573746174696f6e223a2261745f656d697373696f6e222c22617574686f72697479223a7b2262696e64696e675f736571223a342c226b696e64223a22746965725f645f70726f66696c65222c2270726f66696c655f6964223a22656c656374726963616c2e6f76657263757272656e742e76315c6e222c227a6f6e655f6964223a227a6f6e652d6d61696e2d696e636f6d6572227d2c226b696e64223a2272756e74696d655f616374696f6e227d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "d4b14db1f6878970702c17cd09e4bd35cd6c599ad49f1ba20ec8d04ed2520147",
+        "signature": "ed25519:iMvqh4BwcJVnm9sKxt/Z/tMjv1NVH1GTOUo3c2hquJoYFfsVd/FGBbhVtKnAo3fSSGR9nXYjx99EJ/5/1w0CDw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"binding_seq\":4,\"kind\":\"tier_d_profile\",\"profile_id\":\"electrical.overcurrent.v1\\n\",\"zone_id\":\"zone-main-incomer\"},\"kind\":\"runtime_action\"}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 18,
+      "name": "fixture_hash valid but for a trailing newline",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "The kind and field set are exact; fixture_hash is its valid value plus a final newline, which its grammar does not admit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "payload": {
+            "kind": "runtime_action",
+            "attestation": "at_emission",
+            "action_log_id": 1,
+            "authority": {
+              "kind": "tier_d_qualification",
+              "profile_id": "electrical.overcurrent.v1",
+              "zone_id": "zone-main-incomer",
+              "binding_seq": 4,
+              "fixture_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"0f8bedda-5214-50f0-8d92-ba387ff55b19\",\"event_type\":\"SAFETY_ACTION_EXECUTED\",\"payload\":{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"binding_seq\":4,\"fixture_hash\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n\",\"kind\":\"tier_d_qualification\",\"profile_id\":\"electrical.overcurrent.v1\",\"zone_id\":\"zone-main-incomer\"},\"kind\":\"runtime_action\"},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2230663862656464612d353231342d353066302d386439322d626133383766663535623139222c226576656e745f74797065223a225341464554595f414354494f4e5f4558454355544544222c227061796c6f6164223a7b22616374696f6e5f6c6f675f6964223a312c226174746573746174696f6e223a2261745f656d697373696f6e222c22617574686f72697479223a7b2262696e64696e675f736571223a342c22666978747572655f68617368223a227368613235363a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262625c6e222c226b696e64223a22746965725f645f7175616c696669636174696f6e222c2270726f66696c655f6964223a22656c656374726963616c2e6f76657263757272656e742e7631222c227a6f6e655f6964223a227a6f6e652d6d61696e2d696e636f6d6572227d2c226b696e64223a2272756e74696d655f616374696f6e227d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "da33f4bcc85d47f4a283cceb7515359b3ddb8d1cb23cf8d0e59e09b28d407f4b",
+        "signature": "ed25519:LPKyd2E6U+A2aq/WpS5cebO6jaVggwQ2AaCSDoa1fz7VlwS92hFy6oJRzbbQw0klXm1k2XJGEnXU7aAaII0oCg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"binding_seq\":4,\"fixture_hash\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n\",\"kind\":\"tier_d_qualification\",\"profile_id\":\"electrical.overcurrent.v1\",\"zone_id\":\"zone-main-incomer\"},\"kind\":\"runtime_action\"}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 18,
+      "name": "skill_name valid but for a trailing newline",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "The kind and field set are exact; skill_name is its valid value plus a final newline, which its grammar does not admit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "payload": {
+            "kind": "runtime_action",
+            "attestation": "at_emission",
+            "action_log_id": 1,
+            "authority": {
+              "kind": "tier_d_legacy_skill",
+              "skill_name": "energy-anomaly-detector\n",
+              "skill_version": "0.2.1",
+              "trigger_name": "dangerous_overcurrent"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"0f8bedda-5214-50f0-8d92-ba387ff55b19\",\"event_type\":\"SAFETY_ACTION_EXECUTED\",\"payload\":{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"kind\":\"tier_d_legacy_skill\",\"skill_name\":\"energy-anomaly-detector\\n\",\"skill_version\":\"0.2.1\",\"trigger_name\":\"dangerous_overcurrent\"},\"kind\":\"runtime_action\"},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2230663862656464612d353231342d353066302d386439322d626133383766663535623139222c226576656e745f74797065223a225341464554595f414354494f4e5f4558454355544544222c227061796c6f6164223a7b22616374696f6e5f6c6f675f6964223a312c226174746573746174696f6e223a2261745f656d697373696f6e222c22617574686f72697479223a7b226b696e64223a22746965725f645f6c65676163795f736b696c6c222c22736b696c6c5f6e616d65223a22656e657267792d616e6f6d616c792d6465746563746f725c6e222c22736b696c6c5f76657273696f6e223a22302e322e31222c22747269676765725f6e616d65223a2264616e6765726f75735f6f76657263757272656e74227d2c226b696e64223a2272756e74696d655f616374696f6e227d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "b1a77de39324b8c753b2579ffe5179a23cb72b41aaa0258c1d758d09be0dd9f0",
+        "signature": "ed25519:3OZmR8lX0A8wU/gxdkXOhRp1NBHsFeH0TesNXy5zSinnYdhoUeOxsqDoGge9a6EDjd3sAubLPn53JhalbfKADA==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "0f8bedda-5214-50f0-8d92-ba387ff55b19",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"action_log_id\":1,\"attestation\":\"at_emission\",\"authority\":{\"kind\":\"tier_d_legacy_skill\",\"skill_name\":\"energy-anomaly-detector\\n\",\"skill_version\":\"0.2.1\",\"trigger_name\":\"dangerous_overcurrent\"},\"kind\":\"runtime_action\"}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 20,
+      "name": "a declined payload filed as a physical action",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "The payload is a well-formed tier_c_declined payload and every other rule holds; only its event_type is SAFETY_ACTION_EXECUTED.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"SAFETY_ACTION_EXECUTED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a225341464554595f414354494f4e5f4558454355544544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "1953978ec17c5e2c898fc12d79444a1cb16db3381fd2d1b4e267b713ce1ee475",
+        "signature": "ed25519:QzyhaLQcfooVWtB7w1xNw+vv7UOuOq10oNjiSHf9iEsGYszNQrznY5sELD1yM15wLOQXjRRsq9dpW38aM+EECA==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 21,
+      "name": "a required nested field is absent",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "safe_default is an object and carries only permitted fields; executed is missing from it, which is rule 21 and not rule 22.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard"
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\"}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264227d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "b6ca91047ea8410aef1cada389a734209a619aadbee743792637d3ca7b2085aa",
+        "signature": "ed25519:WvN8d5Avt4QIZbiJRP6fQR+dRu8vkBeOyxzerJ2ZrdhyazKDaOa0070L8gqJs+C9GgFzsU0R/6rV0IHb9rAOAw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\"}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "decision outside the five declined states",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every field is present and permitted. decision names a post-approval state, which is outside this event's vocabulary.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "approval_expired_undispatched",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"approval_expired_undispatched\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a22617070726f76616c5f657870697265645f756e64697370617463686564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "384c7295975245a842c6f73253487a0ac7a0ac294d09765a75df29c80c65d636",
+        "signature": "ed25519:L/x+DtV9AYm6brlqu5PCQ+zp05OatqrS46MYwkPU+MwG45gp38NrTkuJOfCF+Mc4QS5t8mF4CXoKo30RsJApBg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"approval_expired_undispatched\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 23,
+      "name": "replied_by on a decision that forbids it",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "replied_by is well formed and every field valid; only the decision, proposal_expired, forbids it.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "proposal_expired",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"proposal_expired\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2270726f706f73616c5f65787069726564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "7d465e0fb596a6fcf500baee5be413c326435ab031e006766df78e26b9f72cec",
+        "signature": "ed25519:raqsYfHvC9mm3noqhfsNtI53L6t69YvaLWRiQ9OGuFSqAvMj5znwx/VGjk8PDtjqsffufA/+tub+Nf+9e2wqDQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"proposal_expired\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 24,
+      "name": "proposed carries a field it does not permit",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every required field is present and valid; proposed also carries target, which the field set does not permit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a",
+              "target": "relay-gpio-26"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"target\":\"relay-gpio-26\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c22746172676574223a2272656c61792d6770696f2d3236222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "02e1ae0897c6e0349fe4380425138e00fdebfd5141be9e68e930c39a212b3092",
+        "signature": "ed25519:ZxDFk/weaaTrN7NDyQGC0yvK061lOI+4UattjkHvzvSiXbXYsQdfgUrAYF+aiANoCi/d6aTvuWwxsROeKF9jCg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"target\":\"relay-gpio-26\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "proposal_id valid but for a trailing newline",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid; proposal_id is its valid value plus a final newline, which its grammar does not admit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z\n",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\\n\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a5c6e222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "366bd85b743510474948e81e9d10b340489cd161e71127ebe65e13e8e5459831",
+        "signature": "ed25519:EsmZ8w68/EJBIo9W9TMF59iX+bdSVtchY2zdHe/OlnJ1+VJ3M9JuR4bkG1+pKkatP1HHAwA+OilQpapakmN5Bw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\\n\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "replied_by.credential_id valid but for a trailing newline",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid; replied_by.credential_id is its valid value plus a final newline, which its grammar does not admit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a\n",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\\n\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d376633615c6e222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "a7987d58b58ff272d63104ce02d1c7e6c5a27d4c02196cf8201f193c12d981dc",
+        "signature": "ed25519:JFqqxqTa+43LOd3KGpiybRJTrTEic8MiCqxhKChBvQ7sH7z9nBI7MkcbWthbEhgGHIYje48RVNGdNN5FPc8yBg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\\n\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "replied_by.identity_epoch valid but for a trailing newline",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid; replied_by.identity_epoch is its valid value plus a final newline, which its grammar does not admit.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==\n",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\\n\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d5c6e222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "746409c281b13075b512235072e92c6b89b98f9491ecd5c4c523a91cba25729f",
+        "signature": "ed25519:FnPHdISM6VwrsuWuYCPPeMDJ1LORjDqX3SF87Cgukt7EUGXp8SKmlJcbb4G691n9zPbmjG9wOP/KfXMbsPN5Cg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\\n\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "decision is an array",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": [
+              "rejected"
+            ],
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":[\"rejected\"],\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a5b2272656a6563746564225d2c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "10e7dd8b70b3b15e29eb0bbb8ce72f2c44a8303bbd325390181708e21a669d0c",
+        "signature": "ed25519:V+q+yg31ud4fJdAJRDX5UVub04/GAINcY3747AwL6LzcvRD7bSlV6ea4yw6AmAIsjmpv2QYXoByz3dJzFUqfAw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":[\"rejected\"],\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "attestation is an array",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": [
+              "rejected"
+            ],
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":[\"rejected\"],\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a5b2272656a6563746564225d2c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "8e20668979bbfcb123d995918f28dbe0964fa31fcad94999d645d1f658f39855",
+        "signature": "ed25519:8zunvDS5VZbvfUocxLonfKbEQhB82bA/URDAxHLGFXzv2l6vcuOxom6ZfhwoOxq9bEE3apc+9qO1dwbJA8asBw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":[\"rejected\"],\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "replied_by.kind is an array",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": [
+                "rejected"
+              ],
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":[\"rejected\"],\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a5b2272656a6563746564225d2c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "3ee0d0c4efc60dd21a48828556fb05cc4cc575391c3808cd319f8dad41891aa3",
+        "signature": "ed25519:eID1+8ZIDrkCRHUDGwuvBCF1hWiGBodUS4KneHDG2rqw2FryUmu2QSJcYnmcKndxpYrmDekLHvY1nlkVYZzBAg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":[\"rejected\"],\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "replied_by.channel is an array",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": [
+                "rejected"
+              ]
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":[\"rejected\"],\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a5b2272656a6563746564225d2c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "5b91aea6954d86cd85f0be3f534a9e2c15971c885796fae4c69c6fca6d44a3a9",
+        "signature": "ed25519:dbn5WGHoubh22PYN8e1Mqs+xSLlRBhIEOmmhyktqBA6MxLJjy135patSB/o3/2lqyni3gft8nWTILg3S5IbFBw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":[\"rejected\"],\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "decision is an object",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": {
+              "value": "rejected"
+            },
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":{\"value\":\"rejected\"},\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a7b2276616c7565223a2272656a6563746564227d2c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "8460489b070adc294edb4beb1753e1f7b51c354db6da498a8c8c83b7125bf862",
+        "signature": "ed25519:QE8sQVOYmWTt1mv6FjzNLxEszB9tu8U474KK4X1G4oq5znw7qS8nW1sDEC6IDPamiMqmqW+z5EI/D7O8oc+9DQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":{\"value\":\"rejected\"},\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "attestation is an object",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": {
+              "value": "rejected"
+            },
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":{\"value\":\"rejected\"},\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a7b2276616c7565223a2272656a6563746564227d2c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "08e6dff0b2cfd4eff4b27e1fcbfdf4db63047ac22d9a7ee625e0a30fec13aeb9",
+        "signature": "ed25519:yqTBEu9h8do9aRVPguRrE0rqHD/RYoI7kNvBB6PEAteg9bJ18hwVudyu8VXH1BQMrW9vrd8D9tmSRHbBAFz0AA==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":{\"value\":\"rejected\"},\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "replied_by.kind is an object",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": {
+                "value": "rejected"
+              },
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": "sms"
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":{\"value\":\"rejected\"},\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a22736d73222c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a7b2276616c7565223a2272656a6563746564227d2c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "d39c4c523eb9032584cbecbf17951bcf41d1c8b17e3804eb0371f3f8e9696caf",
+        "signature": "ed25519:4rbzKxPwMNReMrAhvbMBAH6hzGKQjiB1UbiLDl6YDNhhR7qlm4AGk7qvpAMDz4VnaskJR/+ZXRIGToqhrKlfCQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":\"sms\",\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":{\"value\":\"rejected\"},\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 22,
+      "name": "replied_by.channel is an object",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every other field is valid. A closed vocabulary admits only its strings, so this value breaks rule 22 by type.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000,
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "payload": {
+            "kind": "tier_c_declined",
+            "attestation": "at_emission",
+            "proposal_id": "X1K5CT9Z",
+            "decision": "rejected",
+            "proposed": {
+              "action": "trip_relay",
+              "outcome": "open_protected_circuit",
+              "zone_id": "zone-feeder-a"
+            },
+            "safe_default": {
+              "action": "log_to_dashboard",
+              "executed": true
+            },
+            "replied_by": {
+              "kind": "registry_credential",
+              "credential_id": "cred-7f3a",
+              "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+              "registry_revision": 7,
+              "channel": {
+                "value": "rejected"
+              }
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751500800000,\"event_id\":\"f8d09122-9891-583c-a44a-fe45d841e165\",\"event_type\":\"TIER_C_DECLINED\",\"payload\":{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":{\"value\":\"rejected\"},\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530303830303030302c226576656e745f6964223a2266386430393132322d393839312d353833632d613434612d666534356438343165313635222c226576656e745f74797065223a22544945525f435f4445434c494e4544222c227061796c6f6164223a7b226174746573746174696f6e223a2261745f656d697373696f6e222c226465636973696f6e223a2272656a6563746564222c226b696e64223a22746965725f635f6465636c696e6564222c2270726f706f73616c5f6964223a2258314b354354395a222c2270726f706f736564223a7b22616374696f6e223a22747269705f72656c6179222c226f7574636f6d65223a226f70656e5f70726f7465637465645f63697263756974222c227a6f6e655f6964223a227a6f6e652d6665656465722d61227d2c227265706c6965645f6279223a7b226368616e6e656c223a7b2276616c7565223a2272656a6563746564227d2c2263726564656e7469616c5f6964223a22637265642d37663361222c226964656e746974795f65706f6368223a2271383376456a5257654a43727a6538534e465a346b413d3d222c226b696e64223a2272656769737472795f63726564656e7469616c222c2272656769737472795f7265766973696f6e223a377d2c22736166655f64656661756c74223a7b22616374696f6e223a226c6f675f746f5f64617368626f617264222c226578656375746564223a747275657d7d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "dcb0e4ef579ef56f6258f232000e32c813b676491529b5a7ec3610d78653ae43",
+        "signature": "ed25519:RdyMjIlsKPbipW2kFQt/vEwYfc3+uDCvNYnJ0L4gkOTPIEeZIfEn2R8nxTomJm+F/f2usgc3iXmZ7UsIYvoVBQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "f8d09122-9891-583c-a44a-fe45d841e165",
+          "event_type": "TIER_C_DECLINED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751500800000
+        },
+        "payload_json": "{\"attestation\":\"at_emission\",\"decision\":\"rejected\",\"kind\":\"tier_c_declined\",\"proposal_id\":\"X1K5CT9Z\",\"proposed\":{\"action\":\"trip_relay\",\"outcome\":\"open_protected_circuit\",\"zone_id\":\"zone-feeder-a\"},\"replied_by\":{\"channel\":{\"value\":\"rejected\"},\"credential_id\":\"cred-7f3a\",\"identity_epoch\":\"q83vEjRWeJCrze8SNFZ4kA==\",\"kind\":\"registry_credential\",\"registry_revision\":7},\"safe_default\":{\"action\":\"log_to_dashboard\",\"executed\":true}}"
       },
       "chain_context": {
         "expected_sequence_num": 1,
