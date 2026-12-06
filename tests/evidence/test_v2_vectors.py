@@ -717,7 +717,7 @@ def test_rotation_is_dual_signed():
 #: One-field departures from a valid rejected payload, each from the contract's
 #: field table, with the rule it must reach. The published corpus does not
 #: reach every branch of the checker above; these hold the ones it misses.
-_REJECTED = {
+_REJECTED: dict[str, object] = {
     "kind": "tier_c_declined",
     "attestation": "at_emission",
     "proposal_id": "X1K5CT9Z",
@@ -784,7 +784,7 @@ def test_each_declined_field_rule_is_reached(path, value, rule):
 
 
 def test_an_offline_token_carries_no_other_field():
-    payload = dict(_REJECTED, decision="approval_binding_changed")
+    payload: dict[str, object] = {**_REJECTED, "decision": "approval_binding_changed"}
     payload["replied_by"] = {"kind": "offline_token"}
     assert _declined_rule_violated(DECLINED_EVENT_TYPE, payload) is None
     payload["replied_by"] = {"kind": "offline_token", "token_id": "t-1"}
