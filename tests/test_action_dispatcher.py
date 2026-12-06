@@ -2992,7 +2992,7 @@ class TestTierDIsIndependentOfEvidence:
 
 
 class TestWhichTiersReachEvidence:
-    """Exactly Tier C and D are attested, on the real dispatch path.
+    """Approved Tier C and all Tier D are attested, on the real dispatch path.
 
     Tier A and B are excluded because evidence exists for actions with physical
     consequence a third party may later need to reason about. Signing them would
@@ -3023,14 +3023,12 @@ class TestWhichTiersReachEvidence:
         store.get_firmware_device = AsyncMock(return_value=None)
         return SkillContext(skill=FakeSkill(), event=_event(), state_store=store), store
 
-    async def test_a_tier_c_action_is_signed_on_the_dispatch_path(self):
-        """Tier C reaches evidence, whatever the approval workflow resolves to.
+    async def test_an_unapproved_tier_c_resolution_is_never_offered(self):
+        """A proposal that times out to its safe default has no licence.
 
-        Two things would make this test vacuous: dispatching with a different,
-        store-less context than the one built, so `_log_action` returns before
-        reaching the attestor at all; and asserting on Tier D, which a Tier C
-        test cannot stand on. The same context is used throughout, and the
-        assertion names Tier C.
+        The row is logged, but never offered for signing. An approved Tier C
+        action is signed through the real dispatch path in
+        `tests/evidence/test_authority_snapshot.py`.
         """
         seen: list = []
         ctx, store = self._ctx()
@@ -3044,13 +3042,15 @@ class TestWhichTiersReachEvidence:
         await d.dispatch("close_gas_valve", ActionTier.HARD_PHYSICAL, ctx, _result())
         await drained(d)
 
-        assert seen, "a Tier C action never reached the evidence path"
-        tiers = [tier for tier, _reconciled in seen]
-        assert "C" in tiers, f"Tier C was not attested; saw {tiers}"
-        assert all(not reconciled for _tier, reconciled in seen), (
-            "emission-time signing was marked as late evidence"
-        )
         store.log_action_for_event.assert_awaited()
+        tier_c_rows = [
+            call.kwargs
+            for call in store.log_action_for_event.await_args_list
+            if call.args[0].tier == "C"
+        ]
+        assert tier_c_rows, "the Tier C resolution was never logged"
+        assert all(not row["attestation_pending"] for row in tier_c_rows)
+        assert "C" not in [tier for tier, _reconciled in seen]
 
     async def test_a_tier_d_action_is_signed_on_the_dispatch_path(self):
         seen: list = []

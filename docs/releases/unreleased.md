@@ -560,6 +560,16 @@ release is cut.
 
 ## Fixed
 
+- A Tier C row nobody approved (a refused, expired or undelivered proposal,
+  or a refusal before any ask) no longer logs an evidence ERROR. The row,
+  which records at most the non-actuating safe default, was offered for
+  attestation and then refused `authority_unavailable`, because evidence/v3
+  has no authority kind for an act nobody approved. It is now never
+  offered: it keeps its decision and safe default in `action_log`, with no
+  attestation status. An approved Tier C row and every Tier D row are
+  attested as before, and a row that should carry a licence and does not is
+  still refused at ERROR.
+
 - A receiver defect while deciding an inbound evidence artifact, such as a
   store constraint refusing the write or a programming error, is now reported
   as `evidence.application_defect_fault` and `evidence_application_defect`

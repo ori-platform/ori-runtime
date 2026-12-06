@@ -13,6 +13,20 @@ from ori.reasoning.elevator import SkillContext
 from ori.security.evidence.policy import tier_requires_attestation
 
 
+def attestable(action_result: ActionResult) -> bool:
+    """Whether this row is a candidate for `runtime_action` evidence.
+
+    A Tier C row is offered only when the operator approved it. A refused,
+    expired or undelivered proposal's row records that the proposed act was
+    not taken and its non-actuating safe default ran; no evidence/v3 authority
+    kind licenses that, so it is never offered rather than offered and refused.
+    """
+    tier = str(action_result.tier or "").upper()
+    if tier == ActionTier.HARD_PHYSICAL and action_result.approved is not True:
+        return False
+    return tier_requires_attestation(tier)
+
+
 def authority_snapshot_json(
     action_result: ActionResult,
     context: SkillContext,

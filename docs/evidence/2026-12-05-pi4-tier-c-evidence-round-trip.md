@@ -91,6 +91,10 @@ The envelope digest is `sha256:416e78f1…9c4d`.
 - **`9MEHH238`**, unanswered (the operator found the approver's SIM had no
   airtime to reply): expired the same way, with the same outcome.
 
+The runtime this record observed (`2.5.1-rc.98`) offered these rows for
+attestation and refused them. Later releases never offer a Tier C row nobody
+approved, so such a row ends with no attestation status and no ERROR.
+
 evidence/v3 attests a `runtime_action` only under an authority that licensed a
 physical act, and a safe default licenses none, so none of these rows was attested.
 Each safe default is recorded in the action log with its proposal ID, and the
