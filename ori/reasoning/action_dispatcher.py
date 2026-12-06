@@ -109,7 +109,6 @@ from ori.reasoning.tier_c_admission import (
     snapshot_bytes,
 )
 from ori.reasoning.tier_c_approvers import (
-    admitted_as,
     approval_contacts,
     approver_registry,
     listen_for_reply,
@@ -118,6 +117,7 @@ from ori.reasoning.tier_c_approvers import (
     sms_approvers,
 )
 from ori.reasoning.tier_c_settlement import (
+    admit_reply,
     before_the_act,
     kept_after,
 )
@@ -2700,47 +2700,17 @@ class ActionDispatcher:
                     break
                 # The proposal's own zone: the facts are re-read for it, so the
                 # binding and authority in force are compared for that zone.
-                authority = self._authority_now(action, self._governed_facts(zone_id))
-                snapshot_now, binding_now = (
-                    authority if authority is not None else (b"", "")
+                admission = await admit_reply(
+                    self,
+                    store,
+                    proposal_id,
+                    self._authority_now(action, self._governed_facts(zone_id)),
+                    inbound,
+                    local_console_mode,
+                    operator_response,
+                    token_id,
+                    resolved,
                 )
-                admission = "store_unavailable"
-                if store is not None and hasattr(store, "admit_tier_c_approval"):
-                    try:
-                        admission = str(
-                            await store.admit_tier_c_approval(
-                                proposal_id,
-                                binding_digest=binding_now,
-                                authority_json=snapshot_now.decode("utf-8"),
-                                reservation_ceiling=self._pending_ceiling,
-                                ingress_channel=(
-                                    inbound.channel
-                                    if inbound is not None
-                                    else (
-                                        "local_console"
-                                        if local_console_mode
-                                        else "reply"
-                                    )
-                                ),
-                                ingress_from=(
-                                    inbound.from_number if inbound is not None else ""
-                                ),
-                                ingress_message_id=(
-                                    inbound.provider_message_id
-                                    if inbound is not None
-                                    else ""
-                                ),
-                                operator_response=str(operator_response or ""),
-                                offline_token_id=token_id,
-                                **admitted_as(self._approvers, inbound),
-                            )
-                        )
-                    except Exception:
-                        logger.exception(
-                            "ActionDispatcher: the approval of proposal %s could not be "
-                            "committed; the reply is not an approval",
-                            proposal_id,
-                        )
                 if admission == "committed":
                     acted = await self._dispatch_admitted(
                         action,
