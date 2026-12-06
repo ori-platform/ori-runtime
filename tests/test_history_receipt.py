@@ -583,8 +583,8 @@ def test_the_approval_body_names_both_clocks() -> None:
     )
     measured = ActionDispatcher._format_local_time(NOW + 6 * HOUR, "UTC")
     detected = ActionDispatcher._format_local_time(NOW, "UTC")
-    assert f"Measured: {measured}\n" in body
-    assert f"Detected: {detected}\n" in body
+    assert f"Measured: {measured}" in body.splitlines()
+    assert f"Detected: {detected}" in body.splitlines()
     assert "Time:" not in body
 
 

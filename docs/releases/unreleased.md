@@ -403,6 +403,19 @@ release is cut.
 
 ## Changed
 
+- The Tier C approval request sent by SMS now puts the ask first: the
+  action, its zone, site and device, the `YES-<proposal_id>` /
+  `NO-<proposal_id>` replies, and the expiry in whole minutes, rounded down,
+  with its local time. Ori's reasoning follows whole, then the observation
+  where it differs, the confidence, and the `Measured:` and `Detected:`
+  lines. Nothing is cut. The heading is plain ASCII. The text is sent in
+  GSM-7 when meaning-preserving equivalents get it there (`≤` to `<=`,
+  dashes, quotes, ellipsis, `×` to `x`); otherwise it is sent unchanged in
+  UCS-2. The former text's em dash forced UCS-2 whatever the content, at 67
+  characters a part, where GSM-7 carries 153. The WhatsApp template
+  `ori_tier_c_approval_v2` is unchanged and still states its window in
+  seconds.
+
 - The gateway export topics' defined members include gateway-api/v2's
   export item member tables (`action_log`, `reasoning_log`,
   `tier_c_decision_log`), so the Payload Member Rule refuses an export

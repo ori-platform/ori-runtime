@@ -98,12 +98,15 @@ decision in the proposal's record.
 
 ## What this does not establish
 
-- **That the ask reached the approver.** The approval request went out as a
-  multi-part SMS. The runtime's log shows the modem accepted it; the operator
-  observed that the network refused some parts and the handset never
-  displayed it. The approver replied using the proposal ID read from the
-  device's own record, in both approved runs. The reply's scoping and
-  admission are proven; the ask's delivery is not.
+- **That the ask reached the approver before it expired.** The approval
+  request went out as a multi-part UCS-2 SMS. The runtime's log shows the
+  modem accepted it; the phone gateway reported a send failure after some
+  parts, and the handset did not show it. The cause was the sending SIM's
+  airtime balance: after a top-up, the operator resent the undelivered
+  requests unchanged, and each then arrived whole. In both approved runs the
+  approver replied using the proposal ID read from the device's own record,
+  so the replies' scoping and admission are proven independently of the
+  request.
 - **Who refused.** A refusal is heard only from enrolled approvers, but the
   refused proposal's record keeps no ingress channel or credential.
 - **A circuit leg measured by the declared sensor.** The zone's circuit leg

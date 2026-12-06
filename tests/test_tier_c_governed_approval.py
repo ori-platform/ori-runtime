@@ -125,11 +125,13 @@ class _Operator:
         self.reply = reply
         self.delay_s = delay_s
         self.proposals: list[str] = []
+        self.requests: list[str] = []
         self.notices: list[str] = []
 
     async def send(self, *, alert: Any, to_number: str) -> bool:
         if alert.intent.value == "tier_c_approval":
             self.proposals.append(str(alert.template_variables[3]))
+            self.requests.append(alert.sms_body)
         else:
             self.notices.append(alert.sms_body)
         return True
@@ -232,6 +234,40 @@ class TestTheProposalIsCommittedBeforeTheAsk:
             adm.DISPATCH_STARTED,
             adm.EXECUTED,
         ]
+
+    async def test_the_request_names_the_rows_zone_and_expiry(
+        self, tmp_path: Any
+    ) -> None:
+        journal: list[str] = []
+        store = _recording_store(str(tmp_path / "s.db"), journal)
+        await store.open()
+        operator = _Operator()
+        try:
+            dispatcher = await _dispatcher(store, operator, journal)
+            with patch.object(
+                dispatcher,
+                "_format_approval_message",
+                wraps=dispatcher._format_approval_message,
+            ) as composed:
+                await _propose(dispatcher, store, timeout=300)
+            await _settle(dispatcher)
+            (row,) = await store.get_tier_c_proposals()
+        finally:
+            await store.close()
+        # The row's own expiry, never one recomputed when the request is written.
+        assert composed.call_args.kwargs["expires_at_ms"] == row["expires_at_ms"]
+        (request,) = operator.requests
+        clock = ActionDispatcher._format_local_time(
+            int(row["expires_at_ms"]), "Africa/Lagos"
+        )[-5:]
+        assert request.startswith(
+            f"Ori asks to trip_relay on zone {row['zone_id']} at "
+        )
+        assert f", at {clock}.\n" in request
+        assert request.splitlines()[1] == (
+            f"Reply YES-{row['proposal_id']} to approve or "
+            f"NO-{row['proposal_id']} to cancel."
+        )
 
     async def test_a_row_the_store_cannot_commit_is_no_proposal(
         self, tmp_path: Any, caplog: Any
