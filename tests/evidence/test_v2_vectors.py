@@ -31,6 +31,7 @@ import re
 import unicodedata
 import uuid
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
@@ -337,7 +338,7 @@ ENVELOPE_TO_COLUMN = {
 
 
 def _rules_violated(case: dict, public_key) -> set[int]:
-    """Independently derive which of the nineteen rules this artifact breaks.
+    """Independently derive which of the 24 rules this artifact breaks.
 
     Written from the contract, not from the case's own claim about itself. A
     check that trusted `case["rule"]` would confirm the label rather than the
@@ -381,6 +382,11 @@ def _rules_violated(case: dict, public_key) -> set[int]:
     authority_rule = _authority_rule_violated(envelope.get("payload"))
     if authority_rule is not None:
         broken.add(authority_rule)
+    declined_rule = _declined_rule_violated(
+        envelope.get("event_type"), envelope.get("payload")
+    )
+    if declined_rule is not None:
+        broken.add(declined_rule)
     return broken
 
 
@@ -459,11 +465,132 @@ def _authority_rule_violated(payload: object) -> int | None:
     return None
 
 
+#: evidence/v3, *Declined Tier C proposals*, restated from the contract.
+DECLINED_EVENT_TYPE = "TIER_C_DECLINED"
+DECLINED_TOP = frozenset(
+    {"kind", "attestation", "proposal_id", "decision", "proposed", "safe_default"}
+)
+DECLINED_PROPOSED = frozenset({"action", "outcome", "zone_id"})
+DECLINED_SAFE_DEFAULT = frozenset({"action", "executed"})
+REPLIED_BY_KINDS = {
+    "registry_credential": frozenset(
+        {"credential_id", "identity_epoch", "registry_revision", "channel"}
+    ),
+    "offline_token": frozenset(),
+}
+#: Per decision: the replied_by kinds it admits, or None where it is forbidden.
+DECLINED_DECISIONS: dict[str, frozenset[str] | None] = {
+    "rejected": frozenset({"registry_credential"}),
+    "proposal_expired": None,
+    "proposal_aborted_restart": None,
+    "approval_binding_changed": frozenset(REPLIED_BY_KINDS),
+    "proposal_blocked_uncertain_outcome": frozenset(REPLIED_BY_KINDS),
+}
+
+
+def _action_name_ok(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and _identity_clean(value)
+
+
+def _replied_by_field_ok(field: str, value: object) -> bool:
+    if field == "registry_revision":
+        return (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and 1 <= value <= INTEGER_MAX
+        )
+    if not isinstance(value, str):
+        return False
+    if field == "credential_id":
+        return re.fullmatch(r"[A-Za-z0-9._-]{1,64}", value) is not None
+    if field == "identity_epoch":
+        return re.fullmatch(r"[A-Za-z0-9+/]{21}[AQgw]==", value) is not None
+    return value in {"sms", "lan_ed25519"}
+
+
+def _declined_rule_violated(event_type: object, payload: object) -> int | None:
+    """The first of rules 20 to 24 this row breaks, in the contract's order."""
+    declared = isinstance(payload, dict) and payload.get("kind") == "tier_c_declined"
+    if (event_type == DECLINED_EVENT_TYPE) != declared:
+        return 20
+    if not declared:
+        return None
+    assert isinstance(payload, dict)
+    proposed = payload.get("proposed")
+    safe_default = payload.get("safe_default")
+    replied_by = payload.get("replied_by")
+    replied_kind = replied_by.get("kind") if isinstance(replied_by, dict) else None
+
+    # Rule 21 reads a nested object only once it is an object.
+    if DECLINED_TOP - set(payload):
+        return 21
+    if isinstance(proposed, dict) and DECLINED_PROPOSED - set(proposed):
+        return 21
+    if isinstance(safe_default, dict) and DECLINED_SAFE_DEFAULT - set(safe_default):
+        return 21
+    if isinstance(replied_by, dict):
+        if "kind" not in replied_by:
+            return 21
+        if isinstance(replied_kind, str) and replied_kind in REPLIED_BY_KINDS:
+            if REPLIED_BY_KINDS[replied_kind] - set(replied_by):
+                return 21
+
+    if payload["attestation"] not in ("at_emission", "reconciled_late"):
+        return 22
+    proposal_id = payload["proposal_id"]
+    if not (
+        isinstance(proposal_id, str)
+        and re.fullmatch(r"[A-Z0-9]{8}", proposal_id) is not None
+    ):
+        return 22
+    decision = payload["decision"]
+    if not isinstance(decision, str) or decision not in DECLINED_DECISIONS:
+        return 22
+    if not isinstance(proposed, dict) or not isinstance(safe_default, dict):
+        return 22
+    if not (
+        _action_name_ok(proposed["action"]) and _action_name_ok(proposed["outcome"])
+    ):
+        return 22
+    zone_id = proposed["zone_id"]
+    if not (isinstance(zone_id, str) and zone_id.strip()):
+        return 22
+    if not _action_name_ok(safe_default["action"]):
+        return 22
+    if not isinstance(safe_default["executed"], bool):
+        return 22
+    if "replied_by" in payload:
+        if not isinstance(replied_by, dict):
+            return 22
+        if not isinstance(replied_kind, str) or replied_kind not in REPLIED_BY_KINDS:
+            return 22
+        for field in sorted(REPLIED_BY_KINDS[replied_kind]):
+            if not _replied_by_field_ok(field, replied_by[field]):
+                return 22
+
+    admitted = DECLINED_DECISIONS[decision]
+    if admitted is None:
+        if "replied_by" in payload:
+            return 23
+    elif "replied_by" not in payload or replied_kind not in admitted:
+        return 23
+
+    if set(payload) - DECLINED_TOP - {"replied_by"}:
+        return 24
+    if set(proposed) - DECLINED_PROPOSED or set(safe_default) - DECLINED_SAFE_DEFAULT:
+        return 24
+    if isinstance(replied_by, dict):
+        assert isinstance(replied_kind, str)
+        if set(replied_by) - {"kind"} - REPLIED_BY_KINDS[replied_kind]:
+            return 24
+    return None
+
+
 def test_every_rejection_rule_has_a_case():
-    """Nineteen rules, nineteen concrete rows. A rule without one is untested."""
+    """Twenty-four rules, each with a concrete row. A rule without one is untested."""
     covered = {case["rule"] for case in load("chain-row-v3.json")["rejection_cases"]}
-    assert covered == set(range(1, 20)), (
-        f"rules without a case: {set(range(1, 20)) - covered}"
+    assert covered == set(range(1, 25)), (
+        f"rules without a case: {set(range(1, 25)) - covered}"
     )
 
 
@@ -497,15 +624,28 @@ def test_each_rejection_case_violates_exactly_the_rule_it_names():
         )
 
 
-def test_a_valid_row_violates_no_rule():
-    """The validator must not reject everything, or the test above proves nothing."""
+def test_every_valid_row_violates_no_rule():
+    """The validator must not reject everything, or the test above proves nothing.
+
+    Every published row, declined ones included, is clean in its chain position.
+    """
     vector = load("chain-row-v3.json")
     public = Ed25519PrivateKey.from_private_bytes(
         bytes.fromhex(vector["device_seed_hex"])
     ).public_key()
-    first = vector["rows"][0]
+    previous = vector["genesis_prev_event_hash"]
+    for row in vector["rows"]:
+        assert _rules_violated(_clean_case(row, previous), public) == set(), row[
+            "envelope"
+        ]["event_type"]
+        previous = row["event_hash"]
+    event_types = {row["envelope"]["event_type"] for row in vector["rows"]}
+    assert DECLINED_EVENT_TYPE in event_types
+
+
+def _clean_case(first: dict, previous: str) -> dict:
     envelope = first["envelope"]
-    clean = {
+    return {
         "row": {
             **first,
             "row_columns": {
@@ -522,10 +662,9 @@ def test_a_valid_row_violates_no_rule():
         },
         "chain_context": {
             "expected_sequence_num": envelope["sequence_num"],
-            "expected_prev_event_hash": vector["genesis_prev_event_hash"],
+            "expected_prev_event_hash": previous,
         },
     }
-    assert _rules_violated(clean, public) == set()
 
 
 def test_a_v1_row_is_rejected_rather_than_reinterpreted():
@@ -573,3 +712,80 @@ def test_rotation_is_dual_signed():
     outgoing.verify(
         base64.b64decode(vector["row"]["signature"].split("ed25519:")[1]), rebuilt
     )
+
+
+#: One-field departures from a valid rejected payload, each from the contract's
+#: field table, with the rule it must reach. The published corpus does not
+#: reach every branch of the checker above; these hold the ones it misses.
+_REJECTED = {
+    "kind": "tier_c_declined",
+    "attestation": "at_emission",
+    "proposal_id": "X1K5CT9Z",
+    "decision": "rejected",
+    "proposed": {
+        "action": "trip_relay",
+        "outcome": "open_protected_circuit",
+        "zone_id": "zone-feeder-a",
+    },
+    "safe_default": {"action": "log_to_dashboard", "executed": True},
+    "replied_by": {
+        "kind": "registry_credential",
+        "credential_id": "cred-7f3a",
+        "identity_epoch": "q83vEjRWeJCrze8SNFZ4kA==",
+        "registry_revision": 7,
+        "channel": "sms",
+    },
+}
+
+
+def _departure(path: tuple[str, ...], value: object) -> dict:
+    payload = json.loads(json.dumps(_REJECTED))
+    target = payload
+    for key in path[:-1]:
+        target = target[key]
+    if value is _ABSENT:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = value
+    return payload
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "rule"),
+    [
+        (("proposed", "zone_id"), _ABSENT, 21),
+        (("replied_by", "channel"), _ABSENT, 21),
+        (("replied_by", "kind"), _ABSENT, 21),
+        (("proposed", "zone_id"), "   ", 22),
+        (("proposed", "outcome"), "open​circuit", 22),
+        (("safe_default", "executed"), 1, 22),
+        (("replied_by", "identity_epoch"), "q83vEjRWeJCrze8SNFZ4kB==", 22),
+        (("replied_by", "credential_id"), "c" * 65, 22),
+        (("replied_by", "registry_revision"), True, 22),
+        (("replied_by", "registry_revision"), 0, 22),
+        (("replied_by", "registry_revision"), INTEGER_MAX + 1, 22),
+        (("replied_by", "channel"), "whatsapp", 22),
+        (("replied_by", "kind"), "operator", 22),
+        (("replied_by",), "cred-7f3a", 22),
+        (("replied_by",), {"kind": "offline_token"}, 23),
+        (("replied_by",), _ABSENT, 23),
+        (("replied_by", "phone"), "+2348000000000", 24),
+        (("safe_default", "reason"), "timeout", 24),
+        (("note",), "extra", 24),
+    ],
+)
+def test_each_declined_field_rule_is_reached(path, value, rule):
+    assert _declined_rule_violated(DECLINED_EVENT_TYPE, _REJECTED) is None
+    payload = _departure(path, value)
+    assert _declined_rule_violated(DECLINED_EVENT_TYPE, payload) == rule
+
+
+def test_an_offline_token_carries_no_other_field():
+    payload = dict(_REJECTED, decision="approval_binding_changed")
+    payload["replied_by"] = {"kind": "offline_token"}
+    assert _declined_rule_violated(DECLINED_EVENT_TYPE, payload) is None
+    payload["replied_by"] = {"kind": "offline_token", "token_id": "t-1"}
+    assert _declined_rule_violated(DECLINED_EVENT_TYPE, payload) == 24
