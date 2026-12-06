@@ -74,6 +74,7 @@ class DispatchCoordinator:
         self._claimed: OrderedDict[str, int] = OrderedDict()
         self._binding: BindingView | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._closed = False
         # (skill, trigger) pairs whose plan is still in flight. A trigger's
         # cooldown is charged when its plan settles, so without this every
         # reading that arrives during its reasoning or approval matches it again.
@@ -150,6 +151,13 @@ class DispatchCoordinator:
         inside `dispatch_event`, which discovers before it dispatches and
         attempts Tier D before it schedules any reasoning.
         """
+        if self._closed:
+            logger.warning(
+                "DispatchCoordinator: shutting down; event_id=%s sensor=%s not dispatched",
+                getattr(event, "event_id", "?"),
+                getattr(event, "sensor_id", "?"),
+            )
+            return
         if not self._claim(event):
             return
         task = asyncio.create_task(
@@ -176,6 +184,22 @@ class DispatchCoordinator:
             done, _ = await asyncio.wait(pending, timeout=timeout)
             if not done:
                 return
+
+    async def cancel_scheduled(self) -> None:
+        """Stop scheduling, cancel the scheduled work, and wait for each task to end.
+
+        For shutdown: a cancelled act writes its interrupted record, and keeps
+        an admission the store is still committing, before the caller closes
+        the records and the store. From this call on an event is logged and not
+        dispatched, whatever delivers it, since no act may start after its
+        records close. Tier D work already running is shielded and not stopped.
+        """
+        self._closed = True
+        while self._tasks:
+            pending = list(self._tasks)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def dispatch_event(self, event: OriEvent) -> None:
         """Phase 1 discovery, then Tier D, then everything else.

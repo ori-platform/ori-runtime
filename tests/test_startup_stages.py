@@ -261,7 +261,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
     "announce": (
         {"_background_tasks", "_safety_registry", "_shutdown_event"},
         set(),
-        {"_complete_startup", "_send_setup_success_notifications", "stop"},
+        {"_complete_startup", "_send_setup_success_notifications", "_stop_once"},
     ),
 }
 
@@ -530,6 +530,7 @@ def test_each_stage_s_runtime_surface_matches_its_inventory() -> None:
 async def test_start_runs_the_stages_in_order_and_stops_at_a_checkpoint() -> None:
     """Driven through `start()` with each stage replaced by a recorder."""
     runtime = object.__new__(OriRuntime)
+    runtime._stop_task = None
     ran: list[str] = []
     contexts: set[int] = set()
 
