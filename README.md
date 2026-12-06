@@ -295,31 +295,29 @@ Community skills live at **[ori-platform/ori-skills](https://github.com/ori-plat
 
 ## The Tier C Approval Workflow
 
-When Ori proposes a hard physical action, this is what the operator receives:
+When Ori proposes a hard physical action, this is what the operator receives
+by SMS:
 
 ```text
-ORI ALERT — Action Required
-Device: energy-monitor-ikeja-office-01
-Proposal ID: AB12CD34
+Ori asks to trip_relay on zone main at ikeja-office (device energy-monitor-ikeja-office-01).
+Reply YES-AB12CD34 to approve or NO-AB12CD34 to cancel.
+Expires in 5 min, at 14:37.
+
+Why: The pattern is consistent with a short circuit, not a temporary surge. Check that no critical equipment shares this circuit before approving the power cut.
+Observed: Load current has reached 38.4A, 3.8x the rated 10A capacity, sustained for 45 seconds and climbing.
+Confidence: 94%
 Measured: Wednesday 14:32
 Detected: Wednesday 14:32
-
-OBSERVATION:
-Load current has reached 38.4A — 3.8x the rated 10A capacity.
-Sustained for 45 seconds and climbing.
-
-REASONING:
-Pattern consistent with a short circuit, not a temporary surge.
-Active fault propagation detected.
-
-PROPOSED ACTION:
-Open the installer-wired safety circuit to cut power to the protected load.
-
-CONFIDENCE: 94%
-
-Reply YES-AB12CD34 to approve  |  Reply NO-AB12CD34 to cancel
-Auto-cancel in 5 minutes if no response.
 ```
+
+The ask comes first: the action, its full target, the exact replies and the
+expiry, rounded down to the minute so it never overstates the time left. Ori's
+reasoning follows whole and is never cut, nor are the zone, site or device
+names. The text is sent in GSM-7 when meaning-preserving equivalents get it
+there (`≤` becomes `<=`, a dash `-`); otherwise it is sent unchanged in UCS-2,
+never with characters replaced by guesses. A long request travels as a
+concatenated SMS, and a handset typically shows it only once every part has
+arrived.
 
 `Measured:` is the reading's own time. A firmware device reports none, so for
 its readings the line reads `not reported by device`, followed by `polled no
@@ -328,9 +326,11 @@ polled.
 
 The message is delivered over SMS (primary for Nigeria deployments) with automatic
 failover to WhatsApp when SMS is unavailable, or WhatsApp-first when configured.
-The same message format is used on both channels.
+WhatsApp sends the approved template `ori_tier_c_approval_v2`, which names the
+action, site, time, proposal ID and window, but carries no free reasoning text.
 
-The agent does the diagnosis. The operator approves or rejects a specific, fully-reasoned proposal.
+The agent does the diagnosis. Over SMS, the operator approves or rejects a
+specific proposal with its reasoning in front of them.
 
 ---
 

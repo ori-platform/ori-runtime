@@ -76,6 +76,7 @@ from ori.reasoning.approval_replies import (
     names_another_proposal,
     storable_reply,
 )
+from ori.reasoning.approval_sms import compose_approval_sms
 from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
@@ -2564,7 +2565,7 @@ class ActionDispatcher:
             has_comms = self._tier_c_comms_available()
             approvers = await self._approvers_asked(store, action, context, proposal_id)
             approval_alert = self._governed_approval_alert(
-                context, result, action, device_id, proposal_id, lifetime_s
+                context, result, action, row, lifetime_s
             )
             approval_receipt, local_console_mode = await self._ask_operator(
                 approval_alert,
@@ -2973,11 +2974,11 @@ class ActionDispatcher:
         context: SkillContext,
         result: ReasoningResult,
         action: str,
-        device_id: str,
-        proposal_id: str,
+        row: dict[str, Any],
         lifetime_s: int,
     ) -> OutboundAlert:
         """The approval request for a committed governed proposal."""
+        device_id, proposal_id = str(row["device_id"]), str(row["proposal_id"])
         detected_at_ms = event_received_at_ms(context.event)
         message = self._format_approval_message(
             device_id=device_id,
@@ -2989,6 +2990,8 @@ class ActionDispatcher:
             proposal_id=proposal_id,
             received_at_ms=detected_at_ms,
             reading=context.event.reading if context.event else None,
+            zone=str(row["zone_id"]),
+            expires_at_ms=int(row["expires_at_ms"]),
         )
         approval_alert = build_outbound_alert(
             intent=AlertIntent.TIER_C_APPROVAL,
@@ -4384,8 +4387,10 @@ class ActionDispatcher:
         proposal_id: str | None = None,
         received_at_ms: int | None = None,
         reading: Any = None,
+        zone: str | None = None,
+        expires_at_ms: int | None = None,
     ) -> str:
-        """Format the WhatsApp/SMS approval request message.
+        """Format the SMS approval request (``approval_sms``); WhatsApp uses its template.
 
         Args:
             device_id: The device that triggered the action.
@@ -4399,14 +4404,13 @@ class ActionDispatcher:
             result: The reasoning result with text and confidence.
             action: The proposed action name.
             timeout_seconds: Auto-cancel window.
-            device_timezone: IANA timezone name for local time display
-                (e.g. ``"Africa/Lagos"``).  Defaults to WAT so operators in
-                Nigeria see their local time, not UTC.
+            device_timezone: IANA name for local times; WAT by default, so
+                operators in Nigeria see their own time, not UTC.
             proposal_id: Short identifier operators can include in scoped
                 replies such as ``YES-AB12CD34``.
-
-        Returns:
-            Formatted approval message string matching the README template.
+            zone: The zone the action is proposed on, when known.
+            expires_at_ms: When the proposal expires; now plus the window
+                when not given.
         """
         measured_time = self._measured_line(reading, timestamp_ms, device_timezone)
         detected_time = self._format_local_time(
@@ -4414,38 +4418,19 @@ class ActionDispatcher:
             device_timezone,
         )
 
-        observation = result.text
-        reasoning = result.reasoning if result.reasoning else result.text
-        proposal_line = ""
-        reply_line = "Reply YES to approve  |  Reply NO to cancel"
-        if proposal_id:
-            proposal_line = f"Proposal ID: {proposal_id}\n"
-            reply_line = (
-                f"Reply YES-{proposal_id} to approve  |  "
-                f"Reply NO-{proposal_id} to cancel"
-            )
-
-        return (
-            f"ORI ALERT — Action Required\n"
-            f"Device: {device_id}\n"
-            f"{proposal_line}"
-            f"Measured: {measured_time}\n"
-            f"Detected: {detected_time}\n"
-            f"\n"
-            f"OBSERVATION:\n"
-            f"{observation}\n"
-            f"\n"
-            f"REASONING:\n"
-            f"{reasoning}\n"
-            f"\n"
-            f"PROPOSED ACTION:\n"
-            f"{action}\n"
-            f"\n"
-            f"CONFIDENCE: {result.confidence:.0%}\n"
-            f"\n"
-            f"{reply_line}\n"
-            f"Bare YES/NO is accepted only for the active pending proposal.\n"
-            f"Auto-cancel in {timeout_seconds} seconds if no response."
+        now = now_ms()
+        expires_ms = expires_at_ms if expires_at_ms else now + timeout_seconds * 1000
+        return compose_approval_sms(
+            action=action,
+            site=str(self._config.get("device_location") or device_id),
+            device_id=device_id,
+            zone=zone,
+            result=result,
+            measured=measured_time,
+            detected=detected_time,
+            timeout_seconds=(expires_ms - now) // 1000,
+            expires_at=self._format_local_time(expires_ms, device_timezone)[-5:],
+            proposal_id=proposal_id or "",
         )
 
     def _measured_line(

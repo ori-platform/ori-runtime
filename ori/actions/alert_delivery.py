@@ -6,7 +6,8 @@
 Business-initiated WhatsApp messages are deliberately represented as semantic
 intents rather than free-form strings.  The provider adapter resolves an intent
 to an approved template and receives only the bounded variables that template
-declares.  SMS still carries the full operator text.
+declares.  SMS carries the full operator text; an approval request's is
+composed by ``ori/reasoning/approval_sms.py``.
 """
 
 from __future__ import annotations
@@ -63,7 +64,7 @@ _VARIABLE_LIMITS: dict[AlertIntent, tuple[int, ...]] = {
 class OutboundAlert:
     """One operator alert with channel-specific, semantically equal forms.
 
-    ``sms_body`` is the detailed text used by SMS and the audit trail.
+    ``sms_body`` is the text used by SMS and the audit trail.
     ``template_variables`` is the ordered, bounded data used by WhatsApp.
     """
 

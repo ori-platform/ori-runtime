@@ -55,6 +55,10 @@ NOT_SPECS_CORPORA = {
         "Authored in this repository and carries no MANIFEST.json, so there is "
         "no vendored claim to hold it to."
     ),
+    "unicode": (
+        "Unicode Character Database lines vendored verbatim, with their "
+        "provenance in the file; no Ori contract governs them."
+    ),
 }
 
 _ARTIFACT_ONLY = (

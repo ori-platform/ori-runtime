@@ -966,8 +966,10 @@ class TestTierC:
             exec_mock.assert_awaited_once()
             sent_alert = sender.send.await_args.kwargs["alert"]
             assert sent_alert.intent.value == "tier_c_approval"
-            assert "Proposal ID: AB12CD34" in sent_alert.sms_body
-            assert "YES-AB12CD34" in sent_alert.sms_body
+            assert (
+                "\nReply YES-AB12CD34 to approve or NO-AB12CD34 to cancel.\n"
+                in sent_alert.sms_body
+            )
             assert sent_alert.template_variables[3] == "AB12CD34"
             assert all(
                 "Detailed explanation" not in value
@@ -1538,7 +1540,7 @@ class TestApprovalMessageFormat:
             action="a",
             timeout_seconds=300,
         )
-        assert "85%" in msg
+        assert "\nConfidence: 85%\n" in msg
 
     def test_contains_timeout_value(self):
         d = ActionDispatcher()
@@ -1549,7 +1551,7 @@ class TestApprovalMessageFormat:
             action="a",
             timeout_seconds=120,
         )
-        assert "120" in msg
+        assert "Expires in 2 min, at " in msg
 
     def test_contains_yes_no_instructions(self):
         d = ActionDispatcher()
@@ -1563,8 +1565,8 @@ class TestApprovalMessageFormat:
         assert "YES" in msg
         assert "NO" in msg
 
-    def test_contains_observation_and_reasoning_sections(self):
-        """Message must have both OBSERVATION: and REASONING: blocks."""
+    def test_the_reasoning_has_its_own_line(self):
+        """Without a separate reasoning, the result's text is the reason."""
         d = ActionDispatcher()
         msg = d._format_approval_message(
             device_id="dev-01",
@@ -1573,12 +1575,10 @@ class TestApprovalMessageFormat:
             action="close_gas_valve",
             timeout_seconds=300,
         )
-        assert "OBSERVATION:" in msg
-        assert "REASONING:" in msg
+        assert "\nWhy: Overcurrent detected.\n" in msg
 
     def test_reasoning_field_used_when_set(self):
-        """When result.reasoning is non-empty it appears under REASONING:,
-        not result.text."""
+        """When result.reasoning is non-empty it is the reason; the text is shown apart."""
         from ori.network.events import ReasoningResult
 
         d = ActionDispatcher()
@@ -1599,8 +1599,8 @@ class TestApprovalMessageFormat:
             action="close_gas_valve",
             timeout_seconds=300,
         )
-        assert "Detailed explanation of the fault pattern." in msg
-        assert "REASONING:" in msg
+        assert "\nWhy: Detailed explanation of the fault pattern.\n" in msg
+        assert "\nObserved: Short summary.\n" in msg
 
     def test_timestamp_is_human_readable_day_name(self):
         """Timestamp must contain a day name (e.g. 'Wednesday'), not 'UTC'."""
