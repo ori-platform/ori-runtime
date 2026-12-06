@@ -93,13 +93,19 @@ class StartupStages(
         for it; see docs/STARTUP_STAGES.md.
         """
         context = StartupContext()
-        for stage in STARTUP_STAGES:
-            await getattr(self, f"_stage_{stage.name}")(context)
-            if (
-                stage.name in STARTUP_CHECKPOINTS
-                and await self._stop_if_requested_during_startup()
-            ):
-                return
+        try:
+            for stage in STARTUP_STAGES:
+                await getattr(self, f"_stage_{stage.name}")(context)
+                if (
+                    stage.name in STARTUP_CHECKPOINTS
+                    and await self._stop_if_requested_during_startup()
+                ):
+                    return
+        finally:
+            # Under asyncio.run, returning or raising ends the loop and cancels
+            # what is left, a signal's stop included, so start() outlives it.
+            if self._stop_task is not None:
+                await asyncio.shield(self._stop_task)
 
     async def _stage_reasoning(self, context: StartupContext) -> None:
         context.posture_cfg = (
@@ -798,7 +804,7 @@ class StartupStages(
                 )
             )
         if await self._complete_startup():
-            await self.stop()
+            await self._stop_once()
             return
 
         await self._shutdown_event.wait()
