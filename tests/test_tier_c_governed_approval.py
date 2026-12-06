@@ -12,6 +12,7 @@ appended afterwards; and a restart replays nothing.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
 from typing import Any
@@ -710,6 +711,72 @@ class TestGracefulStop:
         assert journal == ["act:log_to_dashboard"]
         assert "act:trip_relay" not in journal
         assert any("graceful shutdown" in n for n in operator.notices)
+
+    @pytest.mark.parametrize(
+        ("where", "taken"),
+        [
+            ("before_the_act", NOT_PERFORMED),
+            ("while_settling_a_failed_check", NOT_PERFORMED),
+            ("in_the_executor", adm.DISPATCH_OUTCOME_UNKNOWN),
+            ("around_the_executor", adm.DISPATCH_OUTCOME_UNKNOWN),
+        ],
+    )
+    async def test_a_cancellation_after_the_commit_keeps_the_approval_in_the_row(
+        self, tmp_path: Any, where: str, taken: str
+    ) -> None:
+        """Wherever it lands between the committed approval and the executor's
+        report, the row names the approval and its proposal, and no act.
+
+        A cancellation inside the executor itself is absorbed by
+        `_execute_immediately`; that case holds the result it reports.
+        """
+        journal: list[str] = []
+        store = StateStore(str(tmp_path / "s.db"))
+        await store.open()
+        reached = asyncio.Event()
+        never = asyncio.Event()
+
+        async def held(*_args: Any, **_kwargs: Any) -> Any:
+            reached.set()
+            await never.wait()
+
+        try:
+            dispatcher = await _dispatcher(
+                store,
+                _Operator(),
+                journal,
+                executor=held if where == "in_the_executor" else None,
+            )
+            module = "ori.reasoning.tier_c_settlement"
+            hold = {
+                "before_the_act": [patch(f"{module}.refuse_before_act", held)],
+                "while_settling_a_failed_check": [
+                    patch(f"{module}.refuse_before_act", side_effect=RuntimeError("x")),
+                    patch(f"{module}.settle_undispatched", held),
+                ],
+                "around_the_executor": [
+                    patch.object(dispatcher, "_execute_immediately", held)
+                ],
+            }
+            with contextlib.ExitStack() as patches:
+                for one in hold.get(where, []):
+                    patches.enter_context(one)
+                task = asyncio.create_task(_propose(dispatcher, store))
+                await asyncio.wait_for(reached.wait(), 10)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            await _settle(dispatcher)
+            log = await store.get_action_log(limit=50)
+            (proposal,) = await store.get_tier_c_proposals()
+        finally:
+            await store.close()
+        (row,) = [r for r in log if r["action_name"] == "trip_relay"]
+        assert row["approved"] == 1, row
+        assert row["proposal_id"] == proposal["proposal_id"], row
+        assert row["operator_response"] == f"YES-{proposal['proposal_id']}", row
+        assert row["executed"] == 0, row
+        assert row["action_taken"].startswith(taken), row
+        assert "act:trip_relay" not in journal
 
     async def test_a_stale_yes_after_the_stop_approves_nothing(
         self, tmp_path: Any

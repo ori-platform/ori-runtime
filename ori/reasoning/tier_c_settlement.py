@@ -3,9 +3,10 @@
 
 """A governed Tier C approval between its commit and the act.
 
-The two refusals that close an approval before it is dispatched, the marker
-that lands beside the act, and the settlement of an approval whose workflow
-failed before the executor was invoked: tier-c-approval/v1's
+The two refusals that close an approval before it is dispatched, a
+cancellation that leaves it to restart settlement, the marker that lands
+beside the act, and the settlement of an approval whose workflow failed
+before the executor was invoked: tier-c-approval/v1's
 `dispatch_not_proven`, reached live under `state_reason` `workflow_failed`
 rather than waiting for a restart.
 """
@@ -19,7 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ori.network.events import ActionResult
-from ori.reasoning.action_taken import UNRECORDED_SUFFIX
+from ori.reasoning.action_taken import NOT_PERFORMED, UNRECORDED_SUFFIX
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import (
     APPROVAL_EXPIRED_UNDISPATCHED,
@@ -129,6 +130,38 @@ async def refuse_before_act(
             bool(safe is not None and safe.executed),
             _stamp(safe),
         )
+    return None
+
+
+async def before_the_act(
+    d: Any,
+    action: str,
+    context: SkillContext,
+    store: Any,
+    row: dict[str, Any],
+    gate_token: Any,
+    deadline: float,
+    resolved: Resolved,
+) -> ActionResult | None:
+    """The result of an approval that ends before its executor, or None to act.
+
+    A refusal or a failed check settles the row now; a cancellation leaves the
+    proposal to restart settlement and carries a not-performed result that
+    names the committed approval, so the caller's row is never unapproved.
+    """
+    try:
+        try:
+            refused = await refuse_before_act(
+                d, action, context, store, row, gate_token, deadline, resolved
+            )
+            if refused is not None:
+                return refused
+            schedule_dispatch_marker(d, store, str(row["proposal_id"]))
+        except Exception:
+            return await settle_undispatched(d, action, context, store, row, resolved)
+    except asyncio.CancelledError as exc:
+        setattr(exc, "ori_acted", resolved(False, NOT_PERFORMED, False))  # noqa: B010
+        raise
     return None
 
 

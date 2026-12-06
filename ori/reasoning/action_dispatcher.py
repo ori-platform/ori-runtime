@@ -118,10 +118,8 @@ from ori.reasoning.tier_c_approvers import (
     sms_approvers,
 )
 from ori.reasoning.tier_c_settlement import (
+    before_the_act,
     kept_after,
-    refuse_before_act,
-    schedule_dispatch_marker,
-    settle_undispatched,
 )
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.security.evidence.first_party import (
@@ -3101,19 +3099,11 @@ class ActionDispatcher:
                 safe_default_used=safe_default_used,
             )
 
-        try:
-            refused = await refuse_before_act(
-                self, action, context, store, row, gate_token, deadline, resolved
-            )
-            if refused is not None:
-                return refused
-            schedule_dispatch_marker(self, store, proposal_id)
-        except Exception:
-            # The executor was never invoked: the row is settled now, as a
-            # restart would settle it, and the operator told.
-            return await settle_undispatched(
-                self, action, context, store, row, resolved
-            )
+        undispatched = await before_the_act(
+            self, action, context, store, row, gate_token, deadline, resolved
+        )
+        if undispatched is not None:
+            return undispatched
         try:
             inner = await self._execute_immediately(action, tier, context)
         except (Exception, asyncio.CancelledError) as exc:
@@ -3129,6 +3119,11 @@ class ActionDispatcher:
                         "could not be recorded",
                         proposal_id,
                     )
+                setattr(  # noqa: B010
+                    exc,
+                    "ori_acted",
+                    resolved(False, DISPATCH_OUTCOME_UNKNOWN, False),
+                )
                 raise
             logger.exception(
                 "ActionDispatcher: executor raised for proposal %s", proposal_id
