@@ -17,6 +17,7 @@ current configuration would imply.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from types import SimpleNamespace
 from typing import cast
@@ -791,16 +792,19 @@ class TestADispatchedActionIsAttested:
         assert head_changed
 
     @pytest.mark.parametrize("reply", ["NO", None])
-    async def test_a_proposal_the_operator_did_not_approve_is_never_signed_as_approved(
-        self, tmp_path, reply
+    async def test_a_proposal_the_operator_did_not_approve_is_never_offered(
+        self, tmp_path, caplog, reply
     ):
         outcome, rows, head_changed = await self._dispatch(tmp_path, "C", reply=reply)
 
         assert outcome.approved is False and outcome.safe_default_used
         assert rows
+        # Not offered, so neither signed nor refused, and never reconciled.
         for status, seq, authority in rows:
-            assert (status, seq, authority) == ("refused", None, None), rows
+            assert (status, seq, authority) == ("", None, None), rows
         assert not head_changed
+        assert "refusing to attest" not in caplog.text
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
     async def test_a_store_that_cannot_hold_the_licence_never_marks_a_row_for_signing(
         self, tmp_path
@@ -871,3 +875,68 @@ class TestTheAttestorRefusesAnUnapprovedTierCLicence:
             assert await attestor.attest_action(row) is not None
         finally:
             attestor.close()
+
+
+class TestOnlyALicensableRowIsOffered:
+    """The offer follows the licence: a Tier C row is offered only when the
+    operator approved it, so an ordinary refusal or expiry is never reported
+    as an evidence failure. A defect still is."""
+
+    @pytest.mark.parametrize("tier", ["C", "c"])
+    @pytest.mark.parametrize("approved", [False, None])
+    def test_an_unapproved_tier_c_row_is_not_offered(self, tier, approved):
+        from ori.network.events import ActionResult
+        from ori.reasoning.action_authority import attestable
+
+        result = ActionResult(
+            action_name="terminate_process",
+            tier=tier,
+            executed=True,
+            approved=approved,
+            action_taken="log_to_dashboard",
+            timestamp=1787000000000,
+            proposal_id="AB12CD34",
+            safe_default_used=True,
+        )
+        assert attestable(result) is False
+
+    @pytest.mark.parametrize(
+        ("tier", "approved", "proposal_id"),
+        [
+            ("C", True, "AB12CD34"),
+            ("c", True, "AB12CD34"),
+            # Approved with no proposal: a defect, offered so it is refused.
+            ("C", True, None),
+            ("D", None, None),
+            ("D", False, None),
+        ],
+    )
+    def test_an_approved_or_safety_row_is_offered(self, tier, approved, proposal_id):
+        from ori.network.events import ActionResult
+        from ori.reasoning.action_authority import attestable
+
+        result = ActionResult(
+            action_name="trip_relay",
+            tier=tier,
+            executed=True,
+            approved=approved,
+            action_taken="trip_relay",
+            timestamp=1787000000000,
+            proposal_id=proposal_id,
+        )
+        assert attestable(result) is True
+
+    @pytest.mark.parametrize("tier", ["A", "B", "", "X"])
+    def test_a_tier_off_the_evidence_path_is_not_offered(self, tier):
+        from ori.network.events import ActionResult
+        from ori.reasoning.action_authority import attestable
+
+        result = ActionResult(
+            action_name="send_sms_alert",
+            tier=tier,
+            executed=True,
+            approved=True,
+            action_taken="send_sms_alert",
+            timestamp=1787000000000,
+        )
+        assert attestable(result) is False

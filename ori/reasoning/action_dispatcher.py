@@ -52,7 +52,7 @@ from ori.network.events import (
 )
 from ori.network.producer_time import NOT_REPORTED, UNKNOWN, read_producer_time
 from ori.policy.device_policy import DevicePolicy
-from ori.reasoning.action_authority import authority_snapshot_json
+from ori.reasoning.action_authority import attestable, authority_snapshot_json
 from ori.reasoning.action_registry import (
     ACTION_REGISTRY,
     capability,
@@ -128,7 +128,6 @@ from ori.security.evidence.first_party import (
     AUTHORITY_UNAVAILABLE_REASON,
     AuthorityUnavailableError,
 )
-from ori.security.evidence.policy import tier_requires_attestation
 from ori.security.offline_tokens import (
     OfflineTierCTokenVerifier,
     ProposalClaims,
@@ -4628,10 +4627,7 @@ class ActionDispatcher:
         trigger_name = matched_trigger or (
             str(context.event.sensor_id or "") if context.event is not None else ""
         )
-        attest = bool(
-            self._evidence_attestor is not None
-            and tier_requires_attestation(action_result.tier)
-        )
+        attest = bool(self._evidence_attestor is not None and attestable(action_result))
         action_row_id: int | None = None
         sensor_id = ""
         input_attestation_grade, input_posture = _input_attestation_evidence(context)
