@@ -1,9 +1,9 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""A governed Tier C approval between its commit and the act.
+"""A governed Tier C approval from its commit to the act.
 
-The two refusals that close an approval before it is dispatched, a
+The admission of an affirmative reply, the two refusals that close an approval before it is dispatched, a
 cancellation that leaves it to restart settlement, the marker that lands
 beside the act, and the settlement of an approval whose workflow failed
 before the executor was invoked: tier-c-approval/v1's
@@ -30,6 +30,7 @@ from ori.reasoning.tier_c_admission import (
     DISPATCH_STARTED,
     UNCERTAIN_STATES,
 )
+from ori.reasoning.tier_c_approvers import admitted_as
 
 # The dispatcher's own logger: these lines are its, moved here for room.
 logger = logging.getLogger("ori.reasoning.action_dispatcher")
@@ -131,6 +132,97 @@ async def refuse_before_act(
             _stamp(safe),
         )
     return None
+
+
+def _retrieve(task: asyncio.Future[Any]) -> None:
+    # A write nobody is left waiting on still has its failure read, not warned.
+    if not task.cancelled():
+        task.exception()
+
+
+async def _answer(admission: asyncio.Future[Any], proposal_id: str) -> str:
+    """The admission's own answer, however often its waiter is cancelled.
+
+    Only the loop cancelling the write itself, at its own end, leaves none.
+    """
+    while True:
+        try:
+            return str(await asyncio.shield(admission))
+        except asyncio.CancelledError:
+            if admission.cancelled():
+                return ""
+        except Exception:
+            logger.exception(
+                "ActionDispatcher: the admission of proposal %s failed after a "
+                "cancellation; its row is left unapproved",
+                proposal_id,
+            )
+            return ""
+
+
+async def admit_reply(
+    d: Any,
+    store: Any,
+    proposal_id: str,
+    authority: tuple[bytes, str] | None,
+    inbound: Any,
+    local_console_mode: bool,
+    operator_response: str | None,
+    token_id: str,
+    resolved: Resolved,
+) -> str:
+    """Admit one affirmative reply and return the store's answer.
+
+    A store that cannot answer, or a call that cannot be built, leaves the reply
+    unapproved. The write is shielded, so no cancellation abandons it: the
+    caller waits for the store's own answer and its row names the approval only
+    if that answer is `committed`.
+    """
+    if store is None or not hasattr(store, "admit_tier_c_approval"):
+        return "store_unavailable"
+    snapshot, binding = authority if authority is not None else (b"", "")
+    reply = str(operator_response or "")
+    channel = "local_console" if local_console_mode else "reply"
+    admission: asyncio.Future[Any] | None = None
+    try:
+        started = asyncio.ensure_future(
+            store.admit_tier_c_approval(
+                proposal_id,
+                binding_digest=binding,
+                authority_json=snapshot.decode("utf-8"),
+                reservation_ceiling=d._pending_ceiling,
+                ingress_channel=inbound.channel if inbound is not None else channel,
+                ingress_from=inbound.from_number if inbound is not None else "",
+                ingress_message_id=(
+                    inbound.provider_message_id if inbound is not None else ""
+                ),
+                operator_response=reply,
+                offline_token_id=token_id,
+                **admitted_as(d._approvers, inbound),
+            )
+        )
+        admission = started
+        started.add_done_callback(_retrieve)
+        return str(await asyncio.shield(started))
+    except asyncio.CancelledError as exc:
+        answer = "" if admission is None else await _answer(admission, proposal_id)
+        committed = answer == "committed"
+        acted = resolved(
+            executed=False,
+            approved=True if committed else None,
+            action_taken=NOT_PERFORMED if committed else "",
+            operator_response=reply,
+            safe_default_used=False,
+        )
+        setattr(exc, "ori_acted", acted)  # noqa: B010
+        raise
+    except Exception:
+        logger.exception(
+            "ActionDispatcher: the approval of proposal %s could not be committed; "
+            "the reply is not an approval",
+            proposal_id,
+        )
+        return "store_unavailable"
 
 
 async def before_the_act(

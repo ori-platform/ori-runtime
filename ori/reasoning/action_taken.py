@@ -5,8 +5,9 @@
 
 The column names the action an executor carried out, and otherwise says why
 none was: a marker below, a Tier C decision state, a ``refused_`` reason, or
-the empty string for an executor that ran and failed. A Tier C decision that
-could not be recorded is named with an ``_unrecorded`` suffix, beside a safe
+the empty string when no action is reported taken (an executor that ran and
+failed, or a dispatch interrupted before it could say more). A Tier C decision
+that could not be recorded is named with an ``_unrecorded`` suffix, beside a safe
 default that may have run. A skill action carrying one of those names would
 make its row read as something the runtime decided, so the loader refuses it,
 and the test suite holds every row the store writes to this vocabulary
