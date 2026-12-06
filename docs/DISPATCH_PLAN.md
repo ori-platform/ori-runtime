@@ -543,6 +543,13 @@ join into one act. A record still in flight when the writer closes at shutdown i
 reported as outcome unknown, not lost. A lost operator-decision record makes
 health critical; any other lost record degrades it.
 
+Before that drain, a graceful stop closes the dispatch coordinator to new events,
+then cancels and joins the dispatch and reasoning work it scheduled. An act that
+is interrupted writes its record before the writer closes, and an event that
+arrives after the coordinator closes, such as a firmware reading verified late,
+is logged and not dispatched. Tier D work already running is shielded and keeps
+its own drain.
+
 For a physical Tier C action on a commissioned zone the operator's decision is
 not a record written after the fact: the reply becomes an approval only inside
 the store transaction that commits it (`tier-c-approval/v1`), so a lost approved
