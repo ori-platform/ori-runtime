@@ -611,28 +611,27 @@ def test_a_held_supervised_child_is_not_a_leak() -> None:
 
 
 def test_the_child_inherits_the_callers_environment_unchanged() -> None:
-    child = Supervised(
-        [
-            sys.executable,
-            "-I",
-            "-c",
-            "import json, os; print(json.dumps(dict(os.environ)))",
-        ],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
+    """Supervised passes on exactly what a plain Popen child inherits.
+
+    The baseline is a Popen child, not `os.environ`: that mapping is a snapshot
+    taken at interpreter start, and pytest's early readline import has GNU
+    readline export LINES and COLUMNS to the process environment after it.
+    """
+    argv = [
+        sys.executable,
+        "-I",
+        "-c",
+        "import json, os; print(json.dumps(dict(os.environ)))",
+    ]
+    child = Supervised(argv, stdout=subprocess.PIPE, text=True)
     assert child.stdout is not None
     seen = json.loads(child.stdout.read())
     assert child.wait(10) == 0
-    # The interpreter itself may add these on start.
-    for added in ("__CF_USER_TEXT_ENCODING", "LC_CTYPE"):
-        seen.pop(added, None)
-    expected = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in ("__CF_USER_TEXT_ENCODING", "LC_CTYPE")
+    plain = subprocess.run(argv, capture_output=True, text=True, check=True, timeout=10)
+    assert seen == json.loads(plain.stdout)
+    assert {k: v for k, v in seen.items() if k in os.environ} == {
+        k: v for k, v in os.environ.items() if k in seen
     }
-    assert seen == expected
 
 
 _LEAKING_TEST = """
