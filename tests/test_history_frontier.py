@@ -52,6 +52,8 @@ def _reading(
         timestamp=timestamp,
         quality=1.0,
         metadata={"source": "i2c"},
+        # A read the runtime requested dates itself (i2c and psutil alike).
+        producer_time="reported",
     )
 
 

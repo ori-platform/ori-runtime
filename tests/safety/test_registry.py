@@ -712,7 +712,11 @@ PAIR = ("main-distribution", "fixture.overcurrent.v1")
 
 
 def _entry(registry, zone_id: str = "main-distribution") -> dict:
-    return next(z for z in registry.safety_zones() if z["zone_id"] == zone_id)
+    return next(
+        z
+        for z in registry.safety_zones(undeclared_device_ids=frozenset())
+        if z["zone_id"] == zone_id
+    )
 
 
 def _backend_answers_drivable(monkeypatch) -> None:
@@ -722,7 +726,11 @@ def _backend_answers_drivable(monkeypatch) -> None:
     claim would be `unprotected` for one reason in every case and the other
     conditions could be deleted unnoticed.
     """
-    monkeypatch.setattr(SafetyRegistry, "_backend_drivable", lambda self, zone: True)
+    monkeypatch.setattr(
+        SafetyRegistry,
+        "_backend_drivability",
+        lambda self, zone, undeclared: "drivable",
+    )
 
 
 async def test_no_pair_claims_protection_while_the_backend_cannot_be_asked(
@@ -745,7 +753,88 @@ async def test_no_pair_claims_protection_while_the_backend_cannot_be_asked(
     assert entry["measurement_degraded"] is False
     assert entry["rejected_input_active"] is False
     assert entry["trip_state"] != "tripped"
+    assert entry["backend_drivability"] == "unestablished"
     assert entry["protection_claim"] == "unprotected"
+
+
+def firmware_zone(zone_id: str, device_id: str) -> AcceptedZone:
+    return replace(
+        zone(zone_id),
+        kind="firmware_channel",
+        identity={"firmware_device_id": device_id, "channel": 0},
+    )
+
+
+async def test_an_undeclared_firmware_device_makes_its_pair_not_drivable(
+    store: StateStore,
+) -> None:
+    """runtime-health/v4: a pair whose firmware device is in the snapshot's
+    undeclared set is `not_drivable` before any trip; every other backend,
+    including a GPIO line, stays `unestablished`."""
+    registry, _ = build(
+        store,
+        firmware_zone("main-distribution", "fw-01"),
+        firmware_zone("feeder-b", "fw-02"),
+        # A GPIO line never matches, even under an identity naming the device.
+        replace(
+            zone("feeder-c"),
+            identity={"chip": "gpiochip0", "line": 27, "firmware_device_id": "fw-01"},
+        ),
+    )
+    await registry.start()
+    zones = {
+        z["zone_id"]: z
+        for z in registry.safety_zones(undeclared_device_ids=frozenset({"fw-01"}))
+    }
+    assert zones["main-distribution"]["activation"] == "active"
+    assert zones["main-distribution"]["trip_state"] == "inactive"
+    assert zones["main-distribution"]["backend_drivability"] == "not_drivable"
+    assert zones["main-distribution"]["protection_claim"] == "unprotected"
+    assert zones["feeder-b"]["backend_drivability"] == "unestablished"
+    assert zones["feeder-c"]["backend_drivability"] == "unestablished"
+
+    cleared = registry.safety_zones(undeclared_device_ids=frozenset())
+    assert {z["backend_drivability"] for z in cleared} == {"unestablished"}
+
+
+async def test_not_drivable_holds_for_pairs_that_did_not_activate(
+    store: StateStore,
+) -> None:
+    """The zone's actuator decides it, whatever the pair's activation."""
+    registry, _ = build(
+        store,
+        firmware_zone("main-distribution", "fw-01"),
+        profile_set=load_shipped_profile_set(),
+    )
+    await registry.start()
+    zones = registry.safety_zones(undeclared_device_ids=frozenset({"fw-01"}))
+    assert zones
+    for entry in zones:
+        assert entry["activation"] == "pending_ratification"
+        assert entry["backend_drivability"] == "not_drivable"
+        assert entry["protection_claim"] == "unprotected"
+
+
+async def test_a_not_drivable_pair_under_qualification_is_unavailable(
+    store: StateStore, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        SafetyRegistry,
+        "_qualification",
+        lambda self: {
+            "state": "session_open",
+            "fixture_hash": "sha256:" + "0" * 64,
+            "expires_at_ms": 1,
+            "sessions_used": 1,
+            "sessions_remaining": 0,
+            "min_acceptable_seq": 1,
+        },
+    )
+    registry, _ = build(store, firmware_zone("main-distribution", "fw-01"))
+    await registry.start()
+    entry = registry.safety_zones(undeclared_device_ids=frozenset({"fw-01"}))[0]
+    assert entry["backend_drivability"] == "not_drivable"
+    assert entry["protection_claim"] == "unavailable"
 
 
 async def test_a_clean_pair_claims_protection_once_the_backend_can_be_asked(
@@ -842,7 +931,7 @@ async def test_a_pair_held_for_ratification_is_reported_and_never_protected(
     registry, _ = build(store, profile_set=load_shipped_profile_set())
     await registry.start()
 
-    zones = registry.safety_zones()
+    zones = registry.safety_zones(undeclared_device_ids=frozenset())
     assert zones, "an eligible pair must be reported even when it did not activate"
     for entry in zones:
         assert entry["activation"] == "pending_ratification"
@@ -1043,9 +1132,9 @@ async def test_the_activation_verdict_comes_from_the_active_set(
     await registry.observe_reading("main-distribution-current", 5.0, "ampere", 1.0)
 
     active = next(iter(registry._active))
-    assert registry._zone_entry(*active, 1)["activation"] == "active"
+    assert registry._zone_entry(*active, 1, frozenset())["activation"] == "active"
 
     # `runtime-health/v2` closes the field, so a pair that is neither active
     # nor carrying a verdict is refused rather than given an invented token.
     with pytest.raises(ValueError, match="no activation verdict"):
-        registry._zone_entry("no-such-zone", "no-such-profile", 1)
+        registry._zone_entry("no-such-zone", "no-such-profile", 1, frozenset())

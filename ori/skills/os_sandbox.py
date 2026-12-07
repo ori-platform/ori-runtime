@@ -27,7 +27,12 @@ from types import SimpleNamespace
 from typing import Any, Callable, cast
 
 from ori.network.events import history_as_of
-from ori.skills.hooks_api import history_row
+from ori.network.producer_time import read_producer_time
+from ori.skills.hooks_api import (
+    history_row,
+    no_reference_baseline,
+    reported_timestamp,
+)
 from ori.skills.sandbox import SkillSecurityError, load_hooks_restricted
 from ori.utils.platform import os_name, runtime_platform
 
@@ -452,7 +457,11 @@ class OSSandboxHookRunner:
                     return {"type": _RPC_RESP, "ok": True, "result": None}
                 if method == "history.last_value":
                     return {"type": _RPC_RESP, "ok": True, "result": history[0].value}
-                return {"type": _RPC_RESP, "ok": True, "result": history[0].timestamp}
+                return {
+                    "type": _RPC_RESP,
+                    "ok": True,
+                    "result": reported_timestamp(history_row(history[0])),
+                }
 
             return {
                 "type": _RPC_RESP,
@@ -482,6 +491,8 @@ def _serialize_hook_context(
 ) -> dict[str, Any]:
     event = getattr(hook_ctx, "event", None)
     reading = getattr(event, "reading", None) if event is not None else None
+    history = getattr(hook_ctx, "history", None)
+    reference = getattr(history, "_reference_timestamp_ms", None)
     event_ctx = (
         event.context if event is not None and isinstance(event.context, dict) else {}
     )
@@ -491,8 +502,16 @@ def _serialize_hook_context(
             "readings": dict(getattr(hook_ctx, "readings", {}) or {}),
             "timestamp": int(getattr(hook_ctx, "timestamp", 0) or 0),
             "received_at_ms": int(getattr(hook_ctx, "received_at_ms", 0) or 0),
+            "producer_time": read_producer_time(
+                getattr(hook_ctx, "producer_time", None)
+            ),
             "config": dict(getattr(hook_ctx, "config", {}) or {}),
             "derived": dict(getattr(hook_ctx, "derived", {}) or {}),
+            # The in-process adapter's own anchor, so a baseline answers alike.
+            "history": {
+                "reference_timestamp_ms": None if reference is None else int(reference),
+                "timezone": str(getattr(history, "_timezone", "UTC") or "UTC"),
+            },
             "event": {
                 "event_id": str(getattr(event, "event_id", "") or ""),
                 "event_type": str(getattr(event, "event_type", "") or ""),
@@ -510,6 +529,9 @@ def _serialize_hook_context(
                 "value": getattr(reading, "value", None),
                 "unit": str(getattr(reading, "unit", "") or ""),
                 "timestamp": int(getattr(reading, "timestamp", 0) or 0),
+                "producer_time": read_producer_time(
+                    getattr(reading, "producer_time", None)
+                ),
                 "quality": float(getattr(reading, "quality", 0.0) or 0.0),
                 "metadata": dict(getattr(reading, "metadata", {}) or {}),
             }
@@ -569,11 +591,11 @@ class _RPCHistoryProxy:
         self,
         rpc: Callable[[str, dict[str, Any]], Any],
         *,
-        reference_timestamp_ms: int = 0,
+        reference_timestamp_ms: int | None = None,
         timezone: str = "UTC",
     ):
         self._rpc = rpc
-        self._reference_timestamp_ms = int(reference_timestamp_ms)
+        self._reference_timestamp_ms = reference_timestamp_ms
         self._timezone = str(timezone or "UTC")
 
     def avg_hours(self, sensor_id: str, hours: int) -> Any:
@@ -601,6 +623,8 @@ class _RPCHistoryProxy:
         lookback_weeks: int = 8,
         min_weeks: int = 3,
     ) -> Any:
+        if self._reference_timestamp_ms is None:
+            return no_reference_baseline(sensor_id)
         return self._rpc(
             "history.same_weekday_hour_baseline",
             {
@@ -619,16 +643,21 @@ class _ChildHookContext:
         self.readings = dict(raw.get("readings") or {})
         self.timestamp = int(raw.get("timestamp", 0) or 0)
         self.received_at_ms = int(raw.get("received_at_ms", 0) or 0)
+        self.producer_time = read_producer_time(raw.get("producer_time"))
         self.config = dict(raw.get("config") or {})
         self.derived = dict(raw.get("derived") or {})
         event_raw = raw.get("event")
-        event_context = (
-            dict(event_raw.get("context") or {}) if isinstance(event_raw, dict) else {}
-        )
+        history_raw = raw.get("history")
+        history_raw = history_raw if isinstance(history_raw, dict) else {}
+        reference = history_raw.get("reference_timestamp_ms")
         self.history = _RPCHistoryProxy(
             rpc,
-            reference_timestamp_ms=self.timestamp,
-            timezone=str(event_context.get("device_timezone") or "UTC"),
+            reference_timestamp_ms=(
+                reference
+                if isinstance(reference, int) and not isinstance(reference, bool)
+                else None
+            ),
+            timezone=str(history_raw.get("timezone") or "UTC"),
         )
         self.state = _RPCStateProxy(rpc)
 
@@ -641,6 +670,7 @@ class _ChildHookContext:
                 value=reading_raw.get("value"),
                 unit=str(reading_raw.get("unit", "") or ""),
                 timestamp=int(reading_raw.get("timestamp", 0) or 0),
+                producer_time=read_producer_time(reading_raw.get("producer_time")),
                 quality=float(reading_raw.get("quality", 0.0) or 0.0),
                 metadata=dict(reading_raw.get("metadata") or {}),
             )

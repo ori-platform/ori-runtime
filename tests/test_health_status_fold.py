@@ -95,7 +95,9 @@ class _Registry:
     def health_snapshot(self) -> dict[str, Any]:
         return {}
 
-    def safety_zones(self) -> list[dict[str, Any]]:
+    def safety_zones(
+        self, *, undeclared_device_ids: frozenset[str]
+    ) -> list[dict[str, Any]]:
         return [{"activation": "active", "protection_claim": "unprotected"}]
 
 

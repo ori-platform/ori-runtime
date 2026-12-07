@@ -1,11 +1,12 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from ori.network.events import OriEvent, event_received_at_ms
-from ori.network.producer_time import read_producer_time
+from ori.network.producer_time import REPORTED, UNKNOWN, read_producer_time
 from ori.utils.time_utils import now_ms
 
 
@@ -21,6 +22,26 @@ def history_row(r: Any) -> dict[str, Any]:
         "metadata": r.metadata,
         "received_at_ms": r.received_at_ms,
         "producer_time": read_producer_time(getattr(r, "producer_time", None)),
+    }
+
+
+def reported_timestamp(row: dict[str, Any]) -> int | None:
+    """`last_timestamp`'s answer for a `history_row`: its time only when measured."""
+    if row["producer_time"] != REPORTED:
+        return None
+    return HookHistoryAdapter._optional_int(row["timestamp"])
+
+
+def no_reference_baseline(sensor_id: str) -> dict[str, Any]:
+    """The baseline answer when the context has no reference instant."""
+    return {
+        "sensor_id": str(sensor_id),
+        "avg_value": None,
+        "sample_count": 0,
+        "covered_weeks": 0,
+        "usable": False,
+        "reason": "no_reference_timestamp",
+        "tier": "hourly",
     }
 
 
@@ -61,6 +82,8 @@ class HookHistoryAdapter:
     def _optional_int(value: Any) -> Optional[int]:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
         return int(value)
 
     def avg_hours(self, sensor_id: str, hours: int) -> Optional[float]:
@@ -90,7 +113,7 @@ class HookHistoryAdapter:
             return None
         history = self._read("hooks_get_history", sensor_id, 1, **self._as_of) or []
         if history:
-            return self._optional_int(getattr(history[0], "timestamp", None))
+            return reported_timestamp(history_row(history[0]))
         return None
 
     def fetch_history(self, sensor_id: str, limit: int = 1) -> list[dict[str, Any]]:
@@ -106,15 +129,7 @@ class HookHistoryAdapter:
         min_weeks: int = 3,
     ) -> dict[str, Any]:
         if not self._store or self._reference_timestamp_ms is None:
-            return {
-                "sensor_id": str(sensor_id),
-                "avg_value": None,
-                "sample_count": 0,
-                "covered_weeks": 0,
-                "usable": False,
-                "reason": "no_reference_timestamp",
-                "tier": "hourly",
-            }
+            return no_reference_baseline(sensor_id)
         result = self._read(
             "hooks_time_of_week_baseline",
             sensor_id,
@@ -191,12 +206,15 @@ class HookContext:
     readings: dict[str, Any]
     history: HookHistoryAdapter
     state: HookStateAdapter | BufferedHookState
-    timestamp: int  # the reading's own time, as the device reported it
+    # The reading's `timestamp` when the event carries one; `producer_time`
+    # says whether it is a measurement, an arrival, or of unstated basis.
+    timestamp: int
     config: dict[str, Any] = field(default_factory=dict)
     derived: dict[str, Any] = field(default_factory=dict)
     # The runtime's clock when it received the event: the honest "now" for a
     # persistence window or a staleness check, which a device clock is not.
     received_at_ms: int = 0
+    producer_time: str = UNKNOWN
 
     @property
     def reading(self) -> Any:
@@ -222,11 +240,16 @@ class HookContext:
             or str((skill_config or {}).get("timezone") or "").strip()
             or "UTC"
         )
-        if event and event.reading:
-            readings[event.reading.sensor_id] = event.reading.value
+        reading = event.reading if event else None
+        timestamp = event.timestamp if event else now_ms()
+        producer_time = UNKNOWN
+        if reading is not None:
+            timestamp = reading.timestamp
+            producer_time = read_producer_time(getattr(reading, "producer_time", None))
+            readings[reading.sensor_id] = reading.value
             # Also spread meta into readings for easy trigger addressing
-            if isinstance(event.reading.metadata, dict):
-                readings.update(event.reading.metadata)
+            if isinstance(reading.metadata, dict):
+                readings.update(reading.metadata)
 
         return cls(
             event=event,
@@ -234,12 +257,13 @@ class HookContext:
             readings=readings,
             history=HookHistoryAdapter(
                 store,
-                reference_timestamp_ms=event.timestamp if event else None,
+                reference_timestamp_ms=timestamp if event else None,
                 timezone=tz_name,
                 frontier=event.history_frontier if event else None,
             ),
             state=HookStateAdapter(store, skill_name),
-            timestamp=event.timestamp if event else now_ms(),
+            timestamp=timestamp,
             config=skill_config if isinstance(skill_config, dict) else {},
             received_at_ms=event_received_at_ms(event),
+            producer_time=producer_time,
         )

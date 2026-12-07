@@ -5906,7 +5906,7 @@ class TestAlertOutbox:
         runtime: Any = self._bare_health_runtime(tmp_path)
         runtime._safety_registry = SimpleNamespace(
             health_snapshot=lambda: {},
-            safety_zones=lambda: [],
+            safety_zones=lambda **_: [],
         )
 
         snapshot = await runtime._build_health_snapshot()
@@ -5932,7 +5932,7 @@ class TestAlertOutbox:
         runtime: Any = self._bare_health_runtime(tmp_path)
         runtime._safety_registry = SimpleNamespace(
             health_snapshot=lambda: {},
-            safety_zones=lambda: [self._zone("active", "unprotected")],
+            safety_zones=lambda **_: [self._zone("active", "unprotected")],
         )
 
         snapshot = await runtime._build_health_snapshot()
@@ -5946,7 +5946,7 @@ class TestAlertOutbox:
         runtime: Any = self._bare_health_runtime(tmp_path)
         runtime._safety_registry = SimpleNamespace(
             health_snapshot=lambda: {},
-            safety_zones=lambda: [self._zone("active", "protected")],
+            safety_zones=lambda **_: [self._zone("active", "protected")],
         )
 
         snapshot = await runtime._build_health_snapshot()
@@ -5970,7 +5970,7 @@ class TestAlertOutbox:
         runtime: Any = self._bare_health_runtime(tmp_path)
         runtime._safety_registry = SimpleNamespace(
             health_snapshot=lambda: {},
-            safety_zones=lambda: [self._zone(activation, "unprotected")],
+            safety_zones=lambda **_: [self._zone(activation, "unprotected")],
         )
 
         snapshot = await runtime._build_health_snapshot()

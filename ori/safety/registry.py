@@ -629,19 +629,27 @@ class SafetyRegistry:
             except asyncio.TimeoutError:
                 continue
 
-    def _backend_drivable(self, zone_id: str) -> bool:
-        """Whether this zone's commissioned backend can accept a command.
+    def _backend_drivability(self, zone_id: str, undeclared: frozenset[str]) -> str:
+        """`runtime-health/v4`'s `backend_drivability` for a zone's actuator.
 
-        The actuation seam carries commands and no status, so the only way to
-        answer this today would be to drive a coil, and nothing may move one
-        in order to describe itself. Until the seam carries a non-actuating
-        drivability member, which is not built yet, the producer has no evidence for the
-        positive claim, and says so.
+        `not_drivable` when the zone's firmware device is in the snapshot's
+        undeclared set: the runtime refuses its protective command before
+        signing. Otherwise `unestablished`: the actuation seam carries commands
+        and no status, and nothing may drive an output to describe itself.
         """
-        return False
+        zone = self._zones.get(zone_id)
+        if (
+            zone is not None
+            and zone.kind == "firmware_channel"
+            and zone.identity.get("firmware_device_id") in undeclared
+        ):
+            return "not_drivable"
+        return "unestablished"
 
-    def _protection_claim(self, pair: tuple[str, str], activation: str) -> str:
-        """`runtime-health/v3`'s conjunction, decided here rather than by a reader.
+    def _protection_claim(
+        self, pair: tuple[str, str], activation: str, drivability: str
+    ) -> str:
+        """`runtime-health/v4`'s conjunction, decided here rather than by a reader.
 
         Each conjunct is present because a pair can satisfy the obvious ones
         and protect nothing: one whose sensor stopped reporting has nothing to
@@ -663,7 +671,7 @@ class SafetyRegistry:
         entry = self._active.get(pair)
         if entry is None or entry.profile_status != "ratified":
             return "unprotected"
-        if not self._backend_drivable(pair[0]):
+        if drivability != "drivable":
             return "unprotected"
         if pair in self._measurement_degraded or pair in self._rejected_active:
             return "unprotected"
@@ -692,6 +700,7 @@ class SafetyRegistry:
         zone_id: str,
         profile_id: str,
         binding_seq: int | None,
+        undeclared: frozenset[str],
         activation: str | None = None,
     ) -> dict[str, Any]:
         """One pair's posture. `activation` is derived unless a verdict is given.
@@ -704,7 +713,7 @@ class SafetyRegistry:
         pair = (zone_id, profile_id)
         if activation is None:
             if pair not in self._active:
-                # `runtime-health/v3` closes this field to `active`,
+                # `runtime-health/v4` closes this field to `active`,
                 # `pending_ratification`, or a refusal verdict from
                 # `safety-profile/v1`. A pair that is neither active nor
                 # carrying a verdict has no value in that vocabulary, so this
@@ -714,6 +723,7 @@ class SafetyRegistry:
                 )
             activation = "active"
         machine = self._machines.get(pair)
+        drivability = self._backend_drivability(zone_id, undeclared)
         return {
             "zone_id": zone_id,
             "profile_id": profile_id,
@@ -725,12 +735,18 @@ class SafetyRegistry:
             "rejected_input_active": pair in self._rejected_active,
             "last_rejected_reason": self._last_rejected_reason.get(pair, ""),
             "binding_seq": binding_seq,
+            "backend_drivability": drivability,
             "qualification": self._qualification(),
-            "protection_claim": self._protection_claim(pair, activation),
+            "protection_claim": self._protection_claim(pair, activation, drivability),
         }
 
-    def safety_zones(self) -> list[dict[str, Any]]:
-        """Per-pair protection posture, in `runtime-health/v3`'s shape.
+    def safety_zones(
+        self, *, undeclared_device_ids: frozenset[str]
+    ) -> list[dict[str, Any]]:
+        """Per-pair protection posture, in `runtime-health/v4`'s shape less `trip_age_ms`.
+
+        `undeclared_device_ids` is the set the same snapshot emits under
+        `firmware_liveness`, so `backend_drivability` never disagrees with it.
 
         One entry per eligible pair, not per active one: a consumer that does
         not find a pair here knows nothing about it, and absence reads as
@@ -742,7 +758,9 @@ class SafetyRegistry:
         # so the first conjunct of the claim is only ever as true as the
         # registry's own state.
         zones = [
-            self._zone_entry(zone_id, profile_id, entry.binding_seq)
+            self._zone_entry(
+                zone_id, profile_id, entry.binding_seq, undeclared_device_ids
+            )
             for (zone_id, profile_id), entry in self._active.items()
         ]
         zones += [
@@ -750,13 +768,18 @@ class SafetyRegistry:
                 p.zone_id,
                 p.profile_id,
                 self._binding_seq,
+                undeclared_device_ids,
                 activation="pending_ratification",
             )
             for p in self.activation.pending
         ]
         zones += [
             self._zone_entry(
-                r.zone_id, r.profile_id, self._binding_seq, activation=r.reason
+                r.zone_id,
+                r.profile_id,
+                self._binding_seq,
+                undeclared_device_ids,
+                activation=r.reason,
             )
             for r in self.activation.refused
         ]

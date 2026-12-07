@@ -17,6 +17,12 @@ release is cut.
   delivery is stopped, or a receiver defect left an inbound evidence artifact
   undecided; before, these conditions left it absent (healthy).
 
+- **HTTP telemetry export: upgrade the receiver first.** Each exported
+  reading now carries `producer_time` (runtime-telemetry/v3). A receiver that
+  refuses an unknown reading member refuses every batch, and the runtime
+  retains them until its queue overflows and drops readings. Upgrade such a
+  receiver to accept the member before upgrading a runtime that exports to it.
+
 - **Export encryption: upgrade the runtime and the gateway together.** With
   `gateway.encryption.enabled`, sensitive export responses (`sensor_history`,
   `action_log`, `reasoning_log`, `tier_c_decision_log`) are sealed in the
@@ -321,6 +327,17 @@ release is cut.
   so it is never `volume_dropped`.
   The block is `disabled` with no gateway configured and contributes no
   condition (runtime-health/v4).
+- The HTTP telemetry export carries `reading.producer_time`
+  (runtime-telemetry/v3), so a receiver can tell a measurement time from an
+  arrival. `schema_version` stays `runtime.telemetry.v1`. A receiver that
+  refuses an unknown reading member must be upgraded first: it would refuse
+  every batch, and the runtime would retain them until its queue overflows.
+- Each `safety_zones[]` entry carries `backend_drivability`
+  (runtime-health/v4). It is `not_drivable` when the zone's firmware device is
+  in the same snapshot's `firmware_liveness.undeclared_device_ids`, and
+  `unestablished` otherwise. It is never `drivable`: the actuation seam carries
+  commands and no status, and no output is driven to establish it, so
+  `protection_claim` stays `unprotected` for every active pair, as before.
 - Health reports `gateway_publication`, with two flags (runtime-health/v4).
   `heartbeat_clock_out_of_range` is true while the wall clock gives a
   `last_seen_ms` gateway-api/v2 refuses, so no node heartbeat is sent, and
@@ -744,6 +761,15 @@ release is cut.
   basis is not shown. The runtime's own prompt line reads "Value", not
   "Current value". `{time}` also keeps its colons, which the prompt sanitiser
   used to strip. A hook's `history.fetch_history()` rows gain `producer_time`.
+- A hook is told what a time it receives is (skills-package/v3).
+  `context.timestamp` is the reading's own `timestamp`, no longer the event's,
+  with `context.producer_time` beside it (`unknown` for an event with no
+  reading); `event.reading` carries `producer_time` in the sandbox too, and
+  `same_weekday_hour_baseline` is anchored to the reading's time.
+  `history.last_timestamp()` returns an integer only when the latest row is
+  `reported`, and `None` otherwise, in process and in the sandbox alike, where
+  it returned the arrival time as if measured. A hook needing a pushed row's
+  time reads it from `fetch_history()`.
 
 - The skill loader no longer crashes on, or admits, a manifest value of the
   wrong type. `action_tier: [D]`, a list in `actions.defaults` or a

@@ -362,7 +362,11 @@ class HealthSnapshot(Commissioning):
         # than carrying a null a consumer would iterate.
         safety_zones: list[dict[str, Any]] = []
         if self._safety_registry is not None:
-            safety_zones = self._safety_registry.safety_zones()
+            safety_zones = self._safety_registry.safety_zones(
+                undeclared_device_ids=frozenset(
+                    snapshot["firmware_liveness"].get("undeclared_device_ids", ())
+                )
+            )
             snapshot["safety_zones"] = safety_zones
         severities = self._health_severities(
             snapshot,
@@ -504,12 +508,10 @@ class HealthSnapshot(Commissioning):
             for zone in safety_zones
         ):
             # An active pair is one the device has undertaken to protect, and
-            # `unprotected` says it is not doing so. `runtime-health/v3` does
-            # not require this, so it is a decision rather than a conformance
-            # gap: a fleet view aggregating `status` would otherwise show
-            # nothing wrong while a zone the device claims to protect is not
-            # being protected. Commissioning problems already degrade for the
-            # same class of fact, one step earlier.
+            # `unprotected` says it is not doing so: the claim half of
+            # runtime-health/v4's `safety_zone_active_unprotected`. A fleet view
+            # aggregating `status` would otherwise show nothing wrong while a
+            # zone the device claims to protect is not being protected.
             #
             # Only `active` pairs count. A pair held for ratification or
             # refused reports `unprotected` too, and correctly — the device
@@ -520,15 +522,15 @@ class HealthSnapshot(Commissioning):
             # this is a report, and the protection path neither reads it nor
             # is gated by it.
             #
-            # The consequence to expect: `_backend_drivable` is a constant
-            # `False` until the actuation seam carries a non-actuating
+            # The consequence to expect: `backend_drivability` is never
+            # `drivable` until the actuation seam carries a non-actuating
             # drivability member, which is not built yet, so
             # the first ratified profile makes every device carrying one
             # permanently degraded on a fully commissioned zone with nothing
             # wrong. That is the honest report — the producer cannot establish
             # protection — but it is a fleet-wide change the day ratification
-            # lands, and `degradation_reasons` carries no token for it, so the
-            # reason is not nameable until the health contract adds one.
+            # lands, and `degradation_reasons` does not name it: the runtime
+            # does not evaluate `safety_zone_active_unprotected` as a reason yet.
             severities.append("degraded")
         return severities
 

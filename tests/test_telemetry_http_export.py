@@ -228,6 +228,57 @@ def test_runtime_telemetry_golden_body_and_hmac() -> None:
     assert b"\\u" not in GOLDEN_BODY
 
 
+# runtime-telemetry/v3, "Reading Batch With `producer_time`".
+PRODUCER_TIME_BODY = (
+    '{"device_id":"phone-gateway-ikeja-01","events":[{"context":{},'
+    '"device_id":"phone-gateway-ikeja-01","event_id":"00000000-0000-4000-8000-000000000001",'
+    '"event_type":"sensor.reading","fingerprint":"","reading":{"metadata":{},'
+    '"producer_time":"not_reported","quality":1.0,"sensor_id":"phone-main-power",'
+    '"sensor_type":"usb_power","timestamp":1719000000000,"unit":"watt","value":1240.5},'
+    '"sensor_id":"phone-main-power","source":"firmware","timestamp":1719000000000}],'
+    '"schema_version":"runtime.telemetry.v1","sent_at_ms":1719000000000,"sequence":1}'
+).encode("utf-8")
+
+
+def test_an_arrival_timed_reading_exports_runtime_telemetry_v3s_fixture() -> None:
+    from ori.telemetry.http_export import SCHEMA_VERSION, _serialize_event
+
+    event = OriEvent(
+        event_id="00000000-0000-4000-8000-000000000001",
+        event_type="sensor.reading",
+        device_id="phone-gateway-ikeja-01",
+        sensor_id="phone-main-power",
+        timestamp=1719000000000,
+        reading=SensorReading(
+            sensor_id="phone-main-power",
+            sensor_type="usb_power",
+            value=1240.5,
+            unit="watt",
+            timestamp=1719000000000,
+            quality=1.0,
+            producer_time="not_reported",
+        ),
+        source="firmware",
+    )
+    body = canonical_telemetry_bytes(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "device_id": "phone-gateway-ikeja-01",
+            "sequence": 1,
+            "sent_at_ms": 1719000000000,
+            "events": [_serialize_event(event)],
+        }
+    )
+    assert body == PRODUCER_TIME_BODY
+    assert hashlib.sha256(body).hexdigest() == (
+        "eb64bc52a3a593dd965084489711fe68b7a3da6e62134780dfa49ed8a7804a08"
+    )
+    assert (
+        telemetry_hmac_sha256("test-runtime-telemetry-key", 1_719_000_000_123, body)
+        == "4920796190c0b72d92acf62401ffb037a988fbc52c8c1e3e33446d8c5116e07e"
+    )
+
+
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), 1e-5])
 def test_runtime_telemetry_rejects_noncanonical_numbers(value: float) -> None:
     with pytest.raises(TelemetryCanonicalizationError):
@@ -1250,9 +1301,9 @@ async def test_the_exporter_reads_raw_responses_through_its_real_client(
     assert exporter.export_suspended is suspended
 
 
-# runtime-telemetry/v2's reading object, member for member (v2.md, the batch
-# example): a receiver refuses any other member.
-_V2_READING_MEMBERS = {
+# runtime-telemetry/v3's reading object, member for member: v2's, and
+# `producer_time`.
+_V3_READING_MEMBERS = {
     "sensor_id",
     "sensor_type",
     "value",
@@ -1260,13 +1311,14 @@ _V2_READING_MEMBERS = {
     "timestamp",
     "quality",
     "metadata",
+    "producer_time",
 }
-#: Reading fields the runtime keeps that runtime-telemetry/v2 has no member
-#: for; neither reaches the HTTP batch.
-_NOT_ON_THE_V2_WIRE = {"raw", "producer_time"}
+#: Reading fields the runtime keeps that runtime-telemetry/v3 has no member
+#: for; none reaches the HTTP batch.
+_NOT_ON_THE_V3_WIRE = {"raw"}
 
 
-def test_an_exported_reading_carries_exactly_runtime_telemetry_v2s_members() -> None:
+def test_an_exported_reading_carries_exactly_runtime_telemetry_v3s_members() -> None:
     from ori.telemetry.http_export import _serialize_reading
 
     reading = SensorReading(
@@ -1280,15 +1332,15 @@ def test_an_exported_reading_carries_exactly_runtime_telemetry_v2s_members() -> 
         raw=b"\x00",
         producer_time="reported",
     )
-    assert set(_serialize_reading(reading)) == _V2_READING_MEMBERS
+    assert set(_serialize_reading(reading)) == _V3_READING_MEMBERS
 
 
-def test_every_reading_field_is_placed_on_or_off_the_v2_wire() -> None:
+def test_every_reading_field_is_placed_on_or_off_the_v3_wire() -> None:
     """A field added to SensorReading must be decided here, never leak."""
     import dataclasses
 
     fields = {f.name for f in dataclasses.fields(SensorReading)}
-    assert fields == _V2_READING_MEMBERS | _NOT_ON_THE_V2_WIRE
+    assert fields == _V3_READING_MEMBERS | _NOT_ON_THE_V3_WIRE
 
 
 def test_a_serialised_reading_never_shares_the_producers_metadata() -> None:
@@ -1312,7 +1364,7 @@ def test_a_serialised_reading_never_shares_the_producers_metadata() -> None:
     assert wire["metadata"] == {"label": "Mains", "nested": {"phase": [1]}}
 
 
-def test_the_posted_batch_carries_only_v2_reading_members() -> None:
+def test_the_posted_batch_carries_only_v3_reading_members() -> None:
     from ori.telemetry.canonical import canonical_telemetry_bytes
     from ori.telemetry.http_export import _serialize_event
 
@@ -1327,4 +1379,4 @@ def test_the_posted_batch_carries_only_v2_reading_members() -> None:
     )
     event = OriEvent.from_reading(reading, device_id="d")
     body = json.loads(canonical_telemetry_bytes({"events": [_serialize_event(event)]}))
-    assert set(body["events"][0]["reading"]) == _V2_READING_MEMBERS
+    assert set(body["events"][0]["reading"]) == _V3_READING_MEMBERS
