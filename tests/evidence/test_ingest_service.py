@@ -876,6 +876,19 @@ def test_a_late_confirmation_for_an_earlier_epoch_does_not_roll_back(rig):
     assert ledger.open_registration_obligation(EARLIER_EPOCH) is None
 
 
+def test_confirming_one_epoch_leaves_another_epochs_obligation_open(rig):
+    """The confirmation closes only the obligation of the epoch it names."""
+    key, _, ledger, service = rig
+    _register(ledger, key)
+    _register(ledger, key, EARLIER_EPOCH)
+
+    assert service.accept_epoch_confirmation(_confirmation(key.public_key_hex)).accepted
+
+    assert ledger.open_registration_obligation(EPOCH) is None
+    assert ledger.open_registration_obligation(EARLIER_EPOCH) is not None
+    assert not ledger.registration_confirmed(EARLIER_EPOCH, key.public_key_hex)
+
+
 def test_a_confirmation_for_an_epoch_under_another_key_is_refused(rig):
     """Sealed under this device, but not under the key the confirmation names."""
     key, _, ledger, service = rig

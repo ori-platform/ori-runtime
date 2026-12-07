@@ -370,13 +370,6 @@ class EvidenceChain:
             raise EvidenceChainError("the appended row could not be read back")
         return row
 
-    def mark_exported(self, seq: int, exported_at_ms: int) -> None:
-        """The only mutation the schema permits."""
-        self._connection.execute(
-            "UPDATE evidence_chain SET exported = 1, exported_at_ms = ? WHERE seq = ?",
-            (int(exported_at_ms), int(seq)),
-        )
-
     def verify_chain(self) -> list[str]:
         """Walk the chain and report every row that fails a contract rule.
 
