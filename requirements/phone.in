@@ -9,5 +9,5 @@ pyserial>=3.5
 tzdata>=2026.6
 httpx>=0.29.0
 cryptography>=50.0.2
-twilio>=9.13.0
+twilio>=9.14.0
 africastalking>=2.0.3
