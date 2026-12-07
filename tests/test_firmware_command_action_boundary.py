@@ -720,6 +720,10 @@ PROVENANCE_HELPERS = ("_input_firmware_freshness", "_input_attestation_evidence"
 #: Every touch on a provenance marker on the action path, keyed
 #: ``path::qualified scope::marker``. Stale entries fail.
 PROVENANCE_TOUCHES: dict[str, str] = {
+    "ori/safety/registry.py::SafetyRegistry._backend_drivability::firmware_device_id": (
+        "reads the zone's commissioned actuator identity, never a reading's, to "
+        "report runtime-health/v4 backend_drivability; no dispatch reads it"
+    ),
     "ori/reasoning/action_dispatcher.py::_input_attestation_evidence::attestation": (
         "copies the reading's attestation grade into the evidence row"
     ),

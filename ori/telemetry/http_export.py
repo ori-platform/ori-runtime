@@ -703,7 +703,7 @@ def _serialize_event(event: OriEvent) -> dict[str, Any]:
     }
 
 
-#: runtime-telemetry/v2's reading, member for member. Named rather than taken
+#: runtime-telemetry/v3's reading, member for member. Named rather than taken
 #: from the dataclass, so a field the runtime adds never reaches the wire.
 READING_MEMBERS = (
     "sensor_id",
@@ -713,6 +713,7 @@ READING_MEMBERS = (
     "timestamp",
     "quality",
     "metadata",
+    "producer_time",
 )
 
 
