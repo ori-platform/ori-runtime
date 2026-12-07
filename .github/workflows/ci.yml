@@ -549,6 +549,56 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
+  serial-suite:
+    # The release workflow's test job runs the whole suite in one process; the
+    # shards above run it under xdist, where each worker starts with the
+    # controller's environment and a different test order. Running it the
+    # release's way on the queue and on main means a tag never meets such a
+    # failure first. Pull requests skip it: it takes as long as the release's.
+    name: Whole suite in one process (Python 3.12)
+    if: github.event_name != 'pull_request'
+    needs: audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: none
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether this change reaches the runtime's checks
+        id: scope
+        uses: ./.github/actions/changed-paths
+        with:
+          pattern: '^(ori/|tests/|skills/|scripts/|packaging/|requirements/|mobile/|pyproject\.toml|pyright-baseline\.json|\.pre-commit-config\.yaml|\.gitattributes|\.python-version|ori\.[A-Za-z.]*example|\.github/)'
+          reason: running the whole suite in one process
+
+      - name: Set up Python 3.12
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install hash-locked dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          python -m pip install --require-hashes -r requirements/dev.txt
+          python -m pip install --no-deps --no-build-isolation -e .
+
+      - name: Run the suite as the release does
+        if: steps.scope.outputs.run == 'true'
+        run: pytest tests/ -q -m "not hardware"
+
   mobile-payload:
     # The Android payload is a separate Rust program, and until this job nothing
     # in CI compiled it or ran its tests. The Rust half of the shared telemetry
