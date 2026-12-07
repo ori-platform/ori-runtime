@@ -292,10 +292,23 @@ def test_rows_cannot_be_deleted(chain):
 
 def test_export_bookkeeping_is_the_one_permitted_mutation(chain):
     row = _append(chain, 1)
-    chain.mark_exported(row["seq"], 1751500999999)
+    other = _append(chain, 2, emitted=1751500800001)
+    connection = sqlite3.connect(chain._db_path)
+    try:
+        with connection:
+            connection.execute(
+                "UPDATE evidence_chain SET exported = 1, exported_at_ms = ?"
+                " WHERE seq = ?",
+                (1751500999999, row["seq"]),
+            )
+    finally:
+        connection.close()
     updated = chain.find_by_event_id(row["event_id"])
     assert updated["exported"] == 1
     assert updated["exported_at_ms"] == 1751500999999
+    untouched = chain.find_by_event_id(other["event_id"])
+    assert untouched["exported"] == 0
+    assert untouched["exported_at_ms"] is None
     assert chain.verify_chain() == []
 
 
