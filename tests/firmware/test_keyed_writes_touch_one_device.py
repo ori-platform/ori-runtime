@@ -64,10 +64,15 @@ async def _register(store: StateStore, device: str, key: str, cap: str = CAP) ->
     )
 
 
-async def _confirm(store: StateStore, device: str) -> None:
+async def _anchor_epoch(store: StateStore, device: str) -> str:
     row = await store.get_firmware_device(device)
+    assert row is not None
+    return row["anchor_epoch_id"]
+
+
+async def _confirm(store: StateStore, device: str) -> None:
     await store.resolve_firmware_confirmation(
-        device, row["anchor_epoch_id"], status="confirmed", at_ms=1
+        device, await _anchor_epoch(store, device), status="confirmed", at_ms=1
     )
 
 
@@ -169,10 +174,10 @@ async def test_a_confirmation_write_for_one_epoch_leaves_the_devices_other_epoch
 ) -> None:
     await _register(store, PENDING, KEY[PENDING])
     assert await store.approve_firmware_device(PENDING, actor="op", reason="r")
-    first = (await store.get_firmware_device(PENDING))["anchor_epoch_id"]
+    first = await _anchor_epoch(store, PENDING)
     await _reprovision(store, PENDING, KEY_NEW)
     assert await store.approve_firmware_device(PENDING, actor="op", reason="r")
-    second = (await store.get_firmware_device(PENDING))["anchor_epoch_id"]
+    second = await _anchor_epoch(store, PENDING)
     before = _obligations(store, PENDING)
     assert set(before) == {first, second}
 
