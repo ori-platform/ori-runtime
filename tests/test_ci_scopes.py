@@ -525,6 +525,10 @@ def test_the_one_process_suite_reaches_what_the_test_job_reaches() -> None:
         (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     )["jobs"]["test"]
     assert job["runs-on"] == release["runs-on"]
+    assert (
+        job["strategy"]["matrix"]["python-version"]
+        == (release["strategy"]["matrix"]["python-version"])
+    )
     assert "env" not in job
 
     def step(steps: list[dict], name: str) -> dict:

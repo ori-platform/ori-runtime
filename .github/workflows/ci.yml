@@ -553,10 +553,10 @@ jobs:
     # The release workflow's test job runs the whole suite in one process; the
     # shards above run it under xdist, where each worker starts with the
     # controller's environment and a different test order. This runs it the
-    # release's way on the queue and on main, on 3.12 only; a failure particular
-    # to 3.11 or 3.13 in one process still first shows under a tag. Pull
-    # requests skip it: it takes as long as the release's run.
-    name: Whole suite in one process (Python 3.12)
+    # release's way, on the release's three interpreters, on the queue and on
+    # main, so a tag never meets such a failure first. Pull requests skip it:
+    # it takes as long as the release's run.
+    name: Whole suite in one process (Python ${{ matrix.python-version }})
     if: github.event_name != 'pull_request'
     needs: audit
     runs-on: ubuntu-24.04
@@ -564,6 +564,11 @@ jobs:
     permissions:
       contents: read
       id-token: none
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - name: Harden runner
@@ -584,11 +589,11 @@ jobs:
           pattern: '^(ori/|tests/|skills/|scripts/|packaging/|requirements/|mobile/|pyproject\.toml|pyright-baseline\.json|\.pre-commit-config\.yaml|\.gitattributes|\.python-version|ori\.[A-Za-z.]*example|\.github/)'
           reason: running the whole suite in one process
 
-      - name: Set up Python 3.12
+      - name: Set up Python ${{ matrix.python-version }}
         if: steps.scope.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install hash-locked dependencies
         if: steps.scope.outputs.run == 'true'
