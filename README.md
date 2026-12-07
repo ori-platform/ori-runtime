@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-1E6B4A?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-1E6B4A?style=flat-square)](https://python.org)
 [![CI](https://github.com/ori-platform/ori-runtime/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ori-platform/ori-runtime/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v2.5.0-1E6B4A?style=flat-square)](#release-status)
+[![Release](https://img.shields.io/badge/release-v2.5.1-1E6B4A?style=flat-square)](#release-status)
 [![Platform](https://img.shields.io/badge/runs%20on-Raspberry%20Pi%20·%20Linux%20·%20macOS-C8A951?style=flat-square)](#)
 
 </div>
@@ -511,12 +511,15 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting, supported versions, 
   beyond the measured bounds. No hardware was driven. See the
   [Claim](docs/releases/v2.5.0.md#claim) for the numbers and their limits.
 - Safety invariants (tier guards, the runtime action registry, strict skill validation, skill provenance) are CI-enforced on every PR.
-- Public runtime contracts used by companion repos are the MQTT gateway/export contracts and the typed `ori.integration` rule-evaluation boundary — unchanged from v1.0.0. The runtime health payload is also read by companion repos and is versioned separately: `2.4.x` serves `ori-specs/runtime-health/v1`, and `2.5.0` serves `v3`, which, like `v2`, omits the evidence artifact version, a field that no longer has a source now that the private artifact is retired.
+- Public runtime contracts used by companion repos are the MQTT gateway/export contracts and the typed `ori.integration` rule-evaluation boundary — unchanged from v1.0.0. The runtime health payload is also read by companion repos and is versioned separately: `2.4.x` serves `ori-specs/runtime-health/v1`, `2.5.0` serves `v3`, and `2.5.1` serves `v4` (without `trip_age_ms`; see its known gaps); `v3`, which, like `v2`, omits the evidence artifact version, a field that no longer has a source now that the private artifact is retired.
 - Recommended use today: pilots, PoCs, controlled deployments, product provisioning, and downstream demo/API integration.
 - Upgrading from `2.4.x`? A sensor entry may no longer set `sensor_id`,
   `sensor_type` or `circuit_breaker`, and startup refuses one that does. See
   [Breaking configuration change](docs/releases/v2.5.0.md#breaking-configuration-change).
-- Release notes: [`docs/releases/v2.5.0.md`](docs/releases/v2.5.0.md)
+- Upgrading from `2.5.0`? Upgrade each site's gateway to ori-gateway `v1.0.0`
+  first, and any HTTP telemetry receiver before the runtime. See
+  [Upgrade notes](docs/releases/v2.5.1.md#upgrade-notes).
+- Release notes: [`docs/releases/v2.5.1.md`](docs/releases/v2.5.1.md)
 
 Related public repos in the org:
 
