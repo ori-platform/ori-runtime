@@ -95,7 +95,6 @@ actions:
     enabled: false
   relay:
     enabled: false
-    gpio_pin: 26
 
 hal:
   circuit_breaker:

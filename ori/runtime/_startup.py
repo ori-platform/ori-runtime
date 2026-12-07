@@ -476,7 +476,7 @@ class StartupStages(
             if isinstance(context.config.hal.external_watchdog, dict)
             else {}
         )
-        if bool(external_wd.get("enabled", False)):
+        if is_truthy(external_wd.get("enabled", False)):
             if context.config.device.deployment_type == "phone":
                 logger.warning(
                     "[runtime] external watchdog requested on phone deployment; skipping "

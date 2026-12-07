@@ -152,6 +152,7 @@ def _capability_config(
     local_model: str = "",
     model_path: str = "",
     status_signaling: dict[str, Any] | None = None,
+    external_watchdog: dict[str, Any] | None = None,
 ) -> Any:
     return SimpleNamespace(
         device=SimpleNamespace(
@@ -166,7 +167,10 @@ def _capability_config(
             local_model=local_model,
             model_path=model_path,
         ),
-        hal=SimpleNamespace(status_signaling=status_signaling or {}),
+        hal=SimpleNamespace(
+            status_signaling=status_signaling or {},
+            external_watchdog=external_watchdog or {},
+        ),
     )
 
 
@@ -2341,6 +2345,49 @@ class TestRequiredRuntimeCapabilities:
             _validate_required_runtime_capabilities(config, str(tmp_path / "ori.yaml"))
 
     @pytest.mark.parametrize("profile", ["staging", "production"])
+    def test_hardened_external_watchdog_requires_gpiozero(
+        self, profile, monkeypatch, tmp_path
+    ):
+        config = _capability_config(
+            profile=profile, external_watchdog={"enabled": True, "gpio_pin": 17}
+        )
+        patch_runtime(monkeypatch, "gpio_backend_importable", lambda: False)
+
+        with pytest.raises(
+            ConfigValidationError, match="gpiozero.*the external watchdog"
+        ):
+            _validate_required_runtime_capabilities(config, str(tmp_path / "ori.yaml"))
+
+    def test_hardened_start_names_every_gpio_requester(self, monkeypatch, tmp_path):
+        config = _capability_config(
+            relay={"gpio_pin": 26},
+            status_signaling={"enabled": True},
+            external_watchdog={"enabled": True},
+        )
+        patch_runtime(monkeypatch, "gpio_backend_importable", lambda: False)
+
+        with pytest.raises(
+            ConfigValidationError,
+            match="relay control, status signaling and the external watchdog are configured",
+        ):
+            _validate_required_runtime_capabilities(config, str(tmp_path / "ori.yaml"))
+
+    @pytest.mark.parametrize(
+        ("deployment_type", "watchdog"),
+        [("pi", {"enabled": False}), ("phone", {"enabled": True})],
+        ids=["disabled", "phone"],
+    )
+    def test_an_unrequested_external_watchdog_needs_no_gpio(
+        self, deployment_type, watchdog, monkeypatch, tmp_path
+    ):
+        config = _capability_config(
+            deployment_type=deployment_type, external_watchdog=watchdog
+        )
+        patch_runtime(monkeypatch, "gpio_backend_importable", lambda: False)
+
+        _validate_required_runtime_capabilities(config, str(tmp_path / "ori.yaml"))
+
+    @pytest.mark.parametrize("profile", ["staging", "production"])
     def test_hardened_gpio_refuses_an_unarbitrated_backend(
         self, profile, monkeypatch, tmp_path
     ):
@@ -2363,6 +2410,20 @@ class TestRequiredRuntimeCapabilities:
         patch_runtime(monkeypatch, "resolved_pin_factory_name", lambda: "NativeFactory")
 
         with pytest.raises(ConfigValidationError, match="NativeFactory"):
+            _validate_required_runtime_capabilities(config, str(tmp_path / "ori.yaml"))
+
+    def test_hardened_external_watchdog_refuses_an_unarbitrated_backend(
+        self, monkeypatch, tmp_path
+    ):
+        config = _capability_config(external_watchdog={"enabled": True})
+        patch_runtime(monkeypatch, "gpio_backend_importable", lambda: True)
+        patch_runtime(monkeypatch, "gpio_backend_arbitrated", lambda: False)
+        patch_runtime(monkeypatch, "resolved_pin_factory_name", lambda: "NativeFactory")
+
+        with pytest.raises(
+            ConfigValidationError,
+            match="the external watchdog is configured but .*NativeFactory",
+        ):
             _validate_required_runtime_capabilities(config, str(tmp_path / "ori.yaml"))
 
     def test_hardened_gpio_accepts_an_arbitrated_backend(self, monkeypatch, tmp_path):

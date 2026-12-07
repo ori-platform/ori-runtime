@@ -64,16 +64,35 @@ def validate_required_runtime_capabilities(
         config.device.deployment_type != "phone" and "gpio_pin" in config.actions.relay
     )
     status_signaling_requested = is_truthy(status_cfg.get("enabled", False))
-    if relay_requested or status_signaling_requested:
-        requested_by = (
-            "relay control and status signaling"
-            if relay_requested and status_signaling_requested
-            else "relay control"
-            if relay_requested
-            else "status signaling"
+    watchdog_cfg = (
+        config.hal.external_watchdog
+        if isinstance(config.hal.external_watchdog, dict)
+        else {}
+    )
+    watchdog_requested = bool(
+        config.device.deployment_type != "phone"
+        and is_truthy(watchdog_cfg.get("enabled", False))
+    )
+    requesters = [
+        name
+        for name, requested in (
+            ("relay control", relay_requested),
+            ("status signaling", status_signaling_requested),
+            ("the external watchdog", watchdog_requested),
         )
+        if requested
+    ]
+    if requesters:
+        requested_by = (
+            requesters[0]
+            if len(requesters) == 1
+            else ", ".join(requesters[:-1]) + " and " + requesters[-1]
+        )
+        verb = "is" if len(requesters) == 1 else "are"
         if not gpio_backend_importable():
-            missing.append(f"gpiozero is unavailable but {requested_by} is configured")
+            missing.append(
+                f"gpiozero is unavailable but {requested_by} {verb} configured"
+            )
         elif not gpio_backend_arbitrated():
             # The dependency is present and pins would move, so the import check
             # passes. gpiozero fell back to a factory that drives /dev/gpiomem
@@ -82,7 +101,7 @@ def validate_required_runtime_capabilities(
             # hold exclusively.
             factory = resolved_pin_factory_name() or "none"
             missing.append(
-                f"{requested_by} is configured but the resolved GPIO backend "
+                f"{requested_by} {verb} configured but the resolved GPIO backend "
                 f"({factory}) does not claim its lines through the kernel"
             )
 
