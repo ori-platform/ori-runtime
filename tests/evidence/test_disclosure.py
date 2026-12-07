@@ -775,6 +775,46 @@ VENDORED_IMPLEMENTATION = re.compile(
 )
 
 
+# setuptools' default license-files patterns.
+_LICENSE_PATTERNS = ("LICEN[CS]E*", "COPYING*", "NOTICE*", "AUTHORS*")
+
+
+def _copy_package_inputs(source: pathlib.Path) -> None:
+    """Copy what pyproject.toml lets setuptools put in the wheel, and no more.
+
+    The inputs are read from the packaging configuration, so a package, data
+    file or license file it adds is copied too. A path it names that the copy
+    lacks fails the build loudly rather than passing a narrower wheel.
+    """
+    config = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+    setuptools_config = config["tool"]["setuptools"]
+    source.mkdir()
+    for name in ("pyproject.toml", config["project"]["readme"]):
+        shutil.copy2(REPO_ROOT / name, source / name)
+    assert "license-files" not in config["project"] and (
+        "license-files" not in setuptools_config
+    ), "license-files is set: copy what it names, not setuptools' defaults"
+    for pattern in _LICENSE_PATTERNS:
+        for path in REPO_ROOT.glob(pattern):
+            shutil.copy2(path, source / path.name)
+    find = setuptools_config["packages"]["find"]
+    assert find.get("where", ["."]) == ["."], "packages are found under the root"
+    for pattern in find["include"]:
+        for path in REPO_ROOT.glob(pattern):
+            # Namespace packages count: setuptools' pyproject find ships them.
+            if path.is_dir():
+                shutil.copytree(
+                    path,
+                    source / path.name,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
+                )
+    for files in setuptools_config.get("data-files", {}).values():
+        for name in files:
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / name, target)
+
+
 @pytest.fixture(scope="session")
 def built_wheel(tmp_path_factory) -> pathlib.Path:
     """Build the deliverable and inspect that, not the source tree.
@@ -790,30 +830,7 @@ def built_wheel(tmp_path_factory) -> pathlib.Path:
     out = tmp_path_factory.mktemp("wheel")
     # Each xdist worker needs its own setuptools build/ and egg-info state.
     source = out / "source"
-    ignored_roots = {
-        ".git",
-        ".venv",
-        "build",
-        "dist",
-        ".pytest_cache",
-        ".mypy_cache",
-        ".ruff_cache",
-    }
-    shutil.copytree(
-        REPO_ROOT,
-        source,
-        # Exclude checkout build state only, never a nested package/input that
-        # happens to be named build, dist or target.
-        ignore=lambda directory, names: (
-            {
-                name
-                for name in names
-                if name in ignored_roots or name.endswith(".egg-info")
-            }
-            if pathlib.Path(directory) == REPO_ROOT
-            else set()
-        ),
-    )
+    _copy_package_inputs(source)
     result = subprocess.run(
         [
             sys.executable,
