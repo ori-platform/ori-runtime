@@ -431,7 +431,9 @@ release is cut.
 - A firmware manifest may declare `command_results:
   "firmware-command-result/v1"` (`firmware-telemetry/v2` Command Results); any
   other value is refused at registration with `invalid_command_results`. A
-  `v` 2 `storage_degraded` fault may carry `command_record_write_failed`. The
+  `v` 2 `storage_degraded` fault may carry `command_record_write_failed`, or
+  `buffer_capability_superseded` when the device discards buffered messages
+  signed under a manifest it no longer runs; a `v` 1 fault carries neither. The
   runtime does not yet consume command results: a `command_result` payload, like
   a `maintenance_event` or `result` payload, is not acted on and supervises
   nothing (ori-runtime#482 adopts it).
