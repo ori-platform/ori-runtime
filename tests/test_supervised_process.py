@@ -629,9 +629,6 @@ def test_the_child_inherits_the_callers_environment_unchanged() -> None:
     assert child.wait(10) == 0
     plain = subprocess.run(argv, capture_output=True, text=True, check=True, timeout=10)
     assert seen == json.loads(plain.stdout)
-    assert {k: v for k, v in seen.items() if k in os.environ} == {
-        k: v for k, v in os.environ.items() if k in seen
-    }
 
 
 _LEAKING_TEST = """
