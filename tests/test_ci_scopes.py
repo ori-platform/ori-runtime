@@ -501,3 +501,41 @@ def test_every_matrix_condition_has_an_allowed_shape() -> None:
         if re.fullmatch(MATRIX_CONDITIONS[3], str(step.get("if", "")).strip())
     ]
     assert per_shard == ["Upload coverage report"], per_shard
+
+
+def test_the_one_process_suite_reaches_what_the_test_job_reaches() -> None:
+    """It is the release's run of the same suite, so it skips exactly when the suite does."""
+    job = _workflow()["jobs"]["serial-suite"]
+    assert _pattern("serial-suite", "scope") == _pattern("test", "scope")
+    assert job["if"] == "github.event_name != 'pull_request'"
+    ungated = [
+        step["name"]
+        for step in job["steps"]
+        if step.get("id") != "scope"
+        and step["name"] not in {"Harden runner", "Checkout"}
+        and step.get("if") != f"{GATE} == 'true'"
+    ]
+    assert not ungated, ungated
+    names = [step["name"] for step in job["steps"]]
+    scope_at = next(i for i, s in enumerate(job["steps"]) if s.get("id") == "scope")
+    assert all(
+        step.get("if") != f"{GATE} == 'true'" for step in job["steps"][:scope_at]
+    ), names
+    release = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    )["jobs"]["test"]
+    assert job["runs-on"] == release["runs-on"]
+    assert (
+        job["strategy"]["matrix"]["python-version"]
+        == (release["strategy"]["matrix"]["python-version"])
+    )
+    assert "env" not in job
+
+    def step(steps: list[dict], name: str) -> dict:
+        return next(s for s in steps if s.get("name") == name)
+
+    run = step(job["steps"], "Run the suite as the release does")
+    assert run["run"] == step(release["steps"], "Run test suite")["run"]
+    assert "env" not in run
+    install = step(job["steps"], "Install hash-locked dependencies")
+    assert install["run"] == step(release["steps"], "Install dependencies")["run"]
