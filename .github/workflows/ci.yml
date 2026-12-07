@@ -552,9 +552,10 @@ jobs:
   serial-suite:
     # The release workflow's test job runs the whole suite in one process; the
     # shards above run it under xdist, where each worker starts with the
-    # controller's environment and a different test order. Running it the
-    # release's way on the queue and on main means a tag never meets such a
-    # failure first. Pull requests skip it: it takes as long as the release's.
+    # controller's environment and a different test order. This runs it the
+    # release's way on the queue and on main, on 3.12 only; a failure particular
+    # to 3.11 or 3.13 in one process still first shows under a tag. Pull
+    # requests skip it: it takes as long as the release's run.
     name: Whole suite in one process (Python 3.12)
     if: github.event_name != 'pull_request'
     needs: audit

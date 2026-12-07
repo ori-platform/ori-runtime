@@ -516,13 +516,22 @@ def test_the_one_process_suite_reaches_what_the_test_job_reaches() -> None:
         and step.get("if") != f"{GATE} == 'true'"
     ]
     assert not ungated, ungated
-    run = next(
-        s for s in job["steps"] if s["name"] == "Run the suite as the release does"
-    )
+    names = [step["name"] for step in job["steps"]]
+    scope_at = next(i for i, s in enumerate(job["steps"]) if s.get("id") == "scope")
+    assert all(
+        step.get("if") != f"{GATE} == 'true'" for step in job["steps"][:scope_at]
+    ), names
     release = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    )
-    release_run = next(
-        s for s in release["jobs"]["test"]["steps"] if s.get("name") == "Run test suite"
-    )
-    assert run["run"] == release_run["run"]
+    )["jobs"]["test"]
+    assert job["runs-on"] == release["runs-on"]
+    assert "env" not in job
+
+    def step(steps: list[dict], name: str) -> dict:
+        return next(s for s in steps if s.get("name") == name)
+
+    run = step(job["steps"], "Run the suite as the release does")
+    assert run["run"] == step(release["steps"], "Run test suite")["run"]
+    assert "env" not in run
+    install = step(job["steps"], "Install hash-locked dependencies")
+    assert install["run"] == step(release["steps"], "Install dependencies")["run"]
