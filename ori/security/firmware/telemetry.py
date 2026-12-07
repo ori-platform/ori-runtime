@@ -357,8 +357,10 @@ CLOSED_FAULT_DETAILS_V2: dict[str, frozenset[str]] = {
     "ingress_degraded": CLOSED_FAULT_DETAILS["ingress_degraded"]
     | {"liveness_authority_failed"},
     # firmware-command-result/v1: the device could not record a command's result.
+    # buffer_capability_superseded: it discarded, unpublished, buffered messages
+    # signed under a manifest it no longer runs.
     "storage_degraded": CLOSED_FAULT_DETAILS["storage_degraded"]
-    | {"command_record_write_failed"},
+    | {"command_record_write_failed", "buffer_capability_superseded"},
 }
 
 # The fault object's own v decides which closed sets apply. It is inside the

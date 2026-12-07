@@ -338,7 +338,7 @@ ENVELOPE_TO_COLUMN = {
 
 
 def _rules_violated(case: dict, public_key) -> set[int]:
-    """Independently derive which of the 24 rules this artifact breaks.
+    """Independently derive which of the 28 rules this artifact breaks.
 
     Written from the contract, not from the case's own claim about itself. A
     check that trusted `case["rule"]` would confirm the label rather than the
@@ -387,6 +387,11 @@ def _rules_violated(case: dict, public_key) -> set[int]:
     )
     if declined_rule is not None:
         broken.add(declined_rule)
+    supervision_rule = _supervision_rule_violated(
+        envelope.get("event_type"), envelope.get("payload")
+    )
+    if supervision_rule is not None:
+        broken.add(supervision_rule)
     return broken
 
 
@@ -586,11 +591,78 @@ def _declined_rule_violated(event_type: object, payload: object) -> int | None:
     return None
 
 
+#: The supervision event types, and each one's payload `kind`: the event type
+#: in lower case (evidence/v3, Process supervision).
+SUPERVISION_KINDS = {
+    "PROCESS_SUPERVISION_GAINED": "process_supervision_gained",
+    "PROCESS_SUPERVISION_LOST": "process_supervision_lost",
+}
+SUPERVISION_COUNTS = ("covered_lines", "covered_leases")
+GAINED_FIELDS = {"kind", "late", "observed_at_ms", *SUPERVISION_COUNTS}
+LOST_FIELDS = {"kind", "late", "supervised_since_ms", *SUPERVISION_COUNTS}
+
+
+def _supervision_fields(payload: dict) -> set[str]:
+    """The fields a supervision payload requires: a lost one's by `late`, once
+    `late` is a boolean, and only the fields every lost payload has until then."""
+    if payload["kind"] == "process_supervision_gained":
+        return GAINED_FIELDS
+    late = payload.get("late")
+    if late is True:
+        return LOST_FIELDS | {"lost_by_ms"}
+    if late is False:
+        return LOST_FIELDS | {"observed_at_ms"}
+    return LOST_FIELDS
+
+
+def _wire_integer(value: object) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= 2**53 - 1
+    )
+
+
+def _supervision_rule_violated(event_type: object, payload: object) -> int | None:
+    """The first of rules 25 to 28 this row breaks, in the contract's order."""
+    kind = payload.get("kind") if isinstance(payload, dict) else None
+    typed = isinstance(event_type, str) and event_type in SUPERVISION_KINDS
+    kinded = isinstance(kind, str) and kind in SUPERVISION_KINDS.values()
+    if typed and kind != SUPERVISION_KINDS[event_type]:  # type: ignore[index]
+        return 25
+    if kinded and not typed:
+        return 25
+    if not typed:
+        return None
+    assert isinstance(payload, dict)
+
+    required = _supervision_fields(payload)
+    if required - set(payload):
+        return 26
+
+    late = payload["late"]
+    if not isinstance(late, bool):
+        return 27
+    if kind == "process_supervision_gained" and late:
+        return 27
+    for field in sorted(required - {"kind", "late"}):
+        if not _wire_integer(payload[field]):
+            return 27
+    # A late lost row attests no coverage from before the restart.
+    lost = kind == "process_supervision_lost"
+    if lost and late and any(payload[count] != 0 for count in SUPERVISION_COUNTS):
+        return 27
+
+    if set(payload) - required:
+        return 28
+    return None
+
+
 def test_every_rejection_rule_has_a_case():
-    """Twenty-four rules, each with a concrete row. A rule without one is untested."""
+    """Twenty-eight rules, each with a concrete row. A rule without one is untested."""
     covered = {case["rule"] for case in load("chain-row-v3.json")["rejection_cases"]}
-    assert covered == set(range(1, 25)), (
-        f"rules without a case: {set(range(1, 25)) - covered}"
+    assert covered == set(range(1, 29)), (
+        f"rules without a case: {set(range(1, 29)) - covered}"
     )
 
 

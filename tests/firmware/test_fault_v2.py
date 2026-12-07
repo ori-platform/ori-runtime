@@ -166,11 +166,15 @@ def test_the_v2_closed_sets_are_the_contracts() -> None:
             {
                 "buffer_write_failed",
                 "buffer_mount_failed",
+                "buffer_capability_superseded",
                 "command_record_write_failed",
             }
         ),
     }
     assert "command_record_write_failed" not in CLOSED_FAULT_DETAILS["storage_degraded"]
+    assert (
+        "buffer_capability_superseded" not in CLOSED_FAULT_DETAILS["storage_degraded"]
+    )
     assert "rate_limited" not in CLOSED_FAULT_DETAILS["command_rejected"]
     assert "orphaned" not in CLOSED_FAULT_DETAILS["command_rejected"]
 
