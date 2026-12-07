@@ -2,7 +2,8 @@
 # Phone-as-Gateway deployment profile for Growatt SolarmanV5 inverters.
 #
 # This profile removes the USB/PZEM requirement when the customer already has a
-# supported WiFi/LAN inverter dongle. The Android phone must be on the same
+# WiFi/LAN inverter dongle. The bundled Growatt profile is community-derived
+# and not yet field-qualified on any unit. The Android phone must be on the same
 # network as the inverter dongle and must be installed with the phone-growatt
 # dependency set or wheelhouse target.
 #

@@ -46,8 +46,8 @@ directly senses the building's mains supply.
 Choose the phone profile that matches the site:
 
 - `ori.yaml.phone.example` for USB/PZEM meter deployments;
-- `ori.yaml.phone.growatt.example` for qualified Growatt SolarmanV5 WiFi/LAN
-  inverter deployments;
+- `ori.yaml.phone.growatt.example` for Growatt SolarmanV5 WiFi/LAN
+  inverter deployments (community-derived read profile, not yet field-qualified);
 - `ori.yaml.phone.victron.example` for Victron VenusOS MQTT deployments.
 
 Use `ori.yaml.phone.example` as the USB starter profile:
