@@ -31,6 +31,7 @@ from ori.reasoning.resource_gate import (
     ResourceGate,
 )
 from tests.test_dispatch_plan import BOUND, ZONE, FakeSkill, _event, _trigger
+from tests.waiting import wait_until
 
 TRIP = "close_gas_valve"
 NOTICE = "alert_whatsapp"
@@ -85,8 +86,16 @@ class TestReadingsThroughTheDispatcher:
                 raise RuntimeError("driver fault")
             return fault == "ran"
 
+        release = asyncio.Event()
+        pending_notices = 0
+
         async def notice(_action: str, _context: Any) -> None:
-            await asyncio.sleep(0.4)
+            nonlocal pending_notices
+            pending_notices += 1
+            try:
+                await release.wait()
+            finally:
+                pending_notices -= 1
 
         dispatcher.register_executor(TRIP, trip)
         dispatcher.register_executor(NOTICE, notice)
@@ -110,9 +119,19 @@ class TestReadingsThroughTheDispatcher:
         coordinator.add_skill(skill)
 
         readings = []
-        for _ in range(5):
+        for n in range(1, 6):
             readings.append(asyncio.create_task(coordinator.dispatch_event(_event())))
-            await asyncio.sleep(0.02)
+            # The next reading arrives once this trip has retired, while every
+            # earlier notice is still held open.
+            await wait_until(
+                lambda n=n: (
+                    len(trips) == n
+                    and gate.state_of(OPEN.resource_key) == HolderState.RETIRED
+                    and pending_notices == n
+                ),
+                what=f"trip {n} retired with its notice pending",
+            )
+        release.set()
         await asyncio.gather(*readings)
         await coordinator.drain()
 
@@ -299,13 +318,14 @@ class TestEntriesLiveOnlyAsLongAsOpenEvents:
         dispatcher = ActionDispatcher(config={"relay_enabled": True})
         dispatcher.bind_resource_gate(gate, BOUND)
         started = asyncio.Event()
+        release = asyncio.Event()
 
         async def trip(_action: str, _context: Any) -> bool:
             return True
 
         async def notice(_action: str, _context: Any) -> None:
             started.set()
-            await asyncio.sleep(0.3)
+            await release.wait()
 
         dispatcher.register_executor(TRIP, trip)
         dispatcher.register_executor(NOTICE, notice)
@@ -332,6 +352,7 @@ class TestEntriesLiveOnlyAsLongAsOpenEvents:
         assert gate.foreclosures(ZONE) == [("open_protected_circuit", "D")]
 
         running.cancel()
+        release.set()
         await asyncio.gather(running, return_exceptions=True)
         await coordinator.drain()
         assert gate.foreclosures(ZONE) == []
@@ -552,8 +573,10 @@ class TestReviewFindings:
         async def trip(_action: str, _context: Any) -> bool:
             return True
 
+        release = asyncio.Event()
+
         async def notice(_action: str, _context: Any) -> None:
-            await asyncio.sleep(1.0)
+            await release.wait()
 
         dispatcher.register_executor(TRIP, trip)
         dispatcher.register_executor(NOTICE, notice)
@@ -575,11 +598,21 @@ class TestReviewFindings:
         )
         coordinator.set_binding(BOUND)
         coordinator.add_skill(skill)
+        # The last step before the final gather is the cooldown charge, which
+        # does not await; once it has run, the event is parked in that gather.
+        charged = asyncio.Event()
+        charge = coordinator._charge_cooldowns
+
+        def charge_then_signal(plans: Any) -> None:
+            charge(plans)
+            charged.set()
+
+        coordinator._charge_cooldowns = charge_then_signal  # type: ignore[method-assign]
         running = asyncio.create_task(coordinator.dispatch_event(_event()))
-        # Past the head start, so the cancel lands in the final gather.
-        await asyncio.sleep(0.6)
+        await wait_until(charged.is_set, what="the event reached its final gather")
         assert gate.foreclosures(ZONE) == [("open_protected_circuit", "D")]
         running.cancel()
+        release.set()
         await asyncio.gather(running, return_exceptions=True)
 
         assert gate.foreclosures(ZONE) == []

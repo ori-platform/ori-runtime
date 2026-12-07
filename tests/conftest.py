@@ -342,6 +342,37 @@ def ingress_logs_stay_in_their_test() -> Iterator[None]:
     flush_pending_ingress_logs()
 
 
+@pytest.fixture(autouse=True)
+def tmp_path_stays_removable(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Give the owner write access again on every directory under a test's tmp_path.
+
+    Tests seal release trees read-only to exercise the doctor and installer,
+    and pytest's retention cannot delete a read-only tree: it renames it to
+    ``garbage-*`` and keeps it for good.
+    """
+    root = (
+        request.getfixturevalue("tmp_path")
+        if "tmp_path" in request.fixturenames
+        else None
+    )
+    yield
+    if root is None or not root.exists():
+        return
+    _give_owner_access(str(root))
+    # Top-down, so each directory is opened before the walk lists it.
+    for directory, subdirectories, _ in os.walk(root):
+        for name in subdirectories:
+            _give_owner_access(os.path.join(directory, name))
+
+
+def _give_owner_access(path: str) -> None:
+    if os.path.islink(path):
+        return
+    mode = os.stat(path).st_mode
+    if mode & 0o700 != 0o700:
+        os.chmod(path, mode | 0o700)
+
+
 def _mark_startup_complete(runtime: Any) -> "asyncio.Event":
     """An event set when `start()` finishes its last step.
 
