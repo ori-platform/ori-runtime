@@ -106,7 +106,6 @@ actions:
     # Phone deployments must keep relay disabled. Tier B/C physical actuation
     # requires a certified Ori Edge Node installation.
     enabled: false
-    gpio_pin: 26
 
 hal:
   circuit_breaker:

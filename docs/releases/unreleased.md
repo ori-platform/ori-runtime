@@ -579,6 +579,15 @@ release is cut.
 
 ## Fixed
 
+- A staging or production start refuses an enabled external watchdog when no
+  claimed GPIO backend is available, as it already refused relay control and
+  status signaling. Before, the watchdog loop returned silently, so watchdog
+  hardware wired to reset rebooted the host every timeout with nothing logged.
+  A development start still runs without it, and now logs an error naming the
+  pin. The phone examples no longer set `actions.relay.gpio_pin`, and
+  `ori.yaml.example` gives the Ori Edge Node carrier's LED and buzzer pins and
+  says to leave the relay pin unset there: on that carrier BCM 26 is a charger
+  status input and relays belong to the firmware node.
 - A Tier C row nobody approved (a refused, expired or undelivered proposal,
   or a refusal before any ask) no longer logs an evidence ERROR. The row,
   which records at most the non-actuating safe default, was offered for

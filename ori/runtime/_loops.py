@@ -83,7 +83,14 @@ class BackgroundLoops(RuntimeCore):
 
             gpiozero = importlib.import_module("gpiozero")
         except ImportError:
-            # Optional hardware feature; silently skip on non-Pi systems.
+            # A hardened start refuses this earlier; with WDO wired to reset,
+            # a silent skip would reboot the host every timeout with no log.
+            logger.error(
+                "[runtime] external watchdog is enabled but gpiozero is not "
+                "installed; BCM%d is never pulsed, so watchdog hardware wired to "
+                "reset may reset this host",
+                gpio_pin,
+            )
             return
 
         pin = None

@@ -597,6 +597,8 @@ actions:
                                      # enabled gates Tier B/C; a gpio_pin also
                                      # declares the always-available Tier D path
     # gpio_pin: 26                   # uncomment only when relay IN is wired
+    # On the Ori Edge Node carrier (Rev B1) leave gpio_pin unset: relays are
+    # driven by the ESP32 firmware node, and BCM 26 is a charger status input.
     # Input polarity and the coil mapping are commissioned facts: they come
     # from the signed binding at <data_path>/commissioning/binding.json, and
     # `active_high` here is refused at startup.
@@ -625,6 +627,9 @@ hal:
     gpio_pin: 17                     # BCM pin connected to watchdog DONE/WDI pin
     ping_interval_s: 30              # heartbeat interval in seconds
   status_signaling:
+    # On the Ori Edge Node carrier (Rev B1) use power_led_pin 5,
+    # relay_led_pin 19, network_led_pin 6, health_led_pin 13 and
+    # buzzer_pin 12; these defaults suit a bare Raspberry Pi.
     enabled: false                   # LED/buzzer runtime state signaling
     power_led_pin: 17                # BCM pin: power source indicator
     relay_led_pin: 27                # BCM pin: relay state indicator

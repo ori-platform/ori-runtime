@@ -85,7 +85,7 @@ def _config(profile: str, sensors: list[SensorConfig]) -> Any:
         actions=SimpleNamespace(relay={}, coap={}),
         sensors=sensors,
         reasoning=SimpleNamespace(default_tier="rule", local_model="", model_path=""),
-        hal=SimpleNamespace(status_signaling={}),
+        hal=SimpleNamespace(status_signaling={}, external_watchdog={}),
     )
 
 

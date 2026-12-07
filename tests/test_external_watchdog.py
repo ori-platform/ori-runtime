@@ -3,6 +3,7 @@
 
 import asyncio
 import importlib
+import logging
 import sys
 import textwrap
 import types
@@ -156,8 +157,8 @@ async def test_enabled_starts_loop(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_no_gpiozero_silent(monkeypatch):
-    """The loop returns rather than pulsing when gpiozero cannot be imported.
+async def test_no_gpiozero_returns_and_says_so(monkeypatch, caplog):
+    """Without gpiozero the loop returns, and logs an error naming the reset risk.
 
     Patching `builtins.__import__` did not exercise this: the loop resolves the
     module through `importlib.import_module`, which does not consult it. Where
@@ -176,7 +177,12 @@ async def test_no_gpiozero_silent(monkeypatch):
         return real_import_module(name, *args, **kwargs)
 
     monkeypatch.setattr(importlib, "import_module", _import_module)
-    await asyncio.wait_for(
-        runtime._external_watchdog_loop(gpio_pin=17, ping_interval_s=0.01),
-        timeout=5.0,
-    )
+    with caplog.at_level(logging.ERROR):
+        await asyncio.wait_for(
+            runtime._external_watchdog_loop(gpio_pin=17, ping_interval_s=0.01),
+            timeout=5.0,
+        )
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1
+    assert "gpiozero is not installed" in errors[0]
+    assert "BCM17" in errors[0]
