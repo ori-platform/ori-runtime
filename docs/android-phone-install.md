@@ -17,7 +17,8 @@ For USB/PZEM mode:
 
 For WiFi inverter mode:
 
-- qualified Growatt SolarmanV5 inverter dongle reachable on the local network,
+- a Growatt SolarmanV5 inverter dongle reachable on the local network (a
+  community-derived read profile, not yet field-qualified on any unit),
   or
   Victron VenusOS MQTT reachable on the local network
 - inverter connection details from the installer or owner
@@ -95,7 +96,7 @@ Use the profile that matches the site:
 
 ```sh
 cp ori.yaml.phone.example ori.yaml          # USB/PZEM
-cp ori.yaml.phone.growatt.example ori.yaml  # qualified Growatt SolarmanV5
+cp ori.yaml.phone.growatt.example ori.yaml  # Growatt SolarmanV5 (read profile)
 cp ori.yaml.phone.victron.example ori.yaml  # Victron VenusOS MQTT
 ```
 
