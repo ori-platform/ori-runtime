@@ -187,21 +187,34 @@ pub fn parse_url(url: &str) -> Result<Target, String> {
     })
 }
 
+/// `runtime.telemetry_export` under runtime-config/v2: generation 1, `offer`
+/// mode. The hybrid first, then the classical groups a server without ML-KEM
+/// can still choose, and no group outside that list.
+const KX_GROUPS: [&dyn rustls::crypto::SupportedKxGroup; 3] = [
+    rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768,
+    rustls::crypto::aws_lc_rs::kx_group::X25519,
+    rustls::crypto::aws_lc_rs::kx_group::SECP256R1,
+];
+
+fn client_config(roots: rustls::RootCertStore) -> rustls::ClientConfig {
+    let provider = rustls::crypto::CryptoProvider {
+        kx_groups: KX_GROUPS.to_vec(),
+        ..rustls::crypto::aws_lc_rs::default_provider()
+    };
+    rustls::ClientConfig::builder_with_provider(provider.into())
+        .with_protocol_versions(&[&rustls::version::TLS12, &rustls::version::TLS13])
+        .expect("the aws-lc-rs provider supports TLS 1.2 and 1.3")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
 fn tls_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            let roots = rustls::RootCertStore {
+            Arc::new(client_config(rustls::RootCertStore {
                 roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            };
-            let config = rustls::ClientConfig::builder_with_provider(
-                rustls::crypto::ring::default_provider().into(),
-            )
-            .with_protocol_versions(&[&rustls::version::TLS12, &rustls::version::TLS13])
-            .expect("the ring provider supports TLS 1.2 and 1.3")
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-            Arc::new(config)
+            }))
         })
         .clone()
 }
@@ -1190,6 +1203,95 @@ mod tests {
         assert!(webpki_roots::TLS_SERVER_ROOTS.len() > 100);
         let config = tls_config();
         assert!(config.alpn_protocols.is_empty());
+    }
+
+    fn offered_groups() -> Vec<rustls::NamedGroup> {
+        tls_config()
+            .crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|group| group.name())
+            .collect()
+    }
+
+    #[test]
+    fn the_client_offers_the_hybrid_first_and_only_the_policys_groups() {
+        assert_eq!(
+            offered_groups(),
+            [
+                rustls::NamedGroup::X25519MLKEM768,
+                rustls::NamedGroup::X25519,
+                rustls::NamedGroup::secp256r1,
+            ]
+        );
+    }
+
+    /// Complete a handshake in memory against a server limited to `groups`.
+    fn handshake(
+        server_groups: &[&'static dyn rustls::crypto::SupportedKxGroup],
+        server_versions: &[&'static rustls::SupportedProtocolVersion],
+    ) -> Result<rustls::NamedGroup, rustls::Error> {
+        let issued = rcgen::generate_simple_self_signed(vec!["ingest.test".into()]).unwrap();
+        let cert = issued.cert.der().clone();
+        let key =
+            rustls::pki_types::PrivateKeyDer::Pkcs8(issued.signing_key.serialize_der().into());
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert.clone()).unwrap();
+        let provider = rustls::crypto::CryptoProvider {
+            kx_groups: server_groups.to_vec(),
+            ..rustls::crypto::aws_lc_rs::default_provider()
+        };
+        let server_config = rustls::ServerConfig::builder_with_provider(provider.into())
+            .with_protocol_versions(server_versions)
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
+        let mut server = rustls::ServerConnection::new(Arc::new(server_config)).unwrap();
+        let mut client = rustls::ClientConnection::new(
+            Arc::new(client_config(roots)),
+            "ingest.test".try_into().unwrap(),
+        )
+        .unwrap();
+        while client.is_handshaking() || server.is_handshaking() {
+            let mut wire = Vec::new();
+            client.write_tls(&mut wire).unwrap();
+            server.read_tls(&mut wire.as_slice()).unwrap();
+            server.process_new_packets()?;
+            let mut wire = Vec::new();
+            server.write_tls(&mut wire).unwrap();
+            client.read_tls(&mut wire.as_slice()).unwrap();
+            client.process_new_packets()?;
+        }
+        Ok(client.negotiated_key_exchange_group().unwrap().name())
+    }
+
+    #[test]
+    fn a_server_with_the_hybrid_negotiates_it() {
+        let group = handshake(
+            &[rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768],
+            &[&rustls::version::TLS13],
+        );
+        assert_eq!(group, Ok(rustls::NamedGroup::X25519MLKEM768));
+    }
+
+    #[test]
+    fn a_classical_only_server_is_still_accepted() {
+        // `offer` mode, so a TLS 1.2 server with x25519 alone still connects.
+        let group = handshake(
+            &[rustls::crypto::aws_lc_rs::kx_group::X25519],
+            &[&rustls::version::TLS12],
+        );
+        assert_eq!(group, Ok(rustls::NamedGroup::X25519));
+    }
+
+    #[test]
+    fn a_server_with_only_a_group_outside_the_policy_is_refused() {
+        let group = handshake(
+            &[rustls::crypto::aws_lc_rs::kx_group::SECP384R1],
+            &[&rustls::version::TLS13],
+        );
+        assert!(group.is_err(), "{group:?}");
     }
 
     #[test]

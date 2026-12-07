@@ -1046,6 +1046,18 @@ release is cut.
 
 ## Security
 
+- The phone runtime's HTTPS telemetry client offers the post-quantum hybrid
+  key exchange `X25519MLKEM768` first, then `x25519` and `secp256r1`, and no
+  other group, under transport-security/v1's `offer` mode for
+  `runtime.telemetry_export` (runtime-config/v2). A server without the hybrid
+  still connects over TLS 1.2 or 1.3 with a classical group; one that supports
+  none of the three fails the handshake. The client moves from rustls's
+  deprecated `ring` provider to aws-lc-rs, and rustls to 0.23.48. The
+  Android payload grows by 0.8 to 2.2 MiB per ABI, and the first connection
+  after the payload starts spends about a quarter of a second more on a
+  mid-range phone setting up the provider.
+- `serde_json` in the phone runtime moves to 1.0.157 (RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650).
 - A broker host is loopback, and so exempt from the non-loopback hardening,
   only when it is `localhost`, a dotted-quad address in 127.0.0.0/8, or `::1`
   in any valid spelling (ori-specs#539). An IPv4-mapped address such as
