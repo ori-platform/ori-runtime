@@ -53,7 +53,10 @@ from ori.runtime._evidence_wiring import (
     build_evidence_attestor,
     evidence_posture_problems,
 )
-from ori.runtime._firmware_wiring import firmware_reading_age, provisioning_anchor_bytes
+from ori.runtime._firmware_wiring import (
+    firmware_reading_age,
+    provisioning_anchor_key_set,
+)
 from ori.runtime._remote_command_wiring import (
     build_offline_token_verifier,
     build_remote_command_verifier,
@@ -117,7 +120,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
             logger.error("[commissioning] %s — aborting", exc)
             raise ConfigValidationError(f"commissioning anchors: {exc}") from exc
         if anchor_collision(
-            context.commissioning_anchors, provisioning_anchor_bytes(context.config)
+            context.commissioning_anchors, provisioning_anchor_key_set(context.config)
         ):
             logger.error(
                 "[commissioning] anchor_collision: a commissioning anchor is the "

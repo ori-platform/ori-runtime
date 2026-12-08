@@ -1,7 +1,7 @@
 # Commissioned safety binding
 
 The runtime actuates a physical circuit only through a **commissioned safety
-binding**: a signed record, per `commissioned-safety-binding/v2` in
+binding**: a signed record, per `commissioned-safety-binding/v3` in
 `ori-specs`, of which sensor observes which circuit, which actuator controls
 it, what its coil states do to the load, and what the load is rated for —
 established at installation by whoever certified the electrical work, and
@@ -15,15 +15,30 @@ declares only that the pin exists.
 
 | Item | Where | Who writes it |
 | --- | --- | --- |
-| Current commissioning anchor | `ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64` in the service environment (`/etc/ori/runtime.env` or `~/.config/ori/runtime.env`) | The installer, out of band |
-| Previous commissioning anchor (verify-only, optional) | `ORI_COMMISSIONING_ANCHOR_PREVIOUS_PUBLIC_KEY_B64`, same file | The installer, on rotation |
-| The binding | `commissioning/binding.json` beside `ori.yaml` — the envelope form, `{"binding": …, "signature": "ed25519:…"}` | The commissioning producer (`ori-cli`) |
+| Current commissioning slot | `ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64` and, optionally, `ORI_COMMISSIONING_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64` in the service environment (`/etc/ori/runtime.env` or `~/.config/ori/runtime.env`) | The installer, out of band |
+| Previous commissioning slot (verify-only, optional) | `ORI_COMMISSIONING_ANCHOR_PREVIOUS_PUBLIC_KEY_B64` and, optionally, `ORI_COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_PUBLIC_KEY_B64`, same file | The installer, on rotation |
+| The binding | `commissioning/binding.json` beside `ori.yaml` — the envelope form, `{"binding": …, "signatures": ["ed25519:…"]}`, at most 65,536 bytes | The commissioning producer (`ori-cli`) |
 | Retained state | The state store, table `commissioned_binding` (in force) or `commissioned_binding_provisional` | The runtime |
 
-Both anchors are the canonical base64 of a raw 32-byte Ed25519 public key.
-No configuration document names or overrides them. If either commissioning
-anchor is the provisioning anchor's key material, the runtime refuses to
-start in every posture (`anchor_collision`).
+Each anchor is one slot holding a key set: the canonical base64 of a raw
+32-byte Ed25519 public key, and beside it, optionally, the canonical base64 of
+a 1,952-byte ML-DSA-65 public key. A slot's ML-DSA key without its Ed25519 key
+configures nothing, and a slot's keys rotate together. No configuration
+document names or overrides them. If either key of a commissioning slot is
+the provisioning anchor's key of the same algorithm, the runtime refuses to
+start in every posture (`anchor_collision`); a key held by both slots is
+refused the same way (`shared_key`). The provisioning anchor is compared as
+`runtime-config-signing/v2` locates it: its Ed25519 key from the variable the
+configuration's `trust_anchor_env` names, and its ML-DSA-65 key from
+`ORI_CONFIG_TRUST_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64`.
+
+The binding is a signature set under `signature-suite/v1`. This release
+verifies it under the policy it builds in, step S1: `ed25519` is required and
+`ml-dsa-65` is accepted, so a set carrying an ML-DSA-65 component beside
+Ed25519 has both verified. The policy is not kept across releases yet: see
+*What this release does and does not do*. A file in `commissioned-safety-binding/v2`'s form is refused
+at `parses`; a binding a v2 runtime accepted stays in force, and is replaced
+only by a v3 revision.
 
 ## What the runtime does with it
 
@@ -31,8 +46,8 @@ At startup, after the actuator backend has been proven available:
 
 1. The binding in force is reloaded from the state store.
 2. If `commissioning/binding.json` is present and is not the document already
-   in force, it is verified through the contract's twelve stages — `parses`,
-   `device_id`, `key_selection`, `signature`, `authority`, `freshness`,
+   in force, it is verified through the contract's thirteen stages — `parses`,
+   `device_id`, `signature_set`, `key_selection`, `signature`, `authority`, `freshness`,
    `mapping_self_consistency`, `proof_consistency`, `bounds`,
    `disambiguation`, `inventory`, `activation_posture` — against the anchors,
    the accepted binding, the inventory `ori.yaml` declares, the deployment
@@ -55,7 +70,7 @@ with its actuator identity, commissioned mapping, `circuit_proof`,
 
 ## Verification is not authority
 
-A document that passes all twelve stages has been shown to be authentic,
+A document that passes all thirteen stages has been shown to be authentic,
 self-consistent and about this device. It has not been shown that the pin this
 binding names is what moves that coil, which is a separate measurement.
 
@@ -77,6 +92,22 @@ its control proof is `commanded_and_observed` on a `local_gpio` actuator. One
 zone short of that leaves the whole document provisional. A `firmware_channel`
 zone is always provisional: proving a control leg through the authenticated
 command path has no design yet.
+
+**A circuit leg records the sensor's response.** Every observation of a
+circuit leg proven by `actuate_and_observe` or `pre_energisation` carries
+`sensor_before` and `sensor_after`, and their change exceeds the sensor's
+`noise_floor`; otherwise the binding is refused at `proof_consistency` as
+`proof_contradiction`. A control-path observation need not carry readings,
+and where it carries both they are held to the same rule. For a sensor whose
+`direction` is `positive_is_load_draw` the change must also move with the
+load: down when the load leaves, up when it arrives. For any other
+`direction` only its size is judged. The readings never decide whether load
+was present; the instrument's `load_present_before` and `load_present_after`
+do. The runtime cannot check that the readings are the bound sensor's, or,
+under `pre_energisation`, the controlled test load's, nor that `noise_floor`
+is right: those are the installer's attestation. A binding a v2 runtime
+accepted with a circuit leg that recorded no readings stays in force; a
+revision of it must record them.
 
 `active_high` is an assertion until the control leg proves it, and getting it
 wrong inverts every later command — an instruction to release the coil
@@ -159,6 +190,21 @@ and health reports the actuator's coil state and last command under
 - Does **not** yet carry the producer half. `ori-cli` assembles the new signed
   document from the exported observations, and until it does, a proven control
   leg has to be signed by hand from `commissioning proof-export`.
+- Does **not** yet keep its binding policy across releases, as
+  `commissioned-safety-binding/v3` (*Kept Policy*) requires: the policy is
+  built in, and nothing yet refuses activating a release whose policy is older
+  (`release_policy_rollback`) or that predates the contract
+  (`release_predates_contract`). It is delivered by adopting
+  runtime-release-bundle/v3 (#1248), and no release ships binding v3 until
+  #1248 lands. At S1 an older release accepts the same
+  Ed25519-only signatures, so this is unexercised until a release requires
+  ML-DSA-65.
+- Does **not** refuse a published test ML-DSA-65 key as an anchor. The
+  published-key set is Ed25519; a slot's ML-DSA-65 key verifies a component
+  only beside the required Ed25519 one at S1.
+- Holds the firmware-profile verifier (`verify_firmware_profile_bytes`, with
+  the 12,288-byte bound checked before parsing) to the corpus, but has no
+  production caller for it: the runtime verifies no profile.
 
 ## The commissioning proof operation
 
@@ -300,4 +346,5 @@ is never promoted in place.
 `ori-cli` will capture, prove and sign bindings. Until it does, a binding for
 a bench can be signed with the test tooling in `tests/commissioning/signing.py`
 under a bench-only key whose public half is the configured anchor — never a
-provisioning key, and never a key that signs anything else.
+provisioning key, and never a key that signs anything else. Its circuit leg must
+record the bound sensor's readings on every observation.

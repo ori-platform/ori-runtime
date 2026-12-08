@@ -28,8 +28,10 @@ from ori.security.commissioning.binding import (
     actuator_identity,
     canonical_bytes,
     parse_document,
+    signature_set_text,
     verify_binding_envelope,
 )
+from ori.security.commissioning.key_sets import KeySet
 from ori.security.commissioning.profiles import ProfileSet
 from ori.utils.path_utils import shown
 from ori.utils.time_utils import now_ms
@@ -37,6 +39,36 @@ from ori.utils.time_utils import now_ms
 logger = logging.getLogger(__name__)
 
 BINDING_RELATIVE_PATH = Path("commissioning") / "binding.json"
+
+#: The most of a binding file that is read. A binding has no size limit of its
+#: own; this admits the largest the contract's corpus records, 9,687 bytes,
+#: several times over, and a larger file is refused as malformed.
+BINDING_READ_LIMIT = 65_536
+
+
+def read_binding_bytes(path: Path) -> bytes:
+    """At most one byte past the limit, so an oversized file is seen as one."""
+    with path.open("rb") as handle:
+        return handle.read(BINDING_READ_LIMIT + 1)
+
+
+def binding_text(data: bytes) -> str:
+    """The file's bytes as text, or `malformed` at `parses`: oversized or not UTF-8."""
+    if len(data) > BINDING_READ_LIMIT:
+        raise BindingRefusedError("parses", "malformed")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise BindingRefusedError("parses", "malformed") from None
+
+
+def read_binding_text(path: Path) -> str:
+    return binding_text(read_binding_bytes(path))
+
+
+def decode_binding_bytes(data: bytes) -> Any:
+    """The file's bytes as a document, or `malformed` at `parses`."""
+    return parse_document(binding_text(data))
 
 
 class BindingStore(Protocol):
@@ -220,7 +252,7 @@ def verifier_context(
     *,
     device_id: str,
     anchors: CommissioningAnchors,
-    provisioning_anchor: bytes | None,
+    provisioning_anchor: KeySet | None,
     in_force: AcceptedBinding | None,
     inventory: DeclaredInventory,
     posture: Posture,
@@ -349,7 +381,7 @@ async def load_commissioning_state(
     data_path: Path,
     device_id: str,
     anchors: CommissioningAnchors,
-    provisioning_anchor: bytes | None,
+    provisioning_anchor: KeySet | None,
     inventory: DeclaredInventory,
     posture: Posture,
     profiles: ProfileSet,
@@ -391,7 +423,7 @@ async def load_commissioning_state(
         return state
 
     try:
-        document = parse_document(path.read_text(encoding="utf-8"))
+        document = decode_binding_bytes(read_binding_bytes(path))
     except (OSError, BindingRefusedError):
         state.last_verdict = Verdict("parses", "malformed", None, now_ms())
         logger.warning(
@@ -493,16 +525,55 @@ async def load_commissioning_state(
     return state
 
 
-def is_the_binding_in_force(document: Any, in_force: AcceptedBinding) -> bool:
-    """Same signed bytes and same signature as the retained document."""
-    if not isinstance(document, dict) or set(document) != {"binding", "signature"}:
-        return False
-    if document.get("signature") != in_force.signature:
+def is_the_binding_in_force(
+    document: Any, in_force: AcceptedBinding, *, staged_v2_file: bool = False
+) -> bool:
+    """Same signed bytes and same signature set as the retained document.
+
+    Only this version's form matches: a file in v2's form is refused at
+    `parses`, even when it is the document a v2 runtime retained in force.
+    `staged_v2_file` also recognises that v2 file, for deciding only whether
+    replacing the staged file discards anyone's work.
+    """
+    members = {"binding", "signatures"}
+    if staged_v2_file and isinstance(document, dict) and "signature" in document:
+        members = {"binding", "signature"}
+    if not isinstance(document, dict) or set(document) != members:
         return False
     try:
-        return canonical_bytes(document["binding"]) == in_force.canonical_bytes
+        signature = (
+            document["signature"]
+            if "signature" in members
+            else signature_set_text(document["signatures"])
+        )
+        return (
+            signature == in_force.signature
+            and canonical_bytes(document["binding"]) == in_force.canonical_bytes
+        )
     except BindingRefusedError:
         return False
+
+
+def retained_envelope(in_force: AcceptedBinding) -> bytes:
+    """The envelope of a retained binding, in canonical form and its own version's form.
+
+    A binding a v2 runtime retained keeps v2's `signature`; this version's
+    retains its set as canonical JSON.
+    """
+    member, value = (
+        (b"signatures", in_force.signature.encode("utf-8"))
+        if in_force.signature.startswith("[")
+        else (b"signature", json.dumps(in_force.signature).encode("utf-8"))
+    )
+    return (
+        b'{"binding":'
+        + in_force.canonical_bytes
+        + b',"'
+        + member
+        + b'":'
+        + value
+        + b"}"
+    )
 
 
 def _presented_seq(document: Any) -> int | None:

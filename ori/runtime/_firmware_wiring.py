@@ -22,6 +22,7 @@ from ori.gateway.firmware_telemetry import MqttFirmwareTelemetrySubscriber
 from ori.network.deduplicator import EventDeduplicator
 from ori.network.event_bus import EventBus
 from ori.security.commissioning.anchors import provisioning_anchor
+from ori.security.commissioning.key_sets import KeySet
 from ori.security.firmware.controller_profiles import (
     ControllerAlarmTracker,
     ControllerProfileLibrary,
@@ -190,8 +191,8 @@ def _build_firmware_command_service(
     return publisher, service
 
 
-def provisioning_anchor_bytes(config: Config) -> bytes | None:
-    """The provisioning anchor as raw key material, from the environment it names.
+def provisioning_anchor_key_set(config: Config) -> KeySet | None:
+    """The provisioning anchor's key set, from the environment.
 
     The reading lives with the other anchors so the CLI bridge resolves the
     same value from the same document; two readings of one anchor is one

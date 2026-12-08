@@ -431,10 +431,27 @@ VECTOR_CONSUMERS = {
         "test_telemetry_refusal_contract.py"
         "::test_every_recorded_case_is_classified_under_the_route_that_records_it",
     ),
+    # Driven through the stages after `authority`: its envelopes are v2's form.
     ("commissioned_safety_binding", "binding-vectors-v2"): (
-        "test_commissioned_binding_vectors.py::test_accept_cases_pass_every_stage",
+        "test_commissioned_binding_vectors.py"
+        "::test_accept_cases_reach_their_declared_state",
         "test_commissioned_binding_vectors.py"
         "::test_reject_cases_refuse_at_their_declared_stage",
+    ),
+    ("commissioned_safety_binding", "signature-set-vectors-v3"): (
+        "test_commissioned_binding_vectors.py"
+        "::test_v3_accepted_cases_reproduce_and_pass",
+        "test_commissioned_binding_vectors.py"
+        "::test_v3_reject_cases_refuse_at_their_declared_stage",
+    ),
+    # Driven like v2's corpus, and through the file loader re-signed in v3's form.
+    ("commissioned_safety_binding", "proof-vectors-v3"): (
+        "test_commissioned_binding_vectors.py"
+        "::test_proof_accept_cases_reach_their_declared_state",
+        "test_commissioned_binding_vectors.py"
+        "::test_proof_reject_cases_refuse_at_their_declared_stage",
+        "commissioning/test_circuit_leg_response.py"
+        "::test_the_proof_corpus_through_the_loader",
     ),
     ("commissioned_safety_binding", "revision-misreadings-v2"): (
         "test_revision_rule_mutation_adequacy.py"

@@ -2563,3 +2563,122 @@ def test_a_directory_that_cannot_be_locked_refuses_the_delivery(
 
     assert payload["error"]["code"] == "delivery_lock_unavailable", payload
     assert staged.read_bytes() == before
+
+
+def _deliver_text(tmp_path, monkeypatch, capsys, text: str) -> tuple[int, dict]:
+    config_path = _commissioning_config(tmp_path)
+    _anchor(monkeypatch)
+    source = tmp_path / "binding.json"
+    source.write_text(text, encoding="utf-8")
+    rc = cli_bridge.main(
+        [
+            "commissioning",
+            "deliver",
+            "--path",
+            str(config_path),
+            "--binding",
+            str(source),
+        ]
+    )
+    return rc, _read_stdout_json(capsys)
+
+
+@pytest.mark.parametrize("over", [0, 1], ids=["at-the-limit", "one-over"])
+def test_deliver_reads_no_more_of_a_binding_than_the_loader_does(
+    tmp_path, monkeypatch, capsys, over: int
+):
+    """A document the loader would not read whole is refused here, not staged."""
+    from ori.security.commissioning.loader import BINDING_READ_LIMIT
+
+    text = json.dumps(_bench_envelope())
+    padded = text[:-1] + " " * (BINDING_READ_LIMIT - len(text) + over) + "}"
+    assert len(padded.encode("utf-8")) == BINDING_READ_LIMIT + over
+    rc, payload = _deliver_text(tmp_path, monkeypatch, capsys, padded)
+    if over:
+        assert rc == 2
+        assert (payload["error"]["code"], payload["error"]["stage"]) == (
+            "malformed",
+            "parses",
+        )
+        assert not (tmp_path / "commissioning" / "binding.json").exists()
+    else:
+        assert rc == 0, payload
+        assert payload["result"]["accepted"] is True
+
+
+def test_deliver_refuses_a_v2_form_envelope_at_parses(tmp_path, monkeypatch, capsys):
+    envelope = _bench_envelope()
+    binding = envelope["binding"]
+    v2 = {"binding": binding, "signature": envelope["signatures"][0]}
+    rc, payload = _deliver_text(tmp_path, monkeypatch, capsys, json.dumps(v2))
+    assert rc == 2
+    assert (payload["error"]["code"], payload["error"]["stage"]) == (
+        "malformed",
+        "parses",
+    )
+
+
+def test_binding_export_keeps_a_v2_retained_bindings_own_form(
+    tmp_path, monkeypatch, capsys
+):
+    """A binding a v2 runtime retained is exported as the document it is."""
+    config_path = _deliver_and_load(tmp_path, monkeypatch, capsys, _bench_envelope())
+    store = StateStore(db_path=str(tmp_path / "ori_state.db"))
+    v2_signature = "ed25519:" + base64.b64encode(bytes(64)).decode("ascii")
+
+    async def _as_v2() -> None:
+        await store.open()
+        try:
+            assert store._conn is not None
+            store._conn.execute(
+                "UPDATE commissioned_binding SET signature = ?", (v2_signature,)
+            )
+            store._conn.commit()
+        finally:
+            await store.close()
+
+    asyncio.run(_as_v2())
+    rc = cli_bridge.main(
+        ["commissioning", "binding-export", "--path", str(config_path)]
+    )
+    exported = json.loads(_read_stdout_json(capsys)["result"]["envelope_json"])
+    assert rc == 0
+    assert set(exported) == {"binding", "signature"}
+    assert exported["signature"] == v2_signature
+
+
+def test_a_revision_replaces_a_v2_runtimes_staged_binding_without_force(
+    tmp_path, monkeypatch, capsys
+):
+    """The v2 file a v2 runtime accepted is still the binding in force."""
+    from ori.security.commissioning.loader import BINDING_RELATIVE_PATH
+
+    first = _bench_envelope()
+    config_path = _deliver_and_load(tmp_path, monkeypatch, capsys, first)
+    v2_signature = first["signatures"][0]
+    store = StateStore(db_path=str(tmp_path / "ori_state.db"))
+
+    async def _as_v2() -> None:
+        await store.open()
+        try:
+            assert store._conn is not None
+            store._conn.execute(
+                "UPDATE commissioned_binding SET signature = ?", (v2_signature,)
+            )
+            store._conn.commit()
+        finally:
+            await store.close()
+
+    asyncio.run(_as_v2())
+    staged = tmp_path / BINDING_RELATIVE_PATH
+    staged.write_text(
+        json.dumps({"binding": first["binding"], "signature": v2_signature}),
+        encoding="utf-8",
+    )
+    revision = _reasoned(_carried_revision(first), "first v3 revision")
+
+    payload = _deliver_without_force(config_path, tmp_path, capsys, revision)
+
+    assert payload["ok"] is True, payload
+    assert payload["result"]["installed"] is True
+    assert json.loads(staged.read_text(encoding="utf-8")) == revision

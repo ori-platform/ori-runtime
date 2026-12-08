@@ -66,11 +66,12 @@ nearer the midpoint is not.
 around it, with its burden across the leads, holds the input at the midpoint
 and reads the noise floor, which is what a working clamp on an idle circuit
 reads. Nothing in the signal separates the two, so the channel keeps
-publishing a plausible low current at full quality. Commissioning can catch it
-only where the circuit leg records the bound sensor's readings before and after
-the load changes; the contract permits those fields and does not require them,
-because an instrument classifies load presence. A clamp that comes uncoupled
-after commissioning is not detected at all.
+publishing a plausible low current at full quality. Commissioning catches it
+because a binding's circuit leg must record a change in the bound sensor's
+readings above its `noise_floor` as the load changes
+(`commissioned-safety-binding/v3`), provided the readings recorded are the
+sensor's own, which the runtime cannot check. A clamp that comes uncoupled after commissioning is not detected at
+all.
 
 Recovery is deliberately slower than failure. A measurement path that
 alternates is not trustworthy, and flapping between degraded and healthy

@@ -22,7 +22,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori.security.commissioning.anchors import COMMISSIONING_ANCHOR_ENV
-from ori.security.commissioning.binding import canonical_bytes
+from ori.security.commissioning.binding import BINDING_DOMAIN, canonical_bytes
+from ori.security.signature_suite import SUITE_DOMAIN
 
 #: Generated per run and never committed. A seed written into a tracked file
 #: is published, and the runtime refuses every key derived from one.
@@ -44,15 +45,39 @@ def public_key_b64(seed_hex: str) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
+def binding_signing_input(body: dict[str, Any], suite: str = "ed25519") -> bytes:
+    """signature-suite/v1's signing input over the binding purpose's message."""
+    message = BINDING_DOMAIN + b"\0" + canonical_bytes(body)
+    return SUITE_DOMAIN + b"\0" + suite.encode("ascii") + b"\0" + message
+
+
 def sign_envelope(binding: dict[str, Any], seed_hex: str) -> dict[str, Any]:
-    """Wrap `binding` in the wire envelope, signed over its canonical bytes."""
+    """Wrap `binding` in v3's envelope: a one-component Ed25519 signature set."""
     body = copy.deepcopy(binding)
-    body["signing_key"] = "ed25519:" + public_key_b64(seed_hex)
-    signature = private_key(seed_hex).sign(canonical_bytes(body))
+    body["signing_keys"] = {"ed25519": public_key_b64(seed_hex)}
+    signature = private_key(seed_hex).sign(binding_signing_input(body))
     return {
         "binding": body,
-        "signature": "ed25519:" + base64.b64encode(signature).decode("ascii"),
+        "signatures": ["ed25519:" + base64.b64encode(signature).decode("ascii")],
     }
+
+
+def restated_in_v3(binding: dict[str, Any], seed_hex: str) -> dict[str, Any]:
+    """A v2 corpus binding re-signed in v3's form, its zones given `limiting_element`.
+
+    v2's corpus proves the stages v3 carries unchanged; this lets a test reach
+    them through v3's front end with a key the test controls.
+    """
+    body = copy.deepcopy(binding)
+    body.pop("signing_key", None)
+    for zone in body.get("zones", []):
+        zone["rated_capacity"].setdefault("limiting_element", "conductor")
+    return sign_envelope(body, seed_hex)
+
+
+def anchor_slot(seed_hex: str) -> dict[str, bytes]:
+    """An anchor slot holding the Ed25519 key of *seed_hex* alone."""
+    return {"ed25519": base64.b64decode(public_key_b64(seed_hex))}
 
 
 def _observations(mapping: dict[str, str], active_high: bool) -> list[dict[str, Any]]:
@@ -147,7 +172,7 @@ def local_gpio_binding(
         "device_id": device_id,
         "issued_at_ms": 1800000000000,
         "signer_id": "commissioning-test",
-        "signing_key": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "signing_keys": {"ed25519": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
         "inventory_generation": inventory_generation,
         "supersedes": supersedes,
         "actor": "installer:test",
@@ -159,6 +184,7 @@ def local_gpio_binding(
                     "parameter": "rated_capacity_amps",
                     "value": 10.0,
                     "provenance": "nameplate",
+                    "limiting_element": "conductor",
                 },
                 "sensor": {
                     "sensor_id": sensor_id,

@@ -1,12 +1,15 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""Verify a commissioned safety binding per commissioned-safety-binding/v2.
+"""Verify a commissioned safety binding per commissioned-safety-binding/v3.
 
 The runtime is the first consumer of the contract. Verification is the
-contract's twelve ordered stages, and every refusal names the stage it was
+contract's thirteen ordered stages, and every refusal names the stage it was
 decided at, because a refusal only proves a check ran if every earlier stage
 passed. Nothing here derives a coil state, a terminal state, or a polarity from
 anything but the signed document.
+
+Both purposes are signed as signature sets under signature-suite/v1, each under
+the policy this release builds in. A document in v2's form is malformed.
 """
 
 from __future__ import annotations
@@ -19,18 +22,36 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from cryptography.exceptions import InvalidSignature
-
-from ori.security.ed25519_keys import admit_public_key, key_identity
+from ori.security.commissioning.key_sets import (
+    SIGNING_KEY_ALGORITHMS,
+    KeySelectionRefusedError,
+    KeySet,
+    select_signer,
+)
 from ori.security.evidence.canonical import CanonicalisationError, canonical_json
+from ori.security.signature_suite import (
+    KEY_LENGTH,
+    Policy,
+    SignatureSetRefusedError,
+    check_policy,
+    component_verifies,
+    parse_signature_set,
+    signing_input,
+)
 
 COIL = frozenset({"energised", "de_energised"})
 CIRCUIT = frozenset({"open", "closed"})
 KINDS = frozenset({"local_gpio", "firmware_channel"})
 METHODS = frozenset({"actuate_and_observe", "pre_energisation", "undemonstrated"})
 PROVENANCE = frozenset({"nameplate", "installer_measured", "design_document"})
+LIMITING_ELEMENTS = frozenset(
+    {"conductor", "termination", "connector", "switching_device"}
+)
 GPIO_LEVELS = frozenset({"high", "low"})
 OUTCOMES = frozenset({"open_protected_circuit", "close_protected_circuit"})
+#: The one sensor direction whose sign the proof rule judges: load arriving
+#: raises the reading. Any other direction is judged by the size of a change.
+SIGNED_DIRECTION = "positive_is_load_draw"
 
 MAP_KEYS = frozenset(
     {"open_protected_circuit", "close_protected_circuit", "de_energised_terminal_state"}
@@ -42,7 +63,7 @@ BINDING_KEYS = frozenset(
         "device_id",
         "issued_at_ms",
         "signer_id",
-        "signing_key",
+        "signing_keys",
         "inventory_generation",
         "supersedes",
         "actor",
@@ -52,7 +73,7 @@ BINDING_KEYS = frozenset(
 )
 ZONE_KEYS = frozenset({"zone_id", "rated_capacity", "sensor", "actuator", "proof"})
 ACTUATOR_KEYS = frozenset({"kind", "identity", "commissioned_mapping"})
-CAPACITY_KEYS = frozenset({"parameter", "value", "provenance"})
+CAPACITY_KEYS = frozenset({"parameter", "value", "provenance", "limiting_element"})
 SENSOR_KEYS = frozenset(
     {
         "sensor_id",
@@ -106,7 +127,7 @@ PROFILE_KEYS = frozenset(
         "firmware_device_id",
         "channel",
         "commissioned_mapping",
-        "signing_key",
+        "signing_keys",
     }
 )
 
@@ -132,6 +153,7 @@ NUMBER_SPELLED = frozenset(
 ORDER: tuple[str, ...] = (
     "parses",
     "device_id",
+    "signature_set",
     "key_selection",
     "signature",
     "authority",
@@ -146,6 +168,7 @@ ORDER: tuple[str, ...] = (
 PROFILE_ORDER: tuple[str, ...] = (
     "parses",
     "device_binding",
+    "signature_set",
     "key_selection",
     "signature",
     "authority",
@@ -154,6 +177,22 @@ PROFILE_ORDER: tuple[str, ...] = (
 )
 
 Posture = Literal["development", "staging", "production"]
+
+BINDING_DOMAIN = b"ori.commissioned_safety_binding.v3"
+PROFILE_DOMAIN = b"ori.commissioned_firmware_profile.v3"
+PROFILE_SIZE_LIMIT = 12_288
+
+#: The policies this release builds in, one per purpose: step S1.
+BINDING_POLICY = Policy(
+    generation=1,
+    accepted=frozenset({"ed25519", "ml-dsa-65"}),
+    required=frozenset({"ed25519"}),
+)
+PROFILE_POLICY = Policy(
+    generation=1,
+    accepted=frozenset({"ed25519", "ml-dsa-65"}),
+    required=frozenset({"ed25519"}),
+)
 
 
 class BindingRefusedError(Exception):
@@ -183,9 +222,9 @@ class VerifierContext:
     """Everything a verdict depends on that is not in the document."""
 
     device_id: str
-    commissioning_anchor_current: bytes | None
-    commissioning_anchor_previous: bytes | None
-    provisioning_anchor: bytes | None
+    commissioning_anchor_current: KeySet | None
+    commissioning_anchor_previous: KeySet | None
+    provisioning_anchor: KeySet | None
     accepted_binding_seq: int
     accepted_binding_hash: str | None
     declared_sensor_ids: frozenset[str]
@@ -193,20 +232,27 @@ class VerifierContext:
     deployment_posture: Posture
     profile_multiplier: float | None
     accepted_zone_state: dict[str, ZoneState] = field(default_factory=dict)
+    policy: Policy = BINDING_POLICY
 
     @classmethod
     def from_corpus(cls, ctx: dict[str, Any]) -> VerifierContext:
-        """The golden corpus's `verifier_context` shape."""
+        """A corpus case's context: v3's `anchors` and `policy`, or v2's shape.
+
+        v2's anchors are hexadecimal Ed25519 keys that this version's front end
+        never reads; a v2 context drives only the stages after `authority`.
+        """
         prior = ctx.get("accepted_zone_state") or {}
+        anchors = ctx.get("anchors") or {}
         return cls(
             device_id=str(ctx["device_id"]),
-            commissioning_anchor_current=_hex_or_none(
-                ctx.get("commissioning_anchor_current_hex")
+            commissioning_anchor_current=_key_set(
+                anchors.get("commissioning_anchor_current")
             ),
-            commissioning_anchor_previous=_hex_or_none(
-                ctx.get("commissioning_anchor_previous_hex")
+            commissioning_anchor_previous=_key_set(
+                anchors.get("commissioning_anchor_previous")
             ),
-            provisioning_anchor=_hex_or_none(ctx.get("provisioning_anchor_hex")),
+            provisioning_anchor=_key_set(anchors.get("provisioning_anchor")),
+            policy=_policy(ctx.get("policy"), BINDING_POLICY),
             accepted_binding_seq=int(ctx["accepted_binding_seq"]),
             accepted_binding_hash=ctx.get("accepted_binding_hash"),
             declared_sensor_ids=frozenset(ctx["declared_inventory"]["sensor_ids"]),
@@ -300,6 +346,7 @@ class AcceptedBinding:
     supersedes: str | None
     zones: tuple[AcceptedZone, ...]
     canonical_bytes: bytes
+    #: The signature set as canonical JSON text.
     signature: str
 
     @property
@@ -359,8 +406,25 @@ def actuator_identity(kind: str, identity: dict[str, Any]) -> tuple[str, str]:
     return (str(kind), canonical_json(identity).decode("utf-8"))
 
 
-def _hex_or_none(value: Any) -> bytes | None:
-    return bytes.fromhex(value) if value else None
+def _key_set(value: Any) -> KeySet | None:
+    if not value:
+        return None
+    return {name: base64.b64decode(text) for name, text in value.items()}
+
+
+def _policy(value: Any, default: Policy) -> Policy:
+    if value is None:
+        return default
+    return Policy(
+        generation=int(value["generation"]),
+        accepted=frozenset(value["accepted"]),
+        required=frozenset(value["required"]),
+    )
+
+
+def signature_set_text(signatures: Any) -> str:
+    """The retained form of a verified set: its canonical JSON."""
+    return canonical_bytes(signatures).decode("utf-8")
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -530,24 +594,24 @@ def _canonical_b64(text: Any, expected_len: int) -> bytes:
     return raw
 
 
-def raw_key(prefixed: Any) -> bytes:
-    if not isinstance(prefixed, str) or not prefixed.startswith("ed25519:"):
-        raise BindingRefusedError("parses", "malformed")
-    return _canonical_b64(prefixed.removeprefix("ed25519:"), 32)
+def signing_keys(value: Any) -> dict[str, bytes]:
+    """The signer's key set: `ed25519` and optionally `ml-dsa-65`, canonical, exact length."""
+    _bad(not isinstance(value, dict))
+    _bad(not set(value) <= set(SIGNING_KEY_ALGORITHMS) or "ed25519" not in value)
+    return {
+        name: _canonical_b64(text, KEY_LENGTH[name]) for name, text in value.items()
+    }
 
 
-def raw_signature(prefixed: Any) -> bytes:
-    if not isinstance(prefixed, str) or not prefixed.startswith("ed25519:"):
-        raise BindingRefusedError("parses", "malformed")
-    return _canonical_b64(prefixed.removeprefix("ed25519:"), 64)
+def parse_envelope(envelope: Any, inner: str) -> tuple[dict[str, Any], Any]:
+    """Close the wrapper as well as what it wraps.
 
-
-def parse_envelope(envelope: Any, inner: str) -> tuple[dict[str, Any], str]:
-    """Close the wrapper as well as what it wraps."""
-    _closed(envelope, frozenset({inner, "signature"}))
+    `signatures` is required here and judged at `signature_set`; an envelope in
+    v2's form, carrying `signature`, is malformed.
+    """
+    _closed(envelope, frozenset({inner, "signatures"}))
     _bad(not isinstance(envelope[inner], dict))
-    raw_signature(envelope["signature"])
-    return envelope[inner], envelope["signature"].removeprefix("ed25519:")
+    return envelope[inner], envelope["signatures"]
 
 
 def _parse_sensor(sensor: Any) -> None:
@@ -565,6 +629,7 @@ def _parse_capacity(capacity: Any) -> None:
     _text(capacity["parameter"])
     _number(capacity["value"])
     _vocab(capacity["provenance"], PROVENANCE)
+    _vocab(capacity["limiting_element"], LIMITING_ELEMENTS)
 
 
 def _parse_actuator(actuator: Any) -> None:
@@ -694,7 +759,7 @@ def st_parses(b: Any, ctx: VerifierContext) -> None:
     _encodable_tree(b)
     for name in ("device_id", "signer_id", "actor", "reason"):
         _text(b[name])
-    raw_key(b["signing_key"])
+    signing_keys(b["signing_keys"])
     _whole(b["binding_seq"])
     _bad(b["binding_seq"] < 1)
     _whole(b["issued_at_ms"])
@@ -722,58 +787,59 @@ def st_device_id(b: dict[str, Any], ctx: VerifierContext) -> None:
         raise BindingRefusedError("device_id", "wrong_device")
 
 
-def _collision(ctx: VerifierContext) -> bool:
-    provisioning = ctx.provisioning_anchor
-    if provisioning is None:
-        return False
-    return _same_holder(
-        provisioning,
-        ctx.commissioning_anchor_current,
-        ctx.commissioning_anchor_previous,
-    )
-
-
-def _same_holder(key: bytes, *others: bytes | None) -> bool:
-    """Whether *key* is one of *others* by identity: a negation is the same key."""
-    return key_identity(key) in {key_identity(o) for o in others if o is not None}
-
-
-def st_key_selection(b: dict[str, Any], ctx: VerifierContext) -> None:
-    """Select exactly one candidate key. No trial verification, no verdict."""
-    if _collision(ctx):
-        raise BindingRefusedError("key_selection", "anchor_collision")
-    named = raw_key(b["signing_key"])
-    candidates = {
-        ctx.commissioning_anchor_current,
-        ctx.commissioning_anchor_previous,
-        ctx.provisioning_anchor,
-    } - {None}
-    if named not in candidates:
-        raise BindingRefusedError("key_selection", "unknown_signer")
-
-
-def st_signature(b: dict[str, Any], sig_b64: str) -> None:
+def st_signature_set(
+    signatures: Any, policy: Policy, stage: str = "signature_set"
+) -> tuple[tuple[str, bytes], ...]:
+    """The suite's steps 1 to 3, each refusal under its own verdict."""
     try:
-        admit_public_key(raw_key(b["signing_key"])).verify(
-            base64.b64decode(sig_b64), canonical_bytes(b)
+        components = parse_signature_set(signatures)
+        check_policy(components, policy)
+    except SignatureSetRefusedError as refusal:
+        raise BindingRefusedError(stage, refusal.reason) from None
+    return components
+
+
+def st_key_selection(
+    named: KeySet,
+    components: tuple[tuple[str, bytes], ...],
+    *,
+    current: KeySet | None,
+    previous: KeySet | None,
+    provisioning: KeySet | None,
+) -> str:
+    """Select exactly one candidate key set by key material. No verdict about authority."""
+    try:
+        return select_signer(
+            named,
+            tuple(name for name, _ in components),
+            current=current,
+            previous=previous,
+            provisioning=provisioning,
         )
-    except (InvalidSignature, ValueError, binascii.Error):
-        raise BindingRefusedError("signature", "bad_signature") from None
+    except KeySelectionRefusedError as refusal:
+        raise BindingRefusedError("key_selection", refusal.reason) from None
 
 
-def st_authority(b: dict[str, Any], ctx: VerifierContext) -> None:
+def st_signature(
+    named: KeySet,
+    components: tuple[tuple[str, bytes], ...],
+    domain: bytes,
+    body: Any,
+) -> None:
+    """Every component present against its own key in the selected set."""
+    data = signing_input(components, domain + b"\0" + canonical_bytes(body))
+    for algorithm, signature in components:
+        if not component_verifies(algorithm, named[algorithm], signature, data):
+            raise BindingRefusedError("signature", "bad_signature")
+
+
+def st_authority(selected: str) -> None:
     """Decided only over a verified signature, so it cannot be manufactured."""
-    named = raw_key(b["signing_key"])
-    if ctx.provisioning_anchor is not None and _same_holder(
-        named, ctx.provisioning_anchor
-    ):
+    if selected == "provisioning":
         raise BindingRefusedError("authority", "wrong_authority")
-    if (
-        ctx.commissioning_anchor_previous is not None
-        and named == ctx.commissioning_anchor_previous
-    ):
+    if selected == "previous":
         raise BindingRefusedError("authority", "superseded_signer")
-    if named != ctx.commissioning_anchor_current:
+    if selected != "current":
         raise BindingRefusedError("authority", "unknown_signer")
 
 
@@ -798,10 +864,34 @@ def st_mapping_self_consistency(b: dict[str, Any], ctx: VerifierContext) -> None
             )
 
 
-def _check_observations(zone: dict[str, Any], observations: list[Any]) -> None:
+def _check_response(
+    sensor: dict[str, Any], ob: dict[str, Any], *, circuit: bool
+) -> None:
+    """The bound sensor's change must exceed `noise_floor` with the load change.
+
+    Required on a circuit leg, judged where recorded on the control path. The
+    sign is judged for `positive_is_load_draw` alone; the instrument, never the
+    reading, still decides whether load was present.
+    """
+    if "sensor_before" not in ob or "sensor_after" not in ob:
+        if circuit:
+            raise BindingRefusedError("proof_consistency", "proof_contradiction")
+        return
+    delta = ob["sensor_after"] - ob["sensor_before"]
+    if abs(delta) <= sensor["noise_floor"]:
+        raise BindingRefusedError("proof_consistency", "proof_contradiction")
+    if (
+        sensor["direction"] == SIGNED_DIRECTION
+        and (delta > 0) != ob["load_present_after"]
+    ):
+        raise BindingRefusedError("proof_consistency", "proof_contradiction")
+
+
+def _check_observations(
+    zone: dict[str, Any], observations: list[Any], *, circuit: bool
+) -> None:
     """Observations must agree with the mapping they claim to establish."""
     mapping = zone["actuator"]["commissioned_mapping"]
-    noise_floor = zone["sensor"]["noise_floor"]
     seen: set[str] = set()
     for ob in observations:
         outcome = ob["commanded"]
@@ -811,14 +901,11 @@ def _check_observations(zone: dict[str, Any], observations: list[Any]) -> None:
         opening = outcome == "open_protected_circuit"
         if ob["terminal_state_observed"] != ("open" if opening else "closed"):
             raise BindingRefusedError("proof_consistency", "proof_contradiction")
-        # The instrument classifies load presence; the reading is evidence.
+        # The instrument classifies load presence; the reading must only respond.
         before, after = ob["load_present_before"], ob["load_present_after"]
         if (before, after) != ((True, False) if opening else (False, True)):
             raise BindingRefusedError("proof_consistency", "proof_contradiction")
-        if "sensor_before" in ob and "sensor_after" in ob:
-            delta = ob["sensor_after"] - ob["sensor_before"]
-            if abs(delta) <= noise_floor or (delta > 0) != after:
-                raise BindingRefusedError("proof_consistency", "proof_contradiction")
+        _check_response(zone["sensor"], ob, circuit=circuit)
         if "gpio_level" in ob:
             active_high = zone["actuator"]["identity"]["active_high"]
             energised = ob["coil_state"] == "energised"
@@ -832,10 +919,10 @@ def st_proof_consistency(b: dict[str, Any], ctx: VerifierContext) -> None:
     for zone in b["zones"]:
         proof = zone["proof"]
         if proof["method"] != "undemonstrated":
-            _check_observations(zone, proof["observations"])
+            _check_observations(zone, proof["observations"], circuit=True)
         leg = proof.get("control_path")
         if isinstance(leg, dict) and leg["method"] != "undemonstrated":
-            _check_observations(zone, leg["observations"])
+            _check_observations(zone, leg["observations"], circuit=False)
     # A revision changing the sensor, actuator identity or mapping needs every
     # claimed leg performed after the same leg's retained time.
     # Each zone is held to every retained zone it shares a name, an actuator or
@@ -938,13 +1025,8 @@ def st_activation_posture(b: dict[str, Any], ctx: VerifierContext) -> None:
             raise BindingRefusedError("activation_posture", "undemonstrated_binding")
 
 
-def verify_binding(b: Any, ctx: VerifierContext, sig_b64: str) -> AcceptedBinding:
-    """Run every stage in the contract's order and return what is retained."""
-    st_parses(b, ctx)
-    st_device_id(b, ctx)
-    st_key_selection(b, ctx)
-    st_signature(b, sig_b64)
-    st_authority(b, ctx)
+def stages_after_authority(b: dict[str, Any], ctx: VerifierContext) -> None:
+    """The stages v3 carries unchanged from v2, in order."""
     st_freshness(b, ctx)
     st_mapping_self_consistency(b, ctx)
     st_proof_consistency(b, ctx)
@@ -952,6 +1034,29 @@ def verify_binding(b: Any, ctx: VerifierContext, sig_b64: str) -> AcceptedBindin
     st_disambiguation(b, ctx)
     st_inventory(b, ctx)
     st_activation_posture(b, ctx)
+
+
+def verify_binding(b: Any, ctx: VerifierContext, signatures: Any) -> AcceptedBinding:
+    """Run every stage in the contract's order and return what is retained."""
+    st_parses(b, ctx)
+    st_device_id(b, ctx)
+    components = st_signature_set(signatures, ctx.policy)
+    named = signing_keys(b["signing_keys"])
+    selected = st_key_selection(
+        named,
+        components,
+        current=ctx.commissioning_anchor_current,
+        previous=ctx.commissioning_anchor_previous,
+        provisioning=ctx.provisioning_anchor,
+    )
+    st_signature(named, components, BINDING_DOMAIN, b)
+    st_authority(selected)
+    stages_after_authority(b, ctx)
+    return retained_binding(b, signatures)
+
+
+def retained_binding(b: dict[str, Any], signatures: Any) -> AcceptedBinding:
+    """What the consumer retains of a binding every stage accepted."""
     body = canonical_bytes(b)
     return AcceptedBinding(
         binding_seq=int(b["binding_seq"]),
@@ -985,14 +1090,14 @@ def verify_binding(b: Any, ctx: VerifierContext, sig_b64: str) -> AcceptedBindin
             for zone in b["zones"]
         ),
         canonical_bytes=body,
-        signature="ed25519:" + sig_b64,
+        signature=signature_set_text(signatures),
     )
 
 
 def verify_binding_envelope(envelope: Any, ctx: VerifierContext) -> AcceptedBinding:
     """The wire form: the wrapper, then the document inside it."""
-    binding, sig_b64 = parse_envelope(envelope, "binding")
-    return verify_binding(binding, ctx, sig_b64)
+    binding, signatures = parse_envelope(envelope, "binding")
+    return verify_binding(binding, ctx, signatures)
 
 
 # ── firmware profile ──────────────────────────────────────────────────────
@@ -1002,33 +1107,37 @@ def verify_binding_envelope(envelope: Any, ctx: VerifierContext) -> AcceptedBind
 class ProfileContext:
     firmware_device_id: str
     channel: str
-    commissioning_anchor_current: bytes | None
-    commissioning_anchor_previous: bytes | None
-    provisioning_anchor: bytes | None
+    commissioning_anchor_current: KeySet | None
+    commissioning_anchor_previous: KeySet | None
+    provisioning_anchor: KeySet | None
     accepted_binding_seq: int
     accepted_binding_hash: str | None
     expected_mapping: dict[str, str]
+    policy: Policy = PROFILE_POLICY
 
     @classmethod
     def from_corpus(cls, ctx: dict[str, Any]) -> ProfileContext:
+        """v3's `device` and `anchors`, or v2's flat shape for the stages after `authority`."""
+        device = ctx.get("device") or ctx
+        anchors = ctx.get("anchors") or {}
         return cls(
-            firmware_device_id=str(ctx["firmware_device_id"]),
-            channel=str(ctx["channel"]),
-            commissioning_anchor_current=_hex_or_none(
-                ctx.get("commissioning_anchor_current_hex")
+            firmware_device_id=str(device["firmware_device_id"]),
+            channel=str(device["channel"]),
+            commissioning_anchor_current=_key_set(
+                anchors.get("commissioning_anchor_current")
             ),
-            commissioning_anchor_previous=_hex_or_none(
-                ctx.get("commissioning_anchor_previous_hex")
+            commissioning_anchor_previous=_key_set(
+                anchors.get("commissioning_anchor_previous")
             ),
-            provisioning_anchor=_hex_or_none(ctx.get("provisioning_anchor_hex")),
+            provisioning_anchor=_key_set(anchors.get("provisioning_anchor")),
+            policy=_policy(ctx.get("policy"), PROFILE_POLICY),
             accepted_binding_seq=int(ctx["accepted_binding_seq"]),
             accepted_binding_hash=ctx.get("accepted_binding_hash"),
             expected_mapping=dict(ctx["expected_mapping"]),
         )
 
 
-def verify_firmware_profile(pr: Any, ctx: ProfileContext, sig_b64: str) -> None:
-    """Same authority discipline as a binding, then the binding-match checks."""
+def _profile_parses(pr: Any) -> None:
     _closed(pr, PROFILE_KEYS)
     _whole(pr["v"])
     _bad(pr["v"] != 1)
@@ -1040,44 +1149,17 @@ def verify_firmware_profile(pr: Any, ctx: ProfileContext, sig_b64: str) -> None:
     _bad(
         not isinstance(pr["binding_hash"], str) or not DIGEST.match(pr["binding_hash"])
     )
-    raw_key(pr["signing_key"])
+    signing_keys(pr["signing_keys"])
     mapping = pr["commissioned_mapping"]
     _closed(mapping, MAP_KEYS)
     _vocab(mapping["open_protected_circuit"], COIL)
     _vocab(mapping["close_protected_circuit"], COIL)
     _vocab(mapping["de_energised_terminal_state"], CIRCUIT)
     canonical_bytes(pr)
-    if pr["firmware_device_id"] != ctx.firmware_device_id:
-        raise BindingRefusedError("device_binding", "wrong_device")
-    if pr["channel"] != ctx.channel:
-        raise BindingRefusedError("device_binding", "profile_channel_mismatch")
 
-    provisioning = ctx.provisioning_anchor
-    if provisioning is not None and _same_holder(
-        provisioning,
-        ctx.commissioning_anchor_current,
-        ctx.commissioning_anchor_previous,
-    ):
-        raise BindingRefusedError("key_selection", "anchor_collision")
-    named = raw_key(pr["signing_key"])
-    candidates = {
-        ctx.commissioning_anchor_current,
-        ctx.commissioning_anchor_previous,
-        provisioning,
-    } - {None}
-    if named not in candidates:
-        raise BindingRefusedError("key_selection", "unknown_signer")
-    try:
-        admit_public_key(named).verify(base64.b64decode(sig_b64), canonical_bytes(pr))
-    except (InvalidSignature, ValueError, binascii.Error):
-        raise BindingRefusedError("signature", "bad_signature") from None
-    if provisioning is not None and _same_holder(named, provisioning):
-        raise BindingRefusedError("authority", "wrong_authority")
-    if (
-        ctx.commissioning_anchor_previous is not None
-        and named == ctx.commissioning_anchor_previous
-    ):
-        raise BindingRefusedError("authority", "superseded_signer")
+
+def profile_stages_after_authority(pr: dict[str, Any], ctx: ProfileContext) -> None:
+    """`binding_match` then `mapping_match`, as v2 decides them."""
     if (
         pr["binding_hash"] != ctx.accepted_binding_hash
         or pr["binding_seq"] != ctx.accepted_binding_seq
@@ -1087,6 +1169,42 @@ def verify_firmware_profile(pr: Any, ctx: ProfileContext, sig_b64: str) -> None:
         raise BindingRefusedError("mapping_match", "profile_mapping_mismatch")
 
 
+def verify_firmware_profile(pr: Any, ctx: ProfileContext, signatures: Any) -> None:
+    """Same authority discipline as a binding, then the binding-match checks."""
+    _profile_parses(pr)
+    if pr["firmware_device_id"] != ctx.firmware_device_id:
+        raise BindingRefusedError("device_binding", "wrong_device")
+    if pr["channel"] != ctx.channel:
+        raise BindingRefusedError("device_binding", "profile_channel_mismatch")
+    components = st_signature_set(signatures, ctx.policy)
+    named = signing_keys(pr["signing_keys"])
+    selected = st_key_selection(
+        named,
+        components,
+        current=ctx.commissioning_anchor_current,
+        previous=ctx.commissioning_anchor_previous,
+        provisioning=ctx.provisioning_anchor,
+    )
+    st_signature(named, components, PROFILE_DOMAIN, pr)
+    st_authority(selected)
+    profile_stages_after_authority(pr, ctx)
+
+
 def verify_firmware_profile_envelope(envelope: Any, ctx: ProfileContext) -> None:
-    profile, sig_b64 = parse_envelope(envelope, "firmware_profile")
-    verify_firmware_profile(profile, ctx, sig_b64)
+    """A decoded envelope. The size bound applies to bytes: use `verify_firmware_profile_bytes`."""
+    profile, signatures = parse_envelope(envelope, "firmware_profile")
+    verify_firmware_profile(profile, ctx, signatures)
+
+
+def verify_firmware_profile_bytes(data: bytes, ctx: ProfileContext) -> None:
+    """The wire entry point: the size bound before parsing, then every stage.
+
+    The runtime verifies no profile in production; this has no caller there.
+    """
+    if len(data) > PROFILE_SIZE_LIMIT:
+        raise BindingRefusedError("parses", "malformed")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise BindingRefusedError("parses", "malformed") from None
+    verify_firmware_profile_envelope(parse_document(text), ctx)
