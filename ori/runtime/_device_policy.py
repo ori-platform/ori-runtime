@@ -9,6 +9,7 @@ import logging
 from typing import Any
 
 from ori.config import Config
+from ori.policy.device_policy import DevicePolicy
 from ori.policy.remote_fetch import (
     RemotePolicyFetchError,
     device_policy_from_payload,
@@ -111,7 +112,11 @@ class DevicePolicyRefresh(RuntimeCore):
         dispatcher: ActionDispatcher,
     ) -> None:
         """Apply a previously verified remote DevicePolicy and cache it."""
-        dispatcher.update_policy(fetched.policy)
+        self._admit_device_policy(
+            dispatcher,
+            fetched.policy,
+            payload_timestamp=int(fetched.payload.get("timestamp", 0)),
+        )
         logger.info(
             "[runtime] remote DevicePolicy applied — version=%s tier=%s valid_until=%s",
             fetched.policy.policy_version,
@@ -141,6 +146,29 @@ class DevicePolicyRefresh(RuntimeCore):
                 policy_version=fetched.policy.policy_version,
                 payload_timestamp=int(fetched.payload.get("timestamp", 0)),
             )
+
+    def _admit_device_policy(
+        self,
+        dispatcher: ActionDispatcher,
+        policy: DevicePolicy,
+        *,
+        payload_timestamp: int | None,
+    ) -> None:
+        """Put ``policy`` in force unless a higher version already is.
+
+        The check and ``update_policy`` are one synchronous step: no await lies
+        between them, so overlapping acceptances cannot apply an older version.
+        Raises ``RemotePolicyFetchError("version_downgrade")`` when refused.
+        """
+        in_force = dispatcher.current_policy_version()
+        if in_force is not None and policy.policy_version < in_force:
+            raise RemotePolicyFetchError(
+                "version_downgrade",
+                "policy_version is lower than the version in force",
+                policy_version=policy.policy_version,
+                payload_timestamp=payload_timestamp,
+            )
+        dispatcher.update_policy(policy)
 
     async def _device_policy_refresh_loop(
         self,
@@ -262,7 +290,18 @@ class DevicePolicyRefresh(RuntimeCore):
             )
             return
 
-        dispatcher.update_policy(cached_policy)
+        try:
+            self._admit_device_policy(dispatcher, cached_policy, payload_timestamp=None)
+        except RemotePolicyFetchError as exc:
+            logger.warning("[runtime] cached DevicePolicy refused: %s", exc)
+            await self._audit_policy_rejection(
+                device_id=config.device.id,
+                reason_code=exc.code,
+                detail=str(exc),
+                policy_version=exc.policy_version,
+                payload_timestamp=exc.payload_timestamp,
+            )
+            return
         logger.info(
             "[runtime] cached DevicePolicy applied — version=%s tier=%s valid_until=%s",
             cached_policy.policy_version,
