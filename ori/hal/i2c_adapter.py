@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ori.hal.ac_measurement import (
+    UNRESOLVED_QUALITY,
     WindowRefusedError,
     WindowSpec,
     summarise_window,
@@ -1159,7 +1160,9 @@ class I2CAdapter(BaseAdapter):
         try:
             fault = self._ads1115_configuration_fault()
         except Exception as exc:
-            raise MeasurementRefusedError(
+            # A readback that could not be performed is a failed read, not a
+            # signal refused: it counts against the hardware.
+            raise AdapterReadError(
                 "I2CAdapter: could not read back the ADS1115 configuration to "
                 f"confirm its channel: {type(exc).__name__}: {exc}"
             ) from exc
@@ -1414,11 +1417,13 @@ class I2CAdapter(BaseAdapter):
             value=round(current_amps, 4),
             unit="ampere",
             timestamp=now_ms(),
-            quality=1.0,
+            quality=1.0 if measured.unresolved is None else UNRESOLVED_QUALITY,
             metadata={
                 "rms_volts": round(measured.rms_volts, 6),
                 "bias_volts": round(measured.bias_volts, 6),
                 "sample_count": measured.sample_count,
+                "signal_samples": round(measured.signal_samples, 2),
+                **({"unresolved": measured.unresolved} if measured.unresolved else {}),
                 "window_ms": round(measured.elapsed_s * 1000, 3),
                 "sensitivity_v_per_amp": sensitivity,
                 "mains_frequency_hz": self._calibration["mains_frequency_hz"],

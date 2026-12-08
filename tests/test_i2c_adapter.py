@@ -1765,8 +1765,9 @@ class TestAds1115ChannelSelection:
             return original(self, pointer, fast)
 
         monkeypatch.setattr(_PinnedDriverADS1115, "_read_register", config_read_fails)
-        with pytest.raises(MeasurementRefusedError, match="could not read back"):
+        with pytest.raises(AdapterReadError, match="could not read back") as raised:
             await adapter.read("s")
+        assert not isinstance(raised.value, MeasurementRefusedError)
 
         broken["on"] = False
         # The bus recovered, so the adapter does too, without a restart.

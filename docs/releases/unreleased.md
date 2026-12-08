@@ -89,6 +89,25 @@ release is cut.
   rule. Otherwise the binding is refused at `proof_consistency` as
   `proof_contradiction`. Refs ori-runtime #633.
 
+## Fixed
+
+- **A refused measurement window no longer opens the circuit breaker.** A
+  window refused as not a measurement (clipped, off-bias) is the sensor
+  answering, so a channel whose signal returns is read on the next poll
+  instead of after the breaker's 300 s recovery. A configuration readback
+  that could not be performed is now a failed read and counts toward the
+  breaker. The hardware fault indicator is lit while a sensor's measurement
+  is degraded.
+- **An ADS1115 current window that too few samples carry is published at
+  quality 0.5,** with the reason in `metadata.unresolved`: fewer than two
+  signal-bearing samples per declared cycle. It is a heuristic, a
+  reduced-quality reading still counts as credible input, and a pulse no
+  sample catches still reads as an idle circuit.
+- **The supported-load boundary of `ads1115_current` is stated.** Loads with
+  narrow energy-bearing current peaks are outside it; about 2.3 ms of
+  conduction is an exclusion guideline, not qualification. Commissioning
+  qualifies a circuit by load type. Host-tested, not bench-proven.
+
 ## Upgrade notes
 
 - **Gateway floor: ori-gateway `v1.0.0`.** Upgrade each site's gateway to at
