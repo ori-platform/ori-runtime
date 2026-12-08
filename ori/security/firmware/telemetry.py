@@ -55,7 +55,7 @@ from typing import Any, Mapping
 from ori.security.ed25519_keys import admit_public_key, refused_public_key_clause
 from ori.security.firmware.signing_domains import (
     RUNTIME_KEY_DOMAINS_FIELD,
-    RUNTIME_KEY_DOMAINS_VALUE,
+    RUNTIME_KEY_DOMAINS_VALUES,
     declares_signing_domains,
 )
 
@@ -347,6 +347,13 @@ CLOSED_FAULT_DETAILS: dict[str, frozenset[str]] = {
 COMMAND_REJECTION_VERDICTS_V2 = COMMAND_REJECTION_VERDICTS | {
     "rate_limited",
     "orphaned",
+    # firmware-commands/v3: each refusal of the signature suite's verification,
+    # never merged into another. A fault at v 1 never carries them.
+    "malformed_signature_set",
+    "unknown_algorithm",
+    "algorithm_not_accepted",
+    "missing_required_component",
+    "unknown_signer",
 }
 
 # firmware-telemetry/v2 lists its closed sets in full for a fault object at
@@ -845,7 +852,8 @@ def _validate_declarations(manifest: dict[str, Any]) -> None:
     if RUNTIME_KEY_DOMAINS_FIELD in manifest and not declares_signing_domains(manifest):
         raise FirmwareVerificationError(
             ERR_INVALID_RUNTIME_KEY_DOMAINS,
-            f"{RUNTIME_KEY_DOMAINS_FIELD} must be the string {RUNTIME_KEY_DOMAINS_VALUE!r}",
+            f"{RUNTIME_KEY_DOMAINS_FIELD} must be the string "
+            f"{RUNTIME_KEY_DOMAINS_VALUES[0]!r} or {RUNTIME_KEY_DOMAINS_VALUES[1]!r}",
         )
     # The same whole-value comparison, for the same reason.
     if COMMAND_RESULTS_FIELD in manifest and not (

@@ -149,6 +149,11 @@ def test_the_v2_closed_sets_are_the_contracts() -> None:
                 "orphaned",
                 "rate_limited",
                 "storage_failure",
+                "malformed_signature_set",
+                "unknown_algorithm",
+                "algorithm_not_accepted",
+                "missing_required_component",
+                "unknown_signer",
             }
         ),
         "ingress_degraded": frozenset(
@@ -177,6 +182,14 @@ def test_the_v2_closed_sets_are_the_contracts() -> None:
     )
     assert "rate_limited" not in CLOSED_FAULT_DETAILS["command_rejected"]
     assert "orphaned" not in CLOSED_FAULT_DETAILS["command_rejected"]
+    for verdict in (
+        "malformed_signature_set",
+        "unknown_algorithm",
+        "algorithm_not_accepted",
+        "missing_required_component",
+        "unknown_signer",
+    ):
+        assert verdict not in CLOSED_FAULT_DETAILS["command_rejected"]
 
 
 @pytest.mark.parametrize(
@@ -556,6 +569,15 @@ EGRESS_CALLEES = frozenset(
         # signs and publishes nothing.
         "_raw_public_b64",
         "tuple",
+        # firmware-commands/v3: reading the declared form, checking an
+        # approval's fields, and building and signing a set message. Pure
+        # functions of their inputs; none publishes.
+        "declared_signing_form",
+        "declares_signature_sets",
+        "_validate_approval_fields",
+        "build_provisioning_approval_v2_bytes",
+        "sign_command_set_bytes",
+        "sign_set_message",
     }
 )
 

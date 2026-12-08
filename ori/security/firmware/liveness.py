@@ -43,8 +43,14 @@ from ori.security.firmware.reading_age import (
     LivenessTable,
     signing_clock_ns,
 )
+from ori.security.firmware.signature_sets import (
+    SignatureSetSizeError,
+    sign_set_message,
+)
 from ori.security.firmware.signing_domains import (
-    declares_signing_domains,
+    LIVENESS_DOMAIN_V3,
+    RUNTIME_KEY_DOMAINS_V3,
+    declared_signing_form,
     liveness_preimage,
 )
 from ori.security.firmware.telemetry import is_firmware_device_id
@@ -325,8 +331,20 @@ class FirmwareLivenessSigner:
 
         return self._key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
+    def sign_liveness_set_bytes(self, liveness: bytes) -> bytes:
+        """firmware-commands/v3 wire message for pre-built liveness bytes."""
+        try:
+            return sign_set_message(
+                member=b"liveness",
+                obj=liveness,
+                domain=LIVENESS_DOMAIN_V3,
+                key=self._key,
+            )
+        except SignatureSetSizeError as exc:
+            raise FirmwareLivenessError(str(exc)) from exc
+
     def sign_liveness_bytes(self, liveness: bytes) -> bytes:
-        """Wire message for pre-built liveness bytes, signed in the liveness domain."""
+        """v2 wire message for pre-built liveness bytes, signed in the liveness domain."""
         signature = self._key.sign(liveness_preimage(liveness))
         sig_b64 = base64.b64encode(signature).decode("ascii")
         return (
@@ -357,8 +375,11 @@ class FirmwareLivenessSigner:
         boot_id: int,
         capability_hash: str,
         runtime_seq: int,
+        signature_sets: bool = False,
     ) -> bytes:
         """Sign one ``v`` 2 message, recording its entry at a signing start read first.
+
+        In firmware-commands/v3's form when ``signature_sets``, else in v2's.
 
         No await between the collision check and the recording, so no other
         signing can take the nonce in between. A signing that fails discards
@@ -393,6 +414,8 @@ class FirmwareLivenessSigner:
             )
             recorded = True
         try:
+            if signature_sets:
+                return self.sign_liveness_set_bytes(liveness)
             return self.sign_liveness_bytes(liveness)
         except BaseException:
             if recorded and self._table is not None:
@@ -433,20 +456,33 @@ class FirmwareLivenessSigner:
                 f"boot and manifest epoch within the supervision window"
             )
 
-    async def _require_declared(self, device_id: str) -> None:
-        # A device that does not declare the signing domains would refuse
-        # liveness signed in them, and nothing else is ever signed; refuse
-        # before a sequence is spent. The allocation that follows refuses a
-        # manifest changed in between, by its capability_hash.
+    async def _require_declared(self, device_id: str, capability_hash: str) -> str:
+        """The form the manifest under ``capability_hash`` declares.
+
+        A device that does not declare the signing domains would refuse
+        liveness signed in them, and nothing else is ever signed; refuse
+        before a sequence is spent. The form is read only from the manifest
+        the message is signed for, and the allocation that follows refuses a
+        manifest changed in between, by its capability_hash.
+        """
         getter = getattr(self._store, "get_firmware_device", None)
         row = await getter(device_id) if getter is not None else None
-        if not isinstance(row, dict) or not declares_signing_domains(
-            row.get("manifest")
-        ):
+        form = (
+            declared_signing_form(row.get("manifest"))
+            if isinstance(row, dict)
+            else None
+        )
+        if form is None:
             raise SigningDomainsUndeclaredError(
                 f"{device_id}: does not declare runtime_key_domains; no liveness "
                 "is signed for it"
             )
+        if row is None or row.get("capability_hash") != capability_hash:
+            raise FirmwareLivenessError(
+                f"{device_id}: re-manifested since telemetry was accepted; this "
+                "runtime no longer holds the authority to assert supervision"
+            )
+        return form
 
     async def sign_liveness(
         self,
@@ -465,11 +501,12 @@ class FirmwareLivenessSigner:
         self._require_supervised(
             device_id=device_id, boot_id=boot_id, capability_hash=capability_hash
         )
-        await self._require_declared(device_id)
+        form = await self._require_declared(device_id, capability_hash)
         runtime_seq = await self._allocate(device_id, capability_hash)
         return self.sign_liveness_v2_bytes(
             device_id=device_id,
             boot_id=boot_id,
             capability_hash=capability_hash,
             runtime_seq=runtime_seq,
+            signature_sets=form == RUNTIME_KEY_DOMAINS_V3,
         )

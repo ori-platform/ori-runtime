@@ -69,7 +69,11 @@ class FakeStore:
     async def get_firmware_device(self, device_id: str) -> dict | None:
         if device_id not in self.seqs:
             return None
-        return {"device_id": device_id, "manifest": DECLARING_MANIFEST}
+        return {
+            "device_id": device_id,
+            "capability_hash": HASH,
+            "manifest": DECLARING_MANIFEST,
+        }
 
 
 # ── canonical bytes ───────────────────────────────────────────────────

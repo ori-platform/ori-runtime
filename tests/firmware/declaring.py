@@ -37,10 +37,12 @@ _SEED = bytes.fromhex(
 )
 
 
-def declaring_message(manifest: dict[str, Any]) -> dict[str, Any]:
+def declaring_message(
+    manifest: dict[str, Any], value: str = RUNTIME_KEY_DOMAINS_VALUE
+) -> dict[str, Any]:
     """A signed manifest message for ``manifest`` plus ``runtime_key_domains``."""
     declared = copy.deepcopy(manifest)
-    declared[RUNTIME_KEY_DOMAINS_FIELD] = RUNTIME_KEY_DOMAINS_VALUE
+    declared[RUNTIME_KEY_DOMAINS_FIELD] = value
     body = canonical_json_bytes(declared)
     signature = Ed25519PrivateKey.from_private_bytes(_SEED).sign(body)
     return {
