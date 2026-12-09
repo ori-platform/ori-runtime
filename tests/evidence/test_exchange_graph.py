@@ -782,6 +782,18 @@ VECTOR_CONSUMERS = {
 #: tracked, because naming a repository says who is answerable rather than that
 #: the work is done.
 VECTOR_EXEMPTIONS = {
+    ("commissioned_safety_binding", "operating-condition-vectors-v3"): {
+        "owner": "the runtime",
+        "status": "proof_pending",
+        "tracking": "ori-runtime#773",
+        "reason": (
+            "safety-profile/v2's operating condition for the lower-bound kind: "
+            "when a pair's operating state is running, stopped or unknown. The "
+            "runtime implements no lower-bound profile yet, so nothing here "
+            "judges an operating state; vendored so the drift check holds the "
+            "bytes that implementation must match."
+        ),
+    },
     ("gateway_api", "health-transition-v2"): {
         "owner": "the site gateway",
         "status": "proof_pending",
