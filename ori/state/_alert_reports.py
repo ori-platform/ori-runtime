@@ -41,6 +41,25 @@ DROPPED_PREFIX = "dropped_observations:"
 OVERFLOW_PREFIX = "class_overflow:"
 REFUSED_PREFIX = "refused:"
 
+#: runtime-health/v4 `alert_reports`: each count's member, by its counter.
+HEALTH_COUNT_MEMBERS: dict[str, str] = {
+    UNREPORTED_ATTEMPTS: "unreported_attempts",
+    UNREPORTED_OBSERVATIONS: "unreported_observations",
+    UNREPORTED_WITHHOLDINGS: "unreported_withholdings",
+    **{
+        DROPPED_PREFIX + notice: f"dropped_{notice}_observations"
+        for notice in ("optional", "tier_d", "protection_degraded")
+    },
+    **{
+        OVERFLOW_PREFIX + reason: f"{reason}_overflow"
+        for reason in ("disabled", "capped")
+    },
+    **{
+        REFUSED_PREFIX + reason: f"refused_{reason}"
+        for reason in ("not_canonical", "malformed", "device_mismatch")
+    },
+}
+
 
 def _bump(conn: sqlite3.Connection, name: str, by: int = 1) -> None:
     if by <= 0:

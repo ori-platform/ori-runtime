@@ -33,6 +33,7 @@ from ori.runtime._health_status import (
 from ori.security.evidence.chain import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from ori.security.evidence.registration import RegistrationOffer, RegistrationStatus
 from ori.security.remote_commands.lockout import SENDER_HEALTH_MEMBERS
+from ori.state._alert_reports import HEALTH_COUNT_MEMBERS
 from ori.utils.bool_utils import is_truthy
 from ori.utils.path_utils import path_is_relative_to
 from ori.utils.time_utils import monotonic_ms, now_ms
@@ -323,6 +324,7 @@ class HealthSnapshot(Commissioning):
                 "by_trigger": dict(self._last_alert_timestamps_by_trigger),
             },
             "alert_outbox": alert_outbox,
+            "alert_reports": await self._alert_reports_health(),
             "device_policy": device_policy_state,
             "remote_command_lockout": {
                 "enforcement_enabled": is_truthy(
@@ -882,3 +884,38 @@ class HealthSnapshot(Commissioning):
                 logger.exception("[runtime] alert outbox health summary failed")
                 state = "unavailable"
         return alert_outbox_block(summary, state=state, now=now, configured=configured)
+
+    async def _alert_reports_health(self) -> dict[str, Any]:
+        """runtime-health/v4's `alert_reports`: alert-delivery/v1's losses, counted.
+
+        Observational: no member decides a condition or changes `status`.
+        """
+        attestor = self._evidence_attestor
+        block: dict[str, Any] = {
+            "report_key_loaded": (
+                attestor is not None and attestor.posture_public_key() is not None
+            ),
+        }
+        if self._state_store is None:
+            started = self._process_started_monotonic
+            block["state"] = (
+                "unavailable"
+                if past_startup_deadline(started, time.monotonic())
+                else "starting"
+            )
+            return block
+        try:
+            counters = await self._state_store.alert_report_counters()
+        except Exception:
+            logger.exception("[runtime] alert report health counts failed")
+            block["state"] = "unavailable"
+            return block
+        reporter = self._alert_reporter
+        held = {} if reporter is None else reporter.unreported_in_memory
+        counts = {
+            member: int(counters.get(name, 0)) + held.get(name, 0)
+            for name, member in HEALTH_COUNT_MEMBERS.items()
+        }
+        block["state"] = "available"
+        block.update(counts)
+        return block

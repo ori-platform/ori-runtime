@@ -11,6 +11,9 @@ from typing import Any
 
 
 class EmptyOutboxStore:
+    async def alert_report_counters(self) -> dict[str, int]:
+        return {}
+
     async def get_alert_outbox_summary(self) -> dict[str, Any]:
         return {
             "backlog_count": 0,
