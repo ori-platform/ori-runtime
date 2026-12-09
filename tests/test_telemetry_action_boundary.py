@@ -58,6 +58,10 @@ CLASSIFIED_EXPORTER_USES: dict[tuple[str, str], str] = {
         "export state is reported in the health snapshot and is never an input "
         "to a decision"
     ),
+    ("device_policy_accepted", "_offer_accepted_policy_to_export"): (
+        "an applied policy's version flows into the exporter, which may end its "
+        "own suspension (runtime-telemetry/v3); the call returns nothing"
+    ),
 }
 
 _LIMIT = (

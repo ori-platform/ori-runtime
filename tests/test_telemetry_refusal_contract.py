@@ -696,8 +696,9 @@ def test_export_state_reaches_nothing_outside_the_exporter_and_its_report() -> N
     Scoping this to a few packages would leave the ones that matter most
     unscanned: `ori/safety` computes the protection claim, and `ori/policy`
     decides entitlement. So the rule is the whole package, with two openings
-    named explicitly -- the exporter itself, and the single health helper that
-    reports it -- and every spelling that could carry the state across.
+    named explicitly -- the exporter itself, and the runtime functions that
+    construct it, report it, or hand it an accepted policy version (which
+    returns nothing) -- and every spelling that could carry the state across.
     """
     root = Path(__file__).resolve().parents[1] / "ori"
     names = (
@@ -726,6 +727,7 @@ def test_export_state_reaches_nothing_outside_the_exporter_and_its_report() -> N
                 if node.name in {
                     "_telemetry_export_health",
                     "_start_telemetry_export_if_enabled",
+                    "_offer_accepted_policy_to_export",
                 }:
                     continue
                 body = ast.get_source_segment(text, node) or ""

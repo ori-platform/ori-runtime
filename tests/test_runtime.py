@@ -478,7 +478,7 @@ async def test_start_telemetry_export_subscribes_wildcard_handler(monkeypatch):
     served = asyncio.Event()
 
     class FakeExporter:
-        def __init__(self, *, device_id, config):
+        def __init__(self, *, device_id, config, policy_version_in_force):
             self.device_id = device_id
             self.config = config
 

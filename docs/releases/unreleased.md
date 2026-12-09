@@ -5,6 +5,15 @@ release is cut.
 
 ## Added
 
+- **Telemetry export resumes at a newer device policy.** Under
+  runtime-telemetry/v3, a terminal refusal's suspension also ends when the
+  runtime accepts and applies a device policy whose `policy_version` is
+  strictly higher than the one in force when the refusal was recorded, or
+  any policy when none was; a refused fetch or an equal version ends
+  nothing. A device ori-cloud resumes without rotating its key therefore
+  exports again at its next policy refresh, without a restart. A device
+  still suspended upstream costs one refused request per newer policy.
+  Telemetry only: no action authority changes.
 - **firmware-commands/v3 at step S1.** A device whose accepted manifest
   declares `runtime_key_domains: "firmware-commands/v3"` is signed commands
   and liveness as signature sets, and its provisioning approval at `"v":2`

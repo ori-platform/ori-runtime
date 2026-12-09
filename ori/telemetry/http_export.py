@@ -16,7 +16,7 @@ import json
 import logging
 import os
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -105,8 +105,15 @@ class HttpTelemetryExporter:
         *,
         device_id: str,
         config: TelemetryExportConfig,
+        policy_version_in_force: Callable[[], int | None] | None = None,
     ) -> None:
+        """``policy_version_in_force`` reads the verified device policy in force.
+
+        Without it the producer verifies no device policy, and only a changed
+        credential or a restart ends a suspension.
+        """
         self._device_id = device_id
+        self._policy_version_in_force = policy_version_in_force
         self._config = config
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(
             maxsize=config.max_queue_size
@@ -129,6 +136,7 @@ class HttpTelemetryExporter:
         self._refusal_detail: str | None = None
         self._refused_credential: str | None = None
         self._refused_at_ms: int | None = None
+        self._refused_under_policy: int | None = None
 
     @property
     def dropped_events(self) -> int:
@@ -568,21 +576,41 @@ class HttpTelemetryExporter:
         self._refused_credential = api_key
         self._refused_at_ms = now_ms()
         self._refused_events += batch_size
+        reader = self._policy_version_in_force
+        self._refused_under_policy = reader() if reader is not None else None
         logger.error(
             "[telemetry-export] endpoint refused this device with HTTP %d (%s); "
-            "telemetry export suspended until the credential changes or the "
-            "runtime restarts. Actions and safety are unaffected. "
+            "telemetry export suspended until the credential changes, the "
+            "runtime restarts%s. Actions and safety are unaffected. "
             "refused_events=%d",
             status,
             self._refusal_detail or "no detail",
+            "" if reader is None else " or a newer device policy is accepted",
             self._refused_events,
         )
         self._discard_queued_while_suspended()
 
+    def device_policy_accepted(self, policy_version: int) -> None:
+        """End a suspension at an accepted policy newer than the one refused under.
+
+        runtime-telemetry/v3: strictly higher than the version in force when the
+        refusal was recorded, or any version when none was. Call only after the
+        policy passed every check and was applied.
+        """
+        if self._refusal_status is None or self._policy_version_in_force is None:
+            return
+        refused_under = self._refused_under_policy
+        if refused_under is not None and policy_version <= refused_under:
+            return
+        self._resume("device policy %d accepted" % policy_version)
+
     def _resume_after_credential_change(self) -> None:
+        self._resume("telemetry credential changed")
+
+    def _resume(self, reason: str) -> None:
         logger.info(
-            "[telemetry-export] telemetry credential changed after an HTTP %s "
-            "refusal; resuming export",
+            "[telemetry-export] %s after an HTTP %s refusal; resuming export",
+            reason,
             self._refusal_status,
         )
         self._refusal_status = None
