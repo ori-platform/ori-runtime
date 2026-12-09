@@ -4,6 +4,7 @@
 import asyncio
 import base64
 import contextlib
+import itertools
 import json
 import sqlite3
 import time
@@ -101,17 +102,15 @@ def _context(
 
 def _result(
     text: str = "Load is 40% above baseline.",
-    confidence: float = 0.85,
-    action_tier: str = "A",
+    source: str = "local_model",
 ) -> ReasoningResult:
     return ReasoningResult(
         text=text,
         tier="local_slm",
+        reasoning_source=source,
         model="qwen.gguf",
         tokens_used=20,
         latency_ms=500,
-        confidence=confidence,
-        action_tier=action_tier,
     )
 
 
@@ -160,7 +159,7 @@ class TestParseApprovalResponse:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
                 approval_timeout_seconds=10,
             )
 
@@ -532,7 +531,7 @@ class TestMissingExecutorNeverReportsExecution:
                 action,
                 tier,
                 _context(),
-                _result(action_tier=tier),
+                _result(),
                 approval_timeout_seconds=5,
             )
 
@@ -547,7 +546,7 @@ class TestMissingExecutorNeverReportsExecution:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
                 approval_timeout_seconds=5,
             )
 
@@ -957,7 +956,7 @@ class TestTierC:
                     "terminate_process",
                     ActionTier.HARD_PHYSICAL,
                     _context(state_store=None),
-                    _result(action_tier="C"),
+                    _result(),
                     approval_timeout_seconds=10,
                 )
 
@@ -1003,7 +1002,7 @@ class TestTierC:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
                 safe_default_action="log_to_dashboard",
                 approval_timeout_seconds=10,
             )
@@ -1034,7 +1033,7 @@ class TestTierC:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
                 safe_default_action="log_to_dashboard",
                 approval_timeout_seconds=10,
             )
@@ -1086,7 +1085,7 @@ class TestTierC:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 ctx,
-                _result(action_tier="C"),
+                _result(),
                 safe_default_action="log_to_dashboard",
                 approval_timeout_seconds=10,
             )
@@ -1138,7 +1137,7 @@ class TestTierC:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 ctx,
-                _result(action_tier="C"),
+                _result(),
                 approval_timeout_seconds=10,
             )
 
@@ -1300,7 +1299,7 @@ class TestTierC:
                     "terminate_process",
                     ActionTier.HARD_PHYSICAL,
                     _context(state_store=None),
-                    _result(action_tier="C"),
+                    _result(),
                     approval_timeout_seconds=1,
                 )
 
@@ -1343,14 +1342,20 @@ class TestTierC:
             safe_default = AsyncMock()
             d.register_executor("log_to_dashboard", safe_default)
 
-            with patch("ori.reasoning.action_dispatcher.now_ms", return_value=10_000):
+            # The window is at least the release minimum, one second; a clock
+            # that advances lets it lapse.
+            clock = itertools.count(10_000, 250)
+            with patch(
+                "ori.reasoning.action_dispatcher.now_ms",
+                side_effect=lambda: next(clock),
+            ):
                 result = await d.dispatch(
                     "terminate_process",
                     ActionTier.HARD_PHYSICAL,
                     _context(state_store=None),
-                    _result(action_tier="C"),
+                    _result(),
                     safe_default_action="log_to_dashboard",
-                    approval_timeout_seconds=0,
+                    approval_timeout_seconds=1,
                 )
 
             assert result.approved is False
@@ -1531,16 +1536,17 @@ class TestApprovalMessageFormat:
         )
         assert "close_gas_valve" in msg
 
-    def test_contains_confidence_percentage(self):
+    def test_carries_no_confidence_and_labels_model_text(self):
         d = ActionDispatcher()
         msg = d._format_approval_message(
             device_id="dev-01",
             timestamp_ms=_ms(),
-            result=_result(confidence=0.85),
+            result=_result(source="gateway_model"),
             action="a",
             timeout_seconds=300,
         )
-        assert "\nConfidence: 85%\n" in msg
+        assert "\nWhy (gateway model output): Load is 40% above baseline.\n" in msg
+        assert "onfidence" not in msg
 
     def test_contains_timeout_value(self):
         d = ActionDispatcher()
@@ -1571,7 +1577,7 @@ class TestApprovalMessageFormat:
         msg = d._format_approval_message(
             device_id="dev-01",
             timestamp_ms=_ms(),
-            result=_result(text="Overcurrent detected."),
+            result=_result(text="Overcurrent detected.", source="rule"),
             action="close_gas_valve",
             timeout_seconds=300,
         )
@@ -1584,12 +1590,11 @@ class TestApprovalMessageFormat:
         d = ActionDispatcher()
         result = ReasoningResult(
             text="Short summary.",
-            tier="local_slm",
+            tier="rule",
+            reasoning_source="rule",
             model="qwen.gguf",
             tokens_used=10,
             latency_ms=100,
-            confidence=0.9,
-            action_tier="C",
             reasoning="Detailed explanation of the fault pattern.",
         )
         msg = d._format_approval_message(
@@ -1677,7 +1682,7 @@ class TestCapabilityTierGuard:
         ctx = _context(actions={"available": [{"name": "trip_relay", "tier": "C"}]})
 
         with patch.object(d, "_listen_for_response", return_value="no"):
-            result = await d.dispatch("trip_relay", "B", ctx, _result(action_tier="B"))
+            result = await d.dispatch("trip_relay", "B", ctx, _result())
 
         assert result.tier == "C"
         # Raised to the floor, and then refused as a proposal: no commissioned
@@ -1693,7 +1698,7 @@ class TestCapabilityTierGuard:
         ctx = _context(actions={"available": [{"name": "trip_relay", "tier": "A"}]})
 
         with patch.object(d, "_listen_for_response", return_value="no"):
-            result = await d.dispatch("trip_relay", "C", ctx, _result(action_tier="C"))
+            result = await d.dispatch("trip_relay", "C", ctx, _result())
 
         assert result.tier == "C"
         assert result.action_taken == "refused_uncommissioned"
@@ -2147,7 +2152,7 @@ class TestOfflineTokenApproval:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
             )
         assert result.approved is False
         assert result.executed is True and result.safe_default_used is True
@@ -2185,7 +2190,7 @@ class TestOfflineTokenApproval:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
             )
         assert result.approved is False
         assert result.action_taken == "log_to_dashboard"
@@ -2229,7 +2234,7 @@ class TestOfflineTokenApproval:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
             )
         assert result.approved is False
         assert result.action_taken == "log_to_dashboard"
@@ -2262,7 +2267,7 @@ class TestOfflineTokenApproval:
                     triggers=[{"name": "soft", "requires_approval": True}],
                     trigger_name="soft",
                 ),
-                _result(action_tier="B"),
+                _result(),
             )
         assert result.approved is False
         assert result.action_taken == "log_to_dashboard"
@@ -2305,7 +2310,7 @@ class TestOfflineTokenApproval:
             "terminate_process",
             ActionTier.HARD_PHYSICAL,
             context,
-            _result(action_tier="C"),
+            _result(),
             approval_timeout_seconds=1,
         )
         assert result.approved is False
@@ -2338,7 +2343,7 @@ class TestOfflineTokenApproval:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
                 approval_timeout_seconds=1,
             )
         assert result.approved is False
@@ -2391,7 +2396,7 @@ class TestOfflineTokenApproval:
                     "terminate_process",
                     ActionTier.HARD_PHYSICAL,
                     context,
-                    _result(action_tier="C"),
+                    _result(),
                     approval_timeout_seconds=1,
                 )
             # The decision record lands after the act; the store must still
@@ -2446,7 +2451,7 @@ class TestOfflineTokenApproval:
                     "terminate_process",
                     ActionTier.HARD_PHYSICAL,
                     context,
-                    _result(action_tier="C"),
+                    _result(),
                     approval_timeout_seconds=1,
                 )
         finally:
@@ -2489,7 +2494,7 @@ class TestOfflineTokenApproval:
                     "terminate_process",
                     ActionTier.HARD_PHYSICAL,
                     context,
-                    _result(action_tier="C"),
+                    _result(),
                     approval_timeout_seconds=1,
                 )
             # The decision record lands after the act; the store must still
@@ -2662,7 +2667,7 @@ class TestOfflineTokenApproval:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
                 approval_timeout_seconds=1,
             )
         assert result.approved is False
@@ -2694,7 +2699,7 @@ class TestOfflineTokenApproval:
                     "terminate_process",
                     ActionTier.HARD_PHYSICAL,
                     _context(),
-                    _result(action_tier="C"),
+                    _result(),
                     approval_timeout_seconds=3600,
                 )
             )
@@ -2745,7 +2750,7 @@ class TestOfflineTokenApproval:
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 _context(),
-                _result(action_tier="C"),
+                _result(),
                 "log_to_dashboard",
                 1,
                 gate_token=object(),
@@ -2850,7 +2855,7 @@ class TestSnapshotBuildFailureIsContained:
             "trip_relay",
             ActionTier.SAFETY_CRITICAL,
             ctx,
-            _result(action_tier="D"),
+            _result(),
         )
         await drained(d)
 
@@ -3215,7 +3220,7 @@ class TestAnUnansweredApprovalSaysWhyItEnded:
                     "terminate_process",
                     "C",
                     context,
-                    _result(action_tier="C"),
+                    _result(),
                     safe_default_action="log_to_dashboard",
                     approval_timeout_seconds=timeout,
                 )

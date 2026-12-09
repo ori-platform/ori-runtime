@@ -115,24 +115,35 @@ class ActionResult:
     correlation_id: str = ""
 
 
-@dataclass
+#: reasoning-authority/v1: which tier's text a reasoning result carries.
+REASONING_SOURCES = frozenset({"rule", "local_model", "gateway_model", "unavailable"})
+
+
+@dataclass(slots=True)
 class ReasoningResult:
-    """Returned by the Intelligence Elevator after every reasoning call."""
+    """Returned by the Intelligence Elevator after every reasoning call.
+
+    events/v2's reasoning result: labelled text and its `reasoning_source`, and
+    no action, action tier or confidence (reasoning-authority/v1). Slotted, so
+    no code path can attach one.
+    """
 
     text: str
     tier: str  # 'rule' | 'local_slm' | 'gateway'
     model: str
     tokens_used: int
     latency_ms: int
-    confidence: float = 0.0
-    action_tier: str = "A"  # Default: informational only
-    proposed_action: str | None = None
+    reasoning_source: str = field(kw_only=True)
     prompt: str = ""  # LLM prompt used to produce this result; "" for rule engine
     reasoning: str = (
         ""  # fuller explanation for Tier C approval messages; falls back to text
     )
     reasoning_status: str = ""  # "complete" | "incomplete" | "skipped"
     correlation_id: str = ""
+
+    def __post_init__(self) -> None:
+        if self.reasoning_source not in REASONING_SOURCES:
+            raise ValueError(f"unknown reasoning_source {self.reasoning_source!r}")
 
 
 class ActionTier:

@@ -111,6 +111,18 @@ _NAMED_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
 _INVISIBLE = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
+#: How model text is labelled where an operator reads it (reasoning-authority/v1).
+_MODEL_OUTPUT = {
+    "local_model": "local model output",
+    "gateway_model": "gateway model output",
+}
+
+
+def model_output_label(result: ReasoningResult) -> str:
+    """The label a result's text carries before an operator, or "" for none."""
+    return _MODEL_OUTPUT.get(result.reasoning_source, "")
+
+
 def expiry_words(timeout_seconds: int) -> str:
     """The window in whole minutes, rounded down so it never overstates."""
     minutes = max(0, int(timeout_seconds)) // 60
@@ -134,6 +146,7 @@ def compose_approval_sms(
 
     The result's reasoning is the reason, or its text when it has none; the
     text is shown apart only when it says something the reasoning does not.
+    A model's text is labelled as model output, and no confidence is shown.
     *expires_at* is the local clock time (HH:MM) the proposal expires,
     rounded down.
     """
@@ -155,13 +168,14 @@ def compose_approval_sms(
         "",
     ]
     observation, reasoning = result.text.strip(), (result.reasoning or "").strip()
+    label = model_output_label(result)
+    labelled = f" ({label})" if label else ""
     prose: list[str] = []
     if reasoning or observation:
-        prose.append(f"Why: {reasoning or observation}")
+        prose.append(f"Why{labelled}: {reasoning or observation}")
     if reasoning and observation not in ("", reasoning):
-        prose.append(f"Observed: {observation}")
+        prose.append(f"Observed{labelled}: {observation}")
     tail = [
-        f"Confidence: {result.confidence:.0%}",
         f"Measured: {measured}",
         f"Detected: {detected}",
     ]

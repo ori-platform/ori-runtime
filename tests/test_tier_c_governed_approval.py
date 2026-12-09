@@ -191,7 +191,12 @@ async def _propose(dispatcher: ActionDispatcher, store: Any, timeout: int = 30) 
             skill=_Skill(), event=_event(), state_store=store, trigger_name="t"
         ),
         result=ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         ),
         approval_timeout=timeout,
     )
@@ -1424,7 +1429,12 @@ class TestRelayPolicyIsDecidedByClass:
                         trigger_name="t",
                     ),
                     result=ReasoningResult(
-                        text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                        text="",
+                        tier="rule",
+                        reasoning_source="rule",
+                        model="m",
+                        tokens_used=0,
+                        latency_ms=0,
                     ),
                     approval_timeout=30,
                 )
@@ -1464,7 +1474,12 @@ class TestRelayPolicyIsDecidedByClass:
                     skill=_Skill(), event=_event(), state_store=store, trigger_name="t"
                 ),
                 ReasoningResult(
-                    text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                    text="",
+                    tier="rule",
+                    reasoning_source="rule",
+                    model="m",
+                    tokens_used=0,
+                    latency_ms=0,
                 ),
                 "log_to_dashboard",
                 30,
@@ -2074,7 +2089,12 @@ async def test_a_joiner_on_the_host_state_workflow_is_not_executed_after_a_no(
                     trigger_name="t",
                 ),
                 result=ReasoningResult(
-                    text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                    text="",
+                    tier="rule",
+                    reasoning_source="rule",
+                    model="m",
+                    tokens_used=0,
+                    latency_ms=0,
                 ),
                 approval_timeout=1,
             )

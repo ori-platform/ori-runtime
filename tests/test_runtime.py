@@ -2710,13 +2710,16 @@ class TestLocalSLMWiring:
                 captured["tls_config"] = tls_config
                 captured["message_auth"] = message_auth
 
+        auth = object()
         patch_runtime(monkeypatch, "MqttGatewayReasoner", _FakeGatewayReasoner)
+        patch_runtime(monkeypatch, "_build_gateway_message_auth", lambda *_: auth)
         cfg: Any = SimpleNamespace(
             gateway=SimpleNamespace(
                 enabled=True,
                 broker_url="mqtt://broker.local:1884",
                 reasoning={"enabled": True, "timeout_ms": 2500},
                 tls={},
+                auth={"enabled": True},
             ),
             device=SimpleNamespace(id="test-device-01"),
         )
@@ -2729,8 +2732,30 @@ class TestLocalSLMWiring:
             "device_id": "test-device-01",
             "timeout_ms": 2500,
             "tls_config": {},
-            "message_auth": None,
+            "message_auth": auth,
         }
+
+    @pytest.mark.parametrize("auth", [{}, {"enabled": False}, None])
+    def test_build_gateway_reasoner_returns_none_without_gateway_auth(
+        self, monkeypatch, auth
+    ):
+        """reasoning-authority/v1: only an authenticated response is a gateway
+        answer, so a deployment without gateway auth has no gateway tier."""
+        built = []
+        patch_runtime(monkeypatch, "MqttGatewayReasoner", lambda **kw: built.append(kw))
+        cfg: Any = SimpleNamespace(
+            gateway=SimpleNamespace(
+                enabled=True,
+                broker_url="mqtt://broker.local:1884",
+                reasoning={"enabled": True},
+                tls={},
+                auth=auth,
+            ),
+            device=SimpleNamespace(id="test-device-01"),
+        )
+
+        assert _build_gateway_reasoner(cfg) is None
+        assert built == []
 
     def test_build_runtime_node_heartbeat_returns_none_when_gateway_disabled(self):
         cfg: Any = SimpleNamespace(
@@ -3628,7 +3653,12 @@ class TestShutdown:
                 tier="D",
                 context=context,
                 result=ReasoningResult(
-                    text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                    text="",
+                    tier="rule",
+                    reasoning_source="rule",
+                    model="m",
+                    tokens_used=0,
+                    latency_ms=0,
                 ),
             )
             assert outcome.executed is True and written == []

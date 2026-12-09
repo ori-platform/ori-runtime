@@ -93,10 +93,10 @@ def _result(tier: str = "A") -> ReasoningResult:
     return ReasoningResult(
         text="observation",
         tier="rule",
+        reasoning_source="rule",
         model="none",
         tokens_used=0,
         latency_ms=0,
-        action_tier=tier,
     )
 
 

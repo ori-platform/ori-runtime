@@ -300,6 +300,7 @@ def test_post_reasoning_uses_plain_language_sms_bounded_text():
     result = ReasoningResult(
         text="PV anomaly threshold crossed with low voltage reading.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,

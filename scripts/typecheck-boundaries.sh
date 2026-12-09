@@ -41,7 +41,7 @@ fi
   ori/actions/sms.py \
   ori/policy/device_policy.py \
   ori/policy/remote_fetch.py \
-  ori/reasoning/escalation_policy.py \
+  ori/reasoning/reasoning_authority.py \
   ori/reasoning/capability_posture.py \
   ori/gateway/mqtt_security.py \
   ori/gateway/reasoning.py \

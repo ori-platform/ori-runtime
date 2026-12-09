@@ -701,6 +701,14 @@ class TestTierCDecisionLog:
         assert row["action_executed"] is True
         assert row["final_action_result"] == {"approved": False}
         assert row["later_outcome"] is None
+        # A caller's confidence is neither kept nor returned (reasoning-authority/v1).
+        assert "confidence" not in row
+        stored = await store._run(
+            lambda: store._conn.execute(
+                "SELECT confidence FROM tier_c_decision_log"
+            ).fetchone()
+        )
+        assert stored["confidence"] == 0
 
     async def test_export_tier_c_decision_log_filters_bounds(self, store):
         for idx, device_id in enumerate(("dev-01", "dev-02", "dev-01")):
@@ -1385,18 +1393,16 @@ class TestSkillState:
 
 def _reasoning_result(
     prompt: str = "",
-    confidence: float = 0.9,
     reasoning_status: str = "",
     correlation_id: str = "",
 ) -> ReasoningResult:
     return ReasoningResult(
         text="Anomaly detected.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="qwen2.5",
         tokens_used=42,
         latency_ms=150,
-        confidence=confidence,
-        action_tier="A",
         prompt=prompt,
         reasoning_status=reasoning_status,
         correlation_id=correlation_id,
@@ -1412,7 +1418,6 @@ class TestReasoningLog:
         device_id: str = "dev-01",
         timestamp: int = 1_000,
         tier: str = "local_slm",
-        action_tier: str = "A",
         reasoning_status: str = "",
         correlation_id: str = "",
         prompt: str = "prompt",
@@ -1424,7 +1429,11 @@ class TestReasoningLog:
             correlation_id=correlation_id,
         )
         result.tier = tier
-        result.action_tier = action_tier
+        result.reasoning_source = {
+            "rule": "rule",
+            "local_slm": "local_model",
+            "gateway": "gateway_model",
+        }.get(tier, "unavailable")
         result.text = text
         with store_clock_at(timestamp):
             await store.log_reasoning(
@@ -1515,7 +1524,6 @@ class TestReasoningLog:
             device_id="dev-01",
             timestamp=1_000,
             tier="gateway",
-            action_tier="B",
             reasoning_status="complete",
             correlation_id="corr-1",
             prompt="Prompt text",
@@ -1530,13 +1538,13 @@ class TestReasoningLog:
         assert row["tier_used"] == "gateway"
         assert row["prompt"] == "Prompt text"
         assert row["response"] == "Response text"
-        assert row["confidence"] == pytest.approx(0.9)
-        assert row["action_tier"] == "B"
+        assert row["reasoning_source"] == "gateway_model"
+        for member in ("confidence", "action_tier", "proposed_action"):
+            assert member not in row
         assert row["device_id"] == "dev-01"
         assert row["model"] == "qwen2.5"
         assert row["tokens_used"] == 42
         assert row["latency_ms"] == 150
-        assert row["proposed_action"] is None
         assert row["reasoning_status"] == "complete"
         assert row["correlation_id"] == "corr-1"
         assert row["timestamp"] == 1_000
@@ -1547,21 +1555,18 @@ class TestReasoningLog:
             device_id="dev-01",
             timestamp=1_000,
             tier="local_slm",
-            action_tier="A",
         )
         await self._insert_reasoning(
             store,
             device_id="dev-02",
             timestamp=2_000,
             tier="gateway",
-            action_tier="B",
         )
         await self._insert_reasoning(
             store,
             device_id="dev-02",
             timestamp=3_000,
             tier="gateway",
-            action_tier="C",
         )
 
         rows = await store.export_reasoning_log(
@@ -1569,14 +1574,13 @@ class TestReasoningLog:
             since_ms=1_500,
             until_ms=2_500,
             tier_used="gateway",
-            action_tier="B",
             limit=10,
         )
 
         assert len(rows) == 1
         assert rows[0]["device_id"] == "dev-02"
         assert rows[0]["timestamp"] == 2_000
-        assert rows[0]["action_tier"] == "B"
+        assert rows[0]["reasoning_source"] == "gateway_model"
 
     async def test_export_reasoning_log_filters_by_status_and_correlation(self, store):
         await self._insert_reasoning(

@@ -42,6 +42,7 @@ from ori.actions.alert_delivery import (
 )
 from ori.network.events import ReasoningResult
 from ori.reasoning.approval_replies import names_another_proposal
+from ori.reasoning.approval_sms import model_output_label
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -70,13 +71,11 @@ Device: {device_id}
 Proposal ID: {proposal_id}
 Time: {timestamp}
 
-OBSERVATION:
+OBSERVATION{observation_label}:
 {observation}
 
 PROPOSED ACTION:
 {action_description}
-
-CONFIDENCE: {confidence}
 
 Reply YES-{proposal_id} to approve  |  Reply NO-{proposal_id} to cancel
 Auto-cancel in {timeout} seconds if no response."""
@@ -558,8 +557,10 @@ class WhatsAppAction:
             proposal_id=resolved_proposal_id,
             timestamp=timestamp,
             observation=result.text,
+            observation_label=(
+                f" ({label.upper()})" if (label := model_output_label(result)) else ""
+            ),
             action_description=action,
-            confidence=f"{result.confidence:.0%}",
             timeout=timeout_seconds,
         )
         alert = build_outbound_alert(

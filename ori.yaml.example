@@ -289,10 +289,9 @@ skills:
 
 
 reasoning:
-  default_tier: local                # rule | local (gateway selected by escalation policy)
+  default_tier: local                # rule | local; rule builds and runs no local model (a trigger's escalate_to requests the gateway)
   local_model: qwen2.5-0.5b-instruct-q4_k_m  # basename or full .gguf filename/path
   model_path: /home/pi/models/       # directory containing local GGUF models
-  escalation_threshold: 0.70        # complexity threshold; local SLM confidence is non-authoritative
   capability_posture:
     enabled: true
     probe_interval_seconds: 30      # must be <=30; posture refresh cadence
@@ -411,7 +410,7 @@ gateway:
     # delay above it would leave nowhere to back off to.
     confirmation_retry_interval_s: 60.0  # 1.0 .. 900.0 (the backoff ceiling)
   reasoning:
-    enabled: true                    # Tier 3 request/response on ori/{device_id}/reasoning/*
+    enabled: true                    # Tier 3 request/response on ori/{device_id}/reasoning/*; needs gateway.auth.enabled
     timeout_ms: 10000                # per-phase timeout: connect/subscribe and response wait
 
 telemetry_export:

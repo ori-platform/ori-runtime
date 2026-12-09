@@ -8,13 +8,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ori.network.events import ReasoningResult
 from ori.reasoning.local_llm import (
     LocalInferenceQueueFullError,
     LocalInferenceTimeoutError,
     LocalLLM,
     ModelNotAvailableError,
 )
+from ori.reasoning.reasoning_authority import ModelReply
 from tests.waiting import HOLD_S, wait_until
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -84,24 +84,18 @@ class TestReasonResult:
         llm, _ = _llm_with_mock(str(model_file))
         with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
             result = await llm.reason("Is this anomalous?")
-        assert isinstance(result, ReasoningResult)
+        assert isinstance(result, ModelReply)
 
-    async def test_tier_is_local_slm(self, tmp_path):
-        model_file = tmp_path / "model.gguf"
-        model_file.write_bytes(b"fake")
-        llm, _ = _llm_with_mock(str(model_file))
-        with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
-            result = await llm.reason("prompt")
-        assert result.tier == "local_slm"
-
-    async def test_action_tier_always_a(self, tmp_path):
-        """action_tier must always be 'A' — the elevator sets the real tier."""
+    async def test_reports_nothing_beyond_its_text(self, tmp_path):
+        """The reply carries text and accounting; no action, tier or confidence."""
         model_file = tmp_path / "model.gguf"
         model_file.write_bytes(b"fake")
         llm, _ = _llm_with_mock(str(model_file))
         with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
             result = await llm.reason("overcurrent detected — open safety circuit?")
-        assert result.action_tier == "A"
+        assert result.reported_action is None
+        assert result.reported_action_tier is None
+        assert result.reported_confidence is None
 
     async def test_text_stripped(self, tmp_path):
         model_file = tmp_path / "model.gguf"
@@ -135,22 +129,6 @@ class TestReasonResult:
         with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
             result = await llm.reason("prompt")
         assert result.model == "qwen2.5-0.5b-instruct.gguf"
-
-    async def test_confidence_defaults_to_zero(self, tmp_path):
-        model_file = tmp_path / "model.gguf"
-        model_file.write_bytes(b"fake")
-        llm, _ = _llm_with_mock(str(model_file))
-        with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
-            result = await llm.reason("prompt")
-        assert result.confidence == 0.0
-
-    async def test_proposed_action_is_none(self, tmp_path):
-        model_file = tmp_path / "model.gguf"
-        model_file.write_bytes(b"fake")
-        llm, _ = _llm_with_mock(str(model_file))
-        with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
-            result = await llm.reason("prompt")
-        assert result.proposed_action is None
 
 
 # ─── reason — inference call ──────────────────────────────────────────────────
@@ -412,7 +390,7 @@ class TestOneInferenceAtATime:
             release.set()
             results = await asyncio.gather(*queued)
 
-        assert all(result.tier == "local_slm" for result in results)
+        assert all(isinstance(result, ModelReply) for result in results)
         assert model.most_inside == 1
         assert llm._admitted_requests == 0
 
@@ -479,7 +457,7 @@ class TestOneInferenceAtATime:
             release.set()
             result = await llm.reason("after")
 
-        assert result.tier == "local_slm"
+        assert isinstance(result, ModelReply)
         assert most_in_flight == 1
         assert model.most_inside == 1
 
@@ -496,7 +474,7 @@ class TestBoundedInferenceQueue:
             patch("ori.reasoning.local_llm.MAX_QUEUED_INFERENCES", 1),
         ):
             first = asyncio.create_task(llm.reason("first"))
-            second: asyncio.Task[ReasoningResult] | None = None
+            second: asyncio.Task[ModelReply] | None = None
             try:
                 await asyncio.wait_for(
                     asyncio.to_thread(model.entered.wait, 5), timeout=6
@@ -552,7 +530,7 @@ class TestBoundedInferenceQueue:
             release.set()
             results = await asyncio.gather(*queued)
 
-        assert all(result.tier == "local_slm" for result in results)
+        assert all(isinstance(result, ModelReply) for result in results)
         assert model.most_inside == 1
         assert llm._admitted_requests == 0
 
@@ -616,7 +594,7 @@ class TestOneLoad:
         ):
             result = await llm.reason("recovered")
 
-        assert result.tier == "local_slm"
+        assert isinstance(result, ModelReply)
         assert len(loads) == 1
         assert llm._admitted_requests == 0
 
@@ -639,7 +617,7 @@ class TestOneLoad:
             release.set()
             result = await second
 
-        assert result.tier == "local_slm"
+        assert isinstance(result, ModelReply)
         assert len(loads) == 1
 
     async def test_a_failed_load_is_retried_by_the_next_caller(self):
@@ -664,7 +642,7 @@ class TestOneLoad:
                 await llm.reason("first")
             result = await llm.reason("second")
 
-        assert result.tier == "local_slm"
+        assert isinstance(result, ModelReply)
         assert len(attempts) == 2
 
     async def test_a_load_failing_after_every_caller_left_is_retried(self):
@@ -697,5 +675,5 @@ class TestOneLoad:
             await asyncio.sleep(0)
             result = await llm.reason("second")
 
-        assert result.tier == "local_slm"
+        assert isinstance(result, ModelReply)
         assert len(attempts) == 2

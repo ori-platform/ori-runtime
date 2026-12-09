@@ -12,17 +12,16 @@ from ori.network.events import ReasoningResult
 def _result(
     tier: str = "rule",
     model: str = "rule_engine",
-    confidence: float = 0.92,
     latency_ms: int = 3,
+    source: str = "rule",
 ) -> ReasoningResult:
     return ReasoningResult(
         text="Overcurrent detected.",
         tier=tier,
+        reasoning_source=source,
         model=model,
         tokens_used=0,
         latency_ms=latency_ms,
-        confidence=confidence,
-        action_tier="A",
     )
 
 
@@ -41,10 +40,11 @@ def test_log_reasoning_contains_tier(caplog):
     assert any("local_slm" in r.message for r in caplog.records)
 
 
-def test_log_reasoning_contains_confidence(caplog):
+def test_log_reasoning_names_the_source_and_no_confidence(caplog):
     with caplog.at_level(logging.INFO, logger="ori.actions.logger"):
-        LoggerAction().log_reasoning(_result(confidence=0.75), "s", "d")
-    assert any("75%" in r.message for r in caplog.records)
+        LoggerAction().log_reasoning(_result(source="gateway_model"), "s", "d")
+    assert any("source=gateway_model" in r.message for r in caplog.records)
+    assert not any("%" in r.message or "conf" in r.message for r in caplog.records)
 
 
 def test_log_reasoning_contains_model(caplog):
@@ -62,7 +62,7 @@ def test_log_reasoning_contains_latency(caplog):
 def test_log_reasoning_never_raises():
     """Must not raise even if called with pathological values."""
     action = LoggerAction()
-    action.log_reasoning(_result(confidence=float("nan")), "", "")
+    action.log_reasoning(_result(model=""), "", "")
     action.log_reasoning(_result(latency_ms=-1), "", "")
 
 

@@ -281,7 +281,6 @@ class GatewayExportResponder:
                 since_ms=since_ms,
                 until_ms=until_ms,
                 tier_used=str(params.get("tier_used", "") or "") or None,
-                action_tier=str(params.get("action_tier", "") or "") or None,
                 reasoning_status=str(params.get("reasoning_status", "") or "") or None,
                 correlation_id=str(params.get("correlation_id", "") or "") or None,
                 limit=limit + 1,

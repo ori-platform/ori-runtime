@@ -50,6 +50,13 @@ def build_gateway_reasoner(
     )
     if not bool(reasoning_cfg.get("enabled", True)):
         return None
+    if not bool((getattr(config.gateway, "auth", {}) or {}).get("enabled", False)):
+        # Only an authenticated response is a gateway answer
+        # (reasoning-authority/v1): without auth there is no gateway tier.
+        logger.warning(
+            "[runtime] gateway reasoning disabled: it needs gateway.auth.enabled"
+        )
+        return None
     try:
         reasoner = MqttGatewayReasoner(
             broker_url=config.gateway.broker_url,

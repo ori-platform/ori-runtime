@@ -1,6 +1,7 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 import math
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -231,6 +232,13 @@ class HookContext:
         skill_name: str,
         skill_config: dict[str, Any] | None = None,
     ) -> "HookContext":
+        """A hook's context, over copies of *event* and *skill_config*.
+
+        Nothing a hook changes reaches the runtime's event or configuration:
+        only its `derived` values and its returned text are read back.
+        """
+        event = copy.deepcopy(event)
+        skill_config = copy.deepcopy(skill_config)
         readings = {}
         event_context = (
             event.context if event and isinstance(event.context, dict) else {}

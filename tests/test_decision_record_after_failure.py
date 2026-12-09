@@ -56,7 +56,7 @@ async def _dispatch(d: ActionDispatcher, ctx: SkillContext, reply: str | None) -
             "terminate_process",
             ActionTier.HARD_PHYSICAL,
             ctx,
-            _result(action_tier="C"),
+            _result(),
             safe_default_action="log_to_dashboard",
             approval_timeout_seconds=10,
         )
@@ -108,7 +108,7 @@ async def test_a_decision_queued_once_is_not_queued_again() -> None:
             "terminate_process",
             ActionTier.HARD_PHYSICAL,
             ctx,
-            _result(action_tier="C"),
+            _result(),
             safe_default_action="log_to_dashboard",
             approval_timeout_seconds=10,
         )
@@ -137,7 +137,7 @@ async def test_a_cancellation_after_the_act_still_records_the_decision_and_the_a
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 ctx,
-                _result(action_tier="C"),
+                _result(),
                 safe_default_action="log_to_dashboard",
                 approval_timeout_seconds=10,
             )

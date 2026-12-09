@@ -500,9 +500,7 @@ class DispatchCoordinator:
             model="rule_engine",
             tokens_used=0,
             latency_ms=0,
-            confidence=1.0,
-            action_tier=planned.dispatch_tier,
-            proposed_action=planned.action,
+            reasoning_source="rule",
         )
         context = SkillContext(
             skill=skill,

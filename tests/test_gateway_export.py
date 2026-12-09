@@ -437,11 +437,10 @@ async def test_reasoning_log_export_uses_runtime_store_boundary(store):
     result = ReasoningResult(
         text="Grid voltage pattern is unstable.",
         tier="gateway",
+        reasoning_source="gateway_model",
         model="llama.cpp",
         tokens_used=64,
         latency_ms=250,
-        confidence=0.0,
-        action_tier="B",
         prompt="Explain the post-action source switch.",
         reasoning_status="complete",
         correlation_id="corr-tier-b-1",

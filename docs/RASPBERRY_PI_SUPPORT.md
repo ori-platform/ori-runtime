@@ -381,7 +381,8 @@ model. I2C and serial simulation remain adapter behaviour. A protocol not in
 `actions.relay.enabled` gates Tier B/C use only; a present `gpio_pin` declares
 the Tier D path and requires real GPIO even when disabled, so omit the pin when
 no relay is wired. Local inference is requested by
-`reasoning.default_tier: local` only.
+`reasoning.default_tier: local` only; under `rule` no local model is built or
+run, whatever model is configured.
 
 **Relay wiring.** Never derive a coil state or circuit outcome from contact type
 (NC/NO); the downstream wiring decides. Controller loss is not one condition:

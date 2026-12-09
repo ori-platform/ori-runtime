@@ -123,6 +123,7 @@ def test_hooks_add_zone_camera_subject_context():
     result = ReasoningResult(
         text="PPE violation detected.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,

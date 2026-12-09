@@ -376,6 +376,7 @@ def test_post_reasoning_appends_baseline_summary():
     result = ReasoningResult(
         text="Current reading crossed baseline threshold due to anomaly.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,
@@ -412,6 +413,7 @@ def test_post_reasoning_uses_configured_timezone_when_provided():
     result = ReasoningResult(
         text="Power changed quickly.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,
@@ -429,6 +431,7 @@ def test_post_reasoning_uses_global_safe_fallback_timezone():
     result = ReasoningResult(
         text="Power changed quickly.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,
@@ -493,6 +496,7 @@ def test_post_reasoning_includes_projected_daily_risk_anchor():
     result = ReasoningResult(
         text="Power remained elevated due to delayed generator stop.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,

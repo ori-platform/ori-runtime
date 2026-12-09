@@ -571,7 +571,7 @@ def test_the_approval_body_names_both_clocks() -> None:
     body = d._format_approval_message(
         device_id="dev",
         timestamp_ms=NOW + 6 * HOUR,
-        result=_result(action_tier="C"),
+        result=_result(),
         action="open_protected_circuit",
         timeout_seconds=30,
         device_timezone="UTC",
@@ -613,7 +613,7 @@ async def test_the_provider_template_slot_is_the_time_ori_proposed_not_the_devic
                 "terminate_process",
                 "C",
                 context,
-                _result(action_tier="C"),
+                _result(),
                 approval_timeout_seconds=10,
             )
         sent = sender.send.await_args.kwargs["alert"]

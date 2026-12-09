@@ -40,26 +40,27 @@ class ReasoningStore(StoreCore):
         device_id: str,
     ) -> None:
         assert self._conn is not None
+        # `confidence` and `action_tier` are kept as columns, written neutral,
+        # only so an earlier release rolled back onto this store can still
+        # write; no reasoning-authority/v1 surface reads either.
         self._conn.execute(
             """
             INSERT INTO reasoning_log
                 (trigger_name, tier_used, prompt, response, confidence,
                  action_tier, device_id, model, tokens_used, latency_ms,
-                 proposed_action, reasoning_status, correlation_id, timestamp)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 reasoning_source, reasoning_status, correlation_id, timestamp)
+            VALUES (?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 trigger_name,
                 result.tier,
                 result.prompt,
                 result.text,
-                result.confidence,
-                result.action_tier,
                 device_id,
                 result.model,
                 result.tokens_used,
                 result.latency_ms,
-                result.proposed_action,
+                result.reasoning_source,
                 result.reasoning_status,
                 result.correlation_id,
                 now_ms(),
@@ -74,7 +75,6 @@ class ReasoningStore(StoreCore):
         since_ms: int | None = None,
         until_ms: int | None = None,
         tier_used: str | None = None,
-        action_tier: str | None = None,
         reasoning_status: str | None = None,
         correlation_id: str | None = None,
         limit: int = 100,
@@ -93,7 +93,6 @@ class ReasoningStore(StoreCore):
             since_ms,
             until_ms,
             tier_used,
-            action_tier,
             reasoning_status,
             correlation_id,
             limit,
@@ -108,7 +107,6 @@ class ReasoningStore(StoreCore):
         since_ms: int | None,
         until_ms: int | None,
         tier_used: str | None,
-        action_tier: str | None,
         reasoning_status: str | None,
         correlation_id: str | None,
         limit: int,
@@ -129,9 +127,6 @@ class ReasoningStore(StoreCore):
         if tier_used:
             where.append("tier_used = ?")
             params.append(str(tier_used))
-        if action_tier:
-            where.append("action_tier = ?")
-            params.append(str(action_tier).upper())
         if reasoning_status:
             where.append("reasoning_status = ?")
             params.append(str(reasoning_status))
@@ -145,9 +140,9 @@ class ReasoningStore(StoreCore):
         params.append(max(1, min(int(limit), EXPORT_FETCH_MAX if positioned else 1000)))
         query = (
             """
-            SELECT id, trigger_name, tier_used, prompt, response, confidence,
-                   action_tier, device_id, model, tokens_used, latency_ms,
-                   proposed_action, reasoning_status, correlation_id, timestamp
+            SELECT id, trigger_name, tier_used, prompt, response,
+                   reasoning_source, device_id, model, tokens_used, latency_ms,
+                   reasoning_status, correlation_id, timestamp
             FROM reasoning_log
             """
             + where_sql

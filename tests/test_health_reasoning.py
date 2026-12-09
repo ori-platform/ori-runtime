@@ -36,10 +36,8 @@ async def test_the_block_carries_the_elevators_count(tmp_path: Path) -> None:
 
 def test_a_response_to_no_matched_trigger_is_not_counted() -> None:
     hold = GatewayTierHold(enabled=True)
-    result = SimpleNamespace(action_tier="C")
-    hold.hold(result, SimpleNamespace(matched=False, action_tier="A"), None)
+    hold.count("C", SimpleNamespace(matched=False, action_tier="A"))
     assert hold.health() == {"state": "available", "gateway_tier_overrides": 0}
-    assert result.action_tier == "C"
 
 
 @pytest.mark.parametrize(
@@ -51,8 +49,6 @@ def test_the_claim_is_compared_with_the_triggers_declared_tier(
 ) -> None:
     """Whichever way the claim differs from the trigger's tier, it counts once."""
     hold = GatewayTierHold(enabled=True)
-    result = SimpleNamespace(action_tier=claimed)
     rule = SimpleNamespace(matched=True, action_tier=trigger, rule_name="probe")
-    hold.hold(result, rule, None)
+    hold.count(claimed, rule)
     assert hold.health()["gateway_tier_overrides"] == counted
-    assert result.action_tier == trigger

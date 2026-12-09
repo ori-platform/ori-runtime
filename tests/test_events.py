@@ -436,43 +436,44 @@ def test_action_result_tier_c_approved_false_uses_safe_default() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_reasoning_result_action_tier_defaults_to_a() -> None:
+@pytest.mark.parametrize("member", ["action_tier", "confidence", "proposed_action"])
+def test_reasoning_result_carries_no_action_tier_or_confidence(member: str) -> None:
+    """events/v2: a result is labelled text; it cannot hold these at all."""
     result = ReasoningResult(
         text="All nominal.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="qwen2.5-0.5b",
         tokens_used=42,
         latency_ms=350,
     )
-    assert result.action_tier == "A"
+    assert not hasattr(result, member)
+    with pytest.raises(AttributeError):
+        setattr(result, member, "C")
+    with pytest.raises(TypeError):
+        ReasoningResult(  # type: ignore[call-arg]
+            text="x",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
+            **{member: "C"},
+        )
 
 
-def test_reasoning_result_confidence_defaults_to_zero() -> None:
-    result = ReasoningResult(
-        text="All nominal.",
-        tier="rule",
-        model="rule_engine",
-        tokens_used=0,
-        latency_ms=0,
-    )
-    assert result.confidence == 0.0
-
-
-def test_reasoning_result_proposed_action_defaults_to_none() -> None:
-    result = ReasoningResult(
-        text="All nominal.",
-        tier="rule",
-        model="rule_engine",
-        tokens_used=0,
-        latency_ms=0,
-    )
-    assert result.proposed_action is None
+def test_reasoning_result_requires_a_source() -> None:
+    with pytest.raises(TypeError):
+        ReasoningResult(  # type: ignore[call-arg]
+            text="x", tier="rule", model="m", tokens_used=0, latency_ms=0
+        )
 
 
 def test_reasoning_result_reasoning_status_defaults_to_empty() -> None:
     result = ReasoningResult(
         text="All nominal.",
         tier="rule",
+        reasoning_source="rule",
         model="rule_engine",
         tokens_used=0,
         latency_ms=0,
@@ -484,27 +485,12 @@ def test_reasoning_result_correlation_id_defaults_to_empty() -> None:
     result = ReasoningResult(
         text="All nominal.",
         tier="rule",
+        reasoning_source="rule",
         model="rule_engine",
         tokens_used=0,
         latency_ms=0,
     )
     assert result.correlation_id == ""
-
-
-def test_reasoning_result_explicit_fields() -> None:
-    result = ReasoningResult(
-        text="Overcurrent detected.",
-        tier="rule",
-        model="rule_engine",
-        tokens_used=0,
-        latency_ms=1,
-        confidence=0.99,
-        action_tier="D",
-        proposed_action="emergency_cutoff",
-    )
-    assert result.action_tier == "D"
-    assert result.confidence == 0.99
-    assert result.proposed_action == "emergency_cutoff"
 
 
 # ---------------------------------------------------------------------------

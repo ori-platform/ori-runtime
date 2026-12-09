@@ -285,6 +285,7 @@ def test_post_reasoning_returns_plain_operator_message():
     result = ReasoningResult(
         text="The empty building is above baseline because HVAC and lighting stayed active.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,

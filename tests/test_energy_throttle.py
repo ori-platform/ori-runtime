@@ -157,14 +157,16 @@ class TestEnergyAwareThrottle:
             (object,),
             {"escalation_threshold": 0.70},
         )()
-        elevator = IntelligenceElevator(config=conf)
+        elevator = IntelligenceElevator(local_llm=AsyncMock(), config=conf)
         store = _state_store(battery_pct=5.0)
         tier = await elevator.select_tier(_event(), _skill_tier_a(), store)
         assert tier == "local_slm"
 
     @pytest.mark.asyncio
     async def test_battery_above_threshold_normal(self):
-        elevator = IntelligenceElevator(config=_cfg(enabled=True))
+        elevator = IntelligenceElevator(
+            local_llm=AsyncMock(), config=_cfg(enabled=True)
+        )
         store = _state_store(battery_pct=50.0)
         tier = await elevator.select_tier(_event(), _skill_tier_a(), store)
         assert tier == "local_slm"
@@ -236,7 +238,7 @@ class TestEnergyAwareThrottle:
     async def test_no_battery_sensor_proceeds_normally(self):
         cfg = _cfg(enabled=True)
         cfg.energy_aware_reasoning["battery_sensor_id"] = "inverter-battery"
-        elevator = IntelligenceElevator(config=cfg)
+        elevator = IntelligenceElevator(local_llm=AsyncMock(), config=cfg)
         store = _state_store(battery_pct=None)
         tier = await elevator.select_tier(_event(), _skill_tier_a(), store)
         assert tier == "local_slm"

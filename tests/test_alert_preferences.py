@@ -344,7 +344,12 @@ def _dispatch_inputs():
         skill=_Skill(), event=event, state_store=None, trigger_name=TRIGGER
     )
     return ctx, ReasoningResult(
-        text="", tier="rule", model="", tokens_used=0, latency_ms=0
+        text="",
+        tier="rule",
+        reasoning_source="rule",
+        model="",
+        tokens_used=0,
+        latency_ms=0,
     )
 
 

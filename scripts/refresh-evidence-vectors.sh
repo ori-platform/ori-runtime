@@ -105,6 +105,10 @@ SETS=(
   # runtime-posture/v1: the runtime authors and signs the record, so the
   # producer cases hold its bytes to the corpus.
   "runtime-posture/vectors:tests/vectors/runtime_posture:v1"
+  # reasoning-authority/v1: tier selection, fallback, the normaliser and the
+  # Tier C approval plan. The runtime makes every decision the corpus states,
+  # so it is the runtime's conformance fixture.
+  "reasoning-authority/vectors:tests/vectors/reasoning_authority:v1"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then

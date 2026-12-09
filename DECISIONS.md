@@ -157,7 +157,7 @@ Rationale:
 
 ## 2026-06-04 — Local SLM Confidence Is Non-Authoritative
 
-> **Status (2026-10-28):** Partly superseded. An unmatched gateway proposal above Tier A is dropped to Tier A `log_to_dashboard` (`ori/reasoning/elevator.py`); only a matched trigger carries physical authority.
+> **Status (2026-12-08):** Superseded by *Reasoning grants no authority* (2026-12-08). No model confidence, action or tier survives receipt; tier selection is the trigger's request held to the tiers that exist, and the deterministic escalation signals are gone.
 
 **Status:** Accepted
 
@@ -2206,3 +2206,41 @@ and protection is unavailable wherever it runs.
 every release stops working without anyone noticing, and the contingency it
 exists for would then not be there. Keeping it signed and verified costs one
 release job; keeping it honest costs these rules.
+
+
+## 2026-12-08 — Reasoning grants no authority
+
+**Status:** Accepted
+
+The runtime implements `reasoning-authority/v1` (ori-specs). A model explains;
+it never chooses what runs, at what tier, or how sure it is.
+
+- **`escalate_to` is a request.** The runtime selects a tier that exists, never
+  one above the request (rule, local_slm, gateway, in that order). An omitted
+  request, and an unmatched call, request the local model. A failed gateway
+  falls back to the local model when it exists; a failed local model answers
+  nothing. Tier D is never reasoned.
+- **Normalised at receipt.** Local, gateway and hook results become a
+  `ReasoningResult` of labelled text and `reasoning_source` (`rule`,
+  `local_model`, `gateway_model`, `unavailable`). A reported action, tier or
+  confidence reaches no result, log row, operator surface or dispatch. The
+  only thing kept of a gateway's claimed tier is runtime-health/v4's
+  `gateway_tier_overrides` count.
+- **Unmatched gateway reasoning.** An unmatched call may act only on an action
+  the skill declares at Tier A that the registry also holds at Tier A, and only
+  at Tier A. Any other reported action is not acted on, and nothing replaces
+  it: the earlier drop to `log_to_dashboard` is gone.
+- **Approval plans come from the trigger.** A Tier C proposal's action, safe
+  default and timeout are the matched trigger's declarations; the timeout is
+  clamped to the release bounds once, and the decision row records the
+  requested value beside the effective one. Approval requests label model text
+  as model output and show no confidence.
+- **The gateway prompt is the runtime's.** A request carries the runtime's fixed
+  prompt and context, never a package's template or anything a hook supplied.
+
+Why: a model's self-reported confidence is uncalibrated and its proposed action
+or tier is untrusted input; any path from either to dispatch or to an operator's
+decision gives a model authority the tier framework reserves for declarations
+and the registry. Deterministic escalation signals (missing baseline, history
+failure, calibrated-range breach, related-sensor conflict) also selected a tier
+above what a trigger requested, which the contract forbids; they are removed.

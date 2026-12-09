@@ -122,7 +122,6 @@
       "action_executed",
       "action_name",
       "action_taken",
-      "action_tier",
       "approval_timeout_seconds",
       "approved",
       "attestation_seq",
@@ -131,7 +130,6 @@
       "avg_value",
       "bucket_ms",
       "ciphertext",
-      "confidence",
       "contributed_to",
       "correlation_id",
       "created_at",
@@ -175,6 +173,7 @@
       "reading_unit",
       "reading_value",
       "reasoning_model",
+      "reasoning_source",
       "reasoning_status",
       "reasoning_tier",
       "received_at_ms",
@@ -208,7 +207,6 @@
       "action_executed",
       "action_name",
       "action_taken",
-      "action_tier",
       "approval_timeout_seconds",
       "approved",
       "attestation_seq",
@@ -218,7 +216,6 @@
       "bucket_ms",
       "ciphertext",
       "complete",
-      "confidence",
       "contributed_to",
       "correlation_id",
       "created_at",
@@ -262,6 +259,7 @@
       "reading_unit",
       "reading_value",
       "reasoning_model",
+      "reasoning_source",
       "reasoning_status",
       "reasoning_tier",
       "received_at_ms",
@@ -675,9 +673,7 @@
       "model",
       "prompt",
       "response",
-      "confidence",
-      "proposed_action",
-      "action_tier",
+      "reasoning_source",
       "tokens_used",
       "latency_ms",
       "reasoning_status",
@@ -698,7 +694,6 @@
       "skill_name",
       "trigger_name",
       "proposed_action",
-      "confidence",
       "reasoning_tier",
       "reasoning_model",
       "prompt_context_summary",
@@ -2870,6 +2865,102 @@
       "payload_text": "{\"a\":1,\"a\":2",
       "family": null,
       "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_name_not_string",
+      "description": "Forty containers deep, a member name that is not a string.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b7b313a327d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{1:2}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_missing_colon",
+      "description": "Forty containers deep, a member name with no colon after it.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b7b22612220317d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{\"a\" 1}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_trailing_comma_object",
+      "description": "Forty containers deep, a comma before an object's closer.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b7b2261223a312c7d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{\"a\":1,}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_missing_comma",
+      "description": "Forty containers deep, two members with no comma between them.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b7b2261223a31202262223a327d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{\"a\":1 \"b\":2}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_trailing_comma_array",
+      "description": "Forty containers deep, a comma before an array's closer.",
+      "payload_hex": "7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a5b312c5d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d",
+      "payload_text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":[1,]}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_mismatched_closer",
+      "description": "Forty containers deep, an array closed by }.",
+      "payload_hex": "7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a5b317d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d",
+      "payload_text": "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":[1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_fraction",
+      "description": "Forty containers deep, a fraction begun and not completed.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b312e5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1.]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_exponent",
+      "description": "Forty containers deep, an exponent begun and not completed.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b31652b5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1e+]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_literal",
+      "description": "Forty containers deep, a literal cut short.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b7472755d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[tru]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_break_control_in_string",
+      "description": "Forty containers deep, a raw control character in a string.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b22610162225d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"a\u0001b\"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "malformed_json"
+    },
+    {
+      "name": "deep_lone_surrogate_in_name",
+      "description": "Forty containers deep, a lone surrogate escape in a member name.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b7b225c7564383030223a317d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{\"\\ud800\":1}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "invalid_unicode"
+    },
+    {
+      "name": "deep_well_formed_control",
+      "description": "Forty containers deep, a well-formed object, the control: only its depth is refused.",
+      "payload_hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b7b2261223a317d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[{\"a\":1}]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+      "family": null,
+      "expected": "nesting_too_deep"
     },
     {
       "name": "precedence_depth_over_trailing",

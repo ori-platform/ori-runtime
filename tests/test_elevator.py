@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import dataclasses
 import logging
 import threading
 import time
@@ -21,13 +22,13 @@ from ori.network.events import (
 )
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.capability_posture import CapabilityPosture
-from ori.reasoning.elevator import IntelligenceElevator, SkillContext, _complexity_score
-from ori.reasoning.escalation_policy import GATEWAY_ESCALATION_CONTEXT_KEY
+from ori.reasoning.elevator import IntelligenceElevator, SkillContext
 from ori.reasoning.local_llm import (
     LocalInferenceQueueFullError,
     LocalInferenceTimeoutError,
     LocalLLM,
 )
+from ori.reasoning.reasoning_authority import ModelReply
 from ori.reasoning.rule_engine import RuleResult
 from ori.skills.loader import Skill, SkillLoader, Trigger
 from ori.state.store import StateStore
@@ -210,48 +211,21 @@ class _PromptHistoryStore:
         ]
 
 
-# ─── _complexity_score ────────────────────────────────────────────────────────
-
-
-class TestComplexityScore:
-    def test_no_history_no_avg_returns_zero(self):
-        score = _complexity_score(5.0, None, [], hour=12)
-        assert score == pytest.approx(0.0)
-
-    def test_large_deviation_increases_score(self):
-        # 50% deviation → deviation score = 0.25 → complexity ~0.083
-        low = _complexity_score(5.0, 10.0, [], hour=12)
-        # 200% deviation → deviation score = 1.0 → complexity ~0.333
-        high = _complexity_score(30.0, 10.0, [], hour=12)
-        assert high > low
-
-    def test_unusual_hour_increases_score(self):
-        normal = _complexity_score(5.0, None, [], hour=12)
-        unusual = _complexity_score(5.0, None, [], hour=2)
-        assert unusual > normal
-
-    def test_volatile_history_increases_score(self):
-        stable = _complexity_score(5.0, 5.0, [5.0, 5.0, 5.0, 5.0], hour=12)
-        volatile = _complexity_score(5.0, 5.0, [1.0, 9.0, 2.0, 8.0], hour=12)
-        assert volatile > stable
-
-    def test_score_bounded_0_to_1(self):
-        score = _complexity_score(100.0, 1.0, [0.1, 200.0, 0.1, 200.0], hour=3)
-        assert 0.0 <= score <= 1.0
-
-
 # ─── select_tier ──────────────────────────────────────────────────────────────
 
 
 class TestSelectTier:
     async def test_tier_d_rule_returns_rule_immediately(self):
-        elevator = IntelligenceElevator()
+        elevator = IntelligenceElevator(
+            local_llm=AsyncMock(), gateway_reasoner=AsyncMock()
+        )
+        elevator.update_capability_posture(_fresh_gateway_posture())
         skill = _tier_d_skill()
         tier = await elevator.select_tier(_event(value=5.0), skill, None)
         assert tier == "rule"
 
     async def test_bypass_llm_rule_returns_rule(self):
-        elevator = IntelligenceElevator()
+        elevator = IntelligenceElevator(local_llm=AsyncMock())
         skill = FakeSkill(
             triggers=[
                 {
@@ -266,40 +240,33 @@ class TestSelectTier:
         tier = await elevator.select_tier(_event(value=5.0), skill, None)
         assert tier == "rule"
 
-    async def test_offline_returns_local_slm(self):
-        conf = type("obj", (object,), {})()
-        elevator = IntelligenceElevator(config=conf)
-        skill = FakeSkill()
-        tier = await elevator.select_tier(_event(), skill, None)
-        assert tier == "local_slm"
-
-    async def test_low_complexity_returns_local_slm(self):
+    async def test_no_model_selects_the_rule(self):
         elevator = IntelligenceElevator()
-        skill = FakeSkill()
-        store = _mock_state_store(avg=5.0, history=[5.0, 5.0, 5.0])
-        with patch("ori.reasoning.elevator._hour_now", return_value=12):
-            tier = await elevator.select_tier(_event(value=5.1), skill, store)
-        assert tier == "local_slm"
+        tier = await elevator.select_tier(_event(), FakeSkill(), None)
+        assert tier == "rule"
 
-    async def test_no_state_store_returns_local_slm(self):
-        elevator = IntelligenceElevator()
-        skill = FakeSkill()
-        tier = await elevator.select_tier(_event(), skill, None)
+    async def test_unmatched_call_selects_the_local_model(self):
+        elevator = IntelligenceElevator(
+            local_llm=AsyncMock(), gateway_reasoner=AsyncMock()
+        )
+        elevator.update_capability_posture(_fresh_gateway_posture())
+        store = _mock_state_store(avg=None, history=[])
+        tier = await elevator.select_tier(_event(value=42.0), FakeSkill(), store)
         assert tier == "local_slm"
+        store.avg_last_hours.assert_not_called()
 
     async def test_tier_d_does_not_reach_state_store(self):
         elevator = IntelligenceElevator()
         skill = _tier_d_skill()
         store = _mock_state_store()
         await elevator.select_tier(_event(value=5.0), skill, store)
-        # History not fetched for Tier D — returns immediately
         store.avg_last_hours.assert_not_called()
 
-    async def test_escalate_to_local_slm_trigger_returns_local_slm(
-        self,
-    ):
-        conf = type("obj", (object,), {})()
-        elevator = IntelligenceElevator(config=conf)
+    async def test_escalate_to_local_slm_never_selects_the_gateway(self):
+        elevator = IntelligenceElevator(
+            local_llm=AsyncMock(), gateway_reasoner=AsyncMock()
+        )
+        elevator.update_capability_posture(_fresh_gateway_posture())
         skill = FakeSkill(
             triggers=[
                 {
@@ -315,12 +282,12 @@ class TestSelectTier:
         tier = await elevator.select_tier(_event(value=5.0), skill, None)
         assert tier == "local_slm"
 
-    async def test_fresh_capability_posture_is_used_without_probe(self):
-        # Verify gateway_reachable=False + local_slm_loaded=True → local_slm
-        # with no internet probe. There is no internet gate:
-        # an air-gapped site with a reachable gateway must still escalate.
-        conf = type("obj", (object,), {})()
-        elevator = IntelligenceElevator(config=conf)
+    async def test_unreachable_gateway_selects_the_local_model(self):
+        # No internet probe: a fresh posture saying the gateway is unreachable
+        # decides it.
+        elevator = IntelligenceElevator(
+            local_llm=AsyncMock(), gateway_reasoner=AsyncMock()
+        )
         posture = CapabilityPosture(
             sms_available=True,
             whatsapp_available=True,
@@ -333,16 +300,24 @@ class TestSelectTier:
             gateway_last_heartbeat_ms=None,
         )
         elevator.update_capability_posture(posture)
-        tier = await elevator.select_tier(_event(value=5.0), FakeSkill(), None)
+        skill = FakeSkill(
+            triggers=[
+                {
+                    "name": "needs_gateway",
+                    "condition": "value > 3.0",
+                    "action_tier": "A",
+                    "escalate_to": "gateway",
+                    "bypass_llm": False,
+                    "cooldown_seconds": 0,
+                }
+            ]
+        )
+        tier = await elevator.select_tier(_event(value=5.0), skill, None)
         assert tier == "local_slm"
 
     async def test_gateway_selected_on_airgapped_site(self):
-        # Air-gapped site: gateway is on LAN but there is no internet.
-        # An internet gate would block gateway escalation here and fall back
-        # to local_slm incorrectly. The correct behaviour:
-        # gateway_available=True → "gateway", regardless
-        # of internet_available.
-        elevator = IntelligenceElevator()
+        # The gateway is on the LAN and there is no internet: it still exists.
+        elevator = IntelligenceElevator(gateway_reasoner=AsyncMock())
         skill = FakeSkill(
             triggers=[
                 {
@@ -370,8 +345,12 @@ class TestSelectTier:
         tier = await elevator.select_tier(_event(value=5.0), skill, None)
         assert tier == "gateway"
 
-    async def test_trigger_declares_gateway_is_authoritative_floor(self):
-        elevator = IntelligenceElevator()
+    async def test_a_stale_posture_means_no_gateway(self):
+        elevator = IntelligenceElevator(gateway_reasoner=AsyncMock())
+        posture = _fresh_gateway_posture()
+        elevator.update_capability_posture(
+            dataclasses.replace(posture, expires_at_ms=_ms() - 1)
+        )
         skill = FakeSkill(
             triggers=[
                 {
@@ -384,94 +363,8 @@ class TestSelectTier:
                 }
             ]
         )
-        event = _event(value=5.0)
-        store = _mock_state_store(avg=5.0, history=[5.0, 5.0])
-
-        tier = await elevator.select_tier(event, skill, store)
-
-        assert tier == "gateway"
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        assert ctx["selected"] is True
-        assert ctx["signals"][0]["code"] == "trigger_declares_gateway"
-
-    async def test_no_baseline_escalates_when_gateway_reasoning_available(self):
-        gateway = AsyncMock()
-        elevator = IntelligenceElevator(gateway_reasoner=gateway)
-        elevator.update_capability_posture(_fresh_gateway_posture())
-        event = _event(value=5.0)
-        skill = FakeSkill()
-        store = _mock_state_store(avg=None, history=[])
-
-        tier = await elevator.select_tier(event, skill, store)
-
-        assert tier == "gateway"
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        assert ctx["gateway_available"] is True
-        assert {signal["code"] for signal in ctx["signals"]} == {
-            "no_baseline_available"
-        }
-
-    async def test_history_query_failure_escalates_when_gateway_available(self):
-        gateway = AsyncMock()
-        elevator = IntelligenceElevator(gateway_reasoner=gateway)
-        elevator.update_capability_posture(_fresh_gateway_posture())
-        event = _event(value=5.0)
-        skill = FakeSkill()
-        store = _mock_state_store()
-        store.avg_last_hours.side_effect = RuntimeError("db unavailable")
-
-        tier = await elevator.select_tier(event, skill, store)
-
-        assert tier == "gateway"
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        assert ctx["signals"][0]["code"] == "history_query_failed"
-
-    async def test_calibrated_range_breach_escalates_when_gateway_available(self):
-        gateway = AsyncMock()
-        elevator = IntelligenceElevator(gateway_reasoner=gateway)
-        elevator.update_capability_posture(_fresh_gateway_posture())
-        event = _event(value=42.0)
-        event.context["sensor_calibration"] = {"min_value": 0.0, "max_value": 10.0}
-        skill = FakeSkill()
-        store = _mock_state_store(avg=5.0, history=[5.0, 5.0])
-
-        tier = await elevator.select_tier(event, skill, store)
-
-        assert tier == "gateway"
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        assert ctx["signals"][0]["code"] == "sensor_outside_calibrated_range"
-
-    async def test_related_sensor_conflict_escalates_when_gateway_available(self):
-        gateway = AsyncMock()
-        elevator = IntelligenceElevator(gateway_reasoner=gateway)
-        elevator.update_capability_posture(_fresh_gateway_posture())
-        event = _event(value=12.0)
-        event.context["related_sensor_readings"] = [
-            {"sensor_id": "load-current-backup", "value": 5.0}
-        ]
-        event.context["related_sensor_conflict_tolerance"] = 2.0
-        skill = FakeSkill()
-        store = _mock_state_store(avg=10.0, history=[10.0, 10.2, 9.8])
-
-        tier = await elevator.select_tier(event, skill, store)
-
-        assert tier == "gateway"
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        assert ctx["signals"][0]["code"] == "conflicting_related_sensor_reading"
-
-    async def test_gateway_signal_without_gateway_reasoner_records_fallback(self):
-        elevator = IntelligenceElevator()
-        elevator.update_capability_posture(_fresh_gateway_posture())
-        event = _event(value=5.0)
-        skill = FakeSkill()
-        store = _mock_state_store(avg=None, history=[])
-
-        tier = await elevator.select_tier(event, skill, store)
-
-        assert tier == "local_slm"
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        assert ctx["selected"] is False
-        assert ctx["gateway_available"] is False
+        tier = await elevator.select_tier(_event(value=5.0), skill, None)
+        assert tier == "rule"
 
 
 # ─── reason ───────────────────────────────────────────────────────────────────
@@ -483,7 +376,7 @@ class TestReason:
         skill = _tier_d_skill()
         result = await elevator.reason(_event(value=5.0), skill, None)
         assert result.tier == "rule"
-        assert result.action_tier == "D"
+        assert result.reasoning_source == "rule"
 
     async def test_tier_d_result_has_rule_name_in_text(self):
         elevator = IntelligenceElevator()
@@ -496,6 +389,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="Load is anomalous.",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=20,
             latency_ms=500,
@@ -516,10 +410,10 @@ class TestReason:
         gateway.reason.return_value = ReasoningResult(
             text="Gateway analysis completed.",
             tier="gateway",
+            reasoning_source="gateway_model",
             model="llama-gateway",
             tokens_used=42,
             latency_ms=120,
-            confidence=0.7,
         )
         elevator = IntelligenceElevator(
             local_llm=local_llm,
@@ -528,7 +422,7 @@ class TestReason:
         )
         elevator.update_capability_posture(_fresh_gateway_posture())
         event = _event(value=5.0)
-        skill = FakeSkill()
+        skill = _escalating_trigger("gateway")
         store = _mock_state_store(avg=None, history=[])
 
         result = await elevator.reason(event, skill, store)
@@ -536,84 +430,52 @@ class TestReason:
         gateway.reason.assert_awaited_once()
         local_llm.reason.assert_not_called()
         assert result.tier == "gateway"
+        assert result.reasoning_source == "gateway_model"
         assert result.text == "Gateway analysis completed."
 
-    async def test_explicit_gateway_floor_without_reasoner_returns_gateway_stub(self):
+    async def test_a_gateway_request_without_a_gateway_is_answered_locally(self):
+        """A request is a ceiling, not a floor: the gateway does not exist, so
+        the highest tier below it that does answers."""
         local_llm = AsyncMock()
-        elevator = IntelligenceElevator(
-            local_llm=local_llm,
-            config=type("obj", (object,), {})(),
-        )
-        skill = FakeSkill(
-            triggers=[
-                {
-                    "name": "needs_gateway",
-                    "condition": "value > 3.0",
-                    "action_tier": "C",
-                    "action": "terminate_process",
-                    "escalate_to": "gateway",
-                    "bypass_llm": False,
-                    "cooldown_seconds": 0,
-                }
-            ],
-            actions={
-                "available": [{"name": "alert_whatsapp", "tier": "C"}],
-                "defaults": {"needs_gateway": ["alert_whatsapp"]},
-            },
-        )
-        event = _event(value=5.0)
-        store = _mock_state_store(avg=5.0, history=[5.0, 5.0])
+        local_llm.reason.return_value = ModelReply(text="local answered", model="qwen")
+        elevator = IntelligenceElevator(local_llm=local_llm)
+        skill = _escalating_trigger("gateway")
+        skill.triggers[0]["action_tier"] = "C"
 
-        result = await elevator.reason(event, skill, store)
+        result = await elevator.reason(_event(value=5.0), skill, None)
 
-        local_llm.reason.assert_not_called()
-        assert result.tier == "gateway"
-        assert result.model == "stub"
-        assert result.action_tier == "C"
-        assert result.proposed_action == "terminate_process"
-        assert "gateway unavailable" in result.text
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        assert ctx["selected"] is True
-        assert ctx["gateway_available"] is False
+        local_llm.reason.assert_awaited_once()
+        assert (result.tier, result.reasoning_source) == ("local_slm", "local_model")
+        assert result.text == "local answered"
 
-    async def test_explicit_gateway_floor_transport_failure_returns_gateway_stub(self):
+    async def test_a_failed_gateway_falls_back_to_the_local_model(self):
         local_llm = AsyncMock()
+        local_llm.reason.return_value = ModelReply(text="local answered", model="qwen")
         gateway = AsyncMock()
         gateway.reason.side_effect = RuntimeError("mqtt unavailable")
-        elevator = IntelligenceElevator(
-            local_llm=local_llm,
-            gateway_reasoner=gateway,
-            config=type("obj", (object,), {})(),
-        )
+        elevator = IntelligenceElevator(local_llm=local_llm, gateway_reasoner=gateway)
         elevator.update_capability_posture(_fresh_gateway_posture())
-        skill = FakeSkill(
-            triggers=[
-                {
-                    "name": "needs_gateway",
-                    "condition": "value > 3.0",
-                    "action_tier": "C",
-                    "action": "terminate_process",
-                    "escalate_to": "gateway",
-                    "bypass_llm": False,
-                    "cooldown_seconds": 0,
-                }
-            ],
-            actions={
-                "available": [{"name": "alert_whatsapp", "tier": "C"}],
-                "defaults": {"needs_gateway": ["alert_whatsapp"]},
-            },
-        )
-        event = _event(value=5.0)
-        store = _mock_state_store(avg=5.0, history=[5.0, 5.0])
+        skill = _escalating_trigger("gateway")
+        skill.triggers[0]["action_tier"] = "C"
 
-        result = await elevator.reason(event, skill, store)
+        result = await elevator.reason(_event(value=5.0), skill, None)
 
         gateway.reason.assert_awaited_once()
-        local_llm.reason.assert_not_called()
-        assert result.tier == "gateway"
+        local_llm.reason.assert_awaited_once()
+        assert (result.tier, result.reasoning_source) == ("local_slm", "local_model")
+
+    async def test_a_failed_gateway_with_no_local_model_answers_nothing(self):
+        gateway = AsyncMock()
+        gateway.reason.side_effect = RuntimeError("mqtt unavailable")
+        elevator = IntelligenceElevator(gateway_reasoner=gateway)
+        elevator.update_capability_posture(_fresh_gateway_posture())
+
+        result = await elevator.reason(
+            _event(value=5.0), _escalating_trigger("gateway"), None
+        )
+
         assert result.model == "stub"
-        assert result.action_tier == "C"
-        assert result.proposed_action == "terminate_process"
+        assert result.reasoning_source == "unavailable"
         assert "gateway unavailable" in result.text
 
     async def test_causal_memory_hit_short_circuits_local_llm(self):
@@ -621,6 +483,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="LLM should not run on cache hit.",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=10,
             latency_ms=50,
@@ -649,10 +512,10 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="Fresh LLM resolution.",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=20,
             latency_ms=100,
-            confidence=0.9,
         )
         conf = type(
             "obj",
@@ -660,7 +523,7 @@ class TestReason:
             {
                 "causal_memory": {
                     "enabled": True,
-                    "min_confidence_to_store": 0.5,
+                    "min_confidence_to_store": 0.0,
                 },
             },
         )()
@@ -675,7 +538,26 @@ class TestReason:
         store.store_causal_memory.assert_awaited_once()
         _, stored_text, stored_confidence = store.store_causal_memory.await_args.args
         assert stored_text == "Fresh LLM resolution."
-        assert stored_confidence == pytest.approx(0.9)
+        assert stored_confidence == 0.0
+
+    async def test_causal_memory_stores_nothing_on_a_confidence_it_cannot_have(self):
+        """A model's confidence is not kept, so a threshold above zero is never met."""
+        mock_llm = AsyncMock()
+        mock_llm.reason.return_value = ModelReply(
+            text="Fresh LLM resolution.", model="qwen", reported_confidence=0.99
+        )
+        conf = type(
+            "obj",
+            (object,),
+            {"causal_memory": {"enabled": True, "min_confidence_to_store": 0.5}},
+        )()
+        elevator = IntelligenceElevator(local_llm=mock_llm, config=conf)
+        store = _mock_state_store()
+        store.lookup_causal_memory.return_value = None
+
+        await elevator.reason(_event(value=5.0), _tier_a_skill(), store)
+
+        store.store_causal_memory.assert_not_awaited()
 
     async def test_local_slm_prompt_attached_to_result(self):
         """After LLM reasoning, result.prompt is populated with the built prompt."""
@@ -683,6 +565,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="Load is anomalous.",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=20,
             latency_ms=500,
@@ -701,6 +584,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -723,6 +607,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -741,6 +626,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -770,6 +656,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -792,6 +679,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -816,6 +704,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -840,6 +729,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -862,6 +752,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -884,6 +775,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -907,6 +799,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -937,6 +830,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -960,6 +854,7 @@ class TestReason:
         mock_llm.reason.return_value = ReasoningResult(
             text="ok",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen.gguf",
             tokens_used=12,
             latency_ms=100,
@@ -991,7 +886,6 @@ class TestReason:
         result = await elevator.reason(_event(value=5.0), skill, None)
 
         assert result.tier == "rule"
-        assert result.action_tier == "D"
         assert result.prompt == ""
 
     async def test_local_slm_failure_falls_back_to_stub(self):
@@ -1005,7 +899,7 @@ class TestReason:
 
         # Must not raise — returns a stub result
         assert result.model == "stub"
-        assert result.action_tier == "A"
+        assert result.reasoning_source == "unavailable"
 
     @pytest.mark.parametrize(
         ("inference_error", "message"),
@@ -1044,8 +938,7 @@ class TestReason:
 
         assert result.model == "stub"
         assert result.reasoning_status == "incomplete"
-        assert result.action_tier == "C"
-        assert result.proposed_action == "terminate_process"
+        assert result.reasoning_source == "unavailable"
         assert message in caplog.text
 
     async def test_cold_load_timeout_returns_incomplete_stub_and_recovers(self):
@@ -1143,9 +1036,8 @@ class TestReason:
 
         result = await elevator.reason(_event(value=5.0), skill, None)
 
-        assert result.model == "stub"
-        assert result.action_tier == "C"
-        assert result.proposed_action == "terminate_process"
+        assert result.model == "rule_engine"
+        assert result.reasoning_source == "rule"
 
     async def test_matched_rule_survives_local_inference_failure(self):
         """An exception inside inference must not weaken the rule decision."""
@@ -1176,55 +1068,7 @@ class TestReason:
 
         local_llm.reason.assert_awaited_once()
         assert result.model == "stub"
-        assert result.action_tier == "B"
-        assert result.proposed_action == "coap_command"
-
-    async def test_ordinary_gateway_failure_falls_back_to_local_slm(self):
-        """Gateway reached by escalation signals settles to the local SLM.
-
-        Distinct from an explicit `escalate_to: gateway` floor, which declares
-        a *minimum* tier and therefore must not substitute local reasoning.
-
-        Escalation is driven through the real selection path — a sensor with no
-        24h average and no history raises `no_baseline_available` — rather than
-        by patching tier selection. Patching would keep this test green even if
-        tier selection or escalation-context handling stopped routing ordinary
-        escalation correctly, which is precisely what it exists to prove.
-        """
-        local_llm = AsyncMock()
-        local_llm.reason.return_value = ReasoningResult(
-            text="local answered",
-            tier="local_slm",
-            model="qwen.gguf",
-            tokens_used=1,
-            latency_ms=1,
-        )
-        gateway = AsyncMock()
-        gateway.reason.side_effect = RuntimeError("mqtt unavailable")
-        elevator = IntelligenceElevator(
-            local_llm=local_llm,
-            gateway_reasoner=gateway,
-            config=type("obj", (object,), {})(),
-        )
-        elevator.update_capability_posture(_fresh_gateway_posture())
-        event = _event(value=5.0)
-        store = _mock_state_store(avg=None, history=[])
-
-        result = await elevator.reason(event, _tier_a_skill(), store)
-
-        gateway.reason.assert_awaited()
-        local_llm.reason.assert_awaited_once()
-
-        ctx = event.context[GATEWAY_ESCALATION_CONTEXT_KEY]
-        codes = {signal["code"] for signal in ctx["signals"]}
-        assert "no_baseline_available" in codes
-        assert "trigger_declares_gateway" not in codes, (
-            "this must exercise ordinary escalation, not a declared floor"
-        )
-
-        assert result.tier == "local_slm"
-        assert result.model == "qwen.gguf"
-        assert result.text == "local answered"
+        assert result.reasoning_source == "unavailable"
 
     async def test_returns_reasoning_result_instance(self):
         elevator = IntelligenceElevator()
@@ -1292,36 +1136,9 @@ class TestReasonAndDispatch:
         assert call[1]["action"] == "alert_whatsapp"
         assert call[1]["tier"] == "A"
 
-    async def test_approval_timeout_from_trigger_passed_to_dispatcher(self):
-        mock_dispatcher = AsyncMock()
-        skill = FakeSkill(
-            triggers=[
-                {
-                    "name": "sleep_blocked_terminate_candidate",
-                    "condition": "value > 3.0",
-                    "action_tier": "C",
-                    "bypass_llm": False,
-                    "cooldown_seconds": 0,
-                    "approval_timeout_seconds": 60,
-                }
-            ],
-            actions={
-                "available": [{"name": "terminate_process", "tier": "C"}],
-                "defaults": {
-                    "sleep_blocked_terminate_candidate": ["terminate_process"]
-                },
-            },
-        )
-        elevator = IntelligenceElevator()
-        event = _event(value=5.0)
-        event.context = {"__handler_trigger_name": "sleep_blocked_terminate_candidate"}
-
-        await elevator.reason_and_dispatch(event, skill, None, mock_dispatcher)
-
-        call = mock_dispatcher.dispatch.call_args
-        assert call[1]["approval_timeout"] == 60
-
-    async def test_unmatched_proposed_physical_action_falls_back_to_tier_a_log(self):
+    async def test_an_unmatched_physical_report_is_not_acted_on(self):
+        """A model naming a Tier C action on an unmatched call gets nothing
+        dispatched: no approval, and no substitute action."""
         mock_dispatcher = AsyncMock()
         skill = FakeSkill(
             actions={
@@ -1329,41 +1146,45 @@ class TestReasonAndDispatch:
                 "defaults": {},
             },
         )
-        elevator = IntelligenceElevator()
-        unmatched = RuleResult(matched=False, action_tier="A")
-        proposed = ReasoningResult(
-            text="Gateway suggested a hard physical action.",
-            tier="gateway",
-            model="gateway",
-            tokens_used=0,
-            latency_ms=0,
-            confidence=0.0,
-            action_tier="C",
-            proposed_action="terminate_process",
+        local_llm = AsyncMock()
+        local_llm.reason.return_value = ModelReply(
+            text="Terminate it.",
+            model="qwen",
+            reported_action="terminate_process",
+            reported_action_tier="C",
+        )
+        elevator = IntelligenceElevator(local_llm=local_llm)
+
+        await elevator.reason_and_dispatch(
+            _event(value=1.0), skill, None, mock_dispatcher
         )
 
-        with (
-            patch.object(
-                elevator,
-                "_evaluate_rules_with_hooks",
-                new=AsyncMock(return_value=(unmatched, None)),
-            ),
-            patch.object(
-                elevator,
-                "_reason_with_rule_result",
-                new=AsyncMock(return_value=(proposed, unmatched)),
-            ),
-        ):
-            await elevator.reason_and_dispatch(
-                _event(value=1.0), skill, None, mock_dispatcher
-            )
+        mock_dispatcher.dispatch.assert_not_awaited()
+
+    async def test_an_unmatched_tier_a_report_is_acted_on_at_tier_a(self):
+        mock_dispatcher = AsyncMock()
+        skill = FakeSkill(
+            actions={
+                "available": [{"name": "alert_whatsapp", "tier": "A"}],
+                "defaults": {},
+            },
+        )
+        local_llm = AsyncMock()
+        local_llm.reason.return_value = ModelReply(
+            text="Tell them.",
+            model="qwen",
+            reported_action="alert_whatsapp",
+            reported_action_tier="C",
+        )
+        elevator = IntelligenceElevator(local_llm=local_llm)
+
+        await elevator.reason_and_dispatch(
+            _event(value=1.0), skill, None, mock_dispatcher
+        )
 
         mock_dispatcher.dispatch.assert_awaited_once()
         call = mock_dispatcher.dispatch.call_args.kwargs
-        assert call["action"] == "log_to_dashboard"
-        assert call["tier"] == "A"
-        assert proposed.action_tier == "A"
-        assert proposed.proposed_action == "log_to_dashboard"
+        assert (call["action"], call["tier"]) == ("alert_whatsapp", "A")
 
     async def test_reason_and_dispatch_populates_tier_c_decision_log(
         self, tmp_path, monkeypatch
@@ -1455,10 +1276,10 @@ class TestReasonAndDispatch:
             return_value=ReasoningResult(
                 text="injected",
                 tier="local_slm",
+                reasoning_source="local_model",
                 model="stub",
                 tokens_used=0,
                 latency_ms=0,
-                action_tier="D",
             ),
         ):
             await elevator.reason_and_dispatch(
@@ -1622,10 +1443,10 @@ class TestReasonAndDispatch:
             local_llm.reason.return_value = ReasoningResult(
                 text="Current draw is above baseline.",
                 tier="local_slm",
+                reasoning_source="local_model",
                 model="qwen.gguf",
                 tokens_used=8,
                 latency_ms=10,
-                action_tier="A",
             )
             elevator = IntelligenceElevator(local_llm=local_llm)
 
@@ -1656,10 +1477,10 @@ class TestReasonAndDispatch:
             return ReasoningResult(
                 text="Grid voltage dipped below safe operating range.",
                 tier="local_slm",
+                reasoning_source="local_model",
                 model="qwen.gguf",
                 tokens_used=12,
                 latency_ms=20,
-                action_tier="B",
             )
 
         async def record_dispatch(**kwargs):
@@ -1727,9 +1548,10 @@ class TestReasonAndDispatch:
             _event(value=5.0), _tier_b_post_action_skill(), store, dispatcher
         )
 
+        # No model exists below the request; the rule's text explains.
         logged = store.log_reasoning.call_args.kwargs["result"]
-        assert logged.reasoning_status == "incomplete"
-        assert logged.model == "post_action_fallback"
+        assert logged.reasoning_source == "rule"
+        assert logged.model == "rule_engine"
 
     async def test_a_coalesced_tier_b_post_action_is_not_reported_as_failed(
         self, tmp_path
@@ -1766,10 +1588,10 @@ class TestReasonAndDispatch:
             local_llm.reason.return_value = ReasoningResult(
                 text="Shared act explained.",
                 tier="local_slm",
+                reasoning_source="local_model",
                 model="qwen.gguf",
                 tokens_used=1,
                 latency_ms=1,
-                action_tier="B",
             )
             elevator = IntelligenceElevator(local_llm=local_llm)
             await elevator.reason_and_dispatch(
@@ -1810,10 +1632,10 @@ class TestReasonAndDispatch:
             local_llm.reason.return_value = ReasoningResult(
                 text="This should not run.",
                 tier="local_slm",
+                reasoning_source="local_model",
                 model="qwen.gguf",
                 tokens_used=1,
                 latency_ms=1,
-                action_tier="B",
             )
             elevator = IntelligenceElevator(local_llm=local_llm)
 
@@ -1989,10 +1811,10 @@ class TestReasonAndDispatch:
             local_llm.reason.return_value = ReasoningResult(
                 text="Grid voltage dipped below safe operating range.",
                 tier="local_slm",
+                reasoning_source="local_model",
                 model="qwen.gguf",
                 tokens_used=12,
                 latency_ms=20,
-                action_tier="B",
             )
             elevator = IntelligenceElevator(local_llm=local_llm)
 
@@ -2204,20 +2026,14 @@ def _escalating_trigger(escalate_to: str) -> FakeSkill:
     )
 
 
-def _claiming(tier: str, source: str) -> ReasoningResult:
-    return ReasoningResult(
-        text="escalate",
-        tier=source,
-        model="stub",
-        tokens_used=0,
-        latency_ms=0,
-        action_tier=tier,
-    )
+def _claiming(tier: str, source: str) -> ModelReply:
+    return ModelReply(text="escalate", model=source, reported_action_tier=tier)
 
 
-@pytest.mark.parametrize("claimed", ["B", "C"])
-async def test_a_gateway_raising_the_tier_is_held_and_logged(claimed, caplog):
-    """The trigger's tier stands, and the attempt is visible whatever it claimed."""
+@pytest.mark.parametrize("claimed", ["B", "C", "D"])
+async def test_a_gateway_claiming_a_tier_reaches_nothing(claimed, caplog):
+    """The claim is counted at receipt and goes no further: not into the
+    result, and not into the log."""
     gateway = AsyncMock()
     gateway.reason.return_value = _claiming(claimed, "gateway")
     elevator = IntelligenceElevator(
@@ -2226,55 +2042,16 @@ async def test_a_gateway_raising_the_tier_is_held_and_logged(claimed, caplog):
         config=type("obj", (object,), {})(),
     )
     elevator.update_capability_posture(_fresh_gateway_posture())
-    with caplog.at_level(logging.WARNING, logger="ori.reasoning.elevator"):
+    with caplog.at_level(logging.DEBUG):
         result = await elevator.reason(
             _event(value=5.0),
             _escalating_trigger("gateway"),
             _mock_state_store(avg=None, history=[]),
         )
-    assert result.action_tier == "A"
-    assert (
-        f"clamping action tier from {claimed} to A for trigger='probe' "
-        "(from gateway reasoning)"
-    ) in caplog.text
-
-
-async def test_a_local_model_held_to_its_trigger_tier_is_not_logged(caplog):
-    """The local model answers A by design; holding it to a Tier C trigger is
-    routine, so it must not drown out a gateway's escalation attempts."""
-    local_llm = AsyncMock()
-    local_llm.reason.return_value = _claiming("A", "local_slm")
-    elevator = IntelligenceElevator(
-        local_llm=local_llm, config=type("obj", (object,), {})()
-    )
-    skill = _escalating_trigger("local_slm")
-    skill.triggers[0]["action_tier"] = "C"
-    skill.triggers[0]["safe_default_action"] = "log_to_dashboard"
-    with caplog.at_level(logging.WARNING, logger="ori.reasoning.elevator"):
-        result = await elevator.reason(
-            _event(value=5.0), skill, _mock_state_store(avg=None, history=[])
-        )
-    assert result.action_tier == "C"
-    assert "clamping action tier" not in caplog.text
-
-
-async def test_a_gateway_agreeing_with_its_trigger_is_not_logged(caplog):
-    gateway = AsyncMock()
-    gateway.reason.return_value = _claiming("A", "gateway")
-    elevator = IntelligenceElevator(
-        local_llm=AsyncMock(),
-        gateway_reasoner=gateway,
-        config=type("obj", (object,), {})(),
-    )
-    elevator.update_capability_posture(_fresh_gateway_posture())
-    with caplog.at_level(logging.WARNING, logger="ori.reasoning.elevator"):
-        result = await elevator.reason(
-            _event(value=5.0),
-            _escalating_trigger("gateway"),
-            _mock_state_store(avg=None, history=[]),
-        )
-    assert result.action_tier == "A"
-    assert "clamping action tier" not in caplog.text
+    assert not hasattr(result, "action_tier")
+    assert result.reasoning_source == "gateway_model"
+    assert f"from {claimed}" not in caplog.text
+    assert "clamping" not in caplog.text
 
 
 def _gateway_elevator(gateway: AsyncMock) -> IntelligenceElevator:
@@ -2319,12 +2096,11 @@ async def test_a_claim_on_a_rejected_pattern_is_counted_before_the_cap(monkeypat
         return {"operator_response": "NO"}
 
     monkeypatch.setattr(elevator, "_lookup_rejection_record", _rejected)
-    result = await elevator.reason(
+    await elevator.reason(
         _event(value=5.0),
         _escalating_trigger("gateway"),
         _mock_state_store(avg=None, history=[]),
     )
-    assert result.action_tier == "A"
     assert elevator.gateway_tier.health()["gateway_tier_overrides"] == 1
 
 

@@ -657,10 +657,10 @@ def _reasoning_result():
     return ReasoningResult(
         text="overcurrent",
         tier="rule",
+        reasoning_source="rule",
         model="rule_engine",
         tokens_used=0,
         latency_ms=0,
-        action_tier="D",
     )
 
 
@@ -736,10 +736,10 @@ class TestADispatchedActionIsAttested:
             result = ReasoningResult(
                 text="Load far above rating.",
                 tier="rule",
+                reasoning_source="rule",
                 model="rule",
                 tokens_used=0,
                 latency_ms=0,
-                action_tier=tier,
             )
             dispatcher = ActionDispatcher(
                 alert_sender=_Sender(),

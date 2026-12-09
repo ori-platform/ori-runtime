@@ -1426,6 +1426,7 @@ def _result() -> ReasoningResult:
     return ReasoningResult(
         text="boundary probe",
         tier="rule",
+        reasoning_source="rule",
         model="",
         tokens_used=0,
         latency_ms=0,

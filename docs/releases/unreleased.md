@@ -24,8 +24,55 @@ release is cut.
   `916550dfc1a7a1c4528a16b469573b70a53a58b0`, and
   `firmware-commands/signature-set-vectors-v3.json` is vendored there.
 
+## Reasoning grants no authority (reasoning-authority/v1)
+
+- **A trigger's `escalate_to` is a request.** The runtime selects the highest
+  reasoning tier that exists at or below it; it never escalates past it. The
+  deterministic escalation signals (missing baseline, history query failure,
+  calibrated-range breach, related-sensor conflict) are removed, and
+  `reasoning.escalation_threshold` is read by nothing. An omitted request and an
+  unmatched call request the local model. A failed gateway falls back to the
+  local model when one exists.
+- **Model output is text.** `ReasoningResult` (events/v2) drops `confidence`,
+  `action_tier` and `proposed_action` and carries `reasoning_source`. Local,
+  gateway and `post_reasoning` hook results are normalised at receipt.
+- **Unmatched reasoning acts only at Tier A.** An unmatched call may act on an
+  action its skill declares at Tier A; any other reported action is not acted on
+  and is no longer replaced by `log_to_dashboard`.
+- **Approval requests.** Tier C SMS and WhatsApp approval requests label model
+  text as local or gateway model output and no longer show a confidence. The
+  plan's safe default and timeout are the matched trigger's; the timeout is
+  clamped to the release bounds.
+- **Gateway export (gateway-api/v2).** `reasoning_log` items lose `confidence`,
+  `proposed_action` and `action_tier` and gain `reasoning_source`; the
+  `action_tier` export filter is removed. `tier_c_decision_log` items lose
+  `confidence`.
+- **Store.** `reasoning_log` gains `reasoning_source`, filled for existing rows
+  from the tier that wrote them. An existing gateway row becomes
+  `gateway_model`; a development deployment that accepted unsigned gateway
+  answers before this release may hold such rows that no authenticated
+  response backs, since no row recorded whether its answer was authenticated.
+  Staging and production never accepted unsigned answers. `tier_c_decision_log` gains
+  `requested_approval_timeout_seconds`. Older columns stay for rollback and are
+  written neutral.
+- **Gateway prompt.** A gateway request carries the runtime's fixed prompt and
+  context, never a package's prompt template or anything a hook changed: hooks
+  see copies of the event and the skill configuration.
+- **Tiers the deployment enables.** `reasoning.default_tier: rule` builds and
+  runs no local model, whatever model is configured. Gateway reasoning needs
+  `gateway.auth.enabled`: an unauthenticated response is no gateway answer, so
+  a development deployment without gateway auth has no gateway tier.
+
 ## Upgrade notes
 
-- **Gateway floor: ori-gateway `v1.0.0`.** Unchanged from `v2.5.2`: upgrade
-  each site's gateway to at least this release before the runtime
-  (gateway-api/v2, *The gateway floor*).
+- **Gateway floor: ori-gateway `v1.0.0`.** Upgrade each site's gateway to at
+  least this release before the runtime (gateway-api/v2, *The gateway floor*).
+  **Before release:** a gateway that admits export items by the earlier member
+  set refuses this runtime's reasoning_log and tier_c_decision_log items, so
+  the release that ships this change raises the floor to the gateway release that
+  adopts the regenerated payload members (ori-platform/ori-gateway#261).
+  `reasoning_log` export items now carry `reasoning_source` and no
+  `confidence`, `proposed_action` or `action_tier`, and `tier_c_decision_log`
+  items no `confidence` (the regenerated gateway-api/v2 payload members). A
+  gateway that admits export items only by the earlier member set refuses
+  them until it adopts the regenerated set.

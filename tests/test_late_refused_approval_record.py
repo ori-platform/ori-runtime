@@ -149,6 +149,7 @@ class _Harness:
                 result=ReasoningResult(
                     text="cpu pinned",
                     tier="rule",
+                    reasoning_source="rule",
                     model="m",
                     tokens_used=0,
                     latency_ms=0,

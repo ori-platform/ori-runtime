@@ -377,6 +377,17 @@ EXEMPTION_OWNERS = frozenset(
 #: a comment, a dead helper, or a `json.load` with no assertions all read as
 #: consumption, which is the false green this accounting exists to refuse.
 VECTOR_CONSUMERS = {
+    ("reasoning_authority", "decisions-v1"): (
+        "test_reasoning_authority_vectors.py::test_selection",
+        "test_reasoning_authority_vectors.py::test_fallback",
+        "test_reasoning_authority_vectors.py::test_reasoning_source",
+        "test_reasoning_authority_vectors.py::test_matched_action",
+        "test_reasoning_authority_vectors.py::test_normalisation",
+        "test_reasoning_authority_vectors.py::test_unmatched_advisory",
+        "test_reasoning_authority_vectors.py::test_timeout_clamp",
+        "test_reasoning_authority_vectors.py::test_approval_plan",
+        "test_reasoning_authority_vectors.py::test_gateway_egress",
+    ),
     ("tier_c_approval", "admission"): (
         "test_tier_c_approval_vectors.py::test_authority_snapshots",
         "test_tier_c_approval_vectors.py::test_safe_default_cases",

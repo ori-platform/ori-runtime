@@ -134,7 +134,7 @@ async def _approval_body(
             "terminate_process",
             "C",
             context,
-            _result(action_tier="C"),
+            _result(),
             approval_timeout_seconds=10,
         )
     await drained(dispatcher)
@@ -199,7 +199,7 @@ def test_a_statement_that_cannot_be_composed_claims_no_time() -> None:
     body = dispatcher._format_approval_message(
         device_id="dev",
         timestamp_ms=1_752_537_600_000,
-        result=_result(action_tier="C"),
+        result=_result(),
         action="open_protected_circuit",
         timeout_seconds=30,
         device_timezone="UTC",
@@ -243,7 +243,7 @@ def test_a_reading_that_reports_its_own_time_keeps_it_under_the_firmware_stateme
     body = dispatcher._format_approval_message(
         device_id="dev",
         timestamp_ms=measured_ms,
-        result=_result(action_tier="C"),
+        result=_result(),
         action="open_protected_circuit",
         timeout_seconds=30,
         device_timezone="UTC",

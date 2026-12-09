@@ -104,26 +104,25 @@ def _force_paho_available(monkeypatch):
 
 async def test_mqtt_gateway_reasoner_publishes_contract_payload():
     fake = _FakeClient(
-        response_builder=lambda req: {
-            "request_id": req["request_id"],
-            "device_id": req["device_id"],
-            "text": "Gateway analysis completed.",
-            "model": "llama-gateway",
-            "tokens_used": 42,
-            "latency_ms": 120,
-            "confidence": 0.82,
-            "action_tier": "C",
-            "proposed_action": "open_safety_circuit",
-        }
+        response_builder=lambda req: _signed_by(
+            "gateway-secret",
+            {
+                "request_id": req["request_id"],
+                "device_id": req["device_id"],
+                "text": "Gateway analysis completed.",
+                "model": "llama-gateway",
+                "tokens_used": 42,
+                "latency_ms": 120,
+                "confidence": 0.82,
+                "action_tier": "C",
+                "proposed_action": "open_safety_circuit",
+            },
+        )
     )
     store = AsyncMock()
     store.get_history.return_value = [_reading(8.1), _reading(9.2)]
-    reasoner = MqttGatewayReasoner(
-        broker_url="mqtt://operator:secret@broker.local:1884",
-        device_id="site-a",
-        timeout_ms=1000,
-        client_factory=lambda **_: fake,
-        request_id_factory=lambda: "req-1",
+    reasoner = _authenticated_reasoner(
+        fake, broker_url="mqtt://operator:secret@broker.local:1884"
     )
 
     result = await reasoner.reason(
@@ -134,10 +133,10 @@ async def test_mqtt_gateway_reasoner_publishes_contract_payload():
     )
 
     assert result.text == "Gateway analysis completed."
-    assert result.tier == "gateway"
     assert result.model == "llama-gateway"
-    assert result.action_tier == "C"
-    assert result.proposed_action == "open_safety_circuit"
+    # Reported as received, for the elevator's normaliser to drop.
+    assert result.reported_action_tier == "C"
+    assert result.reported_action == "open_safety_circuit"
     assert fake.connected == ("broker.local", 1884, 60)
     assert fake.subscribed == ["ori/site-a/reasoning/response"]
     assert fake.loop_stopped is True
@@ -146,6 +145,7 @@ async def test_mqtt_gateway_reasoner_publishes_contract_payload():
     assert topic == "ori/site-a/reasoning/request"
     assert qos == 1
     assert retain is False
+    assert payload.pop("auth")
     assert payload == {
         "request_id": "req-1",
         "device_id": "site-a",
@@ -169,25 +169,11 @@ async def test_mqtt_gateway_reasoner_publishes_contract_payload():
 
 async def test_mqtt_gateway_reasoner_applies_tls_for_mqtts_url():
     fake = _FakeClient(
-        response_builder=lambda req: {
-            "request_id": req["request_id"],
-            "device_id": req["device_id"],
-            "text": "Gateway TLS analysis completed.",
-            "model": "llama-gateway",
-            "tokens_used": 10,
-            "latency_ms": 50,
-            "confidence": 0.5,
-            "action_tier": "A",
-            "proposed_action": None,
-        }
+        response_builder=lambda req: _signed_by(
+            "gateway-secret", _response(req, "Gateway TLS analysis completed.")
+        )
     )
-    reasoner = MqttGatewayReasoner(
-        broker_url="mqtts://broker.local",
-        device_id="site-a",
-        timeout_ms=1000,
-        client_factory=lambda **_: fake,
-        request_id_factory=lambda: "req-tls",
-    )
+    reasoner = _authenticated_reasoner(fake, broker_url="mqtts://broker.local")
 
     await reasoner.reason("Prompt", event=_event(), rule_result=_rule("A"))
 
@@ -337,9 +323,11 @@ def _signed_by(secret: str, answer: dict) -> dict:
     ).sign(answer, message_type="reasoning_response")
 
 
-def _authenticated_reasoner(client, *, timeout_ms: int = 1000):
+def _authenticated_reasoner(
+    client, *, timeout_ms: int = 1000, broker_url: str = "mqtt://broker.local"
+):
     return MqttGatewayReasoner(
-        broker_url="mqtt://broker.local",
+        broker_url=broker_url,
         device_id="site-a",
         timeout_ms=timeout_ms,
         client_factory=lambda **_: client,
@@ -577,6 +565,22 @@ def _literal_reasoner(field: str, literal: str) -> MqttGatewayReasoner:
     )
 
 
+async def test_a_well_formed_unauthenticated_response_is_no_answer():
+    """reasoning-authority/v1: only an authenticated response is a gateway
+    answer, so a reasoner without message auth returns none."""
+    fake = _FakeClient(response_builder=lambda req: _response(req, "unsigned"))
+    reasoner = MqttGatewayReasoner(
+        broker_url="mqtt://broker.local",
+        device_id="site-a",
+        timeout_ms=1000,
+        client_factory=lambda **_: fake,
+        request_id_factory=lambda: "req-unsigned",
+    )
+
+    with pytest.raises(GatewayReasoningError, match="unauthenticated"):
+        await reasoner.reason("Prompt", event=_event(), rule_result=_rule("A"))
+
+
 @pytest.mark.parametrize("device_id", ["other-device", [], None])
 async def test_an_unauthenticated_response_naming_another_device_is_refused(device_id):
     """The body, the topic and the request name one device, per gateway-api/v2."""
@@ -631,19 +635,16 @@ async def test_a_conforming_response_field_is_accepted(change, model):
     if dropped is not None:
         del response[dropped]
     fake = _FakeClient(
-        response_builder=lambda req: {
-            "request_id": req["request_id"],
-            "device_id": req["device_id"],
-            **response,
-        }
+        response_builder=lambda req: _signed_by(
+            "gateway-secret",
+            {
+                "request_id": req["request_id"],
+                "device_id": req["device_id"],
+                **response,
+            },
+        )
     )
-    reasoner = MqttGatewayReasoner(
-        broker_url="mqtt://broker.local",
-        device_id="site-a",
-        timeout_ms=1000,
-        client_factory=lambda **_: fake,
-        request_id_factory=lambda: "req-good-field",
-    )
+    reasoner = _authenticated_reasoner(fake)
 
     result = await reasoner.reason("Prompt", event=_event(), rule_result=_rule("A"))
 

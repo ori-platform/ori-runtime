@@ -511,7 +511,12 @@ class TestAnApprovedTierCActIsRecordedThroughATrackedRecord:
             tier="C",
             context=context,
             result=ReasoningResult(
-                text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                text="",
+                tier="rule",
+                reasoning_source="rule",
+                model="m",
+                tokens_used=0,
+                latency_ms=0,
             ),
             approval_timeout=5,
         )
@@ -575,7 +580,12 @@ class TestAnotherConnectionHoldingTheDatabase:
                     tier=tier,
                     context=context,
                     result=ReasoningResult(
-                        text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                        text="",
+                        tier="rule",
+                        reasoning_source="rule",
+                        model="m",
+                        tokens_used=0,
+                        latency_ms=0,
                     ),
                     approval_timeout=10,
                 )
@@ -775,7 +785,12 @@ class TestABacklogOfRecordsIsBounded:
                         tier="D",
                         context=context,
                         result=ReasoningResult(
-                            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                            text="",
+                            tier="rule",
+                            reasoning_source="rule",
+                            model="m",
+                            tokens_used=0,
+                            latency_ms=0,
                         ),
                     ),
                     _PROMPT,
@@ -826,7 +841,14 @@ def _locked_store(path: str, method: str, times: int) -> StateStore:
 def _reasoning() -> Any:
     from ori.network.events import ReasoningResult
 
-    return ReasoningResult(text="", tier="rule", model="m", tokens_used=0, latency_ms=0)
+    return ReasoningResult(
+        text="",
+        tier="rule",
+        reasoning_source="rule",
+        model="m",
+        tokens_used=0,
+        latency_ms=0,
+    )
 
 
 def _context(store: Any, skill: Any) -> Any:

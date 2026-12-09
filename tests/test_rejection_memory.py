@@ -210,16 +210,15 @@ class TestRejectionMemory:
         llm.reason.return_value = ReasoningResult(
             text="open safety circuit now",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen",
             tokens_used=10,
             latency_ms=120,
-            confidence=0.8,
-            action_tier="C",
-            proposed_action="open_safety_circuit",
         )
         elevator = IntelligenceElevator(local_llm=llm, config=_elevator_config())
-        result = await elevator.reason(event, skill, store)
-        assert result.action_tier == "A"
+        await elevator.reason(event, skill, store)
+        # The cap is on what is dispatched, which reads this mark.
+        assert event.context.get("__rejection_cap_tier_a") is True
 
     @pytest.mark.asyncio
     async def test_expired_rejection_ignored(self, store, monkeypatch):
@@ -251,16 +250,14 @@ class TestRejectionMemory:
         llm.reason.return_value = ReasoningResult(
             text="open safety circuit now",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen",
             tokens_used=10,
             latency_ms=120,
-            confidence=0.8,
-            action_tier="C",
-            proposed_action="open_safety_circuit",
         )
         elevator = IntelligenceElevator(local_llm=llm, config=_elevator_config())
-        result = await elevator.reason(event, skill, store)
-        assert result.action_tier == "C"
+        await elevator.reason(event, skill, store)
+        assert "__rejection_cap_tier_a" not in event.context
 
     @pytest.mark.asyncio
     async def test_rejection_context_in_prompt(self, store, monkeypatch):
@@ -289,12 +286,10 @@ class TestRejectionMemory:
         llm.reason.return_value = ReasoningResult(
             text="alert only",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen",
             tokens_used=10,
             latency_ms=120,
-            confidence=0.8,
-            action_tier="C",
-            proposed_action="open_safety_circuit",
         )
         elevator = IntelligenceElevator(local_llm=llm, config=_elevator_config())
         result = await elevator.reason(event, _FakeSkill(), store)
@@ -323,12 +318,10 @@ class TestRejectionMemory:
         res = ReasoningResult(
             text="open safety circuit",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen",
             tokens_used=8,
             latency_ms=50,
-            confidence=0.9,
-            action_tier="C",
-            proposed_action="open_safety_circuit",
         )
         await dispatcher.dispatch(
             action="open_safety_circuit",
@@ -360,12 +353,10 @@ class TestRejectionMemory:
         res = ReasoningResult(
             text="open safety circuit",
             tier="local_slm",
+            reasoning_source="local_model",
             model="qwen",
             tokens_used=8,
             latency_ms=50,
-            confidence=0.9,
-            action_tier="C",
-            proposed_action="open_safety_circuit",
         )
         await dispatcher.dispatch(
             action="open_safety_circuit",
