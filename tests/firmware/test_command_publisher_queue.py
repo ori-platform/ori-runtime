@@ -240,7 +240,9 @@ async def test_nothing_is_handed_to_a_disconnected_client() -> None:
         await publisher.publish_command(DEVICE, b"command")
 
     assert lost.published == [] and still_down.published == []
-    assert lost.stopped, "a disconnected client is replaced, not left to reconnect"
+    # A disconnected client is replaced, not left to reconnect; its network
+    # loop is stopped off the event loop.
+    await wait_until(lambda: lost.stopped, what="the lost client to be stopped")
 
 
 async def test_a_disconnected_client_is_replaced_without_waiting() -> None:
@@ -251,8 +253,9 @@ async def test_a_disconnected_client_is_replaced_without_waiting() -> None:
 
     await publisher.publish_command(DEVICE, b"command")
 
-    assert lost.published == [] and lost.stopped
+    assert lost.published == []
     assert fresh.published == [f"ori/fw/{DEVICE}/cmd"]
+    await wait_until(lambda: lost.stopped, what="the lost client to be stopped")
     await publisher.close()
 
 
