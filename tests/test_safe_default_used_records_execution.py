@@ -61,7 +61,12 @@ def _reading_event(sensor_type: str, value: float) -> OriEvent:
 
 def _result() -> ReasoningResult:
     return ReasoningResult(
-        text="reasoned", tier="rule", model="m", tokens_used=0, latency_ms=0
+        text="reasoned",
+        tier="rule",
+        reasoning_source="rule",
+        model="m",
+        tokens_used=0,
+        latency_ms=0,
     )
 
 

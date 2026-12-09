@@ -37,7 +37,7 @@ class LoggerAction:
         Format::
 
             [reasoning] device=<id> trigger=<name> tier=<tier> \
-model=<model> confidence=<n>% latency=<n>ms
+model=<model> source=<reasoning_source> latency=<n>ms
 
         Args:
             result: The :class:`~ori.network.events.ReasoningResult` to log.
@@ -47,12 +47,12 @@ model=<model> confidence=<n>% latency=<n>ms
         try:
             logger.info(
                 "[reasoning] device=%s trigger=%s tier=%s model=%s "
-                "confidence=%.0f%% latency=%dms",
+                "source=%s latency=%dms",
                 device_id,
                 trigger_name,
                 result.tier,
                 result.model,
-                result.confidence * 100,
+                result.reasoning_source,
                 result.latency_ms,
             )
         except Exception:  # pragma: no cover

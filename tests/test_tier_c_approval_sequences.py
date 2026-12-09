@@ -495,7 +495,12 @@ class Replay:
                     trigger_name="t",
                 ),
                 result=ReasoningResult(
-                    text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                    text="",
+                    tier="rule",
+                    reasoning_source="rule",
+                    model="m",
+                    tokens_used=0,
+                    latency_ms=0,
                 ),
                 safe_default_action=str(
                     self.proposal.get("safe_default_action", "log_to_dashboard")
@@ -1238,7 +1243,12 @@ async def test_host_state_token_cases(case: dict[str, Any], tmp_path: Path) -> N
                     trigger_name="t",
                 ),
                 ReasoningResult(
-                    text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                    text="",
+                    tier="rule",
+                    reasoning_source="rule",
+                    model="m",
+                    tokens_used=0,
+                    latency_ms=0,
                 ),
                 approval_timeout_seconds=5,
             )

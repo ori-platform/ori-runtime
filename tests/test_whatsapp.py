@@ -75,17 +75,15 @@ def _inbound(body: str = "YES", *, received_at_ms: int | None = None):
 
 
 def _result(
-    text: str = "Overcurrent detected.", confidence: float = 0.95
+    text: str = "Overcurrent detected.", source: str = "rule"
 ) -> ReasoningResult:
     return ReasoningResult(
         text=text,
         tier="rule",
+        reasoning_source=source,
         model="rule_engine",
         tokens_used=0,
         latency_ms=1,
-        confidence=confidence,
-        action_tier="C",
-        proposed_action="open_safety_circuit",
     )
 
 
@@ -287,7 +285,27 @@ async def test_send_approval_request_returns_formatted_string():
     assert "AC draws 40% above baseline." in msg
     assert "open_safety_circuit" in msg
     assert "300" in msg
-    assert "95%" in msg  # confidence formatted as percentage
+    assert "CONFIDENCE" not in msg and "%" not in msg.replace("40%", "")
+    assert "OBSERVATION:" in msg
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source", "label"),
+    [("local_model", "LOCAL MODEL OUTPUT"), ("gateway_model", "GATEWAY MODEL OUTPUT")],
+)
+async def test_an_approval_request_labels_model_text(source: str, label: str):
+    provider = _OKProvider()
+    action = WhatsAppAction(provider=provider, templates=_TEMPLATES)
+    msg, _ = await action.send_approval_request(
+        result=_result("Dry soil.", source=source),
+        action="open_safety_circuit",
+        timeout_seconds=300,
+        to_number="whatsapp:+234111",
+        device_id="dev",
+    )
+    assert f"OBSERVATION ({label}):" in msg
+    assert "CONFIDENCE" not in msg
 
 
 @pytest.mark.asyncio

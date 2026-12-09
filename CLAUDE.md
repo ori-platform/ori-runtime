@@ -35,13 +35,16 @@ Tier 3  GATEWAY LLM   1-3 seconds   LAN required      cross-device or cloud-back
 
 The runtime selects the cheapest tier that can answer, Tier 1 first.
 
-- Escalation is deterministic, decided before local inference
-  (`ori/reasoning/escalation_policy.py`); local SLM confidence is telemetry only
-  and never decides it.
+- A trigger's `escalate_to` is a request: the runtime selects only a tier that
+  exists, never one above the request, and falls back down the workflow
+  (`ori/reasoning/reasoning_authority.py`, reasoning-authority/v1).
 - Gateway reasoning is provider-neutral MQTT request/response; no cloud SDK
-  enters the runtime.
-- Reasoning grants no authority: a matched trigger's tier is authoritative;
-  unmatched gateway reasoning above Tier A drops to `log_to_dashboard`.
+  enters the runtime. A gateway request carries the runtime's fixed prompt,
+  never a package template or hook content.
+- Reasoning grants no authority: a result carries labelled text and
+  `reasoning_source`, never an action, tier or confidence. A matched trigger
+  acts on its declared defaults; an unmatched call acts only on an action the
+  skill declares at Tier A, at Tier A, or on nothing.
 
 Gateway, SMS-ingress and remote-command security: `AGENTS.md` ("Security
 invariants"), `docs/MQTT_SECURITY.md`, `docs/SMS_WEBHOOK_SECURITY.md`.

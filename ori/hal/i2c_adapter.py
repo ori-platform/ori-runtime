@@ -398,10 +398,10 @@ _OPTIONAL_CALIBRATION = {
 _MIN_SAMPLE_FRACTION = 2 / 3
 _CALIBRATION_KEYS = frozenset(_REQUIRED_CALIBRATION) | frozenset(_OPTIONAL_CALIBRATION)
 
-# The `calibration` block is a shared namespace: `ori/reasoning/escalation_policy.py`
-# reads bounds from it to decide gateway escalation. The adapter refuses keys it
-# does not know so a typo cannot silently become a default, which means it has
-# to know which keys are somebody else's rather than claiming the whole block.
+# Bounds an earlier gateway escalation policy read from the `calibration` block.
+# Nothing reads them now; they stay admitted so a configuration that sets them
+# keeps loading. Any other unknown key is refused, so a typo cannot silently
+# become a default.
 _FOREIGN_CALIBRATION_KEYS = frozenset(
     {
         "min_value",

@@ -17,6 +17,7 @@ from ori.actions.relay import (
 from ori.config import Config, ConfigValidationError, requires_production_posture
 from ori.hal.protocol_registry import connect_config, protocol_library_check
 from ori.reasoning.local_llm import LocalLLM, local_llm_backend_available
+from ori.reasoning.reasoning_authority import local_reasoning_enabled
 from ori.utils.bool_utils import is_truthy
 from ori.utils.path_utils import shown
 
@@ -32,9 +33,7 @@ def is_local_slm_available(local_llm: Any) -> bool:
 
 def local_llm_requested(reasoning_cfg: Any) -> bool:
     """Return whether configuration asks this runtime to provide local inference."""
-    return (
-        str(getattr(reasoning_cfg, "default_tier", "") or "").strip().lower() == "local"
-    )
+    return local_reasoning_enabled(reasoning_cfg)
 
 
 def validate_required_runtime_capabilities(
@@ -217,7 +216,10 @@ def build_local_llm(
     *,
     required: bool = False,
 ) -> LocalLLM | None:
-    """Instantiate LocalLLM from config when a valid local model is available."""
+    """Instantiate LocalLLM when the deployment enables local reasoning and a
+    valid local model is available; otherwise None, whatever model is named."""
+    if not local_llm_requested(reasoning_cfg):
+        return None
     local_model = str(getattr(reasoning_cfg, "local_model", "") or "")
     model_path = str(getattr(reasoning_cfg, "model_path", "") or "")
     context_window = int(getattr(reasoning_cfg, "local_context_window", 2048) or 2048)

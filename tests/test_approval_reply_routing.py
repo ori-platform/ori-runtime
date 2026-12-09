@@ -347,7 +347,12 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
                         trigger_name="t",
                     ),
                     result=ReasoningResult(
-                        text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                        text="",
+                        tier="rule",
+                        reasoning_source="rule",
+                        model="m",
+                        tokens_used=0,
+                        latency_ms=0,
                     ),
                     approval_timeout=30,
                 )

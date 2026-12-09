@@ -546,10 +546,8 @@ def _serialize_hook_context(
             "model": str(getattr(reasoning_result, "model", "") or ""),
             "tokens_used": int(getattr(reasoning_result, "tokens_used", 0) or 0),
             "latency_ms": int(getattr(reasoning_result, "latency_ms", 0) or 0),
-            "confidence": float(getattr(reasoning_result, "confidence", 0.0) or 0.0),
-            "action_tier": str(getattr(reasoning_result, "action_tier", "") or ""),
-            "proposed_action": str(
-                getattr(reasoning_result, "proposed_action", "") or ""
+            "reasoning_source": str(
+                getattr(reasoning_result, "reasoning_source", "") or ""
             ),
         }
     return payload
@@ -567,12 +565,10 @@ def _apply_hook_updates(hook_ctx: Any, updated: dict[str, Any]) -> None:
 def _apply_reasoning_updates(reasoning_result: Any, updated: dict[str, Any]) -> None:
     if not isinstance(cast(object, updated), dict):
         return
+    # Only the text: a returned action, tier or confidence is dropped
+    # (reasoning-authority/v1).
     if "text" in updated:
         reasoning_result.text = str(updated.get("text") or "")
-    if "proposed_action" in updated:
-        reasoning_result.proposed_action = str(updated.get("proposed_action") or "")
-    if "action_tier" in updated:
-        reasoning_result.action_tier = str(updated.get("action_tier") or "")
 
 
 class _RPCStateProxy:

@@ -377,6 +377,17 @@ EXEMPTION_OWNERS = frozenset(
 #: a comment, a dead helper, or a `json.load` with no assertions all read as
 #: consumption, which is the false green this accounting exists to refuse.
 VECTOR_CONSUMERS = {
+    ("reasoning_authority", "decisions-v1"): (
+        "test_reasoning_authority_vectors.py::test_selection",
+        "test_reasoning_authority_vectors.py::test_fallback",
+        "test_reasoning_authority_vectors.py::test_reasoning_source",
+        "test_reasoning_authority_vectors.py::test_matched_action",
+        "test_reasoning_authority_vectors.py::test_normalisation",
+        "test_reasoning_authority_vectors.py::test_unmatched_advisory",
+        "test_reasoning_authority_vectors.py::test_timeout_clamp",
+        "test_reasoning_authority_vectors.py::test_approval_plan",
+        "test_reasoning_authority_vectors.py::test_gateway_egress",
+    ),
     ("tier_c_approval", "admission"): (
         "test_tier_c_approval_vectors.py::test_authority_snapshots",
         "test_tier_c_approval_vectors.py::test_safe_default_cases",
@@ -656,6 +667,12 @@ VECTOR_CONSUMERS = {
         "firmware/test_commands.py::test_signer_reproduces_vector_bytes",
         "firmware/test_commands.py::test_signer_never_produces_a_refused_signature",
         "firmware/test_commands.py::test_each_signer_reproduces_only_its_own_purpose",
+    ),
+    # S1 only: the S2 and S3 cases are asserted never produced, not signed.
+    ("firmware_commands", "signature-set-vectors-v3"): (
+        "firmware/test_commands_v3.py::test_the_runtime_reproduces_every_s1_message",
+        "firmware/test_commands_v3.py::test_the_runtime_never_produces_a_refused_message",
+        "firmware/test_commands_v3.py::test_the_runtime_never_signs_a_later_step",
     ),
     ("firmware_commands", "liveness-at-v-1-vectors-v2"): (
         "firmware/test_liveness_vectors.py"

@@ -496,7 +496,8 @@ async def test_tier_selection_prompts_and_the_sandbox_read_to_the_frontier(
         )
 
     reads = {name for name, _ in recording.calls}
-    assert {"get_history", "avg_last_hours", "hooks_get_history"} <= reads
+    # Tier selection reads only the battery's history; it scores nothing.
+    assert {"get_history", "hooks_get_history"} <= reads
     assert {"hooks_avg_last_hours", "hooks_avg_last_n"} <= reads
     assert "get_latest_readings_snapshot" in reads
     unbounded = [name for name, frontier in recording.calls if frontier != 2]

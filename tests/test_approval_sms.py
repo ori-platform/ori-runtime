@@ -35,15 +35,14 @@ RATIONALE = (
 )
 
 
-def _result(text: str = "", reasoning: str = "", confidence: float = 0.94) -> Any:
+def _result(text: str = "", reasoning: str = "", source: str = "rule") -> Any:
     return ReasoningResult(
         text=text,
         tier="local_slm",
+        reasoning_source=source,
         model="m",
         tokens_used=0,
         latency_ms=0,
-        confidence=confidence,
-        action_tier="C",
         reasoning=reasoning,
     )
 
@@ -73,11 +72,27 @@ def test_the_ask_comes_first_and_the_reasoning_follows_whole() -> None:
         "Expires in 5 min, at 14:37.",
         "",
         f"Why: {RATIONALE}",
-        "Confidence: 94%",
         "Measured: Wednesday 14:32",
         "Detected: Wednesday 14:32",
     ]
     assert set(body) <= GSM7
+
+
+@pytest.mark.parametrize(
+    ("source", "label"),
+    [
+        ("local_model", " (local model output)"),
+        ("gateway_model", " (gateway model output)"),
+        ("rule", ""),
+        ("unavailable", ""),
+    ],
+)
+def test_model_text_is_labelled_as_model_output(source: str, label: str) -> None:
+    body = _compose(
+        result=_result(text="Load 38.4A.", reasoning=RATIONALE, source=source)
+    )
+    assert f"\nWhy{label}: {RATIONALE}\nObserved{label}: Load 38.4A.\n" in body
+    assert "onfidence" not in body
 
 
 def test_reasoning_of_any_length_is_never_cut() -> None:
@@ -202,7 +217,7 @@ def test_the_dispatcher_states_the_proposals_own_zone_and_expiry() -> None:
     body = dispatcher._format_approval_message(
         device_id="dev",
         timestamp_ms=created,
-        result=_result(text="obs", reasoning="why it acts", confidence=0.9),
+        result=_result(text="obs", reasoning="why it acts", source="local_model"),
         action="trip_relay",
         timeout_seconds=300,
         device_timezone="UTC",
@@ -215,7 +230,10 @@ def test_the_dispatcher_states_the_proposals_own_zone_and_expiry() -> None:
     assert body.startswith(
         "Ori asks to trip_relay on zone bench at lagos-bench (device dev).\n"
     )
-    assert "\nWhy: why it acts\nObserved: obs\nConfidence: 90%\n" in body
+    assert (
+        "\nWhy (local model output): why it acts\n"
+        "Observed (local model output): obs\nMeasured" in body
+    )
     # Counted from when the request is written, rounded down: never overstated.
     clock = ActionDispatcher._format_local_time(created + 299_000, "UTC")[-5:]
     assert f"\nExpires in 4 min, at {clock}.\n" in body

@@ -23,8 +23,9 @@ from ori.gateway.payload_bounds import (
     fits,
     routing_id,
 )
-from ori.network.events import OriEvent, ReasoningResult, history_as_of
+from ori.network.events import OriEvent, history_as_of
 from ori.network.producer_time import NOT_REPORTED, UNKNOWN, read_producer_time
+from ori.reasoning.reasoning_authority import ModelReply
 from ori.security.gateway_messages import (
     GatewayMessageAuthenticator,
     GatewayMessageAuthError,
@@ -169,7 +170,13 @@ class MqttGatewayReasoner:
         event: OriEvent | None = None,
         rule_result: Any = None,
         state_store: Any = None,
-    ) -> ReasoningResult:
+    ) -> ModelReply:
+        """One round trip; the reply as received, for the elevator's normaliser.
+
+        Only an authenticated response is a gateway answer
+        (reasoning-authority/v1): without message auth the call fails, for
+        the elevator to fall back.
+        """
         request = await self._build_request(
             prompt=prompt,
             event=event,
@@ -177,7 +184,12 @@ class MqttGatewayReasoner:
             state_store=state_store,
         )
         response = await self._round_trip(request)
-        return _reasoning_result_from_response(response)
+        reply = _reasoning_result_from_response(response)
+        if self._message_auth is None:
+            raise GatewayReasoningError(
+                "gateway response is unauthenticated: gateway.auth is disabled"
+            )
+        return reply
 
     async def _build_request(
         self,
@@ -599,9 +611,10 @@ def _history_points_from_context(event: OriEvent | None) -> list[dict[str, Any]]
     return points
 
 
-def _reasoning_result_from_response(payload: dict[str, Any]) -> ReasoningResult:
+def _reasoning_result_from_response(payload: dict[str, Any]) -> ModelReply:
     """The response held to the contract's JSON types; anything else is the
-    gateway's error, refused here rather than left to a caller's fallback."""
+    gateway's error, refused here rather than left to a caller's fallback.
+    The reported action, tier and confidence go only to the normaliser."""
     if "error" in payload:
         error = payload["error"]
         if not isinstance(error, str):
@@ -635,15 +648,14 @@ def _reasoning_result_from_response(payload: dict[str, Any]) -> ReasoningResult:
         ) from None
     if not math.isfinite(confidence):
         raise GatewayReasoningError("gateway response confidence is not finite")
-    return ReasoningResult(
+    return ModelReply(
         text=text,
-        tier="gateway",
         model=model or "gateway",
         tokens_used=tokens_used,
         latency_ms=latency_ms,
-        confidence=confidence,
-        action_tier=action_tier,
-        proposed_action=proposed_action,
+        reported_action=proposed_action,
+        reported_action_tier=action_tier,
+        reported_confidence=confidence,
     )
 
 

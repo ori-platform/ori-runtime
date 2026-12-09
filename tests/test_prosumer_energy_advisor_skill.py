@@ -1180,17 +1180,15 @@ def test_post_reasoning_is_bounded_tier_a_advisory_text():
     result = ReasoningResult(
         text="The threshold anomaly indicates a command should be issued to the inverter.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,
-        action_tier="B",
-        proposed_action="change_inverter_export_limit",
     )
 
     updated = skill.hooks.post_reasoning(result, hook_ctx)
 
-    assert updated.action_tier == "A"
-    assert updated.proposed_action is None
+    assert not hasattr(updated, "action_tier")
     assert len(updated.text) <= 160
     assert "Ori changed" not in updated.text
     assert "command" not in updated.text.lower()
@@ -1212,10 +1210,10 @@ def test_post_reasoning_for_blocked_export_never_suggests_more_export():
     result = ReasoningResult(
         text="Export now because the credit may still help.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,
-        action_tier="A",
     )
 
     updated = skill.hooks.post_reasoning(result, hook_ctx)
@@ -1240,17 +1238,15 @@ def test_post_reasoning_for_generator_use_remains_advisory():
     result = ReasoningResult(
         text="Command the generator off now.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,
-        action_tier="C",
-        proposed_action="stop_generator",
     )
 
     updated = skill.hooks.post_reasoning(result, hook_ctx)
 
-    assert updated.action_tier == "A"
-    assert updated.proposed_action is None
+    assert not hasattr(updated, "action_tier")
     assert "consider using available solar or battery" in updated.text.lower()
     assert "command" not in updated.text.lower()
 
@@ -1271,17 +1267,15 @@ def test_post_reasoning_for_net_billing_attention_remains_advisory():
     result = ReasoningResult(
         text="Command the inverter and update the regulator record now.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,
-        action_tier="B",
-        proposed_action="update_export_limit",
     )
 
     updated = skill.hooks.post_reasoning(result, hook_ctx)
 
-    assert updated.action_tier == "A"
-    assert updated.proposed_action is None
+    assert not hasattr(updated, "action_tier")
     assert "net-billing compliance needs review" in updated.text.lower()
     assert "monthly_statement_missing" in updated.text
     assert "command" not in updated.text.lower()

@@ -87,8 +87,8 @@ async def test_tier_c_dispatch_upgrade():
             result=ReasoningResult(
                 text="testing",
                 tier="rule",
+                reasoning_source="rule",
                 model="test",
-                confidence=1.0,
                 tokens_used=0,
                 latency_ms=0,
             ),
@@ -127,8 +127,8 @@ async def test_dispatcher_never_downgrades_tier():
             result=ReasoningResult(
                 text="testing",
                 tier="rule",
+                reasoning_source="rule",
                 model="test",
-                confidence=1.0,
                 tokens_used=0,
                 latency_ms=0,
             ),
@@ -170,8 +170,8 @@ async def test_sender_keyword_validation():
             result=ReasoningResult(
                 text="Emergency!",
                 tier="rule",
+                reasoning_source="rule",
                 model="test",
-                confidence=1.0,
                 tokens_used=0,
                 latency_ms=0,
             ),
@@ -232,8 +232,8 @@ async def test_executor_returning_false_marks_action_not_executed():
         result=ReasoningResult(
             text="test",
             tier="rule",
+            reasoning_source="rule",
             model="rule_engine",
-            confidence=1.0,
             tokens_used=0,
             latency_ms=0,
         ),

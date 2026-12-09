@@ -336,7 +336,12 @@ async def test_elevator_calls_enricher_for_local_slm():
 
     llm.reason = AsyncMock(
         return_value=ReasoningResult(
-            text="ok", tier="local_slm", model="stub", tokens_used=0, latency_ms=0
+            text="ok",
+            tier="local_slm",
+            reasoning_source="local_model",
+            model="stub",
+            tokens_used=0,
+            latency_ms=0,
         )
     )
 

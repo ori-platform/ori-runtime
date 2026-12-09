@@ -3,11 +3,14 @@
 
 """Runtime-side signing of inbound firmware commands.
 
-Implements the producer half of ``ori-specs/firmware-commands/v2.md``:
-one fixed byte grammar, signed with the runtime command key in the command
-signing domain (``ori.firmware_command.v2``, a NUL, the object bytes), and
-only for a device whose accepted manifest declares ``runtime_key_domains``. The
-device verifier accepts exactly this canonical form and nothing else,
+Implements the producer half of ``ori-specs/firmware-commands/v2.md`` and
+``v3.md``: one fixed byte grammar, signed with the runtime command key in the
+form the device's accepted manifest declares by ``runtime_key_domains``. For
+``firmware-commands/v2`` that is one ``signature`` over the command domain
+(``ori.firmware_command.v2``, a NUL, the object bytes); for
+``firmware-commands/v3`` it is a ``signatures`` set at step S1 (see
+:mod:`ori.security.firmware.signature_sets`). A device that declares neither is
+signed nothing. The device verifier accepts exactly this canonical form,
 so this module builds the bytes directly — no JSON library, because the
 contract is the exact byte sequence, not "equivalent JSON".
 
@@ -44,9 +47,16 @@ import re
 from typing import Any, cast
 
 from ori.security.ed25519_keys import refused_public_key_clause
+from ori.security.firmware.signature_sets import (
+    SignatureSetSizeError,
+    sign_set_message,
+)
 from ori.security.firmware.signing_domains import (
+    APPROVAL_DOMAIN_V3,
+    COMMAND_DOMAIN_V3,
+    RUNTIME_KEY_DOMAINS_V3,
     command_preimage,
-    declares_signing_domains,
+    declared_signing_form,
 )
 from ori.security.firmware.telemetry import is_firmware_device_id
 
@@ -55,6 +65,7 @@ __all__ = [
     "FirmwareCommandError",
     "build_command_bytes",
     "build_provisioning_approval_bytes",
+    "build_provisioning_approval_v2_bytes",
 ]
 
 _FLEET_ID = re.compile(r"^[A-Za-z0-9._-]{1,48}\Z")
@@ -141,14 +152,14 @@ def _require_canonical_b64_32(value: str, field: str) -> str:
     return value
 
 
-def _build_approval_object_bytes(
+def _validate_approval_fields(
     *,
     capability_hash: str,
     device_id: str,
     posture: str,
     public_key_b64: str,
     runtime_public_key_b64: str,
-) -> bytes:
+) -> None:
     _require_device_id(device_id)
     if not isinstance(capability_hash, str) or not _CAPABILITY_HASH.match(
         capability_hash
@@ -158,6 +169,23 @@ def _build_approval_object_bytes(
         raise FirmwareCommandError(f"posture outside the v1 vocabulary: {posture!r}")
     _require_canonical_b64_32(public_key_b64, "public_key_b64")
     _require_canonical_b64_32(runtime_public_key_b64, "runtime_public_key_b64")
+
+
+def _build_approval_object_bytes(
+    *,
+    capability_hash: str,
+    device_id: str,
+    posture: str,
+    public_key_b64: str,
+    runtime_public_key_b64: str,
+) -> bytes:
+    _validate_approval_fields(
+        capability_hash=capability_hash,
+        device_id=device_id,
+        posture=posture,
+        public_key_b64=public_key_b64,
+        runtime_public_key_b64=runtime_public_key_b64,
+    )
     return (
         '{"capability_hash":"%s","device_id":"%s","posture":"%s",'
         '"public_key_b64":"%s","runtime_public_key_b64":"%s","v":1}'
@@ -228,6 +256,55 @@ def build_provisioning_approval_bytes(
     )
 
 
+def build_provisioning_approval_v2_bytes(
+    *,
+    capability_hash: str,
+    device_id: str,
+    posture: str,
+    public_key_b64: str,
+    runtime_public_key_b64: str,
+    provisioner_private_key_bytes: bytes,
+) -> bytes:
+    """Build one signed approval at ``"v":2``, firmware-commands/v3.
+
+    For a device whose accepted manifest declares ``firmware-commands/v3``. At
+    step S1 ``runtime_public_keys`` names the Ed25519 runtime key alone, and
+    the provisioning authority signs one ``ed25519`` component in the approval
+    domain.
+    """
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    if (
+        not isinstance(provisioner_private_key_bytes, bytes)
+        or len(provisioner_private_key_bytes) != 32
+    ):
+        raise FirmwareCommandError("provisioner key must be 32 raw Ed25519 seed bytes")
+    _validate_approval_fields(
+        capability_hash=capability_hash,
+        device_id=device_id,
+        posture=posture,
+        public_key_b64=public_key_b64,
+        runtime_public_key_b64=runtime_public_key_b64,
+    )
+    approval = (
+        '{"capability_hash":"%s","device_id":"%s","posture":"%s",'
+        '"public_key_b64":"%s","runtime_public_keys":{"ed25519":"%s"},"v":2}'
+        % (capability_hash, device_id, posture, public_key_b64, runtime_public_key_b64)
+    ).encode("utf-8")
+    provisioner = Ed25519PrivateKey.from_private_bytes(provisioner_private_key_bytes)
+    if _raw_public_b64(provisioner) == runtime_public_key_b64:
+        raise FirmwareCommandError(
+            "the provisioning authority key and the runtime command key are the "
+            "same key; they must differ"
+        )
+    try:
+        return sign_set_message(
+            member=b"approval", obj=approval, domain=APPROVAL_DOMAIN_V3, key=provisioner
+        )
+    except SignatureSetSizeError as exc:
+        raise FirmwareCommandError(str(exc)) from exc
+
+
 def _manifest_authorizes(manifest: Any, action: str, channel: str) -> bool:
     """Exact runtime_commanded match in the device's accepted manifest."""
     if not isinstance(manifest, dict):
@@ -267,8 +344,17 @@ class FirmwareCommandSigner:
 
         return self._key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
+    def sign_command_set_bytes(self, command: bytes) -> bytes:
+        """firmware-commands/v3 wire message for pre-built command bytes."""
+        try:
+            return sign_set_message(
+                member=b"command", obj=command, domain=COMMAND_DOMAIN_V3, key=self._key
+            )
+        except SignatureSetSizeError as exc:
+            raise FirmwareCommandError(str(exc)) from exc
+
     def sign_command_bytes(self, command: bytes) -> bytes:
-        """Wire message for pre-built command bytes, signed in the command domain."""
+        """v2 wire message for pre-built command bytes, signed in the command domain."""
         import base64
 
         signature = self._key.sign(command_preimage(command))
@@ -336,8 +422,11 @@ class FirmwareCommandSigner:
         # A device that does not declare the signing domains would refuse a
         # command signed in them, and nothing else is ever signed: its
         # runtime_commanded actions are unavailable, and the refusal comes
-        # before a sequence is spent.
-        if not declares_signing_domains(row.get("manifest")):
+        # before a sequence is spent. The form is read from the row the
+        # allocation below verifies, so it is the declaration of the manifest
+        # whose capability_hash the command carries.
+        form = declared_signing_form(row.get("manifest"))
+        if form is None:
             raise FirmwareCommandError(
                 f"device {device_id!r} does not declare runtime_key_domains; its "
                 "runtime_commanded actions are unavailable and nothing was signed"
@@ -364,4 +453,6 @@ class FirmwareCommandSigner:
             cmd_seq=cmd_seq,
             device_id=device_id,
         )
+        if form == RUNTIME_KEY_DOMAINS_V3:
+            return self.sign_command_set_bytes(command)
         return self.sign_command_bytes(command)

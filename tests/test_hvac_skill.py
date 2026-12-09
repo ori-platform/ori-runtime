@@ -54,6 +54,7 @@ def test_hooks_add_joint_label():
     result = ReasoningResult(
         text="Potential refrigerant leak detected.",
         tier="local_slm",
+        reasoning_source="local_model",
         model="stub",
         tokens_used=0,
         latency_ms=0,

@@ -650,7 +650,12 @@ class TestExecutionBoundary:
             skill=skill, event=_event(), state_store=None, trigger_name="t"
         )
         result = ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         )
 
         # A holder that has already started the opposite act on this resource.
@@ -831,7 +836,12 @@ class TestSealingOnTheActionTier:
                 skill=skill, event=_event(), state_store=store, trigger_name="trip"
             )
             result = ReasoningResult(
-                text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                text="",
+                tier="rule",
+                reasoning_source="rule",
+                model="m",
+                tokens_used=0,
+                latency_ms=0,
             )
 
             await dispatcher.dispatch(
@@ -1238,7 +1248,12 @@ class TestALateApprovalCannotUndoATrip:
             skill=skill, event=_event(), state_store=None, trigger_name="t"
         )
         result = ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         )
 
         closing = resource_identity("release_relay", zone_identity_key=ZONE)
@@ -1346,7 +1361,12 @@ class TestTierDDoesNotWaitOnAnApproval:
             skill=skill, event=_event(), state_store=None, trigger_name="t"
         )
         result = ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         )
         try:
             await dispatcher.dispatch(
@@ -1391,7 +1411,12 @@ class TestACancelledTripDoesNotFreeTheResource:
             skill=skill, event=_event(), state_store=None, trigger_name="t"
         )
         result = ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         )
 
         task = asyncio.create_task(
@@ -1446,7 +1471,12 @@ class TestACancelledTripDoesNotFreeTheResource:
             trigger_name="t",
         )
         result = ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         )
         with caplog.at_level(logging.ERROR, logger="asyncio"):
             outer.append(
@@ -1797,7 +1827,12 @@ class TestTheBoundaryFailsClosed:
             skill=skill, event=_event(), state_store=None, trigger_name="t"
         )
         result = ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         )
         outcome = await dispatcher.dispatch(
             action="trip_relay", tier="D", context=context, result=result
@@ -1819,7 +1854,12 @@ class TestTheBoundaryFailsClosed:
             skill=skill, event=_event(), state_store=None, trigger_name="t"
         )
         result = ReasoningResult(
-            text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         )
         outcome = await dispatcher.dispatch(
             action="log_to_dashboard", tier="A", context=context, result=result

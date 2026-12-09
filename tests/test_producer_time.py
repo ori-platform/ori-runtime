@@ -965,7 +965,12 @@ def test_the_measured_line_claims_a_measurement_only_for_a_reported_time(
         device_id="dev",
         timestamp_ms=stamp,
         result=ReasoningResult(
-            text="t", tier="rule", model="m", tokens_used=0, latency_ms=0
+            text="t",
+            tier="rule",
+            reasoning_source="rule",
+            model="m",
+            tokens_used=0,
+            latency_ms=0,
         ),
         action="open_protected_circuit",
         timeout_seconds=30,

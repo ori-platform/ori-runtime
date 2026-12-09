@@ -264,7 +264,7 @@ module = [
     "ori.skills._validation",
     "ori.policy.*",
     "ori.reasoning.capability_posture",
-    "ori.reasoning.escalation_policy",
+    "ori.reasoning.reasoning_authority",
     "ori.security.gateway_messages",
     "ori.security.remote_commands.commands",
 ]

@@ -1,7 +1,7 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "gateway-api/vectors",
-  "source_commit": "de46c3c1286030342cd25fb40dd9bbfbfa3997e2",
+  "source_commit": "c877d979a41d698622ea84d7f8def1d5277ca402",
   "contract_version": "v2",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
@@ -12,7 +12,7 @@
     "heartbeat-evidence-v2.json": "1651206b0244ccc0db7e271443fdaf33c4bed41068d92c9926e7aef0114e2f69",
     "inbound-evidence.json": "cb18d5f6fad051f6ca1924b20ef1040d2d67185c41a9a9eccee6159db0eb0473",
     "outbound-evidence.json": "91475546a540ed81637af193b2e78f22c9092e287ebfcf3e6e68b156152a42b8",
-    "payload-members-v2.json": "481043e7e82e64c0d38f44de4c6dcd54a6071302172d4652372306f12b191732",
+    "payload-members-v2.json": "325be65fd67e1460c8157dc413eb63c2891b9d62b0d6e37b01bd3f6e09e82680",
     "payload-size-v2.json": "55a39b0e99e4c5c98604b1d1401853817c6f1c0478de90f06e834ec21f1a1fe5",
     "replay-v2.json": "8038ba42c8569e6ce26c29ea2473a5478f2b8032df143a6c9241d999a8144daf"
   }

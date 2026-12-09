@@ -11,6 +11,7 @@ from typing import Optional
 from ori.state._action_log_migrations import migrate_action_log
 from ori.state._approver_schema import APPROVER_DDL, TIER_C_ADMISSION_COLUMNS
 from ori.state._outbox_migrations import migrate_alert_outbox
+from ori.state._reasoning_migrations import migrate_reasoning_records
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger("ori.state.store")
@@ -124,6 +125,8 @@ CREATE TABLE IF NOT EXISTS reasoning_log (
     tier_used      TEXT    NOT NULL,
     prompt         TEXT    NOT NULL DEFAULT '',
     response       TEXT    NOT NULL,
+    -- confidence, action_tier and proposed_action are written neutral and read
+    -- by nothing (reasoning-authority/v1); kept so an earlier release can write.
     confidence     REAL    NOT NULL,
     action_tier    TEXT    NOT NULL,
     device_id      TEXT    NOT NULL DEFAULT '',
@@ -131,6 +134,7 @@ CREATE TABLE IF NOT EXISTS reasoning_log (
     tokens_used    INTEGER NOT NULL DEFAULT 0,
     latency_ms     INTEGER NOT NULL DEFAULT 0,
     proposed_action TEXT,
+    reasoning_source TEXT NOT NULL DEFAULT '',
     reasoning_status TEXT NOT NULL DEFAULT '',
     correlation_id TEXT NOT NULL DEFAULT '',
     timestamp      INTEGER NOT NULL
@@ -257,7 +261,9 @@ CREATE TABLE IF NOT EXISTS tier_c_decision_log (
     operator_response_from_number TEXT NOT NULL DEFAULT '',
     operator_response_received_at_ms INTEGER,
     decision_latency_ms      INTEGER NOT NULL DEFAULT 0,
+    -- The effective value; the package's request beside it, NULL with none.
     approval_timeout_seconds INTEGER NOT NULL DEFAULT 0,
+    requested_approval_timeout_seconds INTEGER,
     safe_default_action      TEXT    NOT NULL DEFAULT '',
     safe_default_used        INTEGER NOT NULL DEFAULT 0,
     action_taken             TEXT    NOT NULL DEFAULT '',
@@ -1119,17 +1125,7 @@ class StoreMigrations:
         # Add columns that may be missing from databases created before this
         # migration.  SQLite does not support ALTER TABLE ADD COLUMN IF NOT EXISTS
         # so duplicate-column errors are handled explicitly.
-        _new_reasoning_cols = [
-            ("device_id", "TEXT    NOT NULL DEFAULT ''"),
-            ("model", "TEXT    NOT NULL DEFAULT ''"),
-            ("tokens_used", "INTEGER NOT NULL DEFAULT 0"),
-            ("latency_ms", "INTEGER NOT NULL DEFAULT 0"),
-            ("proposed_action", "TEXT"),
-            ("reasoning_status", "TEXT NOT NULL DEFAULT ''"),
-            ("correlation_id", "TEXT NOT NULL DEFAULT ''"),
-        ]
-        for col, typedef in _new_reasoning_cols:
-            self._add_column_if_missing_on_conn(conn, "reasoning_log", col, typedef)
+        migrate_reasoning_records(conn, self._add_column_if_missing_on_conn)
         for col, typedef in (
             ("degraded_since", "INTEGER"),
             ("notice_stage", "INTEGER NOT NULL DEFAULT 0"),

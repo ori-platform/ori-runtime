@@ -9,6 +9,7 @@ import threading
 from typing import Any
 
 from ori.network.events import OriEvent, ReasoningResult
+from ori.reasoning.reasoning_authority import ModelReply
 from ori.utils.path_utils import shown
 from ori.utils.time_utils import now_ms
 
@@ -100,11 +101,9 @@ class LocalLLM:
     time is not penalised when the model is ultimately not needed (e.g. when a
     rule engine match bypasses the LLM entirely).
 
-    **Action tier authority:** :meth:`reason` always returns
-    ``action_tier='A'``.  The Intelligence Elevator overwrites this with the
-    tier declared in the skill YAML trigger.  The LLM never has authority over
-    what physical action is taken — it only provides reasoning text and a
-    confidence estimate.
+    **No authority:** :meth:`reason` returns text and accounting only, as a
+    :class:`~ori.reasoning.reasoning_authority.ModelReply` the elevator
+    normalises; the model never chooses an action or a tier.
 
     Args:
         model_path: Absolute path to a GGUF model file.
@@ -144,22 +143,18 @@ class LocalLLM:
             return False
         return os.path.isfile(self._model_path)
 
-    async def reason(self, prompt: str, max_tokens: int = 200) -> ReasoningResult:
-        """Run inference and return a :class:`~ori.network.events.ReasoningResult`.
+    async def reason(self, prompt: str, max_tokens: int = 200) -> ModelReply:
+        """Run inference and return the model's reply as received.
 
         Loads the model on the first call.  Subsequent calls reuse the loaded
         instance.
-
-        The returned ``action_tier`` is always ``'A'`` — the elevator is
-        responsible for setting the real tier from the skill configuration.
 
         Args:
             prompt: The formatted prompt string (built by the elevator).
             max_tokens: Maximum tokens to generate.
 
         Returns:
-            :class:`~ori.network.events.ReasoningResult` with ``tier='local_slm'``
-            and ``action_tier='A'``.
+            The reply's text, model name and token and latency counts.
 
         Raises:
             :exc:`ModelNotAvailableError`: llama-cpp-python is not installed or
@@ -218,17 +213,11 @@ class LocalLLM:
             text = self._normalize_output(raw_text)
             tokens_used = output["usage"]["completion_tokens"]
 
-            # Confidence is not reliably extractable from a base LLM completion.
-            # Default to 0.0; the elevator may override via post-processing.
-            return ReasoningResult(
+            return ModelReply(
                 text=text,
-                tier="local_slm",
                 model=os.path.basename(self._model_path),
                 tokens_used=tokens_used,
                 latency_ms=latency_ms,
-                confidence=0.0,
-                action_tier="A",  # always — see class docstring
-                proposed_action=None,
             )
         finally:
             self._release_request()

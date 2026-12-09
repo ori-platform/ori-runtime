@@ -930,6 +930,4 @@ def post_reasoning(result, context):
     )
     trigger_name = str(getattr(context, "trigger_name", "") or "")
     result.text = _compose_sms(trigger_name, hhmm, diagnosis, context.derived)
-    result.action_tier = "A"
-    result.proposed_action = None
     return result

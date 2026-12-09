@@ -111,7 +111,6 @@ _EXPORT_ITEM_TABLE_MEMBERS: frozenset[str] = frozenset(
         "approved",
         "attestation_seq",
         "attestation_status",
-        "confidence",
         "created_at",
         "decision_latency_ms",
         "final_action_result",
@@ -138,6 +137,7 @@ _EXPORT_ITEM_TABLE_MEMBERS: frozenset[str] = frozenset(
         "reading_value",
         "reasoning_model",
         "reasoning_tier",
+        "reasoning_source",
         "response",
         "safe_default_action",
         "safe_default_used",
@@ -153,7 +153,6 @@ EXPORT_REQUEST_MEMBERS: frozenset[str] = (
         {
             "action_name",
             "action_taken",
-            "action_tier",
             "auth",
             "avg_value",
             "bucket_ms",
@@ -271,7 +270,6 @@ EXPORT_RESPONSE_MEMBERS: frozenset[str] = (
         {
             "action_name",
             "action_taken",
-            "action_tier",
             "auth",
             "avg_value",
             "bucket_ms",

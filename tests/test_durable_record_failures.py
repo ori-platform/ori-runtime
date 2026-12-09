@@ -70,7 +70,7 @@ async def _dispatch(
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
                 context,
-                _result(action_tier="C"),
+                _result(),
                 approval_timeout_seconds=1,
             )
         await drained(d)

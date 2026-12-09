@@ -54,7 +54,7 @@ _TIER_C_DECISION_STATES: frozenset[str] = frozenset(
 _EXPORTED_DECISION_COLUMNS = (
     "device_id, site_type, location, timezone, sensor_id, sensor_type, "
     "reading_value, reading_unit, reading_timestamp, history_window_json, "
-    "skill_name, trigger_name, proposed_action, confidence, reasoning_tier, "
+    "skill_name, trigger_name, proposed_action, reasoning_tier, "
     "reasoning_model, prompt_context_summary, operator_decision, "
     "operator_response, operator_response_channel, "
     "operator_response_received_at_ms, decision_latency_ms, "
@@ -892,12 +892,13 @@ class TierCStore(StoreCore):
             INSERT INTO tier_c_decision_log
                 (device_id, site_type, location, timezone, sensor_id, sensor_type,
                  reading_value, reading_unit, reading_timestamp, history_window_json,
-                 skill_name, trigger_name, proposed_action, confidence,
+                 skill_name, trigger_name, proposed_action,
                  reasoning_tier, reasoning_model, prompt_context_summary,
                  operator_decision, operator_response, operator_response_channel,
                  operator_response_provider_message_id, operator_response_from_number,
                  operator_response_received_at_ms, decision_latency_ms,
-                 approval_timeout_seconds, safe_default_action, safe_default_used,
+                 approval_timeout_seconds, requested_approval_timeout_seconds,
+                 safe_default_action, safe_default_used,
                  action_taken, action_executed, final_action_result_json,
                  later_outcome_json, proposal_id, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -916,7 +917,6 @@ class TierCStore(StoreCore):
                 str(fields.get("skill_name", "") or ""),
                 str(fields.get("trigger_name", "") or ""),
                 str(fields.get("proposed_action", "") or ""),
-                float(fields.get("confidence", 0.0) or 0.0),
                 str(fields.get("reasoning_tier", "") or ""),
                 str(fields.get("reasoning_model", "") or ""),
                 str(fields.get("prompt_context_summary", "") or ""),
@@ -928,6 +928,7 @@ class TierCStore(StoreCore):
                 fields.get("operator_response_received_at_ms"),
                 int(fields.get("decision_latency_ms", 0) or 0),
                 int(fields.get("approval_timeout_seconds", 0) or 0),
+                fields.get("requested_approval_timeout_seconds"),
                 str(fields.get("safe_default_action", "") or ""),
                 1 if fields.get("safe_default_used") else 0,
                 str(fields.get("action_taken", "") or ""),
@@ -1033,6 +1034,9 @@ class TierCStore(StoreCore):
     @staticmethod
     def _decode_tier_c_decision_row(row: sqlite3.Row) -> dict:
         item = dict(row)
+        # No reasoning-authority/v1 surface carries a model's confidence; an
+        # earlier release's rows may still hold one.
+        item.pop("confidence", None)
         item["history_window"] = json.loads(item.pop("history_window_json"))
         item["safe_default_used"] = bool(item["safe_default_used"])
         item["action_executed"] = bool(item["action_executed"])

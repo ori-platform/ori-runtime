@@ -37,6 +37,7 @@ from ori.security.firmware.commands import (
     FirmwareCommandError,
     FirmwareCommandSigner,
     build_provisioning_approval_bytes,
+    build_provisioning_approval_v2_bytes,
 )
 from ori.security.firmware.liveness import (
     FirmwareLivenessSigner,
@@ -44,7 +45,10 @@ from ori.security.firmware.liveness import (
     SupervisedDevice,
 )
 from ori.security.firmware.reading_age import LivenessTable
-from ori.security.firmware.signing_domains import declares_signing_domains
+from ori.security.firmware.signing_domains import (
+    declares_signature_sets,
+    declares_signing_domains,
+)
 from ori.security.firmware.telemetry import is_firmware_device_id
 from ori.security.published_test_keys import is_published_seed
 
@@ -382,14 +386,20 @@ class FirmwareCommandService:
 
     async def _publish_provisioning_approval(self, device_id: str) -> bytes:
         row = await self._require_approved_device(device_id)
-        message = build_provisioning_approval_bytes(
-            capability_hash=row["capability_hash"],
-            device_id=row["device_id"],
-            posture=row["posture"],
-            public_key_b64=row["public_key_b64"],
-            runtime_public_key_b64=self._runtime_public_key_b64,
-            provisioner_private_key_bytes=self._provisioner_key_bytes,
-        )
+        # The approval names this row's capability_hash, so the form is the one
+        # that manifest declares: firmware-commands/v3 accepts only "v":2.
+        fields: dict[str, Any] = {
+            "capability_hash": row["capability_hash"],
+            "device_id": row["device_id"],
+            "posture": row["posture"],
+            "public_key_b64": row["public_key_b64"],
+            "runtime_public_key_b64": self._runtime_public_key_b64,
+            "provisioner_private_key_bytes": self._provisioner_key_bytes,
+        }
+        if declares_signature_sets(row.get("manifest")):
+            message = build_provisioning_approval_v2_bytes(**fields)
+        else:
+            message = build_provisioning_approval_bytes(**fields)
         # The checks above span several reads. The approval is retained, so
         # it is published only if the anchor it names still holds, in one.
         if not await self._store.firmware_command_authority_holds(

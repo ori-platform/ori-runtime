@@ -274,7 +274,12 @@ async def test_the_dispatcher_asks_the_enrolled_approver_through_its_registry(
                 skill=_HostSkill(), event=_event(), state_store=store, trigger_name="t"
             ),
             result=ReasoningResult(
-                text="", tier="rule", model="m", tokens_used=0, latency_ms=0
+                text="",
+                tier="rule",
+                reasoning_source="rule",
+                model="m",
+                tokens_used=0,
+                latency_ms=0,
             ),
             approval_timeout=1,
         )

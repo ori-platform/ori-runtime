@@ -84,6 +84,11 @@ from ori.reasoning.dispatch_plan import (
 from ori.reasoning.dispatch_plan import resource_identity
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
+from ori.reasoning.reasoning_authority import (
+    effective_approval_timeout,
+    plan_defaults,
+    requested_approval_timeout,
+)
 from ori.reasoning.resource_gate import Admission, Contributor
 from ori.reasoning.tier_c_admission import (
     APPROVAL_BINDING_CHANGED,
@@ -163,7 +168,6 @@ _MAX_REPLIES_PER_PROPOSAL: Final = 20
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_APPROVAL_TIMEOUT = 300  # seconds
 _DEFAULT_SAFE_DEFAULT_ACTION = "log_to_dashboard"
 # How long the record writer waits on one signature. A signer that does not
 # answer leaves its row pending for reconciliation rather than holding every
@@ -1059,25 +1063,17 @@ class ActionDispatcher:
             )
             tier = registry_tier
 
-        # A safe default runs without approval by definition — it is what
-        # happens when the operator says NO or says nothing. Anything that can
-        # actuate is therefore disqualified from the role.
+        # The approval plan's safe default and timeout come from the matched
+        # trigger's declared defaults, the timeout clamped to the release bounds
+        # once, here. A safe default runs without approval, so it never actuates.
+        safe_default_action, timeout_value = plan_defaults(
+            context,
+            safe_default_action,
+            approval_timeout
+            if approval_timeout is not None
+            else approval_timeout_seconds,
+        )
         safe_default_action = self._vet_safe_default(safe_default_action)
-
-        # Log autonomous Tier D dispatch to override_log before execution —
-        # a safety-critical action firing without operator approval is itself
-        # an override event that must be auditable.
-        timeout_value = approval_timeout
-        if timeout_value is None:
-            timeout_value = (
-                approval_timeout_seconds
-                if approval_timeout_seconds is not None
-                else _DEFAULT_APPROVAL_TIMEOUT
-            )
-        try:
-            timeout_value = int(timeout_value)
-        except (TypeError, ValueError):
-            timeout_value = _DEFAULT_APPROVAL_TIMEOUT
 
         # Every Tier B and C action consults the device policy; Tier A and D
         # never do.
@@ -2419,7 +2415,7 @@ class ActionDispatcher:
             )
             safe_default_action = _DEFAULT_SAFE_DEFAULT_ACTION
 
-        lifetime_s = max(1, min(int(approval_timeout_seconds), MAX_PROPOSAL_LIFETIME_S))
+        lifetime_s = effective_approval_timeout(approval_timeout_seconds)
         proposal_id = _generate_proposal_id()
         created_at_ms = now_ms()
         expires_at_ms = created_at_ms + lifetime_s * 1000
@@ -4081,7 +4077,6 @@ class ActionDispatcher:
                 skill_name=skill_name,
                 trigger_name=trigger_name,
                 proposed_action=action,
-                confidence=result.confidence,
                 reasoning_tier=result.tier,
                 reasoning_model=result.model,
                 prompt_context_summary=prompt_context_summary,
@@ -4105,6 +4100,7 @@ class ActionDispatcher:
                 ),
                 decision_latency_ms=max(0, completed_at - approval_started_at),
                 approval_timeout_seconds=approval_timeout_seconds,
+                requested_approval_timeout_seconds=requested_approval_timeout(context),
                 safe_default_action=safe_default_action,
                 safe_default_used=safe_default_used,
                 action_taken=action_result.action_taken,
@@ -4365,7 +4361,7 @@ class ActionDispatcher:
                 when not given. Shown beside the measured time, under its own
                 name, so a device clock that runs ahead is visible rather
                 than corrected.
-            result: The reasoning result with text and confidence.
+            result: The reasoning result, its text labelled by its source.
             action: The proposed action name.
             timeout_seconds: Auto-cancel window.
             device_timezone: IANA name for local times; WAT by default, so

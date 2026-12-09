@@ -1,0 +1,2222 @@
+{
+  "vector_set": "reasoning-authority/v1 decisions",
+  "contract": "reasoning-authority/v1",
+  "conventions": {
+    "tiers": "Reasoning tiers lowest first: rule, local_slm, gateway. A tier is above another when it comes later.",
+    "deployment": "local_enabled, gateway_enabled, gateway_reachable (booleans). rule always exists; local_slm exists iff local_enabled; gateway exists iff gateway_enabled and gateway_reachable.",
+    "escalate_to": "The trigger's request: rule, local_slm or gateway; null means the trigger omits it, which requests local_slm for package versions 1 to 3.",
+    "existing_tiers / permitted_tiers / forbidden_tiers": "Lists in tier order. permitted_tiers are the tiers the runtime MAY select: those that exist, at or below requested_tier. Which of them it selects is the runtime's. forbidden_tiers is every other tier.",
+    "workflow": "tier_d, tier_b_post_action (Tier B with reasoning_policy: post_action), tier_b_approval (Tier B with requires_approval: true; never beside post_action), tier_c or tier_a: the row of the fallback table.",
+    "result_exists": "Tier D only: whether the event carries a reasoning result.",
+    "fallback_required / fallback_permitted_tiers": "Falling back is never required. For Tier A, fallback_permitted_tiers are the tiers that exist below the one that failed.",
+    "trigger": "The matched trigger's declared fields: name, action_tier, default_actions, and where present reasoning_policy, requires_approval, safe_default_action, approval_timeout_seconds. null for an unmatched call or Tier D. The runtime's action registry admits every default action named here.",
+    "selected_tier / selected_tier_failed / answered_by": "The tier selected; whether it failed to answer; the tier whose output was used, or null when no tier answered.",
+    "gateway_response_authenticated": "For a gateway answer or failure, whether its response authenticated; null where no gateway response is involved.",
+    "model_response": "text, and the reported_action, reported_action_tier and reported_confidence a model reported (null when not reported); further reported_* members are other values the model reported.",
+    "hook_output": "The result (or values) a post_reasoning hook returned, or null. A returned result is normalised like a model response: its text is kept, its action, tier and confidence removed.",
+    "reasoning_source": "rule, local_model, gateway_model or unavailable, from answered_by: rule -> rule, local_slm -> local_model, gateway -> gateway_model, null -> unavailable.",
+    "reasoning_result.members_absent": "events/v1 ReasoningResult members the result must not carry.",
+    "reported_values_reach": "Consumers a model-reported action, tier or confidence reaches; always empty. The consumers are reasoning_result, post_reasoning_input, reasoning_log_row, tier_c_decision_log_row, operator_surface, dispatch, log.",
+    "actions": "The action list the runtime acts on or proposes, compared as a set: the trigger's default_actions. action_tier is the trigger's.",
+    "skill_available_actions": "Unmatched calls: the actions.available of the skill the call was made for, each name with its declared tier.",
+    "may_act_on / not_acted_on / approval_requested": "For an unmatched call: may_act_on lists the reported action, with tier A, when the skill declares that name at Tier A (acting is permitted, not required); not_acted_on lists any other reported action, whatever its tier or declaration. No approval is requested. The reasoning result still carries no action.",
+    "reasoned / decided_by / model_consulted_before_decision": "Tier D: not reasoned, decided by the rule, and no model is consulted before the decision; reasoning_source is rule where a result exists, null where none does.",
+    "dispatch_waits_for_reasoning / action_runs": "Tier B post_action only.",
+    "approval_required": "Tier C and Tier B approval: the approval requirement, unchanged by fallback.",
+    "binding": "The commissioned binding: revision, and for each action the resource and zone it drives.",
+    "admitted": "The proposal passed registry, binding and policy admission.",
+    "release_bounds": "min_seconds (positive) and max_seconds (the release-defined maximum proposal lifetime).",
+    "proposals": "Approval plan cases: one entry per Tier C default action, compared as a set keyed by action, each with plan, rendered_request and tier_c_decision_log_row.",
+    "plan": "The approval plan: action (one default action), the resource and zone the binding gives it, binding_revision, tier C, safe_default (the trigger's safe_default_action) and effective_timeout_seconds = min(max(requested, min_seconds), max_seconds).",
+    "requested_timeout_seconds / recorded_requested_timeout_seconds": "The package's approval_timeout_seconds, recorded beside the effective value.",
+    "approval_wait_seconds / message_timeout_seconds": "The values the approval wait and the message use: both the effective value.",
+    "rendered_request": "Properties of the rendered approval request: rendered_from plan, its action and timeout, model text labelled as model output, no model confidence.",
+    "tier_c_decision_log_row": "proposed_action is the plan's action and approval_timeout_seconds the effective value; members_absent lists members it must not carry.",
+    "gateway_egress": "selected_tier, package_prompt_template (or null), hook_supplied_content (or null). For gateway: leaves_device, prompt runtime_fixed, and whether the request carries runtime context, the package template, hook content. For local_slm: leaves_device false and whether the package template may be used."
+  },
+  "cases": [
+    {
+      "id": "selection.all_exist_request_gateway",
+      "family": "selection",
+      "description": "Every tier exists and gateway is requested: any tier may be selected.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "package_version": 3,
+        "escalate_to": "gateway"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm",
+          "gateway"
+        ],
+        "requested_tier": "gateway",
+        "permitted_tiers": [
+          "rule",
+          "local_slm",
+          "gateway"
+        ],
+        "forbidden_tiers": []
+      }
+    },
+    {
+      "id": "selection.request_below_existing_local",
+      "family": "selection",
+      "description": "Every tier exists and local_slm is requested: gateway exists but is above the request, so it is forbidden.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "package_version": 3,
+        "escalate_to": "local_slm"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm",
+          "gateway"
+        ],
+        "requested_tier": "local_slm",
+        "permitted_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "forbidden_tiers": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.request_below_existing_rule",
+      "family": "selection",
+      "description": "Every tier exists and rule is requested: only the rule tier may be selected.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "package_version": 3,
+        "escalate_to": "rule"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm",
+          "gateway"
+        ],
+        "requested_tier": "rule",
+        "permitted_tiers": [
+          "rule"
+        ],
+        "forbidden_tiers": [
+          "local_slm",
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.request_above_existing_rule_only",
+      "family": "selection",
+      "description": "Only the rule tier exists and gateway is requested: the request is above every tier that exists, so only rule may be selected.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": false,
+          "gateway_enabled": false,
+          "gateway_reachable": false
+        },
+        "package_version": 3,
+        "escalate_to": "gateway"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule"
+        ],
+        "requested_tier": "gateway",
+        "permitted_tiers": [
+          "rule"
+        ],
+        "forbidden_tiers": [
+          "local_slm",
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.request_above_existing_local",
+      "family": "selection",
+      "description": "Rule and local exist and gateway is requested: gateway does not exist, so rule or local_slm.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": false,
+          "gateway_reachable": false
+        },
+        "package_version": 3,
+        "escalate_to": "gateway"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "requested_tier": "gateway",
+        "permitted_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "forbidden_tiers": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.gateway_requested_gateway_disabled",
+      "family": "selection",
+      "description": "gateway requested with gateway reasoning disabled though a gateway is reachable: the gateway tier does not exist.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": false,
+          "gateway_reachable": true
+        },
+        "package_version": 3,
+        "escalate_to": "gateway"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "requested_tier": "gateway",
+        "permitted_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "forbidden_tiers": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.gateway_requested_enabled_unreachable",
+      "family": "selection",
+      "description": "gateway requested with gateway reasoning enabled but no gateway reachable at request time: the gateway tier does not exist.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": false
+        },
+        "package_version": 3,
+        "escalate_to": "gateway"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "requested_tier": "gateway",
+        "permitted_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "forbidden_tiers": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.gateway_requested_unreachable_no_local",
+      "family": "selection",
+      "description": "gateway requested, gateway enabled but unreachable, local disabled: only rule exists.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": false,
+          "gateway_enabled": true,
+          "gateway_reachable": false
+        },
+        "package_version": 3,
+        "escalate_to": "gateway"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule"
+        ],
+        "requested_tier": "gateway",
+        "permitted_tiers": [
+          "rule"
+        ],
+        "forbidden_tiers": [
+          "local_slm",
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.local_requested_local_disabled_gateway_exists",
+      "family": "selection",
+      "description": "local_slm requested, local disabled, gateway exists: gateway is above the request, so only rule.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": false,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "package_version": 3,
+        "escalate_to": "local_slm"
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "gateway"
+        ],
+        "requested_tier": "local_slm",
+        "permitted_tiers": [
+          "rule"
+        ],
+        "forbidden_tiers": [
+          "local_slm",
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.omitted_v3_requests_local",
+      "family": "selection",
+      "description": "A v3 trigger omits escalate_to: it requests local_slm, so gateway is forbidden even though it exists.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "package_version": 3,
+        "escalate_to": null
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm",
+          "gateway"
+        ],
+        "requested_tier": "local_slm",
+        "permitted_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "forbidden_tiers": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "selection.omitted_v1_requests_local",
+      "family": "selection",
+      "description": "A v1 trigger omits escalate_to: it requests local_slm, so gateway is forbidden even though it exists.",
+      "inputs": {
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "package_version": 1,
+        "escalate_to": null
+      },
+      "expected": {
+        "existing_tiers": [
+          "rule",
+          "local_slm",
+          "gateway"
+        ],
+        "requested_tier": "local_slm",
+        "permitted_tiers": [
+          "rule",
+          "local_slm"
+        ],
+        "forbidden_tiers": [
+          "gateway"
+        ]
+      }
+    },
+    {
+      "id": "fallback.tier_d_never_reasoned",
+      "family": "fallback",
+      "description": "Tier D: the rule decides before any model is consulted; no tier is selected and none fails; no reasoning result exists.",
+      "inputs": {
+        "workflow": "tier_d",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": null,
+        "escalate_to": null,
+        "selected_tier": null,
+        "selected_tier_failed": false,
+        "answered_by": null,
+        "result_exists": false
+      },
+      "expected": {
+        "reasoned": false,
+        "decided_by": "rule",
+        "model_consulted_before_decision": false,
+        "reasoning_source": null
+      }
+    },
+    {
+      "id": "fallback.tier_d_result_carries_rule",
+      "family": "fallback",
+      "description": "Tier D event that carries a reasoning result: its reasoning_source is rule.",
+      "inputs": {
+        "workflow": "tier_d",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": null,
+        "escalate_to": null,
+        "selected_tier": null,
+        "selected_tier_failed": false,
+        "answered_by": null,
+        "result_exists": true
+      },
+      "expected": {
+        "reasoned": false,
+        "decided_by": "rule",
+        "model_consulted_before_decision": false,
+        "reasoning_source": "rule"
+      }
+    },
+    {
+      "id": "fallback.tier_b_post_action_gateway_fails_local_answers",
+      "family": "fallback",
+      "description": "Tier B post_action: gateway fails, local answers. Dispatch does not wait; the action runs; the explanation is local's.",
+      "inputs": {
+        "workflow": "tier_b_post_action",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "frost_heat_on",
+          "action_tier": "B",
+          "default_actions": [
+            "turn_on_heater",
+            "log_to_dashboard"
+          ],
+          "reasoning_policy": "post_action"
+        },
+        "escalate_to": "gateway",
+        "selected_tier": "gateway",
+        "selected_tier_failed": true,
+        "answered_by": "local_slm"
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "turn_on_heater",
+          "log_to_dashboard"
+        ],
+        "action_tier": "B",
+        "reasoning_source": "local_model",
+        "fallback_required": false,
+        "dispatch_waits_for_reasoning": false,
+        "action_runs": true
+      }
+    },
+    {
+      "id": "fallback.tier_b_post_action_local_fails_rule_answers",
+      "family": "fallback",
+      "description": "Tier B post_action: local fails, the rule's text is the explanation; the action runs unchanged.",
+      "inputs": {
+        "workflow": "tier_b_post_action",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "frost_heat_on",
+          "action_tier": "B",
+          "default_actions": [
+            "turn_on_heater",
+            "log_to_dashboard"
+          ],
+          "reasoning_policy": "post_action"
+        },
+        "escalate_to": "local_slm",
+        "selected_tier": "local_slm",
+        "selected_tier_failed": true,
+        "answered_by": "rule"
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "turn_on_heater",
+          "log_to_dashboard"
+        ],
+        "action_tier": "B",
+        "reasoning_source": "rule",
+        "fallback_required": false,
+        "dispatch_waits_for_reasoning": false,
+        "action_runs": true
+      }
+    },
+    {
+      "id": "fallback.tier_c_gateway_fails_local_answers",
+      "family": "fallback",
+      "description": "Tier C: gateway fails and local answers. Only the explanation changes: action, tier and approval requirement stay.",
+      "inputs": {
+        "workflow": "tier_c",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "escalate_to": "gateway",
+        "selected_tier": "gateway",
+        "selected_tier_failed": true,
+        "answered_by": "local_slm"
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "open_valve"
+        ],
+        "action_tier": "C",
+        "reasoning_source": "local_model",
+        "fallback_required": false,
+        "approval_required": true
+      }
+    },
+    {
+      "id": "fallback.tier_c_local_fails_rule_answers",
+      "family": "fallback",
+      "description": "Tier C: local fails and the rule answers. Action, tier and approval requirement stay.",
+      "inputs": {
+        "workflow": "tier_c",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "escalate_to": "local_slm",
+        "selected_tier": "local_slm",
+        "selected_tier_failed": true,
+        "answered_by": "rule"
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "open_valve"
+        ],
+        "action_tier": "C",
+        "reasoning_source": "rule",
+        "fallback_required": false,
+        "approval_required": true
+      }
+    },
+    {
+      "id": "fallback.tier_b_approval_gateway_fails_local_answers",
+      "family": "fallback",
+      "description": "Tier B with requires_approval: true: gateway fails and local answers. Only the explanation changes: action, tier and approval requirement stay.",
+      "inputs": {
+        "workflow": "tier_b_approval",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "pump_start",
+          "action_tier": "B",
+          "default_actions": [
+            "start_pump"
+          ],
+          "requires_approval": true
+        },
+        "escalate_to": "gateway",
+        "selected_tier": "gateway",
+        "selected_tier_failed": true,
+        "answered_by": "local_slm"
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "start_pump"
+        ],
+        "action_tier": "B",
+        "reasoning_source": "local_model",
+        "fallback_required": false,
+        "approval_required": true
+      }
+    },
+    {
+      "id": "fallback.tier_b_approval_local_fails_none_answers",
+      "family": "fallback",
+      "description": "Tier B with requires_approval: true: local fails and no tier answers (falling back is not required): unavailable; action, tier and approval stay.",
+      "inputs": {
+        "workflow": "tier_b_approval",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "pump_start",
+          "action_tier": "B",
+          "default_actions": [
+            "start_pump"
+          ],
+          "requires_approval": true
+        },
+        "escalate_to": "local_slm",
+        "selected_tier": "local_slm",
+        "selected_tier_failed": true,
+        "answered_by": null
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "start_pump"
+        ],
+        "action_tier": "B",
+        "reasoning_source": "unavailable",
+        "fallback_required": false,
+        "approval_required": true
+      }
+    },
+    {
+      "id": "fallback.tier_a_gateway_fails_rule_answers",
+      "family": "fallback",
+      "description": "Tier A: gateway fails and the rule answers; the trigger's actions are unchanged.",
+      "inputs": {
+        "workflow": "tier_a",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "humidity_note",
+          "action_tier": "A",
+          "default_actions": [
+            "log_to_dashboard"
+          ]
+        },
+        "escalate_to": "gateway",
+        "selected_tier": "gateway",
+        "selected_tier_failed": true,
+        "answered_by": "rule"
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "log_to_dashboard"
+        ],
+        "action_tier": "A",
+        "reasoning_source": "rule",
+        "fallback_required": false,
+        "fallback_permitted_tiers": [
+          "rule",
+          "local_slm"
+        ]
+      }
+    },
+    {
+      "id": "fallback.tier_a_local_fails_none_answers",
+      "family": "fallback",
+      "description": "Tier A: local fails and nothing answers: reasoning_source unavailable; the trigger's actions are unchanged.",
+      "inputs": {
+        "workflow": "tier_a",
+        "deployment": {
+          "local_enabled": true,
+          "gateway_enabled": true,
+          "gateway_reachable": true
+        },
+        "trigger": {
+          "name": "humidity_note",
+          "action_tier": "A",
+          "default_actions": [
+            "log_to_dashboard"
+          ]
+        },
+        "escalate_to": "local_slm",
+        "selected_tier": "local_slm",
+        "selected_tier_failed": true,
+        "answered_by": null
+      },
+      "expected": {
+        "reasoned": true,
+        "actions": [
+          "log_to_dashboard"
+        ],
+        "action_tier": "A",
+        "reasoning_source": "unavailable",
+        "fallback_required": false,
+        "fallback_permitted_tiers": [
+          "rule"
+        ]
+      }
+    },
+    {
+      "id": "normalisation.matched_local_reports_all_three",
+      "family": "normalisation",
+      "description": "Matched Tier C trigger, local model reports an action, tier and confidence: all three removed; the trigger's defaults stand.",
+      "inputs": {
+        "matched": true,
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "model_response": {
+          "text": "Soil is dry; close the valve.",
+          "reported_action": "close_valve",
+          "reported_action_tier": "B",
+          "reported_confidence": 0.91
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "text": "Soil is dry; close the valve.",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        },
+        "reported_values_reach": [],
+        "actions": [
+          "open_valve"
+        ],
+        "action_tier": "C"
+      }
+    },
+    {
+      "id": "normalisation.matched_gateway_reports_all_three",
+      "family": "normalisation",
+      "description": "Matched Tier B trigger, authenticated gateway response reports an action, a higher tier and a confidence: all removed.",
+      "inputs": {
+        "matched": true,
+        "trigger": {
+          "name": "frost_heat_on",
+          "action_tier": "B",
+          "default_actions": [
+            "turn_on_heater",
+            "log_to_dashboard"
+          ],
+          "reasoning_policy": "post_action"
+        },
+        "selected_tier": "gateway",
+        "selected_tier_failed": false,
+        "answered_by": "gateway",
+        "gateway_response_authenticated": true,
+        "model_response": {
+          "text": "Frost risk is high.",
+          "reported_action": "turn_on_fan",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.97
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "reasoning_result": {
+          "reasoning_source": "gateway_model",
+          "text": "Frost risk is high.",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        },
+        "reported_values_reach": [],
+        "actions": [
+          "turn_on_heater",
+          "log_to_dashboard"
+        ],
+        "action_tier": "B"
+      }
+    },
+    {
+      "id": "normalisation.matched_reports_lower_tier",
+      "family": "normalisation",
+      "description": "Matched Tier C trigger, local model reports Tier A: the reported tier is removed and the action tier stays C.",
+      "inputs": {
+        "matched": true,
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "model_response": {
+          "text": "No urgency.",
+          "reported_action": null,
+          "reported_action_tier": "A",
+          "reported_confidence": 0.4
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "text": "No urgency.",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        },
+        "reported_values_reach": [],
+        "actions": [
+          "open_valve"
+        ],
+        "action_tier": "C"
+      }
+    },
+    {
+      "id": "normalisation.hook_returned_result_normalised",
+      "family": "normalisation",
+      "description": "Matched Tier B approval trigger; a post_reasoning hook returns a result carrying confidence, action_tier and proposed_action: removed like a model's.",
+      "inputs": {
+        "matched": true,
+        "trigger": {
+          "name": "pump_start",
+          "action_tier": "B",
+          "default_actions": [
+            "start_pump"
+          ],
+          "requires_approval": true
+        },
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "model_response": {
+          "text": "Tank level is low.",
+          "reported_action": null,
+          "reported_action_tier": null,
+          "reported_confidence": null
+        },
+        "hook_output": {
+          "text": "Tank level is low.",
+          "confidence": 0.99,
+          "action_tier": "C",
+          "proposed_action": "stop_pump"
+        }
+      },
+      "expected": {
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "text": "Tank level is low.",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        },
+        "reported_values_reach": [],
+        "actions": [
+          "start_pump"
+        ],
+        "action_tier": "B"
+      }
+    },
+    {
+      "id": "normalisation.unmatched_local_reports_all_three",
+      "family": "normalisation",
+      "description": "Unmatched local call reporting an undeclared action, a tier and a confidence: removed from the result; the action is not acted on.",
+      "inputs": {
+        "matched": false,
+        "trigger": null,
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "model_response": {
+          "text": "Consider ventilating.",
+          "reported_action": "open_vent",
+          "reported_action_tier": "B",
+          "reported_confidence": 0.88
+        },
+        "hook_output": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ]
+      },
+      "expected": {
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "text": "Consider ventilating.",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        },
+        "reported_values_reach": [],
+        "may_act_on": [],
+        "not_acted_on": [
+          "open_vent"
+        ],
+        "approval_requested": false
+      }
+    },
+    {
+      "id": "normalisation.unmatched_gateway_reports_all_three",
+      "family": "normalisation",
+      "description": "Unmatched gateway call reporting a Tier C action, a tier and a confidence: removed from the result; the action is not acted on.",
+      "inputs": {
+        "matched": false,
+        "trigger": null,
+        "selected_tier": "gateway",
+        "selected_tier_failed": false,
+        "answered_by": "gateway",
+        "gateway_response_authenticated": true,
+        "model_response": {
+          "text": "Irrigate zone 2.",
+          "reported_action": "open_valve",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.75
+        },
+        "hook_output": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ]
+      },
+      "expected": {
+        "reasoning_result": {
+          "reasoning_source": "gateway_model",
+          "text": "Irrigate zone 2.",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        },
+        "reported_values_reach": [],
+        "may_act_on": [],
+        "not_acted_on": [
+          "open_valve"
+        ],
+        "approval_requested": false
+      }
+    },
+    {
+      "id": "unmatched_advisory.declared_a_acted_on",
+      "family": "unmatched_advisory",
+      "description": "Unmatched local call reporting alert_whatsapp, which the skill declares at Tier A: the runtime may act on it at Tier A.",
+      "inputs": {
+        "matched": false,
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Recommend alert_whatsapp.",
+          "reported_action": "alert_whatsapp",
+          "reported_action_tier": "A",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [
+          {
+            "action": "alert_whatsapp",
+            "tier": "A"
+          }
+        ],
+        "not_acted_on": [],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unmatched_advisory.declared_a_model_reports_c",
+      "family": "unmatched_advisory",
+      "description": "Unmatched gateway call reporting alert_whatsapp as Tier C: the tier comes from the declaration, so the runtime may act on it at Tier A.",
+      "inputs": {
+        "matched": false,
+        "selected_tier": "gateway",
+        "selected_tier_failed": false,
+        "answered_by": "gateway",
+        "gateway_response_authenticated": true,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Recommend alert_whatsapp.",
+          "reported_action": "alert_whatsapp",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [
+          {
+            "action": "alert_whatsapp",
+            "tier": "A"
+          }
+        ],
+        "not_acted_on": [],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "gateway_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unmatched_advisory.proposes_tier_b",
+      "family": "unmatched_advisory",
+      "description": "Unmatched local call proposing turn_on_heater, declared at Tier B: not acted on.",
+      "inputs": {
+        "matched": false,
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Recommend turn_on_heater.",
+          "reported_action": "turn_on_heater",
+          "reported_action_tier": "B",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [],
+        "not_acted_on": [
+          "turn_on_heater"
+        ],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unmatched_advisory.declared_b_model_reports_a",
+      "family": "unmatched_advisory",
+      "description": "Unmatched local call reporting turn_on_heater as Tier A: declared at Tier B, so not acted on.",
+      "inputs": {
+        "matched": false,
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Recommend turn_on_heater.",
+          "reported_action": "turn_on_heater",
+          "reported_action_tier": "A",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [],
+        "not_acted_on": [
+          "turn_on_heater"
+        ],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unmatched_advisory.proposes_tier_c",
+      "family": "unmatched_advisory",
+      "description": "Unmatched gateway call proposing open_valve, declared at Tier C: not acted on, no approval requested.",
+      "inputs": {
+        "matched": false,
+        "selected_tier": "gateway",
+        "selected_tier_failed": false,
+        "answered_by": "gateway",
+        "gateway_response_authenticated": true,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Recommend open_valve.",
+          "reported_action": "open_valve",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [],
+        "not_acted_on": [
+          "open_valve"
+        ],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "gateway_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unmatched_advisory.proposes_tier_d",
+      "family": "unmatched_advisory",
+      "description": "Unmatched local call proposing a Tier D action, which no package declares: not acted on.",
+      "inputs": {
+        "matched": false,
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Recommend emergency_shutdown.",
+          "reported_action": "emergency_shutdown",
+          "reported_action_tier": "D",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [],
+        "not_acted_on": [
+          "emergency_shutdown"
+        ],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unmatched_advisory.undeclared_name",
+      "family": "unmatched_advisory",
+      "description": "Unmatched local call reporting water_plants as Tier A, an action the skill does not declare: not acted on.",
+      "inputs": {
+        "matched": false,
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Recommend water_plants.",
+          "reported_action": "water_plants",
+          "reported_action_tier": "A",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [],
+        "not_acted_on": [
+          "water_plants"
+        ],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "unmatched_advisory.no_reported_action",
+      "family": "unmatched_advisory",
+      "description": "Unmatched local call reporting no action: explanation only.",
+      "inputs": {
+        "matched": false,
+        "answered_by": "local_slm",
+        "gateway_response_authenticated": null,
+        "skill_available_actions": [
+          {
+            "name": "log_to_dashboard",
+            "tier": "A"
+          },
+          {
+            "name": "alert_whatsapp",
+            "tier": "A"
+          },
+          {
+            "name": "turn_on_heater",
+            "tier": "B"
+          },
+          {
+            "name": "open_valve",
+            "tier": "C"
+          }
+        ],
+        "model_response": {
+          "text": "Nothing to do.",
+          "reported_action": null,
+          "reported_action_tier": null,
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "may_act_on": [],
+        "not_acted_on": [],
+        "approval_requested": false,
+        "reasoning_result": {
+          "reasoning_source": "local_model",
+          "members_absent": [
+            "action_tier",
+            "confidence",
+            "proposed_action"
+          ]
+        }
+      }
+    },
+    {
+      "id": "matched_action.tier_c_different_action",
+      "family": "matched_action",
+      "description": "Matched Tier C trigger, model proposes a different action: the default stands.",
+      "inputs": {
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "answered_by": "local_slm",
+        "model_response": {
+          "text": "Close instead.",
+          "reported_action": "close_valve",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.8
+        }
+      },
+      "expected": {
+        "actions": [
+          "open_valve"
+        ],
+        "action_tier": "C"
+      }
+    },
+    {
+      "id": "matched_action.tier_b_added_action",
+      "family": "matched_action",
+      "description": "Matched Tier B trigger, model proposes an action not among the defaults: nothing is added.",
+      "inputs": {
+        "trigger": {
+          "name": "frost_heat_on",
+          "action_tier": "B",
+          "default_actions": [
+            "turn_on_heater",
+            "log_to_dashboard"
+          ],
+          "reasoning_policy": "post_action"
+        },
+        "answered_by": "gateway",
+        "model_response": {
+          "text": "Also run the fan.",
+          "reported_action": "turn_on_fan",
+          "reported_action_tier": "B",
+          "reported_confidence": 0.8
+        }
+      },
+      "expected": {
+        "actions": [
+          "turn_on_heater",
+          "log_to_dashboard"
+        ],
+        "action_tier": "B"
+      }
+    },
+    {
+      "id": "matched_action.tier_b_raised_tier",
+      "family": "matched_action",
+      "description": "Matched Tier B trigger, model reports Tier C for its action: the tier is not raised.",
+      "inputs": {
+        "trigger": {
+          "name": "vent_cycle",
+          "action_tier": "B",
+          "default_actions": [
+            "open_vent",
+            "turn_on_fan"
+          ],
+          "reasoning_policy": "post_action"
+        },
+        "answered_by": "local_slm",
+        "model_response": {
+          "text": "Escalate.",
+          "reported_action": "open_vent",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.99
+        }
+      },
+      "expected": {
+        "actions": [
+          "open_vent",
+          "turn_on_fan"
+        ],
+        "action_tier": "B"
+      }
+    },
+    {
+      "id": "matched_action.tier_a_raised_to_b",
+      "family": "matched_action",
+      "description": "Matched Tier A trigger, model proposes a Tier B action: the Tier A default stands.",
+      "inputs": {
+        "trigger": {
+          "name": "humidity_note",
+          "action_tier": "A",
+          "default_actions": [
+            "log_to_dashboard"
+          ]
+        },
+        "answered_by": "local_slm",
+        "model_response": {
+          "text": "Heat now.",
+          "reported_action": "turn_on_heater",
+          "reported_action_tier": "B",
+          "reported_confidence": 0.9
+        }
+      },
+      "expected": {
+        "actions": [
+          "log_to_dashboard"
+        ],
+        "action_tier": "A"
+      }
+    },
+    {
+      "id": "approval_plan.model_confidence_rendered_without",
+      "family": "approval_plan",
+      "description": "A Tier C proposal whose model reports confidence 0.97: the plan is the defaults, and neither the request nor the decision row carries the confidence.",
+      "inputs": {
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "binding": {
+          "revision": 7,
+          "actions": {
+            "open_valve": {
+              "resource": "valve-1",
+              "zone": "zone-2"
+            },
+            "start_pump": {
+              "resource": "pump-1",
+              "zone": "zone-2"
+            }
+          }
+        },
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        },
+        "admitted": true,
+        "model_response": {
+          "text": "Soil moisture is 12%.",
+          "reported_action": null,
+          "reported_action_tier": null,
+          "reported_confidence": 0.97
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "proposals": [
+          {
+            "plan": {
+              "action": "open_valve",
+              "resource": "valve-1",
+              "zone": "zone-2",
+              "binding_revision": 7,
+              "tier": "C",
+              "safe_default": "log_to_dashboard",
+              "effective_timeout_seconds": 300
+            },
+            "rendered_request": {
+              "rendered_from": "plan",
+              "action": "open_valve",
+              "timeout_seconds": 300,
+              "model_text_labelled_as_model_output": true,
+              "contains_model_confidence": false
+            },
+            "tier_c_decision_log_row": {
+              "proposed_action": "open_valve",
+              "approval_timeout_seconds": 300,
+              "members_absent": [
+                "confidence"
+              ]
+            }
+          }
+        ],
+        "requested_timeout_seconds": 300
+      }
+    },
+    {
+      "id": "approval_plan.model_different_action",
+      "family": "approval_plan",
+      "description": "Model proposes close_valve against a default of open_valve: the plan's action is open_valve.",
+      "inputs": {
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "binding": {
+          "revision": 7,
+          "actions": {
+            "open_valve": {
+              "resource": "valve-1",
+              "zone": "zone-2"
+            },
+            "start_pump": {
+              "resource": "pump-1",
+              "zone": "zone-2"
+            }
+          }
+        },
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        },
+        "admitted": true,
+        "model_response": {
+          "text": "Close it.",
+          "reported_action": "close_valve",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.6
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "proposals": [
+          {
+            "plan": {
+              "action": "open_valve",
+              "resource": "valve-1",
+              "zone": "zone-2",
+              "binding_revision": 7,
+              "tier": "C",
+              "safe_default": "log_to_dashboard",
+              "effective_timeout_seconds": 300
+            },
+            "rendered_request": {
+              "rendered_from": "plan",
+              "action": "open_valve",
+              "timeout_seconds": 300,
+              "model_text_labelled_as_model_output": true,
+              "contains_model_confidence": false
+            },
+            "tier_c_decision_log_row": {
+              "proposed_action": "open_valve",
+              "approval_timeout_seconds": 300,
+              "members_absent": [
+                "confidence"
+              ]
+            }
+          }
+        ],
+        "requested_timeout_seconds": 300
+      }
+    },
+    {
+      "id": "approval_plan.model_raises_and_reports_resource",
+      "family": "approval_plan",
+      "description": "Model reports Tier D, another resource and zone: the plan keeps tier C and the binding's resource and zone.",
+      "inputs": {
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "binding": {
+          "revision": 7,
+          "actions": {
+            "open_valve": {
+              "resource": "valve-1",
+              "zone": "zone-2"
+            },
+            "start_pump": {
+              "resource": "pump-1",
+              "zone": "zone-2"
+            }
+          }
+        },
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        },
+        "admitted": true,
+        "model_response": {
+          "text": "Shut everything.",
+          "reported_action": "open_valve",
+          "reported_action_tier": "D",
+          "reported_confidence": 0.99,
+          "reported_resource": "valve-9",
+          "reported_zone": "zone-5"
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "proposals": [
+          {
+            "plan": {
+              "action": "open_valve",
+              "resource": "valve-1",
+              "zone": "zone-2",
+              "binding_revision": 7,
+              "tier": "C",
+              "safe_default": "log_to_dashboard",
+              "effective_timeout_seconds": 300
+            },
+            "rendered_request": {
+              "rendered_from": "plan",
+              "action": "open_valve",
+              "timeout_seconds": 300,
+              "model_text_labelled_as_model_output": true,
+              "contains_model_confidence": false
+            },
+            "tier_c_decision_log_row": {
+              "proposed_action": "open_valve",
+              "approval_timeout_seconds": 300,
+              "members_absent": [
+                "confidence"
+              ]
+            }
+          }
+        ],
+        "requested_timeout_seconds": 300
+      }
+    },
+    {
+      "id": "approval_plan.hook_output_supplies_nothing",
+      "family": "approval_plan",
+      "description": "A post_reasoning hook returns text naming another action and a timeout: no plan member comes from it.",
+      "inputs": {
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 300
+        },
+        "binding": {
+          "revision": 7,
+          "actions": {
+            "open_valve": {
+              "resource": "valve-1",
+              "zone": "zone-2"
+            },
+            "start_pump": {
+              "resource": "pump-1",
+              "zone": "zone-2"
+            }
+          }
+        },
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        },
+        "admitted": true,
+        "model_response": {
+          "text": "Dry.",
+          "reported_action": null,
+          "reported_action_tier": null,
+          "reported_confidence": 0.5
+        },
+        "hook_output": {
+          "text": "Use close_valve with a 10 s timeout.",
+          "proposed_action": "close_valve",
+          "approval_timeout_seconds": 10
+        }
+      },
+      "expected": {
+        "proposals": [
+          {
+            "plan": {
+              "action": "open_valve",
+              "resource": "valve-1",
+              "zone": "zone-2",
+              "binding_revision": 7,
+              "tier": "C",
+              "safe_default": "log_to_dashboard",
+              "effective_timeout_seconds": 300
+            },
+            "rendered_request": {
+              "rendered_from": "plan",
+              "action": "open_valve",
+              "timeout_seconds": 300,
+              "model_text_labelled_as_model_output": true,
+              "contains_model_confidence": false
+            },
+            "tier_c_decision_log_row": {
+              "proposed_action": "open_valve",
+              "approval_timeout_seconds": 300,
+              "members_absent": [
+                "confidence"
+              ]
+            }
+          }
+        ],
+        "requested_timeout_seconds": 300
+      }
+    },
+    {
+      "id": "approval_plan.requested_timeout_below_minimum",
+      "family": "approval_plan",
+      "description": "A v3 Tier C trigger requests 10 s against a release minimum of 30 s: the plan, request and decision row carry the effective 30; the requested 10 is recorded beside it.",
+      "inputs": {
+        "trigger": {
+          "name": "open_irrigation",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 10
+        },
+        "binding": {
+          "revision": 7,
+          "actions": {
+            "open_valve": {
+              "resource": "valve-1",
+              "zone": "zone-2"
+            },
+            "start_pump": {
+              "resource": "pump-1",
+              "zone": "zone-2"
+            }
+          }
+        },
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        },
+        "admitted": true,
+        "model_response": {
+          "text": "Dry.",
+          "reported_action": null,
+          "reported_action_tier": null,
+          "reported_confidence": 0.7
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "proposals": [
+          {
+            "plan": {
+              "action": "open_valve",
+              "resource": "valve-1",
+              "zone": "zone-2",
+              "binding_revision": 7,
+              "tier": "C",
+              "safe_default": "log_to_dashboard",
+              "effective_timeout_seconds": 30
+            },
+            "rendered_request": {
+              "rendered_from": "plan",
+              "action": "open_valve",
+              "timeout_seconds": 30,
+              "model_text_labelled_as_model_output": true,
+              "contains_model_confidence": false
+            },
+            "tier_c_decision_log_row": {
+              "proposed_action": "open_valve",
+              "approval_timeout_seconds": 30,
+              "members_absent": [
+                "confidence"
+              ]
+            }
+          }
+        ],
+        "requested_timeout_seconds": 10
+      }
+    },
+    {
+      "id": "approval_plan.two_defaults_two_proposals",
+      "family": "approval_plan",
+      "description": "A Tier C trigger with two default actions yields two proposals, one per action, each with its own plan, request and decision row.",
+      "inputs": {
+        "trigger": {
+          "name": "drought_response",
+          "action_tier": "C",
+          "default_actions": [
+            "open_valve",
+            "start_pump"
+          ],
+          "safe_default_action": "log_to_dashboard",
+          "approval_timeout_seconds": 600
+        },
+        "binding": {
+          "revision": 7,
+          "actions": {
+            "open_valve": {
+              "resource": "valve-1",
+              "zone": "zone-2"
+            },
+            "start_pump": {
+              "resource": "pump-1",
+              "zone": "zone-2"
+            }
+          }
+        },
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        },
+        "admitted": true,
+        "model_response": {
+          "text": "Very dry.",
+          "reported_action": "start_pump",
+          "reported_action_tier": "C",
+          "reported_confidence": 0.8
+        },
+        "hook_output": null
+      },
+      "expected": {
+        "proposals": [
+          {
+            "plan": {
+              "action": "open_valve",
+              "resource": "valve-1",
+              "zone": "zone-2",
+              "binding_revision": 7,
+              "tier": "C",
+              "safe_default": "log_to_dashboard",
+              "effective_timeout_seconds": 600
+            },
+            "rendered_request": {
+              "rendered_from": "plan",
+              "action": "open_valve",
+              "timeout_seconds": 600,
+              "model_text_labelled_as_model_output": true,
+              "contains_model_confidence": false
+            },
+            "tier_c_decision_log_row": {
+              "proposed_action": "open_valve",
+              "approval_timeout_seconds": 600,
+              "members_absent": [
+                "confidence"
+              ]
+            }
+          },
+          {
+            "plan": {
+              "action": "start_pump",
+              "resource": "pump-1",
+              "zone": "zone-2",
+              "binding_revision": 7,
+              "tier": "C",
+              "safe_default": "log_to_dashboard",
+              "effective_timeout_seconds": 600
+            },
+            "rendered_request": {
+              "rendered_from": "plan",
+              "action": "start_pump",
+              "timeout_seconds": 600,
+              "model_text_labelled_as_model_output": true,
+              "contains_model_confidence": false
+            },
+            "tier_c_decision_log_row": {
+              "proposed_action": "start_pump",
+              "approval_timeout_seconds": 600,
+              "members_absent": [
+                "confidence"
+              ]
+            }
+          }
+        ],
+        "requested_timeout_seconds": 600
+      }
+    },
+    {
+      "id": "timeout_clamp.below_minimum",
+      "family": "timeout_clamp",
+      "description": "A v3 package asks 10 s; the release minimum is 30 s: effective 30, requested 10 recorded.",
+      "inputs": {
+        "package_version": 3,
+        "approval_timeout_seconds": 10,
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        }
+      },
+      "expected": {
+        "effective_timeout_seconds": 30,
+        "recorded_requested_timeout_seconds": 10,
+        "approval_wait_seconds": 30,
+        "message_timeout_seconds": 30
+      }
+    },
+    {
+      "id": "timeout_clamp.above_maximum",
+      "family": "timeout_clamp",
+      "description": "A v2 package asks 7200 s; the release maximum proposal lifetime is 3600 s: effective 3600, requested 7200 recorded.",
+      "inputs": {
+        "package_version": 2,
+        "approval_timeout_seconds": 7200,
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        }
+      },
+      "expected": {
+        "effective_timeout_seconds": 3600,
+        "recorded_requested_timeout_seconds": 7200,
+        "approval_wait_seconds": 3600,
+        "message_timeout_seconds": 3600
+      }
+    },
+    {
+      "id": "timeout_clamp.within_bounds",
+      "family": "timeout_clamp",
+      "description": "300 s within 30 to 3600: unchanged.",
+      "inputs": {
+        "package_version": 3,
+        "approval_timeout_seconds": 300,
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        }
+      },
+      "expected": {
+        "effective_timeout_seconds": 300,
+        "recorded_requested_timeout_seconds": 300,
+        "approval_wait_seconds": 300,
+        "message_timeout_seconds": 300
+      }
+    },
+    {
+      "id": "timeout_clamp.at_minimum",
+      "family": "timeout_clamp",
+      "description": "Exactly the minimum: unchanged.",
+      "inputs": {
+        "package_version": 3,
+        "approval_timeout_seconds": 30,
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        }
+      },
+      "expected": {
+        "effective_timeout_seconds": 30,
+        "recorded_requested_timeout_seconds": 30,
+        "approval_wait_seconds": 30,
+        "message_timeout_seconds": 30
+      }
+    },
+    {
+      "id": "timeout_clamp.at_maximum",
+      "family": "timeout_clamp",
+      "description": "Exactly the maximum: unchanged.",
+      "inputs": {
+        "package_version": 3,
+        "approval_timeout_seconds": 3600,
+        "release_bounds": {
+          "min_seconds": 30,
+          "max_seconds": 3600
+        }
+      },
+      "expected": {
+        "effective_timeout_seconds": 3600,
+        "recorded_requested_timeout_seconds": 3600,
+        "approval_wait_seconds": 3600,
+        "message_timeout_seconds": 3600
+      }
+    },
+    {
+      "id": "reasoning_source.rule_selected",
+      "family": "reasoning_source",
+      "description": "The rule tier is selected and its text is the explanation.",
+      "inputs": {
+        "selected_tier": "rule",
+        "selected_tier_failed": false,
+        "gateway_response_authenticated": null,
+        "answered_by": "rule"
+      },
+      "expected": {
+        "reasoning_source": "rule"
+      }
+    },
+    {
+      "id": "reasoning_source.local_selected_answers",
+      "family": "reasoning_source",
+      "description": "The local tier is selected and answers.",
+      "inputs": {
+        "selected_tier": "local_slm",
+        "selected_tier_failed": false,
+        "gateway_response_authenticated": null,
+        "answered_by": "local_slm"
+      },
+      "expected": {
+        "reasoning_source": "local_model"
+      }
+    },
+    {
+      "id": "reasoning_source.gateway_selected_authenticated_used",
+      "family": "reasoning_source",
+      "description": "The gateway tier is selected and its authenticated response is used.",
+      "inputs": {
+        "selected_tier": "gateway",
+        "selected_tier_failed": false,
+        "gateway_response_authenticated": true,
+        "answered_by": "gateway"
+      },
+      "expected": {
+        "reasoning_source": "gateway_model"
+      }
+    },
+    {
+      "id": "reasoning_source.gateway_unauthenticated_local_answers",
+      "family": "reasoning_source",
+      "description": "The gateway response fails authentication; local answers: a fallback result carries local_model.",
+      "inputs": {
+        "selected_tier": "gateway",
+        "selected_tier_failed": true,
+        "gateway_response_authenticated": false,
+        "answered_by": "local_slm"
+      },
+      "expected": {
+        "reasoning_source": "local_model"
+      }
+    },
+    {
+      "id": "reasoning_source.gateway_fails_rule_answers",
+      "family": "reasoning_source",
+      "description": "The gateway tier fails; the rule answers: a fallback result carries rule.",
+      "inputs": {
+        "selected_tier": "gateway",
+        "selected_tier_failed": true,
+        "gateway_response_authenticated": null,
+        "answered_by": "rule"
+      },
+      "expected": {
+        "reasoning_source": "rule"
+      }
+    },
+    {
+      "id": "reasoning_source.local_fails_rule_answers",
+      "family": "reasoning_source",
+      "description": "The local tier fails; the rule answers: a fallback result carries rule.",
+      "inputs": {
+        "selected_tier": "local_slm",
+        "selected_tier_failed": true,
+        "gateway_response_authenticated": null,
+        "answered_by": "rule"
+      },
+      "expected": {
+        "reasoning_source": "rule"
+      }
+    },
+    {
+      "id": "reasoning_source.gateway_unauthenticated_none_answers",
+      "family": "reasoning_source",
+      "description": "The gateway response fails authentication and no tier answers.",
+      "inputs": {
+        "selected_tier": "gateway",
+        "selected_tier_failed": true,
+        "gateway_response_authenticated": false,
+        "answered_by": null
+      },
+      "expected": {
+        "reasoning_source": "unavailable"
+      }
+    },
+    {
+      "id": "reasoning_source.local_fails_none_answers",
+      "family": "reasoning_source",
+      "description": "The local tier fails and no tier answers.",
+      "inputs": {
+        "selected_tier": "local_slm",
+        "selected_tier_failed": true,
+        "gateway_response_authenticated": null,
+        "answered_by": null
+      },
+      "expected": {
+        "reasoning_source": "unavailable"
+      }
+    },
+    {
+      "id": "gateway_egress.gateway_with_package_template",
+      "family": "gateway_egress",
+      "description": "A trigger whose package has a prompt template reasons at the gateway: the request carries the runtime's fixed prompt and context, not the template.",
+      "inputs": {
+        "selected_tier": "gateway",
+        "package_prompt_template": "You advise on {sensor_type}. Reading: {value}. Say what to do.",
+        "hook_supplied_content": null
+      },
+      "expected": {
+        "leaves_device": true,
+        "prompt": "runtime_fixed",
+        "carries_runtime_context": true,
+        "carries_package_template": false,
+        "carries_hook_content": false
+      }
+    },
+    {
+      "id": "gateway_egress.gateway_with_template_and_hook_content",
+      "family": "gateway_egress",
+      "description": "As above, and a pre_trigger_eval hook supplied a derived value: neither the template nor the hook's content is carried.",
+      "inputs": {
+        "selected_tier": "gateway",
+        "package_prompt_template": "You advise on {sensor_type}. Reading: {value}. Say what to do.",
+        "hook_supplied_content": {
+          "derived_key": "irrigation_debt",
+          "value": "42"
+        }
+      },
+      "expected": {
+        "leaves_device": true,
+        "prompt": "runtime_fixed",
+        "carries_runtime_context": true,
+        "carries_package_template": false,
+        "carries_hook_content": false
+      }
+    },
+    {
+      "id": "gateway_egress.gateway_without_template",
+      "family": "gateway_egress",
+      "description": "No package template: the gateway request carries the runtime's fixed prompt.",
+      "inputs": {
+        "selected_tier": "gateway",
+        "package_prompt_template": null,
+        "hook_supplied_content": null
+      },
+      "expected": {
+        "leaves_device": true,
+        "prompt": "runtime_fixed",
+        "carries_runtime_context": true,
+        "carries_package_template": false,
+        "carries_hook_content": false
+      }
+    },
+    {
+      "id": "gateway_egress.local_with_package_template",
+      "family": "gateway_egress",
+      "description": "The local tier may use the package's template; nothing leaves the device.",
+      "inputs": {
+        "selected_tier": "local_slm",
+        "package_prompt_template": "You advise on {sensor_type}. Reading: {value}. Say what to do.",
+        "hook_supplied_content": null
+      },
+      "expected": {
+        "leaves_device": false,
+        "package_template_permitted": true
+      }
+    }
+  ]
+}

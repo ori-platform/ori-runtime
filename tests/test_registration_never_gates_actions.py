@@ -102,10 +102,10 @@ def _result(tier: str) -> ReasoningResult:
     return ReasoningResult(
         text="Overcurrent.",
         tier="rule",
+        reasoning_source="rule",
         model="",
         tokens_used=0,
         latency_ms=0,
-        action_tier=tier,
     )
 
 

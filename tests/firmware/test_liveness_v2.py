@@ -258,6 +258,7 @@ class _Allocator:
     async def get_firmware_device(self, device_id: str) -> dict:
         return {
             "device_id": device_id,
+            "capability_hash": HASH,
             "manifest": {"runtime_key_domains": "firmware-commands/v2"},
         }
 

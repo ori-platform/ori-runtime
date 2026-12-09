@@ -110,11 +110,10 @@ async def _approved_decision(store: StateStore) -> None:
             ReasoningResult(
                 text="Load is high.",
                 tier="local_slm",
+                reasoning_source="local_model",
                 model="qwen.gguf",
                 tokens_used=20,
                 latency_ms=500,
-                confidence=0.85,
-                action_tier="C",
             ),
             approval_timeout_seconds=10,
         )

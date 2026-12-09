@@ -18,7 +18,6 @@ and returns a :class:`~ori.network.events.ReasoningResult`.
 import ast
 import asyncio
 import copy
-import datetime
 import inspect
 import json
 import logging
@@ -26,7 +25,6 @@ import re
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ori.network.events import OriEvent, ReasoningResult, history_as_of
 from ori.network.producer_time import read_producer_time
@@ -36,15 +34,22 @@ from ori.reasoning.capability_posture import (
 )
 from ori.reasoning.causal_memory import CausalMemory
 from ori.reasoning.context_enricher import ContextEnricher
-from ori.reasoning.escalation_policy import (
-    GATEWAY_ESCALATION_CONTEXT_KEY,
-    attach_gateway_escalation_context,
-    evaluate_gateway_escalation,
-)
 from ori.reasoning.prompt_time import (
     history_row,
     latest_time,
     prompt_time,
+)
+from ori.reasoning.reasoning_authority import (
+    DEFAULT_REQUEST,
+    UNAVAILABLE,
+    Receipt,
+    advisory_action,
+    existing_tiers,
+    held_hook_result,
+    local_reasoning_enabled,
+    permitted_tiers,
+    received,
+    requested_tier,
 )
 from ori.reasoning.rule_engine import (
     RESERVED_CONTEXT_NAMES,
@@ -113,67 +118,6 @@ def _without_reserved_names(values: Any, skill: Any) -> dict[str, Any]:
     return {k: v for k, v in values.items() if k not in RESERVED_CONTEXT_NAMES}
 
 
-def _hour_now(event: OriEvent | None = None) -> int:
-    tz_name = ""
-    if event is not None and isinstance(getattr(event, "context", None), dict):
-        tz_name = str(event.context.get("device_timezone", "") or "").strip()
-    if tz_name:
-        try:
-            return datetime.datetime.now(ZoneInfo(tz_name)).hour
-        except (ZoneInfoNotFoundError, ValueError):
-            logger.warning(
-                "IntelligenceElevator: invalid device_timezone %r; falling back to UTC",
-                tz_name,
-            )
-    return datetime.datetime.now(datetime.timezone.utc).hour
-
-
-def _complexity_score(
-    current_value: float,
-    avg_24h: float | None,
-    history: list[float],
-    hour: int,
-) -> float:
-    """Score 0.0–1.0 reflecting how much reasoning effort an event warrants.
-
-    Three signals contribute equally (1/3 each):
-
-    **Deviation** — how far the current reading is from the 24-hour average.
-    Capped at 2× the average; above that it's always 1.0.
-
-    **Volatility** — standard deviation of the last N readings, normalised by
-    the mean.  High variance = higher complexity.
-
-    **Unusual hour** — readings outside 06:00–22:00 are slightly elevated
-    because nocturnal anomalies are less expected.
-    """
-    scores: list[float] = []
-
-    # 1. Deviation from 24-hour average
-    if avg_24h and avg_24h > 0:
-        deviation_ratio = abs(current_value - avg_24h) / avg_24h
-        scores.append(min(deviation_ratio / 2.0, 1.0))
-    else:
-        scores.append(0.0)
-
-    # 2. Recent history volatility (coefficient of variation)
-    if len(history) >= 2:
-        mean = sum(history) / len(history)
-        if mean > 0:
-            variance = sum((x - mean) ** 2 for x in history) / len(history)
-            cv = (variance**0.5) / mean
-            scores.append(min(cv, 1.0))
-        else:
-            scores.append(0.0)
-    else:
-        scores.append(0.0)
-
-    # 3. Unusual hour (outside 06:00–22:00)
-    scores.append(0.0 if 6 <= hour <= 22 else 0.3)
-
-    return sum(scores) / len(scores)
-
-
 def _record_planned_outcome(planned: Any, outcome: Any) -> None:
     """Write back what one action actually reached, for cooldown accounting.
 
@@ -208,8 +152,10 @@ class IntelligenceElevator:
     2. **Local SLM** — 3–8 seconds, offline capable.
     3. **Gateway LLM** — 1–3 seconds, LAN/MQTT gateway required.
 
-    Fallback is always ``local_slm``.
-    Cloud reasoning, when used, is a gateway backend, not a runtime tier.
+    A trigger's ``escalate_to`` is a request: the selected tier exists and is
+    never above it, and a failed tier falls back only to a lower one that
+    exists (reasoning-authority/v1). Cloud reasoning, when used, is a gateway
+    backend, not a runtime tier.
 
     Args:
         local_llm: A :class:`~ori.reasoning.local_llm.LocalLLM` instance
@@ -227,7 +173,8 @@ class IntelligenceElevator:
         context_enricher: ContextEnricher | None = None,
         liveness_bound: Callable[[Any], Any] | None = None,
     ) -> None:
-        self._local_llm = local_llm
+        # No local tier unless the deployment enables it, whatever model is passed.
+        self._local_llm = local_llm if local_reasoning_enabled(config) else None
         self._gateway_reasoner = gateway_reasoner
         self.gateway_tier = GatewayTierHold(enabled=gateway_reasoner is not None)
         self._rule_engine = rule_engine or RuleEngine()
@@ -280,7 +227,7 @@ class IntelligenceElevator:
             :class:`~ori.network.events.ReasoningResult` from whichever tier
             handled the request.
         """
-        result, _ = await self._reason_with_rule_result(
+        result, _, _ = await self._reason_with_rule_result(
             event=event,
             skill=skill,
             state_store=state_store,
@@ -294,8 +241,12 @@ class IntelligenceElevator:
         skill: Any,
         state_store: Any,
         precomputed_rule_result: Any = None,
-    ) -> tuple[ReasoningResult, Any]:
-        """Run reasoning and return both the model result and evaluated rule result."""
+    ) -> tuple[ReasoningResult, Any, str | None]:
+        """Reason at the selected tier, falling back only to a lower one.
+
+        Returns the normalised result, the rule result, and for an unmatched
+        call the action it may act on at Tier A, or None.
+        """
         rule_result = precomputed_rule_result
         if rule_result is None:
             rule_result, _ = await self._evaluate_rules_with_hooks(
@@ -334,6 +285,9 @@ class IntelligenceElevator:
             if isinstance(event.context, dict):
                 event.context["__rejection_cap_tier_a"] = True
 
+        if tier == "rule" and not rule_result.matched:
+            # No rule speaks to an unmatched event, and no model it requests exists.
+            return self._stub_result(DEFAULT_REQUEST, event), rule_result, None
         if tier == "rule":
             return (
                 ReasoningResult(
@@ -342,11 +296,10 @@ class IntelligenceElevator:
                     model="rule_engine",
                     tokens_used=0,
                     latency_ms=0,
-                    confidence=rule_result.confidence,
-                    action_tier=rule_result.action_tier,
-                    proposed_action=rule_result.action,
+                    reasoning_source="rule",
                 ),
                 rule_result,
+                None,
             )
 
         causal_hit = await self._lookup_causal_resolution(
@@ -366,57 +319,22 @@ class IntelligenceElevator:
                     model="causal_memory",
                     tokens_used=0,
                     latency_ms=0,
-                    confidence=1.0,
-                    action_tier=(
-                        "A" if rejection_record is not None else rule_result.action_tier
-                    ),
-                    proposed_action=rule_result.action,
+                    reasoning_source="local_model",
                 ),
                 rule_result,
+                None,
             )
 
-        if tier == "gateway" and self._gateway_reasoner is not None:
-            prompt = await self._build_prompt(
-                event,
-                skill,
-                state_store=state_store,
-                trigger_name=rule_result.rule_name if rule_result.matched else None,
-                rejection_note=rejection_note,
+        receipt: Receipt | None = None
+        if tier == "gateway":
+            receipt = await self._gateway_receipt(
+                event, skill, state_store, rule_result, rejection_note
             )
-            try:
-                result = await self._call_gateway_reasoner(
-                    prompt=prompt,
-                    event=event,
-                    rule_result=rule_result,
-                    state_store=state_store,
-                )
-                result.tier = "gateway"
-                result.prompt = prompt
-                self.gateway_tier.hold(result, rule_result, rejection_record)
-                result.proposed_action = result.proposed_action or rule_result.action
-                return result, rule_result
-            except Exception:
-                logger.exception(
-                    "IntelligenceElevator: gateway inference failed for "
-                    "sensor_id=%s — falling back according to gateway policy",
-                    event.sensor_id if event else "unknown",
-                )
-                if self._gateway_floor_selected(event):
-                    stub = self._stub_result("gateway", event)
-                    if (
-                        rule_result.matched
-                        and stub.action_tier != "D"
-                        and rejection_record is None
-                    ):
-                        stub.action_tier = rule_result.action_tier
-                        stub.proposed_action = rule_result.action
-                    if rejection_record is not None:
-                        stub.action_tier = "A"
-                    return stub, rule_result
-                tier = "local_slm"
+            if receipt is None and self._local_llm is not None:
+                tier = "local_slm"  # the one tier below a gateway that exists
 
         local_failed = False
-        if tier in ("local_slm",) and self._local_llm is not None:
+        if receipt is None and tier == "local_slm" and self._local_llm is not None:
             causal_pattern_key: str | None = None
             if self._causal_memory_enabled() and rule_result.matched:
                 trigger_name = str(getattr(rule_result, "rule_name", "") or "")
@@ -435,38 +353,66 @@ class IntelligenceElevator:
                 rejection_note=rejection_note,
             )
             try:
-                result = await self._local_llm.reason(prompt)
-                result.prompt = prompt
-                # The local model never claims a tier (it answers A, by design),
-                # so holding it to the trigger's is routine and not logged.
-                if (
-                    rule_result.matched
-                    and result.action_tier != "D"
-                    and rejection_record is None
-                ):
-                    result.action_tier = rule_result.action_tier
-                if rejection_record is not None:
-                    result.action_tier = "A"
-                result.proposed_action = result.proposed_action or rule_result.action
+                reply = await self._local_llm.reason(prompt)
+                receipt = received(reply, tier="local_slm", prompt=prompt)
                 await self._store_causal_resolution(
                     state_store=state_store,
                     pattern_key=causal_pattern_key,
-                    text=result.text,
-                    confidence=float(getattr(result, "confidence", 0.0) or 0.0),
+                    text=receipt.result.text,
                 )
-                return result, rule_result
             except Exception as exc:
                 local_failed = llm_helpers.report_inference_failure(logger, event, exc)
 
-        # Fallback stub for unavailable reasoning tiers.
-        stub = self._stub_result(tier, event)
-        stub = llm_helpers.mark_stub_incomplete(stub, local_failed)
-        if rule_result.matched and stub.action_tier != "D" and rejection_record is None:
-            stub.action_tier = rule_result.action_tier
-            stub.proposed_action = rule_result.action
-        if rejection_record is not None:
-            stub.action_tier = "A"
-        return stub, rule_result
+        if receipt is None:
+            stub = self._stub_result(tier, event)
+            return (
+                llm_helpers.mark_stub_incomplete(stub, local_failed),
+                rule_result,
+                None,
+            )
+        advisory = (
+            None
+            if rule_result.matched
+            else advisory_action(skill, receipt.reported_action)
+        )
+        return receipt.result, rule_result, advisory
+
+    async def _gateway_receipt(
+        self,
+        event: OriEvent,
+        skill: Any,
+        state_store: Any,
+        rule_result: Any,
+        rejection_note: str | None,
+    ) -> Receipt | None:
+        """The gateway's reply, normalised at receipt, or None when it failed.
+
+        The request carries the runtime's fixed prompt and context, never the
+        package's template or anything a hook supplied.
+        """
+        prompt = await self._build_prompt(
+            event,
+            skill,
+            state_store=state_store,
+            rejection_note=rejection_note,
+            fixed=True,
+        )
+        try:
+            reply = await self._call_gateway_reasoner(
+                prompt=prompt,
+                event=event,
+                rule_result=rule_result,
+                state_store=state_store,
+            )
+        except Exception:
+            logger.exception(
+                "IntelligenceElevator: gateway inference failed for sensor_id=%s",
+                event.sensor_id if event else "unknown",
+            )
+            return None
+        receipt = received(reply, tier="gateway", prompt=prompt)
+        self.gateway_tier.count(receipt.claimed_tier, rule_result)
+        return receipt
 
     async def _call_gateway_reasoner(
         self,
@@ -475,45 +421,25 @@ class IntelligenceElevator:
         event: OriEvent,
         rule_result: Any,
         state_store: Any,
-    ) -> ReasoningResult:
+    ) -> Any:
         """Call rich gateway reasoners with context, prompt-only mocks without it."""
         reason = self._gateway_reasoner.reason
         try:
             signature = inspect.signature(reason)
         except (TypeError, ValueError):
-            return cast(ReasoningResult, await reason(prompt))
+            return await reason(prompt)
         params = signature.parameters
         accepts_context = any(
             param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()
         ) or {"event", "rule_result", "state_store"}.issubset(params)
         if accepts_context:
-            return cast(
-                ReasoningResult,
-                await reason(
-                    prompt,
-                    event=event,
-                    rule_result=rule_result,
-                    state_store=state_store,
-                ),
+            return await reason(
+                prompt,
+                event=event,
+                rule_result=rule_result,
+                state_store=state_store,
             )
-        return cast(ReasoningResult, await reason(prompt))
-
-    @staticmethod
-    def _gateway_floor_selected(event: OriEvent) -> bool:
-        """Return True when a trigger-declared gateway floor selected Tier 3."""
-        if not isinstance(getattr(event, "context", None), dict):
-            return False
-        ctx = event.context.get(GATEWAY_ESCALATION_CONTEXT_KEY)
-        if not isinstance(ctx, dict) or not bool(ctx.get("selected", False)):
-            return False
-        signals = ctx.get("signals")
-        if not isinstance(signals, list):
-            return False
-        return any(
-            isinstance(signal, dict)
-            and signal.get("code") == "trigger_declares_gateway"
-            for signal in signals
-        )
+        return await reason(prompt)
 
     async def evaluate_matches_with_hooks(
         self, event: OriEvent, skill: Any, state_store: Any
@@ -582,13 +508,11 @@ class IntelligenceElevator:
         if hasattr(skill, "hooks") and hasattr(skill.hooks, "pre_trigger_eval"):
             from ori.skills.hooks_api import HookContext
 
-            # The hook gets its own copy of the configuration and its own
-            # context; only its derived values come back, merged on the loop.
             hook_ctx = HookContext.build(
                 event,
                 state_store,
                 getattr(skill, "name", "unknown"),
-                skill_config=copy.deepcopy(getattr(skill, "config", None)),
+                skill_config=getattr(skill, "config", None),
             )
             # The hook's skill-state writes are held and kept only with a
             # result accepted in time.
@@ -619,21 +543,22 @@ class IntelligenceElevator:
 
     async def _post_reasoning(
         self, skill: Any, result: ReasoningResult, pt_ctx: Any, rule_result: Any
-    ) -> None:
+    ) -> ReasoningResult:
         """Run a post_reasoning hook off the loop, on a copy of the result.
 
-        The hook mutates the result it is given; it is handed a copy, and the
-        copy is taken back only when the hook finished in time.
+        What the hook returns, or the copy it changed, is held to the
+        normaliser: only its text and reasoning are taken, and only when the
+        hook finished in time.
         """
         if str(getattr(rule_result, "action_tier", "") or "").upper() == "D":
             # A Tier D incident's work never waits on a hook, not even to
             # enrich its notices' text.
-            return
+            return result
         working = copy.copy(result)
         buffered = BufferedHookState(pt_ctx.state)
         pt_ctx.state = buffered
         try:
-            await self._hooks.run(
+            returned = await self._hooks.run(
                 skill.hooks.post_reasoning, working, pt_ctx, commit=buffered.commit
             )
         except HookSkippedError as exc:
@@ -642,8 +567,8 @@ class IntelligenceElevator:
                 getattr(skill, "name", "unknown"),
                 exc,
             )
-            return
-        result.__dict__.update(working.__dict__)
+            return result
+        return held_hook_result(working if returned is None else returned, result)
 
     async def _evaluate_rules_with_hooks(
         self, event: OriEvent, skill: Any, state_store: Any
@@ -663,13 +588,8 @@ class IntelligenceElevator:
     ) -> str:
         """Choose ``'rule'`` | ``'local_slm'`` | ``'gateway'``.
 
-        Selection logic:
-
-        1. Run the rule engine.  If Tier D fires → ``'rule'`` immediately.
-        2. Score complexity (0.0–1.0) from deviation, volatility, hour.
-        3. ``complexity < 0.3`` → ``'local_slm'``
-           deterministic gateway signals → ``'gateway'`` when reachable
-           fallback → ``'local_slm'``
+        Tier D, a bypass_llm rule and the energy throttle select the rule;
+        otherwise the highest tier that exists at or below the request.
         """
         rule_result, _ = await self._evaluate_rules_with_hooks(
             event, skill, state_store
@@ -714,100 +634,22 @@ class IntelligenceElevator:
                     return "rule"
                 self._last_power_mode = "normal"
 
-        # Tier D is always handled by the rule engine — return immediately
-        if rule_result.matched and rule_result.action_tier == "D":
+        # Tier D is never reasoned, and a bypass_llm rule skips every model.
+        if rule_result.matched and (
+            rule_result.action_tier == "D" or rule_result.bypass_llm
+        ):
             return "rule"
-
-        # Any bypass_llm rule also skips LLM
-        if rule_result.matched and rule_result.bypass_llm:
-            return "rule"
-
-        # The matched trigger's escalate_to is an authoritative floor for
-        # reasoning tier selection on non-bypass paths.
-        tier_order: dict[str, int] = {
-            "rule": 1,
-            "local_slm": 2,
-            "gateway": 3,
-        }
-        tier_floor = "local_slm"
-        if rule_result.matched:
-            declared = str(rule_result.escalate_to or "local_slm").strip().lower()
-            if declared in tier_order:
-                tier_floor = declared
-
-        def _apply_floor(candidate: str) -> str:
-            candidate_rank = tier_order.get(candidate, tier_order["local_slm"])
-            floor_rank = tier_order.get(tier_floor, tier_order["local_slm"])
-            if candidate_rank < floor_rank:
-                return tier_floor
-            return candidate
-
-        # Complexity scoring needs current value and history
-        current_value = event.reading.value if event.reading else 0.0
-        avg_24h: float | None = None
-        history: list[float] = []
-        history_query_failed = False
-
-        if state_store is not None and event.reading is not None:
-            try:
-                avg_24h = await state_store.avg_last_hours(
-                    event.reading.sensor_id, 24, **history_as_of(event)
-                )
-                readings = await state_store.get_history(
-                    event.reading.sensor_id, limit=10, **history_as_of(event)
-                )
-                history = [r.value for r in readings]
-            except Exception:
-                history_query_failed = True
-                logger.debug(
-                    "IntelligenceElevator: could not fetch history for %s",
-                    event.sensor_id,
-                )
-        else:
-            history_query_failed = event.reading is not None
-
-        gateway_available = self._gateway_reasoning_available()
-        gateway_decision = evaluate_gateway_escalation(
-            event=event,
-            rule_result=rule_result,
-            avg_24h=avg_24h,
-            history=history,
-            history_query_failed=history_query_failed,
+        # The highest tier that exists at or below the trigger's request; an
+        # unmatched call requests what an omitted escalate_to does.
+        requested = requested_tier(
+            rule_result.escalate_to if rule_result.matched else None
         )
-        trigger_floor_gateway = any(
-            signal.code == "trigger_declares_gateway"
-            for signal in gateway_decision.signals
+        existing = existing_tiers(
+            local_enabled=self._local_llm is not None,
+            gateway_enabled=self._gateway_reasoner is not None,
+            gateway_reachable=self._gateway_reasoning_available(),
         )
-        if gateway_decision.should_escalate:
-            selected = trigger_floor_gateway or gateway_available
-            attach_gateway_escalation_context(
-                event,
-                gateway_decision,
-                selected=selected,
-                gateway_available=gateway_available,
-            )
-            if selected:
-                return "gateway"
-
-        complexity = _complexity_score(
-            current_value, avg_24h, history, _hour_now(event)
-        )
-
-        threshold = (
-            getattr(self._config, "escalation_threshold", 0.70)
-            if self._config
-            else 0.70
-        )
-
-        if complexity < 0.3:
-            return _apply_floor("local_slm")
-
-        if complexity < threshold:
-            # Gateway selection is deterministic, not confidence/complexity-only.
-            return _apply_floor("local_slm")
-
-        # Cloud reasoning, when used, is a gateway backend.
-        return _apply_floor("local_slm")
+        return permitted_tiers(existing, requested)[-1]
 
     def _gateway_reasoning_available(self) -> bool:
         """Return True only when gateway transport and fresh reachability exist."""
@@ -940,8 +782,12 @@ class IntelligenceElevator:
         rule_result: Any,
         state_store: Any,
     ) -> tuple[str, str] | None:
-        """Return ``(pattern_key, cached_text)`` for a causal-memory hit."""
-        if not self._causal_memory_enabled():
+        """Return ``(pattern_key, cached_text)`` for a causal-memory hit.
+
+        The cache holds local model text, so it answers only where the local
+        tier exists.
+        """
+        if not self._causal_memory_enabled() or self._local_llm is None:
             return None
         if state_store is None or event.reading is None:
             return None
@@ -971,7 +817,6 @@ class IntelligenceElevator:
         state_store: Any,
         pattern_key: str | None,
         text: str,
-        confidence: float,
     ) -> None:
         if not self._causal_memory_enabled():
             return
@@ -983,11 +828,13 @@ class IntelligenceElevator:
             return
         if not text.strip():
             return
-        if confidence < self._causal_memory_min_confidence():
+        # A result carries no confidence (reasoning-authority/v1): the cache
+        # records 0, which the local model always reported.
+        if self._causal_memory_min_confidence() > 0.0:
             return
         try:
             cache = CausalMemory(state_store)
-            await cache.store(pattern_key, text.strip(), confidence)
+            await cache.store(pattern_key, text.strip(), 0.0)
         except Exception:
             logger.exception("IntelligenceElevator: causal-memory store failed")
 
@@ -1127,9 +974,11 @@ class IntelligenceElevator:
         self,
         *,
         skill: Any,
-        result: ReasoningResult,
         rule_result: Any,
+        advisory: str | None = None,
     ) -> list[str]:
+        """A matched trigger's declared defaults; for an unmatched call, only
+        the advisory action it may act on at Tier A. Never a model's choice."""
         actions: list[str] = []
         if getattr(rule_result, "matched", False) and getattr(
             rule_result, "rule_name", None
@@ -1142,32 +991,8 @@ class IntelligenceElevator:
                     maybe_actions = defaults.get(rule_result.rule_name, [])
                     if isinstance(maybe_actions, list):
                         actions = maybe_actions
-        elif result.proposed_action:
-            proposed = result.proposed_action
-            action_tiers = self._action_tiers(skill)
-            if hasattr(skill, "is_action_declared"):
-                if skill.is_action_declared(proposed):
-                    actions = [proposed]
-            elif (
-                hasattr(skill, "actions")
-                and isinstance(skill.actions, dict)
-                and isinstance(skill.actions.get("available"), list)
-            ):
-                available = skill.actions.get("available") or []
-                for entry in available:
-                    if isinstance(entry, dict) and entry.get("name") == proposed:
-                        actions = [proposed]
-                        break
-            if actions and action_tiers.get(proposed, "A") != "A":
-                logger.warning(
-                    "IntelligenceElevator: dropping unmatched proposed physical "
-                    "action=%r tier=%s; physical authority requires a matched trigger",
-                    proposed,
-                    action_tiers.get(proposed, "unknown"),
-                )
-                result.action_tier = "A"
-                result.proposed_action = "log_to_dashboard"
-                actions = ["log_to_dashboard"]
+        elif advisory:
+            actions = [advisory]
         return [action for action in actions if isinstance(action, str) and action]
 
     @staticmethod
@@ -1205,43 +1030,6 @@ class IntelligenceElevator:
         event.context["correlation_id"] = correlation_id
         return correlation_id
 
-    def _approval_timeout_seconds(self, skill: Any, rule_result: Any) -> int:
-        matched_trigger = self._matched_trigger(skill, rule_result)
-        raw_timeout = self._trigger_value(
-            matched_trigger, "approval_timeout_seconds", 300
-        )
-        try:
-            return int(raw_timeout)
-        except (TypeError, ValueError):
-            return 300
-
-    @staticmethod
-    def _clamp_result_to_rule(
-        *,
-        result: ReasoningResult,
-        rule_result: Any,
-        rejection_capped: bool,
-    ) -> None:
-        if not (
-            getattr(rule_result, "matched", False)
-            and rule_result.action_tier in {"A", "B", "C", "D"}
-        ):
-            return
-        allow_rejection_downgrade = (
-            rejection_capped
-            and result.action_tier == "A"
-            and rule_result.action_tier != "D"
-        )
-        if result.action_tier == rule_result.action_tier or allow_rejection_downgrade:
-            return
-        logger.warning(
-            "IntelligenceElevator: clamping action tier from %s to %s for trigger=%r",
-            result.action_tier,
-            rule_result.action_tier,
-            rule_result.rule_name,
-        )
-        result.action_tier = rule_result.action_tier
-
     async def _run_post_reasoning_hook(
         self,
         *,
@@ -1250,9 +1038,10 @@ class IntelligenceElevator:
         skill: Any,
         state_store: Any,
         rule_result: Any,
-    ) -> None:
+    ) -> ReasoningResult:
+        """*result* after the skill's post_reasoning hook, if it has one."""
         if not (hasattr(skill, "hooks") and hasattr(skill.hooks, "post_reasoning")):
-            return
+            return result
         from ori.skills.hooks_api import HookContext
 
         pt_ctx = HookContext.build(
@@ -1264,12 +1053,13 @@ class IntelligenceElevator:
         pt_ctx.trigger_name = rule_result.rule_name if rule_result.matched else ""
 
         try:
-            await self._post_reasoning(skill, result, pt_ctx, rule_result)
+            return await self._post_reasoning(skill, result, pt_ctx, rule_result)
         except Exception:
             logger.exception(
                 "IntelligenceElevator: post_reasoning hook failed for %r",
                 getattr(skill, "name", "unknown"),
             )
+            return result
 
     async def _handle_tier_b_post_action(
         self,
@@ -1295,15 +1085,11 @@ class IntelligenceElevator:
             model="post_action",
             tokens_used=0,
             latency_ms=0,
-            confidence=float(getattr(rule_result, "confidence", 1.0) or 1.0),
-            action_tier="B",
-            proposed_action=getattr(rule_result, "action", None),
+            reasoning_source="rule",
             reasoning_status="pending",
             correlation_id=correlation_id,
         )
-        actions = self._actions_for_rule_result(
-            skill=skill, result=immediate_result, rule_result=rule_result
-        )
+        actions = self._actions_for_rule_result(skill=skill, rule_result=rule_result)
         actions = self._tier_b_first(skill, actions)
 
         await self._attach_decision_history_window(event, state_store)
@@ -1316,7 +1102,6 @@ class IntelligenceElevator:
         if isinstance(getattr(event, "context", None), dict):
             event.context["operator_message"] = immediate_result.text
 
-        approval_timeout_seconds = self._approval_timeout_seconds(skill, rule_result)
         action_tiers = self._action_tiers(skill)
         tier_b_actions = [
             action for action in actions if action_tiers.get(action) == "B"
@@ -1329,7 +1114,6 @@ class IntelligenceElevator:
                     tier=action_tiers.get(action, "B"),
                     context=context,
                     result=immediate_result,
-                    approval_timeout=approval_timeout_seconds,
                 )
             except Exception:
                 physical_failed = True
@@ -1363,7 +1147,6 @@ class IntelligenceElevator:
                     tier="A",
                     context=context,
                     result=skipped,
-                    approval_timeout=approval_timeout_seconds,
                 )
             if state_store is not None and hasattr(state_store, "log_reasoning"):
                 await state_store.log_reasoning(
@@ -1383,7 +1166,7 @@ class IntelligenceElevator:
         if isinstance(getattr(event, "context", None), dict):
             event.context["operator_message"] = str(enrichment.text or "")
 
-        await self._run_post_reasoning_hook(
+        enrichment = await self._run_post_reasoning_hook(
             result=enrichment,
             event=event,
             skill=skill,
@@ -1398,7 +1181,6 @@ class IntelligenceElevator:
                 tier="A",
                 context=context,
                 result=enrichment,
-                approval_timeout=approval_timeout_seconds,
             )
 
         if state_store is not None and hasattr(state_store, "log_reasoning"):
@@ -1431,26 +1213,18 @@ class IntelligenceElevator:
         rule_result: Any,
     ) -> ReasoningResult:
         try:
-            result, _ = await self._reason_with_rule_result(
+            result, _, _ = await self._reason_with_rule_result(
                 event=event,
                 skill=skill,
                 state_store=state_store,
                 precomputed_rule_result=rule_result,
             )
-            if result.model == "stub":
+            if result.reasoning_source == UNAVAILABLE:
                 incomplete = self._post_action_incomplete_result(rule_result, event)
                 incomplete.correlation_id = self._ensure_correlation_id(event)
                 return incomplete
-            self._clamp_result_to_rule(
-                result=result,
-                rule_result=rule_result,
-                rejection_capped=False,
-            )
             result.reasoning_status = "complete"
             result.correlation_id = self._ensure_correlation_id(event)
-            result.proposed_action = result.proposed_action or getattr(
-                rule_result, "action", None
-            )
             return result
         except Exception:
             logger.exception(
@@ -1471,9 +1245,7 @@ class IntelligenceElevator:
             model="post_action_fallback",
             tokens_used=0,
             latency_ms=0,
-            confidence=0.0,
-            action_tier=str(getattr(rule_result, "action_tier", "B") or "B"),
-            proposed_action=getattr(rule_result, "action", None),
+            reasoning_source=UNAVAILABLE,
             reasoning_status="incomplete",
         )
 
@@ -1487,9 +1259,7 @@ class IntelligenceElevator:
             model="post_action_skipped",
             tokens_used=0,
             latency_ms=0,
-            confidence=0.0,
-            action_tier=str(getattr(rule_result, "action_tier", "B") or "B"),
-            proposed_action=getattr(rule_result, "action", None),
+            reasoning_source=UNAVAILABLE,
             reasoning_status="skipped",
         )
 
@@ -1572,84 +1342,27 @@ class IntelligenceElevator:
                 )
                 return
 
-            result, rule_res = await self._reason_with_rule_result(
+            result, rule_res, advisory = await self._reason_with_rule_result(
                 event=event,
                 skill=skill,
                 state_store=state_store,
                 precomputed_rule_result=pre_rule_result,
             )
             result.correlation_id = correlation_id
-
-            # Clamp any model-produced tier to the matched trigger's declared tier.
-            # Trigger tier is the authority; model output must not escalate or
-            # downgrade physical actuation boundaries.
+            # The result carries no action and no tier: what runs is the
+            # trigger's declared defaults, or for an unmatched call only a
+            # declared Tier A action, and a hook changes only the text.
             rejection_capped = bool(
                 isinstance(getattr(event, "context", None), dict)
                 and event.context.get("__rejection_cap_tier_a")
             )
-
-            def _clamp_tier_to_trigger(source: str) -> None:
-                """Restore the trigger's tier after anything could have changed it.
-
-                ``ReasoningResult`` is a mutable dataclass handed to every
-                extension point, so each one can rewrite ``action_tier``. The
-                clamp is therefore reapplied after each boundary rather than
-                once: authority comes from the trigger the operator wrote, and
-                nothing downstream of it inherits the right to lower it.
-                """
-                if not rule_res.matched or rule_res.action_tier not in {
-                    "A",
-                    "B",
-                    "C",
-                    "D",
-                }:
-                    return
-                allow_rejection_downgrade = (
-                    rejection_capped
-                    and result.action_tier == "A"
-                    and rule_res.action_tier != "D"
-                )
-                if (
-                    result.action_tier != rule_res.action_tier
-                    and not allow_rejection_downgrade
-                ):
-                    logger.warning(
-                        "IntelligenceElevator: clamping action tier from %s to %s "
-                        "for trigger=%r (after %s)",
-                        result.action_tier,
-                        rule_res.action_tier,
-                        rule_res.rule_name,
-                        source,
-                    )
-                    result.action_tier = rule_res.action_tier
-
-            _clamp_tier_to_trigger("reasoning")
-
-            if hasattr(skill, "hooks") and hasattr(skill.hooks, "post_reasoning"):
-                from ori.skills.hooks_api import HookContext
-
-                pt_ctx = HookContext.build(
-                    event,
-                    state_store,
-                    getattr(skill, "name", "unknown"),
-                    skill_config=getattr(skill, "config", None),
-                )
-                pt_ctx.trigger_name = rule_res.rule_name if rule_res.matched else ""
-
-                try:
-                    await self._post_reasoning(skill, result, pt_ctx, rule_res)
-                except Exception:
-                    logger.exception(
-                        "IntelligenceElevator: post_reasoning hook failed for %r",
-                        getattr(skill, "name", "unknown"),
-                    )
-
-                # The hook received the result object itself and may have
-                # rewritten its tier — including downward, out of the approval
-                # workflow. Reapplied unconditionally, including when the hook
-                # raised, since a hook that failed part-way could have changed
-                # the tier before failing.
-                _clamp_tier_to_trigger("post_reasoning hook")
+            result = await self._run_post_reasoning_hook(
+                result=result,
+                event=event,
+                skill=skill,
+                state_store=state_store,
+                rule_result=rule_res,
+            )
 
             # Expose composed operator text to dispatch executors so channel
             # formatting can happen without re-running skill hooks.
@@ -1659,7 +1372,7 @@ class IntelligenceElevator:
                 )
 
             actions = self._actions_for_rule_result(
-                skill=skill, result=result, rule_result=rule_res
+                skill=skill, rule_result=rule_res, advisory=advisory
             )
 
             if rejection_capped and actions:
@@ -1679,28 +1392,6 @@ class IntelligenceElevator:
                 state_store=state_store,
                 trigger_name=rule_res.rule_name if rule_res.matched else "",
             )
-            approval_timeout_seconds = 300
-            if rule_res.matched and rule_res.rule_name:
-                matched_trigger = None
-                for trigger in getattr(skill, "triggers", []):
-                    trigger_name = (
-                        trigger.get("name")
-                        if isinstance(trigger, dict)
-                        else getattr(trigger, "name", None)
-                    )
-                    if trigger_name == rule_res.rule_name:
-                        matched_trigger = trigger
-                        break
-                if matched_trigger is not None:
-                    raw_timeout = (
-                        matched_trigger.get("approval_timeout_seconds", 300)
-                        if isinstance(matched_trigger, dict)
-                        else getattr(matched_trigger, "approval_timeout_seconds", 300)
-                    )
-                    try:
-                        approval_timeout_seconds = int(raw_timeout)
-                    except (TypeError, ValueError):
-                        approval_timeout_seconds = 300
             plan = None
             if isinstance(getattr(event, "context", None), dict):
                 plan = event.context.get("__trigger_plan")
@@ -1721,7 +1412,7 @@ class IntelligenceElevator:
                         continue
                     dispatch_tier = planned.dispatch_tier
                 elif not rule_res.matched:
-                    dispatch_tier = self._action_tiers(skill).get(action, "A")
+                    dispatch_tier = "A"  # an advisory action, at its declared tier
                 else:
                     # No coordinator built a plan for this call. The tier is
                     # still the action's own rather than the incident's: an
@@ -1732,7 +1423,7 @@ class IntelligenceElevator:
                         skill=skill,
                         action=action,
                         rule_result=rule_res,
-                        incident_tier=result.action_tier,
+                        incident_tier="A" if rejection_capped else rule_res.action_tier,
                     )
                     if fallback_tier is None:
                         continue
@@ -1742,7 +1433,6 @@ class IntelligenceElevator:
                     tier=dispatch_tier,
                     context=context,
                     result=result,
-                    approval_timeout=approval_timeout_seconds,
                 )
                 if planned is not None:
                     _record_planned_outcome(planned, outcome)
@@ -1773,8 +1463,7 @@ class IntelligenceElevator:
                 model="safety_fallback",
                 tokens_used=0,
                 latency_ms=0,
-                confidence=1.0,
-                action_tier="A",
+                reasoning_source="rule",
             )
 
             synthetic_event = OriEvent(
@@ -1816,7 +1505,7 @@ class IntelligenceElevator:
             for action in actions:
                 await dispatcher.dispatch(
                     action=action,
-                    tier=result.action_tier,
+                    tier="A",
                     context=context,
                     result=result,
                 )
@@ -1928,8 +1617,13 @@ class IntelligenceElevator:
         state_store: Any,
         trigger_name: str | None = None,
         rejection_note: str | None = None,
+        fixed: bool = False,
     ) -> str:
-        """Build a plain-text prompt from the event and skill metadata."""
+        """Build a plain-text prompt from the event and skill metadata.
+
+        *fixed* builds the gateway's: the runtime's own question, never the
+        package's template, which reaches the local tier only.
+        """
         lines: list[str] = []
         if event.reading:
             r = event.reading
@@ -1954,7 +1648,7 @@ class IntelligenceElevator:
         )  # sanitised — AGENTS.md Rule 4.
         lines.append(f"Device: {device_id}")
         prompt_template: str | None = None
-        if hasattr(skill, "prompts") and isinstance(skill.prompts, dict):
+        if not fixed and isinstance(getattr(skill, "prompts", None), dict):
             if trigger_name:
                 prompt_template = skill.prompts.get(trigger_name)
             if prompt_template is None:
@@ -2257,6 +1951,5 @@ class IntelligenceElevator:
             model="stub",
             tokens_used=0,
             latency_ms=0,
-            confidence=0.0,
-            action_tier="A",
+            reasoning_source=UNAVAILABLE,
         )

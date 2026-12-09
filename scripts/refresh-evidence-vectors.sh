@@ -90,10 +90,11 @@ SETS=(
   # receivers (firmware-telemetry/v2, Publication). Keep drift detection for
   # every other v2 corpus, including future additions.
   "firmware-telemetry:tests/vectors/firmware_telemetry:v2:profile-publication-vectors-v2.json"
-  # firmware-commands/v2 runtime liveness at v 2. The runtime signs these
-  # messages, so the corpus holds its signer to the device's bytes. The v1
-  # liveness corpus is pinned by digest in tests/fixtures.
-  "firmware-commands:tests/vectors/firmware_commands:v2"
+  # firmware-commands/v2 commands and runtime liveness at v 2, and v3's
+  # signature-set corpus. The runtime signs these messages, so the corpora
+  # hold its signer to the device's bytes. The v1 liveness corpus is pinned by
+  # digest in tests/fixtures.
+  "firmware-commands:tests/vectors/firmware_commands:v3"
   # operator-socket/v3: the Tier C reconciliation and the approver registry's
   # local operations. The runtime serves this socket, so both corpora are its
   # conformance fixtures.
@@ -104,6 +105,10 @@ SETS=(
   # runtime-posture/v1: the runtime authors and signs the record, so the
   # producer cases hold its bytes to the corpus.
   "runtime-posture/vectors:tests/vectors/runtime_posture:v1"
+  # reasoning-authority/v1: tier selection, fallback, the normaliser and the
+  # Tier C approval plan. The runtime makes every decision the corpus states,
+  # so it is the runtime's conformance fixture.
+  "reasoning-authority/vectors:tests/vectors/reasoning_authority:v1"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then
