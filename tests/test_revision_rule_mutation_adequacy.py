@@ -26,7 +26,11 @@ import pytest
 
 from ori.security.commissioning import binding
 from ori.security.commissioning.binding import BindingRefusedError
-from tests.golden.verify_commissioned_binding_vectors import run
+from tests.golden.verify_commissioned_binding_vectors import (
+    AFTER_AUTHORITY,
+    V2_NOT_CARRIED,
+    run,
+)
 
 VECTORS = json.loads(
     (
@@ -36,6 +40,44 @@ VECTORS = json.loads(
         / "binding-vectors-v2.json"
     ).read_text()
 )
+
+
+# v3 does not carry three of v2's cases; the proof corpus restates them with
+# readings under their v2 verdicts, so the revision rule keeps those vectors.
+PROOFS = json.loads(
+    (
+        Path(__file__).parent
+        / "vectors"
+        / "commissioned_safety_binding"
+        / "proof-vectors-v3.json"
+    ).read_text()
+)
+
+
+def _verdict(case: dict) -> tuple:
+    """A reject case's stage and reason, or an accept case's state."""
+    if "reason" in case:
+        return (case["stage"], case["reason"])
+    return (case["expected_state"],)
+
+
+V2_VERDICTS = {
+    c["name"]: _verdict(c) for c in VECTORS["cases"] + VECTORS["reject_cases"]
+}
+RESTATED = [
+    c
+    for c in PROOFS["cases"] + PROOFS["reject_cases"]
+    if c["derived_from"] in V2_NOT_CARRIED
+    and V2_VERDICTS[c["derived_from"]] == _verdict(c)
+]
+ACCEPT_CASES = [c for c in VECTORS["cases"] if c["name"] not in V2_NOT_CARRIED] + [
+    c for c in RESTATED if "expected_state" in c
+]
+REJECT_CASES = [
+    c
+    for c in VECTORS["reject_cases"]
+    if c["stage"] in AFTER_AUTHORITY and c["name"] not in V2_NOT_CARRIED
+] + [c for c in RESTATED if "reason" in c]
 
 
 def _switches(raw: dict) -> dict:
@@ -286,10 +328,10 @@ def _rule(rule: dict):
         for zone in b["zones"]:
             proof = zone["proof"]
             if proof["method"] != "undemonstrated":
-                binding._check_observations(zone, proof["observations"])
+                binding._check_observations(zone, proof["observations"], circuit=True)
             leg = proof.get("control_path")
             if isinstance(leg, dict) and leg["method"] != "undemonstrated":
-                binding._check_observations(zone, leg["observations"])
+                binding._check_observations(zone, leg["observations"], circuit=False)
         consumed: set = set()
         for zone in b["zones"]:
             held = [
@@ -346,14 +388,14 @@ def _survives(rule: dict, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Cases the rule gets wrong; empty when the whole corpus agrees with it."""
     monkeypatch.setattr(binding, "st_proof_consistency", _rule(rule))
     wrong = []
-    for case in VECTORS["cases"]:
+    for case in ACCEPT_CASES:
         try:
-            run(case["binding"], case["verifier_context"], case["signature_b64"])
+            run(case["binding"], case["verifier_context"])
         except BindingRefusedError:
             wrong.append(case["name"])
-    for case in VECTORS["reject_cases"]:
+    for case in REJECT_CASES:
         try:
-            run(case["binding"], case["verifier_context"], case["signature_b64"])
+            run(case["binding"], case["verifier_context"])
             wrong.append(case["name"])
         except BindingRefusedError as refusal:
             if (refusal.stage, refusal.reason) != (case["stage"], case["reason"]):
@@ -364,6 +406,7 @@ def _survives(rule: dict, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_the_table_measures_something() -> None:
     """An emptied table parametrises no misreading, which pytest would skip."""
     assert MUTANTS
+    assert sorted(c["derived_from"] for c in RESTATED) == sorted(V2_NOT_CARRIED)
     assert all(set(change) <= set(TABLE["reference"]) for change in MUTANTS.values())
 
 
@@ -461,7 +504,7 @@ def test_the_reference_is_the_runtime_rule_beyond_the_corpus(monkeypatch) -> Non
     against the wrong rule. Observation checks are stubbed on both sides: this
     compares the revision rule, not the proof's internal consistency.
     """
-    monkeypatch.setattr(binding, "_check_observations", lambda *_a: None)
+    monkeypatch.setattr(binding, "_check_observations", lambda *_a, **_k: None)
     reference = _rule(REFERENCE)
     rng = random.Random(20260923)
     for _ in range(20_000):

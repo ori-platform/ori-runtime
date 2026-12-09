@@ -1,19 +1,21 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""The runtime's mirror of the commissioned-safety-binding golden corpus.
+"""The runtime's mirror of the commissioned-safety-binding corpora.
 
-The verifier under test is the runtime's own, `ori.security.commissioning.binding`,
-driven through the thin `tests/golden` module. The corpus holds it to every
-published accept and reject case at its declared stage; the mutation tables
-below hold it to the neighbouring shapes the corpus does not enumerate, and to
+The verifier under test is the runtime's own, `ori.security.commissioning.binding`.
+v2's corpus proves the stages v3 carries unchanged, driven through the stages
+after `authority` from the parsed document; its envelopes and signatures are
+v2's form and prove nothing about v3, and the three cases v3's circuit-leg
+response rule decides differently are not carried. v3's signature-set corpus
+proves the stages v3 changes, through the real entry points; its proof corpus
+proves the response rule, driven like v2's. The mutation tables below
+hold the grammar to the neighbouring shapes neither corpus enumerates, and to
 returning a verdict rather than raising on input chosen to break a decoder.
 
 Provenance and drift live where the other vendored sets keep them: the
-`MANIFEST.json` beside the corpus pins the ori-specs commit it came from and
-the digest of every file, and `scripts/refresh-evidence-vectors.sh` compares
-both against ori-specs in CI. A digest constant copied into this module would
-be a third copy of the same number and would detect nothing an upstream change
-could do.
+`MANIFEST.json` beside the corpora pins the ori-specs commit and every file's
+digest, and `scripts/refresh-evidence-vectors.sh` compares both against
+ori-specs in CI.
 """
 
 from __future__ import annotations
@@ -28,37 +30,80 @@ from typing import Any, Callable
 
 import pytest
 
+from ori.security.commissioning.binding import (
+    BINDING_DOMAIN,
+    BINDING_POLICY,
+    ORDER,
+    PROFILE_DOMAIN,
+    PROFILE_POLICY,
+    PROFILE_SIZE_LIMIT,
+    ProfileContext,
+    VerifierContext,
+    verify_binding,
+    verify_firmware_profile,
+    verify_firmware_profile_bytes,
+    verify_firmware_profile_envelope,
+)
+from ori.security.commissioning.loader import decode_binding_bytes
+from ori.security.signature_suite import SUITE_DOMAIN
 from tests.golden.verify_commissioned_binding_vectors import (
+    AFTER_AUTHORITY,
+    PROFILE_AFTER_AUTHORITY,
     PROFILE_ORDER,
+    V2_NOT_CARRIED,
     RefusedError,
     cbytes,
     run,
-    run_envelope,
     run_profile,
-    run_profile_envelope,
-    run_raw,
+    run_v3,
 )
 
 VECTOR_DIR = Path(__file__).parent / "vectors" / "commissioned_safety_binding"
-VECTOR_PATH = VECTOR_DIR / "binding-vectors-v2.json"
-
-VECTORS = json.loads(VECTOR_PATH.read_text())
-CASES = VECTORS["cases"]
-REJECT_CASES = VECTORS["reject_cases"]
+VECTORS = json.loads((VECTOR_DIR / "binding-vectors-v2.json").read_text())
+CASES = [c for c in VECTORS["cases"] if c["name"] not in V2_NOT_CARRIED]
+REJECT_CASES = [
+    c
+    for c in VECTORS["reject_cases"]
+    if c["stage"] in AFTER_AUTHORITY and c["name"] not in V2_NOT_CARRIED
+]
+NOT_CARRIED = [
+    c for c in VECTORS["cases"] + VECTORS["reject_cases"] if c["name"] in V2_NOT_CARRIED
+]
 PROFILE_CASES = VECTORS["firmware_profile_cases"]
-PROFILE_REJECT_CASES = VECTORS["firmware_profile_reject_cases"]
-ENVELOPE_REJECT_CASES = VECTORS["envelope_reject_cases"]
+PROFILE_REJECT_CASES = [
+    c
+    for c in VECTORS["firmware_profile_reject_cases"]
+    if c["stage"] in PROFILE_AFTER_AUTHORITY
+]
+
+V3 = json.loads((VECTOR_DIR / "signature-set-vectors-v3.json").read_text())
+V3_CASES = V3["cases"]
+V3_REJECT_CASES = V3["reject_cases"]
+V3_SIZED = [c for c in V3_REJECT_CASES if "without_size_check" in c]
+
+PROOFS = json.loads((VECTOR_DIR / "proof-vectors-v3.json").read_text())
+PROOF_CASES = PROOFS["cases"]
+PROOF_REJECT_CASES = PROOFS["reject_cases"]
+
+#: v3's base document: an S1 binding signed with Ed25519 alone.
+BASE_CASE = next(
+    c for c in V3_CASES if c["name"] == "binding_s1_ed25519_slot_holds_ed25519_alone"
+)
+BASE_ENVELOPE = json.loads(BASE_CASE["message"])
+BASE_CONTEXT = BASE_CASE["context"]
+PROFILE_BASE_CASE = next(
+    c for c in V3_CASES if c["name"] == "profile_s1_ed25519_slot_holds_ed25519_alone"
+)
+PROFILE_BASE_ENVELOPE = json.loads(PROFILE_BASE_CASE["message"])
+CURRENT_SEED = V3["key_sets"]["current"]["ed25519"]["seed_hex"]
 
 
 def test_corpus_is_the_published_artifact_at_the_pinned_revision() -> None:
-    """The corpus is the one the manifest pins, not a locally edited copy.
-
-    This is a local-edit check only. Upstream drift is the refresh script's
-    job, because only it can see ori-specs.
-    """
+    """The corpora are the ones the manifest pins, not locally edited copies."""
     manifest = json.loads((VECTOR_DIR / "MANIFEST.json").read_text())
     assert manifest["source_repository"] == "ori-platform/ori-specs"
     assert manifest["source_commit"]
+    assert manifest["contract_version"] == "v3"
     assert set(manifest["files"]) == {
         path.name for path in VECTOR_DIR.glob("*.json") if path.name != "MANIFEST.json"
     }
@@ -71,28 +116,25 @@ def test_corpus_is_the_published_artifact_at_the_pinned_revision() -> None:
         )
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
+# --------------------------------------------------------------------------
+# v2's corpus: the stages after `authority`
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda c: c["name"])
 def test_recorded_bytes_reproduce(case: dict) -> None:
-    """A producer's bytes must be checkable without running a verifier."""
     binding = case["binding"]
     assert cbytes(binding).hex() == case["canonical_hex"]
     assert (
         "sha256:" + hashlib.sha256(cbytes(binding)).hexdigest()
         == case["canonical_sha256"]
     )
-    envelope = {"binding": binding, "signature": "ed25519:" + case["signature_b64"]}
-    assert cbytes(envelope).hex() == case["message_hex"]
-
-
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
-def test_accept_cases_pass_every_stage(case: dict) -> None:
-    run(case["binding"], case["verifier_context"], case["signature_b64"])
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
 def test_accept_cases_reach_their_declared_state(case: dict) -> None:
-    """Passing every stage is verification; the state is what it authorises."""
-    accepted = run(case["binding"], case["verifier_context"], case["signature_b64"])
+    """Passing every stage after `authority` is verification; the state is what it authorises."""
+    accepted = run(case["binding"], case["verifier_context"])
     reached = "in_force" if accepted.in_force_eligible else "provisional"
     assert reached == case["expected_state"]
 
@@ -104,100 +146,236 @@ def test_the_corpus_exercises_both_states() -> None:
 
 @pytest.mark.parametrize("case", REJECT_CASES, ids=lambda c: c["name"])
 def test_reject_cases_refuse_at_their_declared_stage(case: dict) -> None:
-    """Right reason at the wrong stage is not evidence the check exists.
-
-    A refusal only demonstrates the named check ran if every earlier stage
-    passed, so the stage is asserted alongside the verdict.
-    """
+    """Right reason at the wrong stage is not evidence the check exists."""
     with pytest.raises(RefusedError) as excinfo:
-        run(case["binding"], case["verifier_context"], case["signature_b64"])
-    assert excinfo.value.reason == case["reason"]
-    assert excinfo.value.stage == case["stage"]
-
-
-@pytest.mark.parametrize("case", REJECT_CASES, ids=lambda c: c["name"])
-def test_reject_cases_declare_signature_validity(case: dict) -> None:
-    """`signature_valid` must agree with where the refusal happened."""
-    order = VECTORS["acceptance_order"]
-    assert "signature_valid" in case
-    decided_after_signature = order.index(case["stage"]) > order.index("signature")
-    if case["signature_valid"]:
-        assert case["stage"] != "signature"
-    else:
-        assert not decided_after_signature
+        run(case["binding"], case["verifier_context"])
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        case["stage"],
+        case["reason"],
+    )
 
 
 @pytest.mark.parametrize("case", PROFILE_CASES, ids=lambda c: c["name"])
 def test_firmware_profile_accept_cases(case: dict) -> None:
-    profile = case["firmware_profile"]
-    assert cbytes(profile).hex() == case["canonical_hex"]
-    run_profile(profile, case["verifier_context"], case["signature_b64"])
+    assert cbytes(case["firmware_profile"]).hex() == case["canonical_hex"]
+    run_profile(case["firmware_profile"], case["verifier_context"])
 
 
 @pytest.mark.parametrize("case", PROFILE_REJECT_CASES, ids=lambda c: c["name"])
 def test_firmware_profile_reject_cases(case: dict) -> None:
-    """A profile is verified by its own ordered stages, so it names them."""
     with pytest.raises(RefusedError) as excinfo:
-        run_profile(
-            case["firmware_profile"], case["verifier_context"], case["signature_b64"]
-        )
-    assert excinfo.value.reason == case["reason"]
-    assert excinfo.value.stage == case["stage"]
-    assert "signature_valid" in case
-    if case["signature_valid"]:
-        assert excinfo.value.stage != "signature"
-    else:
-        assert PROFILE_ORDER.index(excinfo.value.stage) <= PROFILE_ORDER.index(
-            "signature"
-        )
+        run_profile(case["firmware_profile"], case["verifier_context"])
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        case["stage"],
+        case["reason"],
+    )
 
 
-@pytest.mark.parametrize("case", ENVELOPE_REJECT_CASES, ids=lambda c: c["name"])
-def test_envelope_reject_cases(case: dict) -> None:
-    """The wrapper is grammar, so every one of these is `malformed` at `parses`.
-
-    A field beside the signature sits outside the signed bytes and is therefore
-    unauthenticated by construction; ignoring it would let an intermediary
-    attach content a careless consumer might read.
-    """
-    runner = run_envelope if "binding" in case["envelope"] else run_profile_envelope
-    with pytest.raises(RefusedError) as excinfo:
-        runner(case["envelope"], case["verifier_context"])
-    assert excinfo.value.reason == case["reason"]
-    assert excinfo.value.stage == case["stage"]
-
-
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
-def test_accept_cases_pass_as_whole_envelopes(case: dict) -> None:
-    """The recorded envelope bytes verify, wrapper included."""
-    envelope = {
-        "binding": case["binding"],
-        "signature": "ed25519:" + case["signature_b64"],
-    }
-    assert cbytes(envelope).hex() == case["message_hex"]
-    run_envelope(envelope, case["verifier_context"])
-
-
-def test_every_declared_stage_is_exercised() -> None:
+def test_every_stage_after_authority_is_exercised() -> None:
     """A stage no vector reaches is a rule nothing holds the corpus to."""
-    for order_key, cases, runner, payload in (
-        ("acceptance_order", REJECT_CASES, run, "binding"),
-        (
-            "firmware_profile_acceptance_order",
-            PROFILE_REJECT_CASES,
-            run_profile,
-            "firmware_profile",
-        ),
+    assert {c["stage"] for c in REJECT_CASES} == set(AFTER_AUTHORITY)
+    assert {c["stage"] for c in PROFILE_REJECT_CASES} == set(PROFILE_AFTER_AUTHORITY)
+
+
+# --------------------------------------------------------------------------
+# v3's proof corpus: the circuit-leg response rule
+# --------------------------------------------------------------------------
+
+
+def test_the_cases_not_carried_are_the_three_v3_names() -> None:
+    assert {c["name"] for c in NOT_CARRIED} == V2_NOT_CARRIED
+
+
+@pytest.mark.parametrize("case", NOT_CARRIED, ids=lambda c: c["name"])
+def test_a_v2_case_not_carried_is_refused_by_the_response_rule(case: dict) -> None:
+    """Each has a pre_energisation circuit leg without readings, which v3 refuses."""
+    with pytest.raises(RefusedError) as excinfo:
+        run(case["binding"], case["verifier_context"])
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        "proof_consistency",
+        "proof_contradiction",
+    )
+
+
+def _verdict(case: dict) -> tuple:
+    """A reject case's stage and reason, or an accept case's state."""
+    if "reason" in case:
+        return (case["stage"], case["reason"])
+    return (case["expected_state"],)
+
+
+@pytest.mark.parametrize("case", NOT_CARRIED, ids=lambda c: c["name"])
+def test_a_v2_case_not_carried_is_restated_under_its_v2_verdict(case: dict) -> None:
+    verdict = _verdict(case)
+    restated = [
+        c
+        for c in PROOF_CASES + PROOF_REJECT_CASES
+        if c["derived_from"] == case["name"] and _verdict(c) == verdict
+    ]
+    assert len(restated) == 1
+
+
+@pytest.mark.parametrize("case", PROOF_CASES, ids=lambda c: c["name"])
+def test_proof_accept_cases_reach_their_declared_state(case: dict) -> None:
+    accepted = run(case["binding"], case["verifier_context"])
+    reached = "in_force" if accepted.in_force_eligible else "provisional"
+    assert reached == case["expected_state"]
+
+
+@pytest.mark.parametrize("case", PROOF_REJECT_CASES, ids=lambda c: c["name"])
+def test_proof_reject_cases_refuse_at_their_declared_stage(case: dict) -> None:
+    assert case["signature_valid"] is True
+    with pytest.raises(RefusedError) as excinfo:
+        run(case["binding"], case["verifier_context"])
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        case["stage"],
+        case["reason"],
+    )
+
+
+def test_the_proof_corpus_holds_both_verdicts_of_the_rule() -> None:
+    assert PROOF_CASES
+    assert {c["reason"] for c in PROOF_REJECT_CASES} == {
+        "proof_contradiction",
+        "stale_proof",
+    }
+
+
+# --------------------------------------------------------------------------
+# v3's corpus: the stages v3 changes
+# --------------------------------------------------------------------------
+
+
+def _signing_input(case: dict) -> bytes:
+    envelope = json.loads(case["message"])
+    member = "binding" if "binding" in envelope else "firmware_profile"
+    domain = BINDING_DOMAIN if member == "binding" else PROFILE_DOMAIN
+    suite = ",".join(s.split(":", 1)[0] for s in envelope["signatures"])
+    return (
+        SUITE_DOMAIN
+        + b"\0"
+        + suite.encode("ascii")
+        + b"\0"
+        + domain
+        + b"\0"
+        + cbytes(envelope[member])
+    )
+
+
+def test_the_built_in_policies_are_step_s1() -> None:
+    s1 = V3["steps"]["S1"]
+    for policy in (BINDING_POLICY, PROFILE_POLICY):
+        assert policy.generation == s1["generation"]
+        assert policy.accepted == frozenset(s1["accepted"])
+        assert policy.required == frozenset(s1["required"])
+
+
+@pytest.mark.parametrize("case", V3_CASES, ids=lambda c: c["name"])
+def test_v3_accepted_cases_reproduce_and_pass(case: dict) -> None:
+    assert len(case["message"].encode("utf-8")) == case["size"]
+    envelope = json.loads(case["message"])
+    member = "binding" if "binding" in envelope else "firmware_profile"
+    assert cbytes(envelope[member]).hex() == case["canonical_hex"]
+    assert _signing_input(case).hex() == case["signing_input_hex"]
+    accepted = run_v3(case)
+    if member == "binding":
+        reached = "in_force" if accepted.in_force_eligible else "provisional"
+        assert reached == case["expected_state"]
+        assert accepted.signature == cbytes(envelope["signatures"]).decode("utf-8")
+
+
+@pytest.mark.parametrize("case", V3_REJECT_CASES, ids=lambda c: c["name"])
+def test_v3_reject_cases_refuse_at_their_declared_stage(case: dict) -> None:
+    with pytest.raises(RefusedError) as excinfo:
+        run_v3(case)
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        case["stage"],
+        case["reason"],
+    )
+    order = ORDER if case["purpose"] == "commissioned_safety_binding" else PROFILE_ORDER
+    if case["signature_valid"]:
+        assert case["stage"] != "signature"
+    else:
+        assert order.index(case["stage"]) <= order.index("signature")
+
+
+@pytest.mark.parametrize("case", V3_SIZED, ids=lambda c: c["name"])
+def test_an_oversized_profile_is_refused_before_it_is_parsed(case: dict) -> None:
+    """Without the bound, the case reaches the verdict the corpus records for it."""
+    assert case["size"] > PROFILE_SIZE_LIMIT
+    without = case["without_size_check"]
+    with pytest.raises(RefusedError) as excinfo:
+        run_v3(case, size_check=False)
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        without["stage"],
+        without["reason"],
+    )
+
+
+@pytest.mark.parametrize("padding", [0, 1], ids=["at-the-limit", "one-over"])
+def test_the_profile_bound_is_exactly_the_limit(padding: int) -> None:
+    """Insignificant whitespace makes an accepted profile exactly the limit, then one over."""
+    message = PROFILE_BASE_CASE["message"]
+    data = (
+        message[:-1] + " " * (PROFILE_SIZE_LIMIT - len(message) + padding) + "}"
+    ).encode()
+    assert len(data) == PROFILE_SIZE_LIMIT + padding
+    ctx = ProfileContext.from_corpus(PROFILE_BASE_CASE["context"])
+    if padding:
+        with pytest.raises(RefusedError) as excinfo:
+            verify_firmware_profile_bytes(data, ctx)
+        assert (excinfo.value.stage, excinfo.value.reason) == ("parses", "malformed")
+    else:
+        verify_firmware_profile_bytes(data, ctx)
+
+
+def test_the_largest_accepted_profile_is_the_one_recorded() -> None:
+    sizes = [
+        c["size"] for c in V3_CASES if c["purpose"] == "commissioned_firmware_profile"
+    ]
+    assert max(sizes) == V3["largest_accepted_profile_size"] <= PROFILE_SIZE_LIMIT
+
+
+def test_every_stage_v3_changes_is_exercised_for_both_purposes() -> None:
+    for purpose, order in (
+        ("commissioned_safety_binding", ORDER),
+        ("commissioned_firmware_profile", PROFILE_ORDER),
     ):
-        reached = set()
-        for case in cases:
-            with pytest.raises(RefusedError) as excinfo:
-                runner(case[payload], case["verifier_context"], case["signature_b64"])
-            reached.add(excinfo.value.stage)
-        assert reached == set(VECTORS[order_key]), (
-            f"{order_key}: no vector stops at "
-            f"{sorted(set(VECTORS[order_key]) - reached)}"
+        reached = {c["stage"] for c in V3_REJECT_CASES if c["purpose"] == purpose}
+        assert reached == set(order[: order.index("authority") + 1]), purpose
+
+
+def _context_with(anchors: dict[str, Any]) -> VerifierContext:
+    context = copy.deepcopy(BASE_CONTEXT)
+    context["anchors"].update(anchors)
+    return VerifierContext.from_corpus(context)
+
+
+def test_a_current_slot_holding_ml_dsa_alone_is_no_current_anchor() -> None:
+    """A slot without its Ed25519 key is not configured, so no key can be selected.
+
+    The document is the previous slot's, valid: read as configured, the
+    ML-DSA-only slot would let selection reach `superseded_signer`.
+    """
+    case = next(
+        c for c in V3_REJECT_CASES if c["name"] == "binding_signed_by_the_previous_slot"
+    )
+    context = copy.deepcopy(case["context"])
+    current = context["anchors"]["commissioning_anchor_current"]
+    context["anchors"]["commissioning_anchor_current"] = {
+        "ml-dsa-65": current["ml-dsa-65"]
+    }
+    envelope = json.loads(case["message"])
+    with pytest.raises(RefusedError) as excinfo:
+        verify_binding(
+            envelope["binding"],
+            VerifierContext.from_corpus(context),
+            envelope["signatures"],
         )
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        "key_selection",
+        "unknown_signer",
+    )
 
 
 # --------------------------------------------------------------------------
@@ -211,7 +389,11 @@ def test_every_declared_stage_is_exercised() -> None:
 # — and *raised* on a `signing_key` that was not base64, which is not a refusal
 # at all. A corpus cannot catch that on its own: it only asserts what it lists.
 
-BASE = CASES[0]
+BASE: dict[str, Any] = {
+    "binding": BASE_ENVELOPE["binding"],
+    "context": BASE_CONTEXT,
+    "signatures": BASE_ENVELOPE["signatures"],
+}
 
 #: Built rather than written. See `_hostile_shapes`.
 LONE_SURROGATE = chr(0xD800)
@@ -221,6 +403,26 @@ def _mutated(mutate: Callable[[dict], Any]) -> dict:
     case = copy.deepcopy(BASE)
     mutate(case["binding"])
     return case
+
+
+def _verify(case: dict) -> Any:
+    return verify_binding(
+        case["binding"],
+        VerifierContext.from_corpus(case["context"]),
+        case["signatures"],
+    )
+
+
+def _verify_envelope(envelope: Any) -> Any:
+    from ori.security.commissioning.binding import verify_binding_envelope
+
+    return verify_binding_envelope(envelope, VerifierContext.from_corpus(BASE_CONTEXT))
+
+
+def _verify_profile_envelope(envelope: Any) -> Any:
+    return verify_firmware_profile_envelope(
+        envelope, ProfileContext.from_corpus(PROFILE_BASE_CASE["context"])
+    )
 
 
 GRAMMAR_MUTATIONS: dict[str, Callable[[dict], Any]] = {
@@ -256,11 +458,30 @@ GRAMMAR_MUTATIONS: dict[str, Callable[[dict], Any]] = {
     "empty_observation_list": lambda b: b["zones"][0]["proof"].update(
         {"observations": []}
     ),
-    "signing_key_without_its_prefix": lambda b: b.update(
-        {"signing_key": b["signing_key"].removeprefix("ed25519:")}
+    "signing_keys_as_a_prefixed_string": lambda b: b.update(
+        {"signing_keys": "ed25519:" + b["signing_keys"]["ed25519"]}
     ),
-    "signing_key_with_non_strict_base64": lambda b: b.update(
-        {"signing_key": "ed25519:" + b["signing_key"].removeprefix("ed25519:") + "\n"}
+    "signing_keys_with_non_strict_base64": lambda b: b["signing_keys"].update(
+        {"ed25519": b["signing_keys"]["ed25519"] + "\n"}
+    ),
+    "signing_keys_naming_an_unaccepted_algorithm": lambda b: b["signing_keys"].update(
+        {"ml-dsa-87": b["signing_keys"]["ed25519"]}
+    ),
+    "signing_keys_empty": lambda b: b.update({"signing_keys": {}}),
+    "v2s_signing_key_beside_signing_keys": lambda b: b.update(
+        {"signing_key": "ed25519:" + b["signing_keys"]["ed25519"]}
+    ),
+    "v2s_signing_key_in_place_of_signing_keys": lambda b: b.update(
+        {"signing_key": "ed25519:" + b.pop("signing_keys")["ed25519"]}
+    ),
+    "limiting_element_absent": lambda b: b["zones"][0]["rated_capacity"].pop(
+        "limiting_element"
+    ),
+    "limiting_element_outside_the_vocabulary": lambda b: b["zones"][0][
+        "rated_capacity"
+    ].update({"limiting_element": "busbar"}),
+    "limiting_element_as_a_list": lambda b: b["zones"][0]["rated_capacity"].update(
+        {"limiting_element": ["conductor"]}
     ),
     "zones_absent": lambda b: b.update({"zones": []}),
     # The field-type table, driven. A key set is not a grammar: two
@@ -328,7 +549,7 @@ def test_strict_decoding_alone_would_admit_several_spellings() -> None:
     If this ever finds no alternatives, the rule below is testing nothing and
     the reason for it has changed.
     """
-    key = BASE["binding"]["signing_key"].removeprefix("ed25519:")
+    key = BASE["binding"]["signing_keys"]["ed25519"]
     assert _same_bytes_other_spellings(key), (
         "no alternative spelling decodes to the same key; the canonical "
         "encoding rule no longer has the problem it was written for"
@@ -337,26 +558,26 @@ def test_strict_decoding_alone_would_admit_several_spellings() -> None:
 
 def test_non_canonical_key_spellings_are_malformed() -> None:
     """Same key, different bytes on the wire. Only round-trip equality sees it."""
-    key = BASE["binding"]["signing_key"].removeprefix("ed25519:")
+    key = BASE["binding"]["signing_keys"]["ed25519"]
     for variant in _same_bytes_other_spellings(key):
-        case = _mutated(lambda b, v=variant: b.update({"signing_key": "ed25519:" + v}))
+        case = _mutated(lambda b, v=variant: b["signing_keys"].update({"ed25519": v}))
         with pytest.raises(RefusedError) as excinfo:
-            run(case["binding"], case["verifier_context"], case["signature_b64"])
+            _verify(case)
         assert excinfo.value.reason == "malformed", variant
         assert excinfo.value.stage == "parses", variant
 
 
-def test_non_canonical_signature_spellings_are_malformed() -> None:
-    """The rule that applies to a key applies to a signature, for one reason."""
-    signature = BASE["signature_b64"]
+def test_non_canonical_signature_spellings_are_a_malformed_set() -> None:
+    """The rule that applies to a key applies to a component, under the suite's verdict."""
+    signature = BASE["signatures"][0].removeprefix("ed25519:")
     variants = _same_bytes_other_spellings(signature)
     assert variants, "no alternative spelling of the signature to test"
     for variant in variants:
-        envelope = {"binding": BASE["binding"], "signature": "ed25519:" + variant}
+        envelope = {"binding": BASE["binding"], "signatures": ["ed25519:" + variant]}
         with pytest.raises(RefusedError) as excinfo:
-            run_envelope(envelope, BASE["verifier_context"])
-        assert excinfo.value.reason == "malformed", variant
-        assert excinfo.value.stage == "parses", variant
+            _verify_envelope(envelope)
+        assert excinfo.value.reason == "malformed_signature_set", variant
+        assert excinfo.value.stage == "signature_set", variant
 
 
 def _hostile_shapes() -> list[Callable[[dict], Any]]:
@@ -406,9 +627,12 @@ def _hostile_shapes() -> list[Callable[[dict], Any]]:
         lambda b: b["zones"][0]["sensor"].update({"calibration_ref": chr(0xDC00)}),
         lambda b: b["zones"][0]["sensor"].update({LONE_SURROGATE: "surrogate key"}),
         # Encodings.
-        lambda b: b.update({"signing_key": "ed25519:!!!!not base64!!!!"}),
-        lambda b: b.update({"signing_key": 42}),
-        lambda b: b.update({"signing_key": []}),
+        lambda b: b["signing_keys"].update({"ed25519": "!!!!not base64!!!!"}),
+        lambda b: b["signing_keys"].update({"ed25519": 42}),
+        lambda b: b["signing_keys"].update({"ed25519": []}),
+        lambda b: b.update({"signing_keys": 42}),
+        lambda b: b.update({"signing_keys": []}),
+        lambda b: b["signing_keys"].update({LONE_SURROGATE: "x"}),
         lambda b: b.update({"supersedes": 7}),
         lambda b: b.update({"binding_seq": "one"}),
         lambda b: b.update({"v": "1"}),
@@ -425,7 +649,7 @@ def test_the_verifier_never_raises_anything_but_a_refusal() -> None:
     for index, mutate in enumerate(_hostile_shapes()):
         case = _mutated(mutate)
         try:
-            run(case["binding"], case["verifier_context"], case["signature_b64"])
+            _verify(case)
         except RefusedError as refusal:
             assert refusal.reason == "malformed", f"hostile[{index}]: {refusal.reason}"
             assert refusal.stage == "parses", f"hostile[{index}]: {refusal.stage}"
@@ -439,47 +663,54 @@ def test_the_verifier_never_raises_anything_but_a_refusal() -> None:
 
 
 def test_neither_envelope_form_raises_on_hostile_input() -> None:
-    """Both wire wrappers, not only the one the corpus happens to exercise."""
-    envelopes: list[tuple[str, dict, dict]] = [
+    """Both wire wrappers, not only the one the corpus happens to exercise.
+
+    `signatures` is any JSON value at `parses` and judged at `signature_set`;
+    every other corruption is the wrapper's grammar.
+    """
+    envelopes: list[tuple[str, dict, Callable[[Any], Any]]] = [
+        ("binding", BASE_ENVELOPE, _verify_envelope),
+        ("firmware_profile", PROFILE_BASE_ENVELOPE, _verify_profile_envelope),
+    ]
+    set_stage = ("signature_set", "malformed_signature_set")
+    corruptions: list[tuple[Callable[[dict, str], Any], tuple[str, str]]] = [
+        (lambda e, k: e.update({"signatures": []}), set_stage),
+        (lambda e, k: e.update({"signatures": {}}), set_stage),
+        (lambda e, k: e.update({"signatures": 64}), set_stage),
+        (lambda e, k: e.update({"signatures": None}), set_stage),
+        (lambda e, k: e.update({"signatures": [None]}), set_stage),
+        (lambda e, k: e.update({"signatures": "ed25519:" + LONE_SURROGATE}), set_stage),
         (
-            "binding",
-            {
-                "binding": BASE["binding"],
-                "signature": "ed25519:" + BASE["signature_b64"],
-            },
-            BASE["verifier_context"],
+            lambda e, k: e.update({"signatures": ["ed25519:" + LONE_SURROGATE]}),
+            set_stage,
         ),
         (
-            "firmware_profile",
-            {
-                "firmware_profile": PROFILE_CASES[0]["firmware_profile"],
-                "signature": "ed25519:" + PROFILE_CASES[0]["signature_b64"],
-            },
-            PROFILE_CASES[0]["verifier_context"],
+            lambda e, k: e.update({"signatures": [LONE_SURROGATE + ":x"]}),
+            ("signature_set", "unknown_algorithm"),
         ),
+        (lambda e, k: e.update({k: "not an object"}), ("parses", "malformed")),
+        (lambda e, k: e.update({k: []}), ("parses", "malformed")),
+        (lambda e, k: e.update({k: None}), ("parses", "malformed")),
+        (lambda e, k: e.update({"extra": "unauthenticated"}), ("parses", "malformed")),
+        (
+            lambda e, k: e.update({"signature": e.pop("signatures")[0]}),
+            ("parses", "malformed"),
+        ),
+        (
+            lambda e, k: e.update({"signature": e["signatures"][0]}),
+            ("parses", "malformed"),
+        ),
+        (lambda e, k: e.pop("signatures"), ("parses", "malformed")),
+        (lambda e, k: e.pop(k), ("parses", "malformed")),
     ]
-    corruptions: list[Callable[[dict, str], Any]] = [
-        lambda e, k: e.update({"signature": []}),
-        lambda e, k: e.update({"signature": {}}),
-        lambda e, k: e.update({"signature": 64}),
-        lambda e, k: e.update({"signature": "ed25519:" + LONE_SURROGATE}),
-        lambda e, k: e.update({k: "not an object"}),
-        lambda e, k: e.update({k: []}),
-        lambda e, k: e.update({k: None}),
-        lambda e, k: e.update({"extra": "unauthenticated"}),
-        lambda e, k: e.pop("signature"),
-        lambda e, k: e.pop(k),
-    ]
-    for form, envelope, ctx in envelopes:
-        runner = run_envelope if form == "binding" else run_profile_envelope
-        for index, corrupt in enumerate(corruptions):
+    for form, envelope, verify in envelopes:
+        for index, (corrupt, expected) in enumerate(corruptions):
             broken = copy.deepcopy(envelope)
             corrupt(broken, form)
             try:
-                runner(broken, ctx)
+                verify(broken)
             except RefusedError as refusal:
-                assert refusal.reason == "malformed", f"{form}[{index}]"
-                assert refusal.stage == "parses", f"{form}[{index}]"
+                assert (refusal.stage, refusal.reason) == expected, f"{form}[{index}]"
             except Exception as exc:  # noqa: BLE001 - the property under test
                 pytest.fail(
                     f"{form}[{index}] raised {type(exc).__name__} instead of "
@@ -494,7 +725,7 @@ def test_grammar_mutations_are_malformed(name: str) -> None:
     """Every neighbouring shape the corpus does not enumerate is `malformed`."""
     case = _mutated(GRAMMAR_MUTATIONS[name])
     with pytest.raises(RefusedError) as excinfo:
-        run(case["binding"], case["verifier_context"], case["signature_b64"])
+        _verify(case)
     assert excinfo.value.reason == "malformed", name
     assert excinfo.value.stage == "parses", name
 
@@ -511,9 +742,13 @@ def test_a_signed_non_integer_version_is_refused(version: Any) -> None:
 
     binding = copy.deepcopy(BASE["binding"])
     binding["v"] = version
-    envelope = sign_envelope(binding, VECTORS["commissioning_test_seed_hex"])
+    envelope = sign_envelope(binding, CURRENT_SEED)
+    signed = copy.deepcopy(BASE["binding"])
+    assert _verify_envelope(sign_envelope(signed, CURRENT_SEED)), (
+        "the re-signer is wrong"
+    )
     with pytest.raises(RefusedError) as excinfo:
-        run_envelope(envelope, BASE["verifier_context"])
+        _verify_envelope(envelope)
     assert (excinfo.value.stage, excinfo.value.reason) == ("parses", "malformed")
 
 
@@ -521,13 +756,13 @@ def test_a_signed_non_integer_version_is_refused(version: Any) -> None:
     "version", [True, 1.0, "1"], ids=["boolean", "float", "string"]
 )
 def test_a_profile_with_a_non_integer_version_is_refused(version: Any) -> None:
-    profile = copy.deepcopy(PROFILE_CASES[0]["firmware_profile"])
+    profile = copy.deepcopy(PROFILE_BASE_ENVELOPE["firmware_profile"])
     profile["v"] = version
     with pytest.raises(RefusedError) as excinfo:
-        run_profile(
+        verify_firmware_profile(
             profile,
-            PROFILE_CASES[0]["verifier_context"],
-            PROFILE_CASES[0]["signature_b64"],
+            ProfileContext.from_corpus(PROFILE_BASE_CASE["context"]),
+            PROFILE_BASE_ENVELOPE["signatures"],
         )
     assert (excinfo.value.stage, excinfo.value.reason) == ("parses", "malformed")
 
@@ -545,16 +780,14 @@ def test_a_profile_with_a_non_integer_version_is_refused(version: Any) -> None:
 def test_a_wire_document_with_a_repeated_key_is_malformed() -> None:
     from ori.security.commissioning.binding import parse_document
 
-    text = json.dumps(
-        {"binding": BASE["binding"], "signature": "ed25519:" + BASE["signature_b64"]},
-        indent=1,
-    )
+    text = json.dumps(BASE_ENVELOPE, indent=1)
     assert parse_document(text) == json.loads(text)
     for old, new in (
         ('"binding_seq": 1', '"binding_seq": 5, "binding_seq": 1'),
         ('"v": 1', '"v": 1, "v": 1'),
         ('"gpio_pin": 26', '"gpio_pin": 27, "gpio_pin": 26'),
-        ('"signature": "ed25519:', '"signature": "x", "signature": "ed25519:'),
+        ('"signatures": [', '"signatures": ["x"], "signatures": ['),
+        ('"ed25519": "', '"ed25519": "x", "ed25519": "'),
     ):
         assert old in text
         with pytest.raises(RefusedError) as excinfo:
@@ -598,7 +831,7 @@ def test_nesting_past_the_recursion_limit_is_malformed_not_a_crash(place: Any) -
     deep = _nested(sys.getrecursionlimit() * 4)
     case = _mutated(lambda b: place(b, deep))
     with pytest.raises(RefusedError) as excinfo:
-        run(case["binding"], case["verifier_context"], case["signature_b64"])
+        _verify(case)
     assert (excinfo.value.stage, excinfo.value.reason) == ("parses", "malformed")
     with pytest.raises(RefusedError):
         canonical_bytes(case["binding"])
@@ -608,39 +841,59 @@ def test_nesting_past_the_recursion_limit_is_malformed_not_a_crash(place: Any) -
 
 
 # --------------------------------------------------------------------------
-# Raw reject cases
+# v2's raw cases: the byte rules v3 carries
 # --------------------------------------------------------------------------
 #
-# Wire bytes rather than decoded objects, for the rules decoding destroys. Each
-# is the pristine signed envelope with one byte-level alteration, so the
-# signature still covers the document a re-canonicalising verifier would
-# reconstruct: such a verifier accepts every one of them.
+# Their envelopes are v2's form, so a v3 verifier refuses each at `parses`
+# whatever else it does. Six of them are refused by decoding alone, which is
+# the rule they carry into v3; the unpaired surrogate decodes, and its rule is
+# held by the hostile shapes above.
 
 RAW_REJECT_CASES = VECTORS["raw_reject_cases"]
+DECODE_REFUSED = [
+    c for c in RAW_REJECT_CASES if c["name"] != "unpaired_surrogate_in_a_string"
+]
 
 
-@pytest.mark.parametrize("case", RAW_REJECT_CASES, ids=lambda c: c["name"])
-def test_raw_reject_cases_are_refused_from_bytes(case: dict) -> None:
+@pytest.mark.parametrize("case", DECODE_REFUSED, ids=lambda c: c["name"])
+def test_the_loaders_decode_refuses_v2s_raw_byte_cases(case: dict) -> None:
     with pytest.raises(RefusedError) as excinfo:
-        run_raw(bytes.fromhex(case["envelope_hex"]), case["verifier_context"])
-    assert excinfo.value.reason == case["reason"]
-    assert excinfo.value.stage == case["stage"]
-
-
-@pytest.mark.parametrize("case", RAW_REJECT_CASES, ids=lambda c: c["name"])
-def test_raw_cases_carry_what_a_decoded_case_cannot(case: dict) -> None:
-    """A raw case earns its section only by being unrepresentable as a decoded one.
-
-    If its bytes are already the canonical form of what they decode to, an
-    ordinary case would have covered it and this one proves nothing extra.
-    """
-    raw = bytes.fromhex(case["envelope_hex"])
-    try:
-        decoded = json.loads(raw.decode("utf-8"))
-        reserialised = cbytes(decoded)
-    except (UnicodeDecodeError, ValueError, RefusedError):
-        return  # undecodable, or not canonically serialisable: raw by construction
-    assert reserialised != raw, (
-        f"{case['name']}: the bytes are already canonical, so nothing is lost "
-        "by decoding and an ordinary reject case would cover this"
+        decode_binding_bytes(bytes.fromhex(case["envelope_hex"]))
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        case["stage"],
+        case["reason"],
     )
+
+
+def test_the_raw_cases_are_the_ones_expected() -> None:
+    assert len(DECODE_REFUSED) == len(RAW_REJECT_CASES) - 1
+
+
+@pytest.mark.parametrize(
+    ("generation", "accepted", "required"),
+    [
+        (1, {"ed25519"}, set()),
+        (1, {"ed25519"}, {"ml-dsa-65"}),
+        (1, {"ed25519", "rsa"}, {"ed25519"}),
+        (1, {"ed25519", "ml-dsa-65", "ml-dsa-87"}, {"ed25519"}),
+        (-1, {"ed25519"}, {"ed25519"}),
+        (True, {"ed25519"}, {"ed25519"}),
+        (2**53 - 1, {"ed25519", "ml-dsa-65"}, {"ed25519"}),
+    ],
+    ids=[
+        "empty-required",
+        "required-not-accepted",
+        "unknown-identifier",
+        "both-ml-dsa-sets",
+        "negative-generation",
+        "boolean-generation",
+        "no-room-for-updates",
+    ],
+)
+def test_an_invalid_policy_is_refused(
+    generation: Any, accepted: set[str], required: set[str]
+) -> None:
+    from ori.security.signature_suite import Policy
+
+    with pytest.raises(ValueError, match="invalid_policy"):
+        Policy(generation, frozenset(accepted), frozenset(required))

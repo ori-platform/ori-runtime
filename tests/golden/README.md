@@ -1,7 +1,7 @@
 # Commissioned safety binding — vector tools
 
-Authoring and checking tools for the corpus defined by
-`ori-specs/commissioned-safety-binding/v2.md`. The contract repository holds the
+Authoring and checking tools for the v2 corpus, defined by
+`ori-specs/commissioned-safety-binding/v2.md` and carried by v3. The contract repository holds the
 authority. `tests/vectors/commissioned_safety_binding/` is a vendored copy whose
 `MANIFEST.json` records the ori-specs commit it came from and the digest of the
 file; `scripts/refresh-evidence-vectors.sh` compares both against ori-specs in
@@ -17,15 +17,20 @@ is that it came from the contract rather than from us.
     python tests/golden/generate_commissioned_binding_vectors.py --output PATH
 
 `verify_commissioned_binding_vectors.py` drives the runtime's verifier, written
-from the contract text, which shares no code with the generator. It implements the closed grammar, the
-key-selection and authority split either side of signature verification, the
-proof rules, and the bounds, disambiguation and posture checks, and it asserts
-that each reject case is refused at exactly its declared stage having passed
-every earlier one — a case that refuses for the right reason at the wrong stage
-is not evidence that the named check exists. The suite drives it through
-`tests/test_commissioned_binding_vectors.py`; it also runs standalone.
+from the contract text, which shares no code with the generator, over the
+three corpora of `commissioned-safety-binding/v3.md`. v2's corpus is v2's form, which
+v3's front end refuses, so it is driven through the stages after `authority`
+from the parsed document: the proof rules, the revision rule, and the bounds,
+disambiguation, inventory and posture checks; the three cases v3's
+circuit-leg response rule decides differently are left out. v3's proof corpus
+restates them and proves that rule, driven the same way. v3's signature-set corpus is
+driven through the real entry points and proves the stages v3 changes: the
+grammar's v3 members, the signature set, key selection and authority. Each
+reject case is asserted at exactly its declared stage. The suite drives it
+through `tests/test_commissioned_binding_vectors.py`; it also runs standalone.
 
-    python tests/golden/verify_commissioned_binding_vectors.py CORPUS
+    python tests/golden/verify_commissioned_binding_vectors.py \
+        V2_CORPUS V3_CORPUS V3_PROOF_CORPUS
 
 It is a thin driver now: the verifier it exercises is the runtime's own,
 `ori/security/commissioning/binding.py`, which is the first consumer of the

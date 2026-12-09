@@ -16,7 +16,7 @@ from ori.reasoning.dispatch_plan import (
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.runtime._constants import RECORD_STALL_MS
 from ori.runtime._core import RuntimeCore
-from ori.runtime._firmware_wiring import provisioning_anchor_bytes
+from ori.runtime._firmware_wiring import provisioning_anchor_key_set
 from ori.security.commissioning.anchors import CommissioningAnchors
 from ori.security.commissioning.loader import (
     DeclaredInventory,
@@ -143,7 +143,7 @@ class Commissioning(RuntimeCore):
             data_path=Path(self._config_path).resolve().parent,
             device_id=str(config.device.id),
             anchors=anchors,
-            provisioning_anchor=provisioning_anchor_bytes(config),
+            provisioning_anchor=provisioning_anchor_key_set(config),
             inventory=inventory,
             posture="production" if hardened else "development",
             profiles=profiles,

@@ -38,7 +38,9 @@ def _context() -> VerifierContext:
 
     return VerifierContext(
         device_id=DEVICE,
-        commissioning_anchor_current=base64.b64decode(public_key_b64(SEED)),
+        commissioning_anchor_current={
+            "ed25519": base64.b64decode(public_key_b64(SEED))
+        },
         commissioning_anchor_previous=None,
         provisioning_anchor=None,
         accepted_binding_seq=0,
@@ -322,7 +324,9 @@ def _verify_revision(first: dict[str, Any], revision: dict[str, Any]):
     )
     ctx = VerifierContext(
         device_id=DEVICE,
-        commissioning_anchor_current=base64.b64decode(public_key_b64(SEED)),
+        commissioning_anchor_current={
+            "ed25519": base64.b64decode(public_key_b64(SEED))
+        },
         commissioning_anchor_previous=None,
         provisioning_anchor=None,
         accepted_binding_seq=1,

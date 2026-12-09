@@ -26,6 +26,8 @@ from ori.config import Config, ConfigValidationError
 from ori.runtime import OriRuntime
 from ori.security.commissioning.anchors import (
     COMMISSIONING_ANCHOR_ENV,
+    COMMISSIONING_ANCHOR_ML_DSA_65_ENV,
+    PROVISIONING_ANCHOR_ML_DSA_65_ENV,
     CommissioningAnchors,
 )
 from ori.security.commissioning.loader import (
@@ -237,6 +239,28 @@ async def test_colliding_anchors_refuse_the_start_before_any_binding_is_read(
     assert runtime._state_store is None
 
 
+async def test_an_ml_dsa_key_shared_with_provisioning_refuses_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+
+    _patch_external(monkeypatch)
+    ml_dsa = base64.b64encode(
+        MLDSA65PrivateKey.generate().public_key().public_bytes_raw()
+    ).decode("ascii")
+    monkeypatch.setenv(COMMISSIONING_ANCHOR_ENV, public_key_b64(SEED))
+    monkeypatch.setenv(COMMISSIONING_ANCHOR_ML_DSA_65_ENV, ml_dsa)
+    monkeypatch.setenv(
+        "ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64", public_key_b64(EPHEMERAL_SEED_OTHER)
+    )
+    monkeypatch.setenv(PROVISIONING_ANCHOR_ML_DSA_65_ENV, ml_dsa)
+    _write_binding(tmp_path)
+    runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
+    with pytest.raises(ConfigValidationError, match="anchor_collision"):
+        await _start_expecting_refusal(runtime)
+    assert runtime._state_store is None
+
+
 async def test_a_malformed_anchor_refuses_the_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -281,7 +305,7 @@ async def test_hardened_posture_starts_with_an_accepted_demonstrated_binding(
     runtime._state_store = store
     try:
         anchors = CommissioningAnchors(
-            current=base64.b64decode(public_key_b64(SEED)), previous=None
+            current={"ed25519": base64.b64decode(public_key_b64(SEED))}, previous=None
         )
         await runtime._load_commissioning(config, anchors)
         state = runtime._commissioning_state
@@ -469,7 +493,7 @@ async def test_a_provisional_binding_is_retained_apart_from_the_one_in_force(
     runtime._state_store = store
     try:
         anchors = CommissioningAnchors(
-            current=base64.b64decode(public_key_b64(SEED)), previous=None
+            current={"ed25519": base64.b64decode(public_key_b64(SEED))}, previous=None
         )
         await runtime._load_commissioning(config, anchors)
         state = runtime._commissioning_state
@@ -557,7 +581,8 @@ async def test_a_retained_binding_with_an_unproven_leg_is_retired_on_load(
         await runtime._load_commissioning(
             config,
             CommissioningAnchors(
-                current=base64.b64decode(public_key_b64(SEED)), previous=None
+                current={"ed25519": base64.b64decode(public_key_b64(SEED))},
+                previous=None,
             ),
         )
         state = runtime._commissioning_state

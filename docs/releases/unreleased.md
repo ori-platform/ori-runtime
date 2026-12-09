@@ -63,6 +63,32 @@ release is cut.
   `gateway.auth.enabled`: an unauthenticated response is no gateway answer, so
   a development deployment without gateway auth has no gateway tier.
 
+## Changed
+
+- **Commissioned safety bindings are verified under
+  `commissioned-safety-binding/v3`, at step S1.** A binding is a signature
+  set under `signature-suite/v1` in the v3 domain, naming its signer's
+  `signing_keys`; every zone's `rated_capacity` carries `limiting_element`.
+  `ed25519` is required and `ml-dsa-65` is accepted, and every component
+  present is verified. Each anchor is a slot: the existing Ed25519 variable
+  and, beside it, `ORI_COMMISSIONING_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64` or
+  `ORI_COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_PUBLIC_KEY_B64`. A key held by
+  both slots refuses the start (`shared_key`), as does a slot key equal to
+  the provisioning anchor's key of its algorithm (`anchor_collision`), the
+  ML-DSA-65 one read from `ORI_CONFIG_TRUST_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64`.
+  The binding file is read up to 65,536 bytes. The vendored corpora are
+  pinned to ori-specs `6301193067d3f08516bd03b460185cc8fb36b2da`, with
+  `signature-set-vectors-v3.json` and `proof-vectors-v3.json` added.
+- **A circuit leg must record the sensor's response.** Under
+  `commissioned-safety-binding/v3`, every observation of a circuit leg proven
+  by `actuate_and_observe` or `pre_energisation` carries `sensor_before` and
+  `sensor_after`, and their change exceeds the sensor's `noise_floor`, in the
+  direction of the load change when the sensor's `direction` is
+  `positive_is_load_draw` (by size alone for any other direction). A
+  control-path observation that records both readings is held to the same
+  rule. Otherwise the binding is refused at `proof_consistency` as
+  `proof_contradiction`. Refs ori-runtime #633.
+
 ## Upgrade notes
 
 - **Gateway floor: ori-gateway `v1.0.0`.** Upgrade each site's gateway to at
@@ -76,3 +102,19 @@ release is cut.
   items no `confidence` (the regenerated gateway-api/v2 payload members). A
   gateway that admits export items only by the earlier member set refuses
   them until it adopts the regenerated set.
+- **A binding file in v2's form is refused.** A binding this device already
+  holds in force stays in force; the unchanged v2 file beside `ori.yaml` is
+  reported `malformed` at `parses` at each start until a v3 binding replaces
+  it. A new or revised binding must be signed by a commissioning tool that
+  produces v3, and its circuit leg must record the sensor's readings on
+  every observation; v2 accepted a circuit leg without them.
+
+## Known gaps in this release
+
+- The binding policy is built into the release and not yet kept across
+  releases, as v3's *Kept Policy* requires; activating an older release is
+  not refused. Ruled (maintainer, 2026-12-08): the kept policy is delivered by
+  adopting runtime-release-bundle/v3 (#1248), and **no release ships this
+  change until #1248 lands**.
+- A published test ML-DSA-65 key is not refused as an anchor.
+- The firmware-profile verifier has no production caller.

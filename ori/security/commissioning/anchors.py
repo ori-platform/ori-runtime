@@ -2,25 +2,40 @@
 # SPDX-License-Identifier: Apache-2.0
 """Commissioning anchors: delivered out of band, compared as key material.
 
-The locations are constants of commissioned-safety-binding/v2: the installer
+The locations are constants of commissioned-safety-binding/v3: the installer
 writes them into the service environment, and no configuration document names
-or overrides them. `anchor_collision` is decided here, at configuration load,
-before any binding is seen.
+or overrides them. Each anchor is one slot holding a key set, an Ed25519 key
+and optionally an ML-DSA-65 key beside it. `anchor_collision` and `shared_key`
+are decided here, at configuration load, before any binding is seen.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import os
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ori.security.ed25519_keys import key_identity, refused_public_key_clause
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
+
+from ori.security.commissioning import key_sets
+from ori.security.commissioning.key_sets import KeySet
+from ori.security.ed25519_keys import refused_public_key_clause
 from ori.security.published_test_keys import PUBLISHED_TEST_KEYS
+from ori.security.signature_suite import KEY_LENGTH, canonical_base64
+
+logger = logging.getLogger(__name__)
 
 COMMISSIONING_ANCHOR_ENV = "ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64"
 COMMISSIONING_ANCHOR_PREVIOUS_ENV = "ORI_COMMISSIONING_ANCHOR_PREVIOUS_PUBLIC_KEY_B64"
+COMMISSIONING_ANCHOR_ML_DSA_65_ENV = "ORI_COMMISSIONING_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64"
+COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_ENV = (
+    "ORI_COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_PUBLIC_KEY_B64"
+)
+#: runtime-config-signing/v2's fixed location; it has no override.
+PROVISIONING_ANCHOR_ML_DSA_65_ENV = "ORI_CONFIG_TRUST_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64"
 
 
 class AnchorError(ValueError):
@@ -29,8 +44,8 @@ class AnchorError(ValueError):
 
 @dataclass(frozen=True)
 class CommissioningAnchors:
-    current: bytes | None
-    previous: bytes | None
+    current: KeySet | None
+    previous: KeySet | None
 
     @property
     def configured(self) -> bool:
@@ -69,83 +84,118 @@ def _decode_anchor(name: str, text: str) -> bytes:
     return raw
 
 
+def _decode_ml_dsa_anchor(name: str, text: str) -> bytes:
+    """Exactly one spelling of an encoded ML-DSA-65 public key."""
+    raw = canonical_base64(text)
+    if raw is None:
+        raise AnchorError(f"{name} is not canonical base64")
+    if len(raw) != KEY_LENGTH["ml-dsa-65"]:
+        raise AnchorError(f"{name} does not hold a 1952-byte ML-DSA-65 public key")
+    try:
+        MLDSA65PublicKey.from_public_bytes(raw)
+    except ValueError as exc:
+        raise AnchorError(f"{name} is not an ML-DSA-65 public key") from exc
+    return raw
+
+
+def _slot(env: Mapping[str, str], ed25519_name: str, ml_dsa_name: str) -> KeySet | None:
+    """One slot's key set. Its ML-DSA key without its Ed25519 key configures nothing."""
+    ed25519_text = (env.get(ed25519_name) or "").strip()
+    ml_dsa_text = (env.get(ml_dsa_name) or "").strip()
+    ml_dsa = _decode_ml_dsa_anchor(ml_dsa_name, ml_dsa_text) if ml_dsa_text else None
+    if not ed25519_text:
+        if ml_dsa is not None:
+            logger.warning(
+                "[commissioning] %s is set without %s; that slot is not configured",
+                ml_dsa_name,
+                ed25519_name,
+            )
+        return None
+    slot = {"ed25519": _decode_anchor(ed25519_name, ed25519_text)}
+    if ml_dsa is not None:
+        slot["ml-dsa-65"] = ml_dsa
+    return slot
+
+
 def load_commissioning_anchors(
     environ: Mapping[str, str] | None = None,
 ) -> CommissioningAnchors:
-    """Read both anchors from the environment; a previous without a current is an error."""
+    """Read both slots from the environment; a previous without a current is an error."""
     env = os.environ if environ is None else environ
-    current_text = (env.get(COMMISSIONING_ANCHOR_ENV) or "").strip()
-    previous_text = (env.get(COMMISSIONING_ANCHOR_PREVIOUS_ENV) or "").strip()
-    current = (
-        _decode_anchor(COMMISSIONING_ANCHOR_ENV, current_text) if current_text else None
-    )
-    previous = (
-        _decode_anchor(COMMISSIONING_ANCHOR_PREVIOUS_ENV, previous_text)
-        if previous_text
-        else None
+    current = _slot(env, COMMISSIONING_ANCHOR_ENV, COMMISSIONING_ANCHOR_ML_DSA_65_ENV)
+    previous = _slot(
+        env,
+        COMMISSIONING_ANCHOR_PREVIOUS_ENV,
+        COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_ENV,
     )
     if previous is not None and current is None:
         raise AnchorError(
             f"{COMMISSIONING_ANCHOR_PREVIOUS_ENV} is set without "
             f"{COMMISSIONING_ANCHOR_ENV}; a verify-only generation needs a current one"
         )
-    if (
-        previous is not None
-        and current is not None
-        and key_identity(previous) == key_identity(current)
-    ):
+    if key_sets.shared_key(current, previous):
         raise AnchorError(
-            "the previous commissioning anchor is the current one; rotation "
-            "demotes a key, it does not duplicate it"
+            "shared_key: the previous and current commissioning slots hold the "
+            "same key; rotation demotes a key set, it does not duplicate one"
         )
     return CommissioningAnchors(current=current, previous=previous)
 
 
 def provisioning_anchor(
     security: Mapping[str, Any], environ: Mapping[str, str] | None = None
-) -> bytes | None:
-    """The provisioning anchor as raw key material, from the environment it names.
+) -> KeySet | None:
+    """The provisioning anchor's key set, as runtime-config-signing/v2 locates it.
 
-    Material that is missing or not a 32-byte key reads as absent rather than
-    raising. This value exists here only to be compared against the
-    commissioning anchors, and something that is not a key cannot collide with
-    one; whether a malformed provisioning anchor is itself an error belongs to
-    the config-signing path that actually verifies with it.
+    Its Ed25519 key is read from the environment variable the config names, its
+    ML-DSA-65 key from that contract's fixed variable; without the Ed25519 key
+    the slot is not configured. Material that is missing or not a key reads as
+    absent rather than raising: this value exists here only to be compared
+    against the commissioning anchors, and something that is not a key cannot
+    collide with one. Whether it is itself an error belongs to the
+    config-signing path that verifies with it.
     """
     env = os.environ if environ is None else environ
     signature = security.get("config_signature") or {}
     if not isinstance(signature, Mapping):
         return None
     name = str(signature.get("trust_anchor_env") or "").strip()
-    text = (env.get(name) or "").strip() if name else ""
+    ed25519 = _lenient_key(env.get(name) if name else None, 32)
+    if (
+        ed25519 is None
+        or ed25519 in PUBLISHED_TEST_KEYS
+        or refused_public_key_clause(ed25519) is not None
+    ):
+        # A published key is not authority, so it is not a provisioning anchor
+        # either. The path that verifies with it refuses loudly; here it reads
+        # as absent, because an absent anchor cannot collide with one.
+        return None
+    slot = {"ed25519": ed25519}
+    ml_dsa = _lenient_key(
+        env.get(PROVISIONING_ANCHOR_ML_DSA_65_ENV), KEY_LENGTH["ml-dsa-65"]
+    )
+    if ml_dsa is not None:
+        slot["ml-dsa-65"] = ml_dsa
+    return slot
+
+
+def _lenient_key(text: str | None, length: int) -> bytes | None:
+    """Decoded key bytes of the given length, or None for anything else."""
+    text = (text or "").strip()
     if not text:
         return None
     try:
         raw = base64.b64decode(text, validate=True)
     except (binascii.Error, ValueError):
         return None
-    if (
-        len(raw) != 32
-        or raw in PUBLISHED_TEST_KEYS
-        or refused_public_key_clause(raw) is not None
-    ):
-        # A published key is not authority, so it is not a provisioning anchor
-        # either. The path that verifies with it refuses loudly; here it reads
-        # as absent, because an absent anchor cannot collide with one.
-        return None
-    return raw
+    return raw if len(raw) == length else None
 
 
 def anchor_collision(
-    anchors: CommissioningAnchors, provisioning_anchor: bytes | None
+    anchors: CommissioningAnchors, provisioning: KeySet | None
 ) -> bool:
-    """Whether any commissioning anchor is the provisioning anchor's key material.
+    """Whether either key of a commissioning slot is the provisioning key of its algorithm.
 
-    Compared by identity: a key's negation is the same holder's key.
+    Ed25519 is compared by identity, so a negation is the same holder; ML-DSA-65
+    by its encoded key.
     """
-    if provisioning_anchor is None:
-        return False
-    held = {
-        key_identity(a) for a in (anchors.current, anchors.previous) if a is not None
-    }
-    return key_identity(provisioning_anchor) in held
+    return key_sets.anchor_collision(anchors.current, anchors.previous, provisioning)

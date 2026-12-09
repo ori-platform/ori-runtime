@@ -284,20 +284,24 @@ def test_config_signature_refuses_a_small_order_anchor() -> None:
 
 def test_binding_signature_refuses_a_small_order_signing_key() -> None:
     from ori.security.commissioning.binding import (
+        BINDING_DOMAIN,
         BindingRefusedError,
         canonical_bytes,
         st_signature,
     )
+    from ori.security.signature_suite import signing_input
 
-    body = {"signing_key": "ed25519:" + _b64(IDENTITY), "zone": "z1"}
-    assert _library_accepts(IDENTITY, canonical_bytes(body))
+    body = {"zone": "z1"}
+    components = (("ed25519", KEYLESS),)
+    data = signing_input(components, BINDING_DOMAIN + b"\0" + canonical_bytes(body))
+    assert _library_accepts(IDENTITY, data)
     with pytest.raises(BindingRefusedError) as caught:
-        st_signature(body, _b64(KEYLESS))
+        st_signature({"ed25519": IDENTITY}, components, BINDING_DOMAIN, body)
     assert (caught.value.stage, caught.value.reason) == ("signature", "bad_signature")
 
     private, public = _honest()
-    honest = {"signing_key": "ed25519:" + _b64(public), "zone": "z1"}
-    st_signature(honest, _b64(private.sign(canonical_bytes(honest))))
+    honest = (("ed25519", private.sign(data)),)
+    st_signature({"ed25519": public}, honest, BINDING_DOMAIN, body)
 
 
 def test_evidence_ingest_refuses_a_small_order_authority_key() -> None:
@@ -374,6 +378,14 @@ _CLASSIFIED: dict[tuple[str, str], str] = {
         "ori/security/aws_kms_release_signer.py",
         "load_der_public_key",
     ): "identity comparison against the pinned registry; nothing is verified",
+    (
+        "ori/security/commissioning/anchors.py",
+        "from_public_bytes",
+    ): "an ML-DSA-65 key; the slot's Ed25519 key is admitted by _decode_anchor",
+    (
+        "ori/security/signature_suite.py",
+        "from_public_bytes",
+    ): "ML-DSA keys; an Ed25519 component is verified through admit_public_key",
 }
 _LOADERS = {
     "from_public_bytes",
@@ -763,7 +775,9 @@ def test_a_small_order_provisioning_anchor_reads_as_absent() -> None:
 
     security = {"config_signature": {"trust_anchor_env": "ORI_TEST_ANCHOR"}}
     _, honest = _honest()
-    assert provisioning_anchor(security, {"ORI_TEST_ANCHOR": _b64(honest)}) == honest
+    assert provisioning_anchor(security, {"ORI_TEST_ANCHOR": _b64(honest)}) == {
+        "ed25519": honest
+    }
     assert provisioning_anchor(security, {"ORI_TEST_ANCHOR": _b64(IDENTITY)}) is None
 
 
@@ -982,7 +996,7 @@ def test_one_key_cannot_be_both_anchors_by_shifting_one_of_them() -> None:
     with pytest.raises(AnchorError, match=CLAUSE_MIXED_ORDER):
         _decode_anchor("ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64", _b64(shifted))
     anchors = load_commissioning_anchors(env)
-    assert anchor_collision(anchors, honest)
+    assert anchor_collision(anchors, {"ed25519": honest})
 
 
 async def test_a_rotated_away_key_cannot_return_shifted(tmp_path: Path) -> None:
@@ -1134,7 +1148,7 @@ def test_a_negated_anchor_is_the_same_anchor() -> None:
     }
     security = {"config_signature": {"trust_anchor_env": "ORI_PROVISIONING_ANCHOR"}}
     provisioning = provisioning_anchor(security, env)
-    assert provisioning == negated
+    assert provisioning == {"ed25519": negated}
     assert anchor_collision(load_commissioning_anchors(env), provisioning)
     with pytest.raises(AnchorError, match="rotation demotes a key"):
         load_commissioning_anchors(
@@ -1244,13 +1258,20 @@ def test_a_key_and_its_negation_share_one_identity(case: dict[str, str]) -> None
 def _binding_vectors() -> dict[str, Any]:
     return json.loads(
         (
-            REPO / "tests/vectors/commissioned_safety_binding/binding-vectors-v2.json"
+            REPO
+            / "tests/vectors/commissioned_safety_binding/signature-set-vectors-v3.json"
         ).read_text(encoding="utf-8")
     )
 
 
-def _negate_hex(public_key_hex: str) -> str:
-    return _negated(bytes.fromhex(public_key_hex)).hex()
+def _with_negated_provisioning(case: dict) -> dict:
+    """The case's context, its provisioning anchor the current Ed25519 key negated."""
+    context = json.loads(json.dumps(case["context"]))
+    current = base64.b64decode(
+        context["anchors"]["commissioning_anchor_current"]["ed25519"]
+    )
+    context["anchors"]["provisioning_anchor"] = {"ed25519": _b64(_negated(current))}
+    return context
 
 
 def test_the_binding_verifier_refuses_a_negated_anchor_collision() -> None:
@@ -1260,14 +1281,17 @@ def test_the_binding_verifier_refuses_a_negated_anchor_collision() -> None:
         verify_binding,
     )
 
-    case = _binding_vectors()["cases"][0]
-    context = dict(case["verifier_context"])
-    context["provisioning_anchor_hex"] = _negate_hex(
-        context["commissioning_anchor_current_hex"]
+    case = next(
+        c
+        for c in _binding_vectors()["cases"]
+        if c["purpose"] == "commissioned_safety_binding"
     )
+    envelope = json.loads(case["message"])
     with pytest.raises(BindingRefusedError) as caught:
         verify_binding(
-            case["binding"], VerifierContext.from_corpus(context), case["signature_b64"]
+            envelope["binding"],
+            VerifierContext.from_corpus(_with_negated_provisioning(case)),
+            envelope["signatures"],
         )
     assert caught.value.reason == "anchor_collision"
 
@@ -1279,16 +1303,17 @@ def test_the_profile_verifier_refuses_a_negated_anchor_collision() -> None:
         verify_firmware_profile,
     )
 
-    case = _binding_vectors()["firmware_profile_cases"][0]
-    context = dict(case["verifier_context"])
-    context["provisioning_anchor_hex"] = _negate_hex(
-        context["commissioning_anchor_current_hex"]
+    case = next(
+        c
+        for c in _binding_vectors()["cases"]
+        if c["purpose"] == "commissioned_firmware_profile"
     )
+    envelope = json.loads(case["message"])
     with pytest.raises(BindingRefusedError) as caught:
         verify_firmware_profile(
-            case["firmware_profile"],
-            ProfileContext.from_corpus(context),
-            case["signature_b64"],
+            envelope["firmware_profile"],
+            ProfileContext.from_corpus(_with_negated_provisioning(case)),
+            envelope["signatures"],
         )
     assert caught.value.reason == "anchor_collision"
 

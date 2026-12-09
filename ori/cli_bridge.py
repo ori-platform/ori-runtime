@@ -22,7 +22,7 @@ import re
 import sqlite3
 import sys
 import tempfile
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -73,6 +73,8 @@ from ori.security.commissioning.loader import (
     DeclaredInventory,
     accepted_from_row,
     is_the_binding_in_force,
+    read_binding_text,
+    retained_envelope,
     verifier_context,
 )
 from ori.security.commissioning.profiles import (
@@ -998,13 +1000,7 @@ async def _commissioning_binding_export(config_path: str) -> dict[str, Any]:
             "the retained binding does not reproduce its recorded hash; "
             "nothing is exported",
         )
-    envelope = (
-        b'{"binding":'
-        + in_force.canonical_bytes
-        + b',"signature":'
-        + json.dumps(in_force.signature).encode("utf-8")
-        + b"}"
-    )
+    envelope = retained_envelope(in_force)
     return {
         "binding_seq": in_force.binding_seq,
         "binding_hash": in_force.canonical_hash,
@@ -1025,14 +1021,12 @@ async def _commissioning_deliver(
     """
     config = Config.load(config_path)
     try:
-        text = Path(binding_path).read_bytes().decode("utf-8")
+        text = read_binding_text(Path(binding_path))
     except OSError as exc:
         raise BridgeError("binding_unreadable", str(exc)) from exc
-    except UnicodeDecodeError:
-        # A document that is not UTF-8 is malformed by the contract's own
-        # grammar. Letting it reach the generic handler would report the same
-        # class of defect as every other malformed document under a different
-        # name, and an operator cannot tell a bad file from a broken tool.
+    except BindingRefusedError:
+        # Not UTF-8, or more than the loader reads: malformed by the grammar,
+        # reported as every other malformed document is.
         raise _refused("parses", "malformed") from None
 
     try:
@@ -1096,7 +1090,7 @@ async def _deliver_admitted(
     *,
     anchors: CommissioningAnchors,
     profiles: ProfileSet,
-    prov: bytes | None,
+    prov: Mapping[str, bytes] | None,
     force: bool,
     config_path: str,
 ) -> dict[str, Any]:
@@ -1203,9 +1197,10 @@ def _replaceable_without_force(
     if in_force is None:
         return False
     try:
-        return is_the_binding_in_force(parse_document(staged.decode("utf-8")), in_force)
+        document = parse_document(staged.decode("utf-8"))
     except (UnicodeDecodeError, BindingRefusedError):
         return False
+    return is_the_binding_in_force(document, in_force, staged_v2_file=True)
 
 
 async def _proof_state(config: Config):

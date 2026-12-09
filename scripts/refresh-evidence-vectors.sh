@@ -68,7 +68,7 @@ SETS=(
   # vendored set whose vectors describe physical commissioning rather than
   # evidence carriage. It pins independently because it has no reason to move
   # when the evidence contracts do.
-  "commissioned-safety-binding:tests/vectors/commissioned_safety_binding:v2"
+  "commissioned-safety-binding:tests/vectors/commissioned_safety_binding:v3"
   # Safety profiles ship with the release and their corpus proves the loader,
   # activation, evaluation and lifecycle rules; the binding verifier reads the
   # profile set for its trip-point bound. Pinned on its own like the binding.

@@ -1,19 +1,29 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""Drive the runtime's binding verifier over the golden corpus, standalone.
+"""Drive the runtime's binding verifier over the three golden corpora, standalone.
 
-The verifier itself lives in ``ori.security.commissioning.binding``: it is the
+The verifier lives in ``ori.security.commissioning.binding``: it is the
 runtime's consumer of the contract, written from the contract text and sharing
-no code with the generator beside this file. This module keeps the corpus
-shapes — a ``verifier_context`` dict per case — and the command-line entry
-point, and it exists so the corpus can be checked without pytest.
+no code with either generator.
 
-    python tests/golden/verify_commissioned_binding_vectors.py CORPUS
+- v2's corpus (``binding-vectors-v2.json``) proves the stages v3 carries
+  unchanged. Its documents are v2's form, which v3's front end refuses, so it is
+  driven through the stages after ``authority``, from the parsed document, and
+  only its cases decided there count. Three of its cases are not carried: v3's
+  circuit-leg response rule decides them differently, and the proof corpus
+  restates them.
+- v3's corpus (``signature-set-vectors-v3.json``) proves the stages v3 changes,
+  through the real entry points: the decoded binding envelope, and the profile
+  envelope as bytes so its size bound applies.
+- v3's proof corpus (``proof-vectors-v3.json``) proves the circuit-leg response
+  rule, driven like v2's corpus: its documents are v2's form.
+
+    python tests/golden/verify_commissioned_binding_vectors.py \
+        V2_CORPUS V3_CORPUS V3_PROOF_CORPUS
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 import sys
@@ -28,182 +38,125 @@ from ori.security.commissioning.binding import (
     VerifierContext,
     canonical_bytes,
     parse_document,
-    parse_envelope,
-    verify_binding,
-    verify_firmware_profile,
+    profile_stages_after_authority,
+    retained_binding,
+    stages_after_authority,
+    verify_binding_envelope,
+    verify_firmware_profile_bytes,
+    verify_firmware_profile_envelope,
 )
 
 RefusedError = BindingRefusedError
 cbytes = canonical_bytes
 
+#: The stages v2's corpus is driven through.
+AFTER_AUTHORITY = frozenset(ORDER[ORDER.index("authority") + 1 :])
+PROFILE_AFTER_AUTHORITY = frozenset(
+    PROFILE_ORDER[PROFILE_ORDER.index("authority") + 1 :]
+)
+
+#: v2's cases v3 does not carry, as its *Golden Vectors* names them: each has a
+#: circuit leg under `pre_energisation` without readings.
+V2_NOT_CARRIED = frozenset(
+    {
+        "pre_energisation_proof_accepted",
+        "control_leg_carried_behind_a_fresh_pre_energisation_leg",
+        "pre_energisation_leg_carried_without_fresh_proof",
+    }
+)
+
 __all__ = [
+    "AFTER_AUTHORITY",
+    "V2_NOT_CARRIED",
+    "PROFILE_AFTER_AUTHORITY",
     "PROFILE_ORDER",
     "RefusedError",
     "cbytes",
     "run",
-    "run_raw",
-    "run_envelope",
     "run_profile",
-    "run_profile_envelope",
+    "run_v3",
 ]
 
 
-def run(b: Any, ctx: dict[str, Any], sig_b64: str) -> AcceptedBinding:
-    return verify_binding(b, VerifierContext.from_corpus(ctx), sig_b64)
+def run(b: dict[str, Any], ctx: dict[str, Any], *_: Any) -> AcceptedBinding:
+    """A v2 corpus binding through the stages after `authority`."""
+    stages_after_authority(b, VerifierContext.from_corpus(ctx))
+    return retained_binding(b, [])
 
 
-def run_profile(pr: Any, ctx: dict[str, Any], sig_b64: str) -> None:
-    verify_firmware_profile(pr, ProfileContext.from_corpus(ctx), sig_b64)
+def run_profile(pr: dict[str, Any], ctx: dict[str, Any], *_: Any) -> None:
+    """A v2 corpus profile through the stages after `authority`."""
+    profile_stages_after_authority(pr, ProfileContext.from_corpus(ctx))
 
 
-def run_envelope(envelope: Any, ctx: dict[str, Any]) -> AcceptedBinding:
-    binding, sig_b64 = parse_envelope(envelope, "binding")
-    return run(binding, ctx, sig_b64)
+def run_v3(case: dict[str, Any], *, size_check: bool = True) -> Any:
+    """A v3 corpus case through its purpose's real entry point."""
+    if case["purpose"] == "commissioned_safety_binding":
+        return verify_binding_envelope(
+            parse_document(case["message"]),
+            VerifierContext.from_corpus(case["context"]),
+        )
+    ctx = ProfileContext.from_corpus(case["context"])
+    if size_check:
+        verify_firmware_profile_bytes(case["message"].encode("utf-8"), ctx)
+    else:
+        verify_firmware_profile_envelope(parse_document(case["message"]), ctx)
+    return None
 
 
-def run_profile_envelope(envelope: Any, ctx: dict[str, Any]) -> None:
-    profile, sig_b64 = parse_envelope(envelope, "firmware_profile")
-    run_profile(profile, ctx, sig_b64)
+def _verdict(call: Any) -> tuple[str, str] | None:
+    try:
+        call()
+    except RefusedError as refusal:
+        return (refusal.stage, refusal.reason)
+    return None
 
 
-def run_raw(envelope_bytes: bytes, ctx: dict[str, Any]) -> None:
-    """The bytes entry point, which is the one a device uses.
-
-    A raw case says nothing when fed through a decoded-object entry point: the
-    decode is the step under test.
-    """
-    document = parse_document(envelope_bytes.decode("utf-8"))
-    run_envelope(document, ctx)
-
-
-def main(path: str) -> int:
-    corpus = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+def main(v2_path: str, v3_path: str, proof_path: str) -> int:
+    v2 = json.loads(pathlib.Path(v2_path).read_text(encoding="utf-8"))
+    v3 = json.loads(pathlib.Path(v3_path).read_text(encoding="utf-8"))
+    proofs = json.loads(pathlib.Path(proof_path).read_text(encoding="utf-8"))
     failures: list[str] = []
+    for key in ("cases", "reject_cases"):
+        v2[key] = [c for c in v2[key] if c["name"] not in V2_NOT_CARRIED]
 
-    for c in corpus["cases"] + corpus["reject_cases"]:
-        b, name = c["binding"], c["name"]
-        if cbytes(b).hex() != c["canonical_hex"]:
-            failures.append(f"{name}: canonical_hex does not reproduce")
-        if "sha256:" + hashlib.sha256(cbytes(b)).hexdigest() != c["canonical_sha256"]:
-            failures.append(f"{name}: canonical_sha256 wrong")
-        env = {"binding": b, "signature": "ed25519:" + c["signature_b64"]}
-        if cbytes(env).hex() != c["message_hex"]:
-            failures.append(f"{name}: message_hex does not reproduce")
-
-    for c in corpus["cases"]:
-        try:
-            run(c["binding"], c["verifier_context"], c["signature_b64"])
-        except RefusedError as r:
-            failures.append(
-                f"{c['name']}: accept case refused at {r.stage} ({r.reason})"
+    for c in v2["cases"] + proofs["cases"]:
+        if (
+            got := _verdict(lambda: run(c["binding"], c["verifier_context"]))
+        ) is not None:
+            failures.append(f"v2 {c['name']}: accept case refused {got}")
+    for c in v2["reject_cases"] + proofs["reject_cases"]:
+        if c["stage"] in AFTER_AUTHORITY:
+            got = _verdict(lambda: run(c["binding"], c["verifier_context"]))
+            if got != (c["stage"], c["reason"]):
+                failures.append(f"v2 {c['name']}: {got}, declared {c['stage']}")
+    for c in v2["firmware_profile_cases"]:
+        got = _verdict(
+            lambda: run_profile(c["firmware_profile"], c["verifier_context"])
+        )
+        if got is not None:
+            failures.append(f"v2 {c['name']}: accept profile refused {got}")
+    for c in v2["firmware_profile_reject_cases"]:
+        if c["stage"] in PROFILE_AFTER_AUTHORITY:
+            got = _verdict(
+                lambda: run_profile(c["firmware_profile"], c["verifier_context"])
             )
+            if got != (c["stage"], c["reason"]):
+                failures.append(f"v2 {c['name']}: {got}, declared {c['stage']}")
 
-    for c in corpus["reject_cases"]:
-        name = c["name"]
-        try:
-            run(c["binding"], c["verifier_context"], c["signature_b64"])
-        except RefusedError as r:
-            if r.reason != c["reason"] or r.stage != c.get("stage"):
-                failures.append(
-                    f"{name}: refused {r.reason!r}@{r.stage}, declared "
-                    f"{c['reason']!r}@{c.get('stage')}"
-                )
-            decided_after_sig = ORDER.index(r.stage) > ORDER.index("signature")
-            if c["signature_valid"] and r.stage == "signature":
-                failures.append(
-                    f"{name}: signature_valid true but refused at signature"
-                )
-            if not c["signature_valid"] and decided_after_sig:
-                failures.append(
-                    f"{name}: signature_valid false but refused after signature"
-                )
-        else:
-            failures.append(f"{name}: reject case was ACCEPTED")
-
-    for c in corpus.get("firmware_profile_cases", []):
-        pr = c["firmware_profile"]
-        if cbytes(pr).hex() != c["canonical_hex"]:
-            failures.append(f"{c['name']}: profile canonical_hex does not reproduce")
-        try:
-            run_profile(pr, c["verifier_context"], c["signature_b64"])
-        except RefusedError as r:
-            failures.append(
-                f"{c['name']}: accept profile refused at {r.stage} ({r.reason})"
-            )
-
-    for c in corpus.get("firmware_profile_reject_cases", []):
-        pr = c["firmware_profile"]
-        if cbytes(pr).hex() != c["canonical_hex"]:
-            failures.append(f"{c['name']}: profile canonical_hex does not reproduce")
-        try:
-            run_profile(pr, c["verifier_context"], c["signature_b64"])
-        except RefusedError as r:
-            if r.reason != c["reason"] or r.stage != c.get("stage"):
-                failures.append(
-                    f"{c['name']}: refused {r.reason!r}@{r.stage}, declared "
-                    f"{c['reason']!r}@{c.get('stage')}"
-                )
-            decided_after_sig = PROFILE_ORDER.index(r.stage) > PROFILE_ORDER.index(
-                "signature"
-            )
-            if "signature_valid" not in c:
-                failures.append(f"{c['name']}: reject profile has no signature_valid")
-            elif c["signature_valid"] and r.stage == "signature":
-                failures.append(
-                    f"{c['name']}: signature_valid true but refused at signature"
-                )
-            elif not c["signature_valid"] and decided_after_sig:
-                failures.append(
-                    f"{c['name']}: signature_valid false but refused after signature"
-                )
-        else:
-            failures.append(f"{c['name']}: reject profile was ACCEPTED")
-
-    for c in corpus.get("envelope_reject_cases", []):
-        runner = run_envelope if "binding" in c["envelope"] else run_profile_envelope
-        try:
-            runner(c["envelope"], c["verifier_context"])
-        except RefusedError as r:
-            if r.reason != c["reason"] or r.stage != c["stage"]:
-                failures.append(
-                    f"{c['name']}: refused {r.reason!r}@{r.stage}, declared "
-                    f"{c['reason']!r}@{c['stage']}"
-                )
-        except Exception as exc:  # noqa: BLE001 - the property under test
-            failures.append(
-                f"{c['name']}: raised {type(exc).__name__} instead of a verdict"
-            )
-        else:
-            failures.append(f"{c['name']}: envelope reject case was ACCEPTED")
-
-    for c in corpus.get("raw_reject_cases", []):
-        try:
-            run_raw(bytes.fromhex(c["envelope_hex"]), c["verifier_context"])
-        except RefusedError as r:
-            if r.reason != c["reason"] or r.stage != c["stage"]:
-                failures.append(
-                    f"{c['name']}: refused {r.reason!r}@{r.stage}, declared "
-                    f"{c['reason']!r}@{c['stage']}"
-                )
-        except Exception as exc:  # noqa: BLE001 - the property under test
-            failures.append(
-                f"{c['name']}: raised {type(exc).__name__} instead of a verdict"
-            )
-        else:
-            failures.append(f"{c['name']}: raw reject case was ACCEPTED")
+    for c in v3["cases"]:
+        if (got := _verdict(lambda: run_v3(c))) is not None:
+            failures.append(f"v3 {c['name']}: accept case refused {got}")
+    for c in v3["reject_cases"]:
+        got = _verdict(lambda: run_v3(c))
+        if got != (c["stage"], c["reason"]):
+            failures.append(f"v3 {c['name']}: {got}, declared {c['stage']}")
 
     for failure in failures:
         print("FAIL", failure)
-    print(
-        f"\n{len(corpus['cases'])} accept, {len(corpus['reject_cases'])} reject, "
-        f"{len(corpus.get('firmware_profile_cases', []))} profile accept, "
-        f"{len(corpus.get('firmware_profile_reject_cases', []))} profile reject, "
-        f"{len(corpus.get('envelope_reject_cases', []))} envelope reject, "
-        f"{len(corpus.get('raw_reject_cases', []))} raw reject, "
-        f"{len(failures)} failures"
-    )
+    print(f"{len(failures)} failures")
     return 1 if failures else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3]))
