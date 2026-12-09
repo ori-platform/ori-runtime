@@ -89,6 +89,11 @@ class OperatorServices(HealthSnapshot):
             name="gateway-export-responder",
         )
 
+    def _device_policy_version_in_force(self) -> int | None:
+        """The device policy version in force; None when none is held."""
+        dispatcher = self._dispatcher
+        return dispatcher.current_policy_version() if dispatcher is not None else None
+
     def _start_telemetry_export_if_enabled(
         self,
         config: Config,
@@ -100,6 +105,12 @@ class OperatorServices(HealthSnapshot):
         exporter = HttpTelemetryExporter(
             device_id=config.device.id,
             config=export_cfg,
+            # A producer that verifies no device policy has no policy end.
+            policy_version_in_force=(
+                self._device_policy_version_in_force
+                if self._device_policy_enabled
+                else None
+            ),
         )
         self._telemetry_exporter = exporter
         event_bus.subscribe("*", exporter.handle_event)
