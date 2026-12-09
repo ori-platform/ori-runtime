@@ -286,6 +286,7 @@ class StartupStages(
         self._sensor_poll_interval_ms = {}
         self._sensor_last_seen_ms = {}
         self._sensor_heard_at_monotonic_ms = {}
+        self._near_floor_runs = {}
         self._stale_sensor_active = set()
         self._read_failure_logged_at = {}
         self._measurement_refusals = {}

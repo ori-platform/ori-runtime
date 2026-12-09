@@ -93,8 +93,15 @@ publishing a plausible low current at full quality. Commissioning catches it
 because a binding's circuit leg must record a change in the bound sensor's
 readings above its `noise_floor` as the load changes
 (`commissioned-safety-binding/v3`), provided the readings recorded are the
-sensor's own, which the runtime cannot check. A clamp that comes uncoupled after commissioning is not detected at
-all.
+sensor's own, which the runtime cannot check. A clamp that comes uncoupled
+after commissioning is not detected. Health reports instead, for each sensor a
+zone of the binding in force names, how long its accepted readings have stayed
+at or below that zone's `noise_floor` (`sensors[].near_floor` and
+`near_floor_ms`, runtime-health/v4): the time it has been unable to tell an
+idle circuit from a missing sensor. That asserts no fault, since an idle night
+reads the same, and decides no condition. The run is measured on the monotonic
+clock and ends at a reading above the floor, a gap past the silence bound, a
+restart or a change of the binding in force, so it never overstates.
 
 **Supported-load boundary for `ads1115_current`.** Loads with narrow
 energy-bearing current peaks are outside the supported boundary. About two

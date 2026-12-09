@@ -42,6 +42,7 @@ from ori.runtime._constants import (
     ALERT_OUTBOX_TIER_D_CRITICAL_THRESHOLD,
 )
 from ori.runtime._measurement_policy import MEASUREMENT_WRITER_CEILING
+from ori.runtime._near_floor import FloorRun
 from ori.runtime._safety_wiring import SafetyAlertAdapter
 from ori.runtime_health_socket import RuntimeHealthSocketServer
 from ori.safety.commander import ActuatorOutcomeCommander
@@ -125,10 +126,10 @@ class RuntimeCore:
         self._secondary_contact: str = ""
         self._sensor_poll_interval_ms: dict[str, int] = {}
         self._sensor_last_seen_ms: dict[str, int] = {}
-        # When each sensor last showed life in this process, on the monotonic
-        # clock: its connection, then each accepted reading. Silence is judged
-        # from it, never from a wall reading (runtime-health/v4).
+        # Monotonic instant each sensor last showed life (its connection, then
+        # each accepted reading); silence is judged from it (runtime-health/v4).
         self._sensor_heard_at_monotonic_ms: dict[str, int] = {}
+        self._near_floor_runs: dict[str, FloorRun] = {}
         self._stale_sensor_active: set[str] = set()
         self._read_failure_logged_at: dict[str, float] = {}
         # A refused measurement window is not a failed read. The sensor is
