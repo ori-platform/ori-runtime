@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 
-import ori.gateway.reasoning as gateway_reasoning
 from ori.config import ReasoningConfig
 from ori.gateway.reasoning import MqttGatewayReasoner
 from ori.network.events import OriEvent, SensorReading
@@ -135,8 +134,8 @@ def test_a_rule_only_deployment_builds_no_local_model(
 
 @pytest.fixture
 def _paho(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gateway_reasoning, "_PAHO_AVAILABLE", True)
-    monkeypatch.setattr(gateway_reasoning, "mqtt", object())
+    monkeypatch.setattr("ori.gateway.reasoning._PAHO_AVAILABLE", True)
+    monkeypatch.setattr("ori.gateway.reasoning.mqtt", object())
 
 
 def _authenticator() -> GatewayMessageAuthenticator:
@@ -288,7 +287,8 @@ async def _outbound(hooks: Any) -> tuple[dict[str, Any], OriEvent, _Skill, Any]:
     event, skill = _event(), _Skill(hooks=hooks)
     result = await elevator.reason(event, skill, None)
     (request,) = client.requests
-    assert request.pop("auth")  # signed afresh for every request
+    auth = request.pop("auth")
+    assert auth  # signed afresh for every request
     return request, event, skill, result
 
 

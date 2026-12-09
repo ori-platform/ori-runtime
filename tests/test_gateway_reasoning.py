@@ -145,7 +145,8 @@ async def test_mqtt_gateway_reasoner_publishes_contract_payload():
     assert topic == "ori/site-a/reasoning/request"
     assert qos == 1
     assert retain is False
-    assert payload.pop("auth")
+    auth = payload.pop("auth")
+    assert auth
     assert payload == {
         "request_id": "req-1",
         "device_id": "site-a",
