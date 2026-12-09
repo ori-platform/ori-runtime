@@ -25,6 +25,7 @@ from ori.runtime._constants import (
 )
 from ori.runtime._device_io import sync_power_state_from_reading
 from ori.runtime._measurement import MeasurementSupervision
+from ori.runtime._near_floor import next_run, noise_floor
 from ori.sensor_connection import SendNotice, announce_late_connection, connected_late
 from ori.utils.time_utils import monotonic_ms, now_ms
 
@@ -85,7 +86,9 @@ class SensorPolling(MeasurementSupervision):
                 # then fail on every poll before any skill evaluated it.
                 refuse_unusable_reading(reading)
                 self._sensor_last_seen_ms[sensor_cfg.id] = now_ms()
-                self._sensor_heard_at_monotonic_ms[sensor_cfg.id] = monotonic_ms()
+                heard_at = monotonic_ms()
+                self._sensor_heard_at_monotonic_ms[sensor_cfg.id] = heard_at
+                self._note_near_floor(sensor_cfg, reading.value, heard_at)
                 if connected_late(
                     str(sensor_cfg.id),
                     unconnected=self._unconnected_sensors,
@@ -168,6 +171,26 @@ class SensorPolling(MeasurementSupervision):
             except Exception:
                 logger.exception("[sensor] unexpected error polling %s", sensor_cfg.id)
             await asyncio.sleep(sensor_cfg.poll_interval_ms / 1000)
+
+    def _note_near_floor(
+        self, sensor_cfg: Any, value: int | float, heard_at: int
+    ) -> None:
+        """Extend or restart the sensor's near-floor run (runtime-health/v4)."""
+        sensor_id = str(sensor_cfg.id)
+        state = self._commissioning_state
+        binding = state.in_force if state is not None else None
+        floor = noise_floor(binding, sensor_id)
+        if binding is None or floor is None:
+            self._near_floor_runs.pop(sensor_id, None)
+            return
+        self._near_floor_runs[sensor_id] = next_run(
+            self._near_floor_runs.get(sensor_id),
+            value=value,
+            floor=floor,
+            binding_hash=binding.canonical_hash,
+            at_ms=heard_at,
+            poll_interval_ms=int(sensor_cfg.poll_interval_ms),
+        )
 
     def _indicate_hardware_fault(self, sensor_id: str, active: bool) -> None:
         """Light the fault indicator while any sensor's breaker is open or its

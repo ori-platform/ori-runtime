@@ -75,6 +75,7 @@ def _liveness(
 
 class _Commissioning:
     problems = ["declared_actuator_without_binding"]
+    in_force = None
 
     def health(self) -> dict[str, Any]:
         return {"zones": [], "problems": list(self.problems)}
