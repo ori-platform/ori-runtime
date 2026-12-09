@@ -34,6 +34,7 @@ from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.capability_posture import CapabilityPostureTracker
 from ori.reasoning.dispatch_coordinator import DispatchCoordinator
 from ori.reasoning.elevator import IntelligenceElevator
+from ori.runtime._alert_reporting import AlertReporter
 from ori.runtime._constants import (
     ALERT_OUTBOX_BATCH_SIZE,
     ALERT_OUTBOX_MAX_ATTEMPTS_NON_TIER_D,
@@ -64,6 +65,10 @@ from ori.telemetry.http_export import HttpTelemetryExporter
 
 class RuntimeCore:
     """Every attribute the runtime holds, set before any domain runs."""
+
+    #: alert-delivery/v1's attempts, observations and tallies; None while
+    #: reports are unavailable (no gateway signing clock or evidence).
+    _alert_reporter: AlertReporter | None = None
 
     def __init__(
         self,

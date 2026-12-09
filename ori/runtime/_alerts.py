@@ -64,10 +64,6 @@ class _FirstAttempt:
 class AlertDelivery(RuntimeCore):
     """Sending or queueing alerts under alert policy, and draining the durable outbox."""
 
-    #: alert-delivery/v1's attempts, observations and tallies; None while
-    #: reports are unavailable (no gateway signing clock or evidence).
-    _alert_reporter: Any = None
-
     def _configure_alert_outbox(self, alert_outbox_cfg: dict[str, Any]) -> None:
         cfg = alert_outbox_cfg if isinstance(alert_outbox_cfg, dict) else {}
         self._alert_outbox_retry_interval_s = (
@@ -102,14 +98,11 @@ class AlertDelivery(RuntimeCore):
             or not report_alert_id
         ):
             return None
-        return cast(
-            AttemptObserver,
-            reporter.observer(
-                alert_id=alert_id,
-                report_alert_id=str(report_alert_id),
-                notice=str(notice_kind),
-                alert_class=None if alert_class is None else str(alert_class),
-            ),
+        return reporter.observer(
+            alert_id=alert_id,
+            report_alert_id=str(report_alert_id),
+            notice=str(notice_kind),
+            alert_class=None if alert_class is None else str(alert_class),
         )
 
     def _row_attempts(self, row: dict[str, Any]) -> AttemptObserver | None:

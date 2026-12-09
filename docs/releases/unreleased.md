@@ -14,6 +14,12 @@ release is cut.
   exports again at its next policy refresh, without a restart. A device
   still suspended upstream costs one refused request per newer policy.
   Telemetry only: no action authority changes.
+- **Alert-delivery report losses are in health.** Health carries
+  runtime-health/v4's `alert_reports` block: `report_key_loaded` and the
+  counts of what could not be reported (unreported attempts, observations and
+  withholdings, full-queue drops by notice kind, class-name overflow, terminal
+  gateway refusals). No count changes `status`. The alert-delivery/v1
+  publisher is still not started: its rollout waits for a receiver to take v1.
 - **firmware-commands/v3 at step S1.** A device whose accepted manifest
   declares `runtime_key_domains: "firmware-commands/v3"` is signed commands
   and liveness as signature sets, and its provisioning approval at `"v":2`
