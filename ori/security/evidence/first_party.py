@@ -30,10 +30,13 @@ import logging
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from ori.security.alert_delivery_record import (
+    build_record as build_alert_delivery_record,
+)
 from ori.security.evidence.anchor import RuntimeAnchor, derive_runtime_anchor
 from ori.security.evidence.authority_keys import verifying_purposes
 from ori.security.evidence.bound import (
@@ -485,6 +488,21 @@ class FirstPartyEvidenceAttestor:
         if key is None:
             return None
         return build_record(
+            members, public_key=bytes.fromhex(key.public_key_hex), sign=key.sign
+        )
+
+    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
+        """The signed alert-delivery/v1 record, or None while the key is not
+        loaded.
+
+        alert-delivery/v1's report key is this evidence device key. It signs
+        only through that builder, so every report input it signs carries the
+        `ori.alert_delivery.v1` prefix.
+        """
+        key = self._device_key
+        if key is None:
+            return None
+        return build_alert_delivery_record(
             members, public_key=bytes.fromhex(key.public_key_hex), sign=key.sign
         )
 

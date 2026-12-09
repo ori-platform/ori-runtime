@@ -10,8 +10,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ori.gateway.posture_publisher import PostureContent, installed_alert_classes
-from ori.policy.alert_classes import alert_class_for_trigger
+from ori.gateway.posture_publisher import PostureContent
+from ori.policy.alert_classes import supported_alert_classes
 from ori.security.release_bundles import installed_release_version
 
 
@@ -41,12 +41,7 @@ def posture_content(
         commissioned_binding=(
             str(in_force.canonical_hash) if in_force is not None else None
         ),
-        alert_classes=installed_alert_classes(
-            list(loaded_skills or []),
-            lambda skill, trigger: alert_class_for_trigger(
-                skill, trigger, first_party=True
-            ),
-        ),
+        alert_classes=supported_alert_classes(list(loaded_skills or [])),
     )
 
 

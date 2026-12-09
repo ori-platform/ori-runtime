@@ -21,6 +21,10 @@ from ori.actions.alert_delivery import (
     notice_is_mandatory,
 )
 from ori.actions.alert_failover import CAP_SPENT, AlertFailoverSender
+from ori.actions.attempt_observation import (
+    AttemptObserver,
+    observing_attempts,
+)
 from ori.config import Config
 from ori.policy.alert_classes import alert_class_for_trigger
 from ori.reasoning.action_taken import SUPPRESSED
@@ -60,6 +64,10 @@ class _FirstAttempt:
 class AlertDelivery(RuntimeCore):
     """Sending or queueing alerts under alert policy, and draining the durable outbox."""
 
+    #: alert-delivery/v1's attempts, observations and tallies; None while
+    #: reports are unavailable (no gateway signing clock or evidence).
+    _alert_reporter: Any = None
+
     def _configure_alert_outbox(self, alert_outbox_cfg: dict[str, Any]) -> None:
         cfg = alert_outbox_cfg if isinstance(alert_outbox_cfg, dict) else {}
         self._alert_outbox_retry_interval_s = (
@@ -71,6 +79,47 @@ class AlertDelivery(RuntimeCore):
         )
         self._alert_outbox_tier_d_critical_threshold = int(
             cfg.get("tier_d_critical_warning_threshold", 3)
+        )
+
+    def _notice_attempts(
+        self,
+        *,
+        alert_id: str,
+        report_alert_id: object,
+        notice_kind: object,
+        alert_class: object,
+        intent: object,
+    ) -> AttemptObserver | None:
+        """The observer of one reported notice's provider calls, or None.
+
+        Reported notices are the operator notices alert-delivery/v1 names: the
+        startup notice and Tier C approval traffic are not among them.
+        """
+        reporter = self._alert_reporter
+        if (
+            reporter is None
+            or str(intent) != AlertIntent.TIER_A_ALERT.value
+            or not report_alert_id
+        ):
+            return None
+        return cast(
+            AttemptObserver,
+            reporter.observer(
+                alert_id=alert_id,
+                report_alert_id=str(report_alert_id),
+                notice=str(notice_kind),
+                alert_class=None if alert_class is None else str(alert_class),
+            ),
+        )
+
+    def _row_attempts(self, row: dict[str, Any]) -> AttemptObserver | None:
+        """The observer of a queued row's retry."""
+        return self._notice_attempts(
+            alert_id=str(row["alert_id"]),
+            report_alert_id=row.get("report_alert_id"),
+            notice_kind=row.get("notice_kind"),
+            alert_class=row.get("alert_class"),
+            intent=row.get("intent", AlertIntent.TIER_A_ALERT.value),
         )
 
     @contextlib.contextmanager
@@ -179,6 +228,16 @@ class AlertDelivery(RuntimeCore):
             trigger_name=trigger_name,
             original_ts=original_ts,
         )
+        alert_class = (
+            None
+            if notice_is_mandatory(notice_kind)
+            else alert_class_for_trigger(
+                skill_name,
+                trigger_name,
+                first_party=skill_is_first_party,
+                loaded_skills=self._loaded_skills,
+            )
+        )
 
         with self._first_attempt(alert_id) as attempt:
             return await self._first_send(
@@ -193,6 +252,7 @@ class AlertDelivery(RuntimeCore):
                 alert_sender=alert_sender,
                 allow_failover=allow_failover,
                 notice_kind=notice_kind,
+                alert_class=alert_class,
             )
 
     async def _first_send(
@@ -209,9 +269,11 @@ class AlertDelivery(RuntimeCore):
         alert_sender: AlertFailoverSender,
         allow_failover: bool,
         notice_kind: str,
+        alert_class: str | None = None,
     ) -> bool:
         """Queue the row, then make the first attempt: `_send_or_queue_alert`'s send."""
         inserted = False
+        report_alert_id = secrets.token_hex(16)
         if self._state_store is not None:
             inserted = await self._state_store.enqueue_alert(
                 alert_id=alert_id,
@@ -224,6 +286,8 @@ class AlertDelivery(RuntimeCore):
                 trigger_name=trigger_name,
                 original_ts=original_ts,
                 notice_kind=notice_kind,
+                report_alert_id=report_alert_id,
+                alert_class=alert_class,
             )
             if not inserted:
                 logger.debug(
@@ -242,14 +306,22 @@ class AlertDelivery(RuntimeCore):
         if trigger_name:
             self._last_alert_timestamps_by_trigger[trigger_name] = alert_ts
 
-        receipt = await self._submit(
-            alert_sender,
-            alert,
-            recipient,
-            channel,
-            allow_failover=allow_failover,
-            budget=self._budget_check(notice_kind, action_tier),
+        observer = self._notice_attempts(
+            alert_id=alert_id,
+            report_alert_id=report_alert_id if inserted else None,
+            notice_kind=notice_kind,
+            alert_class=alert_class,
+            intent=alert.intent.value,
         )
+        with observing_attempts(observer):
+            receipt = await self._submit(
+                alert_sender,
+                alert,
+                recipient,
+                channel,
+                allow_failover=allow_failover,
+                budget=self._budget_check(notice_kind, action_tier),
+            )
 
         attempt.accepted = receipt.accepted
         if receipt.accepted:
@@ -359,6 +431,7 @@ class AlertDelivery(RuntimeCore):
     ) -> bool:
         """Queue the row, then make the first attempt: the safety notice's send."""
         inserted = False
+        report_alert_id = secrets.token_hex(16)
         if self._state_store is not None:
             inserted = await self._state_store.enqueue_alert(
                 alert_id=alert_id,
@@ -371,21 +444,30 @@ class AlertDelivery(RuntimeCore):
                 trigger_name=trigger_name,
                 original_ts=alert_ts,
                 notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
+                report_alert_id=report_alert_id,
             )
             if not inserted:
                 return True
 
         self._last_alert_timestamps_by_channel[channel] = alert_ts
         self._last_alert_timestamps_by_trigger[trigger_name] = alert_ts
+        observer = self._notice_attempts(
+            alert_id=alert_id,
+            report_alert_id=report_alert_id if inserted else None,
+            notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
+            alert_class=None,
+            intent=alert.intent.value,
+        )
         try:
-            receipt = coerce_alert_send_receipt(
-                await alert_sender.send(
-                    alert=alert,
-                    to_number=recipient,
-                    preferred_channel=channel,
-                ),
-                fallback_channel=channel,
-            )
+            with observing_attempts(observer):
+                receipt = coerce_alert_send_receipt(
+                    await alert_sender.send(
+                        alert=alert,
+                        to_number=recipient,
+                        preferred_channel=channel,
+                    ),
+                    fallback_channel=channel,
+                )
         except Exception:
             logger.exception(
                 "[safety] %s notice send failed; falling back to outbox", channel
@@ -475,6 +557,7 @@ class AlertDelivery(RuntimeCore):
         # Random, not derived from the clock or the text: every failure is its
         # own notice, whatever the clock reads, before or after a restart.
         alert_id = secrets.token_hex(32)
+        report_alert_id = secrets.token_hex(16)
         with self._first_attempt(alert_id) as attempt:
             queued = (
                 None
@@ -491,23 +574,37 @@ class AlertDelivery(RuntimeCore):
                         trigger_name=trigger_name,
                         original_ts=alert_ts,
                         notice_kind=NoticeKind.TIER_D.value,
+                        report_alert_id=report_alert_id,
                     )
                 )
             )
-            receipt = await self._submit(
-                alert_sender,
-                alert,
-                recipient,
-                channel,
-                allow_failover=True,
-                budget=self._budget_check(NoticeKind.TIER_D.value, "A"),
-            )
-            if not receipt.accepted and await direct_failure_notice(
-                last_resort, recipient, action, device_id
-            ):
-                receipt = AlertSendReceipt.accepted_without_provider_receipt(
-                    channel="sms"
+            # Reported only when its row exists: the attempt names its notice.
+            observer = (
+                None
+                if queued is None
+                else self._notice_attempts(
+                    alert_id=alert_id,
+                    report_alert_id=report_alert_id,
+                    notice_kind=NoticeKind.TIER_D.value,
+                    alert_class=None,
+                    intent=alert.intent.value,
                 )
+            )
+            with observing_attempts(observer):
+                receipt = await self._submit(
+                    alert_sender,
+                    alert,
+                    recipient,
+                    channel,
+                    allow_failover=True,
+                    budget=self._budget_check(NoticeKind.TIER_D.value, "A"),
+                )
+                if not receipt.accepted and await direct_failure_notice(
+                    last_resort, recipient, action, device_id
+                ):
+                    receipt = AlertSendReceipt.accepted_without_provider_receipt(
+                        channel="sms"
+                    )
             attempt.accepted = receipt.accepted
             attempt.recorded = await self._record_tier_d_failure_notice(
                 queued, alert_id, receipt
@@ -655,7 +752,10 @@ class AlertDelivery(RuntimeCore):
             "capped",
             channel=channel,
             alert_class=alert_class_for_trigger(
-                skill_name, trigger_name, first_party=first_party
+                skill_name,
+                trigger_name,
+                first_party=first_party,
+                loaded_skills=self._loaded_skills,
             ),
             trigger_name=trigger_name,
             action_tier=action_tier,
@@ -681,7 +781,10 @@ class AlertDelivery(RuntimeCore):
         ):
             return False
         alert_class = alert_class_for_trigger(
-            skill_name, trigger_name, first_party=first_party
+            skill_name,
+            trigger_name,
+            first_party=first_party,
+            loaded_skills=self._loaded_skills,
         )
         logger.info(
             "[runtime] %s alert suppressed by customer preference "
@@ -718,7 +821,10 @@ class AlertDelivery(RuntimeCore):
         if notice_is_mandatory(notice_kind):
             return True
         alert_class = alert_class_for_trigger(
-            skill_name, trigger_name, first_party=first_party
+            skill_name,
+            trigger_name,
+            first_party=first_party,
+            loaded_skills=self._loaded_skills,
         )
         if alert_class is None:
             return True
@@ -775,6 +881,10 @@ class AlertDelivery(RuntimeCore):
             )
         except Exception:
             logger.exception("[runtime] failed to record a withheld alert outcome")
+        if self._alert_reporter is not None:
+            self._alert_reporter.withheld(
+                channel=channel, alert_class=alert_class, reason=reason
+            )
 
     async def _policy_permits_external_alert(
         self,
@@ -983,15 +1093,16 @@ class AlertDelivery(RuntimeCore):
                         continue
                     if alert_id in self._alert_first_attempts:
                         continue
-                    receipt = await self._retry_submit(
-                        alert_sender,
-                        outbound_alert,
-                        alert,
-                        recipient=recipient,
-                        channel=channel,
-                        attempt_count=attempt_count,
-                        action_tier=action_tier,
-                    )
+                    with observing_attempts(self._row_attempts(alert)):
+                        receipt = await self._retry_submit(
+                            alert_sender,
+                            outbound_alert,
+                            alert,
+                            recipient=recipient,
+                            channel=channel,
+                            attempt_count=attempt_count,
+                            action_tier=action_tier,
+                        )
 
                     if receipt.accepted:
                         accepted_ts = receipt.accepted_at_ms or now_ms()
@@ -1217,6 +1328,12 @@ class AlertDelivery(RuntimeCore):
                 delivered_at_ms=receipt.delivered_at_ms,
                 terminal_failure=receipt.terminal_failure,
             )
+            if receipt.terminal_failure and self._alert_reporter is not None:
+                self._alert_reporter.provider_failure(
+                    alert_id=alert_id,
+                    channel=channel,
+                    provider_message_id=provider_message_id,
+                )
             if receipt.delivered_at_ms is not None:
                 logger.info(
                     "[runtime] provider confirmed handset delivery id=%s channel=%s "

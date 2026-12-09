@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import functools
 import inspect
 import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -87,34 +89,119 @@ def test_no_safety_trigger_is_bound_to_a_disableable_class() -> None:
 
 def test_an_unmapped_trigger_has_no_class() -> None:
     """A gap fails toward notifying, never toward silence."""
-    assert (
-        alert_class_for_trigger(SKILL, "dangerous_overcurrent", first_party=True)
-        is None
-    )
-    assert alert_class_for_trigger(SKILL, "", first_party=True) is None
-    assert alert_class_for_trigger(SKILL, "not_a_trigger", first_party=True) is None
+    skills = _packaged_skills()
+    for trigger in ("dangerous_overcurrent", "", "not_a_trigger"):
+        assert (
+            alert_class_for_trigger(
+                SKILL, trigger, first_party=True, loaded_skills=skills
+            )
+            is None
+        )
 
 
-def test_the_shipped_map_is_empty() -> None:
-    """No class is bound, and every class is declared unbound.
+def test_this_release_binds_no_class() -> None:
+    """A fact of this release: the runtime owns the binding, and binds none yet.
 
-    Binding a bare trigger name would be the inference the contract forbids,
-    and a bare name is not an identity: trigger names come from `skill.yaml`,
-    so any skill declaring the same one would inherit the toggle. An entry
-    needs a first-party skill and trigger together, named by the contract.
+    An entry needs a first-party skill and trigger together; a bare name is not
+    an identity. Adding one changes this fact, and `binding_problems` holds the
+    new entry to the release's rules below.
     """
     assert alert_classes.TRIGGER_ALERT_CLASS == {}
     assert UNBOUND_ALERT_CLASSES == ALERT_CLASSES
 
 
+@functools.cache
+def _loaded_packaged_skills() -> tuple:
+    from ori.skills.loader import SkillLoader
+
+    root = Path(__file__).resolve().parents[1] / "skills"
+    loader = SkillLoader()
+    return tuple(
+        loader.load_one(path.parent)
+        for path in sorted(root.glob("*/skill.yaml"))
+        if path.parent.name != "template"
+    )
+
+
+def _packaged_skills() -> list:
+    return list(_loaded_packaged_skills())
+
+
+def test_every_shipped_binding_holds_against_the_packaged_skills() -> None:
+    skills = _packaged_skills()
+    assert skills, "no packaged skills loaded; this guard would pass vacuously"
+    assert alert_classes.binding_problems(skills) == []
+
+
+def test_an_injected_valid_binding_holds_and_is_reported() -> None:
+    skills = _packaged_skills()
+    entry = {(SKILL, TRIGGER): "grid_power_restored"}
+    assert alert_classes.binding_problems(skills, entry) == []
+    assert alert_classes.supported_alert_classes(skills, entry) == (
+        "grid_power_restored",
+    )
+
+
+def _skill(skill_name: str, *, first_party: bool = True, **trigger: object):
+    from types import SimpleNamespace
+
+    fields = {"name": "fired", "action_tier": "A", "bypass_llm": False} | trigger
+    return SimpleNamespace(
+        name=skill_name, first_party=first_party, triggers=[SimpleNamespace(**fields)]
+    )
+
+
+@pytest.mark.parametrize(
+    ("skill", "entry", "rule"),
+    [
+        (_skill("s", first_party=False), ("s", "fired"), "first-party"),
+        (_skill("s"), ("other", "fired"), "first-party"),
+        (_skill("s"), ("s", "missing"), "no such trigger"),
+        (_skill("s"), ("s", "fired"), "not a class"),
+        (_skill("s", action_tier="D"), ("s", "fired"), "mandatory"),
+        (_skill("s", action_tier="C"), ("s", "fired"), "mandatory"),
+        (_skill("s", bypass_llm=True), ("s", "fired"), "mandatory"),
+        (_skill("s", name="safety_lost"), ("s", "safety_lost"), "mandatory"),
+        (
+            _skill("s", name="sensor_unconnected_warning"),
+            ("s", "sensor_unconnected_warning"),
+            "mandatory",
+        ),
+        (
+            _skill("s", name="measurement_degraded:ct"),
+            ("s", "measurement_degraded:ct"),
+            "mandatory",
+        ),
+    ],
+)
+def test_each_binding_rule_refuses_its_entry_and_hides_its_class(
+    skill, entry, rule
+) -> None:
+    alert_class = "no_such_class" if rule == "not a class" else "grid_power_restored"
+    problems = alert_classes.binding_problems([skill], {entry: alert_class})
+    assert len(problems) == 1 and rule in problems[0], problems
+    assert alert_classes.supported_alert_classes([skill], {entry: alert_class}) == ()
+
+
 def test_a_community_skill_never_resolves_to_a_class(bound) -> None:
     """An untrusted skill cannot take over a customer's toggle by naming."""
-    assert alert_class_for_trigger(*bound, first_party=True) == "grid_power_restored"
-    assert alert_class_for_trigger(*bound, first_party=False) is None
+    skills = _packaged_skills()
+    assert (
+        alert_class_for_trigger(*bound, first_party=True, loaded_skills=skills)
+        == "grid_power_restored"
+    )
+    assert (
+        alert_class_for_trigger(*bound, first_party=False, loaded_skills=skills) is None
+    )
 
 
 def test_a_different_skill_with_the_same_trigger_name_does_not_resolve(bound) -> None:
-    assert alert_class_for_trigger("other-skill", TRIGGER, first_party=True) is None
+    assert (
+        alert_class_for_trigger(
+            "other-skill", TRIGGER, first_party=True, loaded_skills=_packaged_skills()
+        )
+        is None
+    )
 
 
 # --------------------------------------------------------------------------
@@ -290,6 +377,7 @@ def _runtime_with_policy(policy: DevicePolicy | None) -> OriRuntime:
     dispatcher.update_policy(policy)
     runtime = OriRuntime(config_path="ori.yaml")
     runtime._dispatcher = dispatcher
+    runtime._loaded_skills = _packaged_skills()
     runtime._operator_contact = "+2348000000000"
     runtime._state_store = None
     runtime._last_alert_timestamps_by_channel = {}
@@ -462,6 +550,54 @@ async def test_an_expired_lease_stops_withholding(bound) -> None:
     assert len(sender.sent) == 1
 
 
+@pytest.mark.parametrize(
+    ("entries", "loaded"),
+    [
+        # Each entry breaks a rule on its own.
+        ({(SKILL, "dangerous_overcurrent"): "grid_power_restored"}, True),
+        ({("community-skill", TRIGGER): "grid_power_restored"}, True),
+        ({(SKILL, "no_such_trigger"): "grid_power_restored"}, True),
+        # A sound entry whose class another entry breaks: posture reports the
+        # class unsupported, so it withholds nothing either.
+        (
+            {
+                (SKILL, TRIGGER): "grid_power_restored",
+                (SKILL, "dangerous_overcurrent"): "grid_power_restored",
+            },
+            True,
+        ),
+        # A sound entry before any skill has loaded.
+        ({(SKILL, TRIGGER): "grid_power_restored"}, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_class_posture_cannot_report_never_withholds_at_dispatch(
+    monkeypatch: pytest.MonkeyPatch, entries: dict, loaded: bool
+) -> None:
+    """Dispatch reads the judgement posture reports, so no binding the release
+    cannot honour silences a notice, whatever the customer's toggle says."""
+    from ori.runtime._posture import posture_content
+
+    for key, alert_class in entries.items():
+        monkeypatch.setitem(alert_classes.TRIGGER_ALERT_CLASS, key, alert_class)
+    runtime = _runtime_with_policy(_policy(alerts={"grid_power_restored": False}))
+    if not loaded:
+        runtime._loaded_skills = []
+    config = SimpleNamespace(
+        device=SimpleNamespace(id="d", deployment_profile="development")
+    )
+    posture = posture_content(config, None, runtime._loaded_skills)
+    assert posture is not None and posture.alert_classes == ()
+    sender = _RecordingSender()
+
+    for skill, trigger in entries:
+        assert await _deliver(runtime, sender, trigger=trigger, skill=skill) is True, (
+            skill,
+            trigger,
+        )
+    assert len(sender.sent) == len(entries)
+
+
 @pytest.mark.asyncio
 async def test_a_withheld_alert_reports_no_activity_in_health(bound) -> None:
     """Health must not show a notice the customer switched off as having fired."""
@@ -558,7 +694,12 @@ def test_no_safety_notice_names_a_trigger_the_map_can_reach() -> None:
                     safety_trigger_names.add(literal)
     assert safety_trigger_names, "no safety notice callers found; update this guard"
     for name in safety_trigger_names:
-        assert alert_class_for_trigger("", name, first_party=True) is None, name
+        assert (
+            alert_class_for_trigger(
+                "", name, first_party=True, loaded_skills=_packaged_skills()
+            )
+            is None
+        ), name
         assert not any(
             name.startswith(t) for _s, t in alert_classes.TRIGGER_ALERT_CLASS
         ), name

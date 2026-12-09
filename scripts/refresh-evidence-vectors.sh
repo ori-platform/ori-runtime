@@ -109,6 +109,9 @@ SETS=(
   # Tier C approval plan. The runtime makes every decision the corpus states,
   # so it is the runtime's conformance fixture.
   "reasoning-authority/vectors:tests/vectors/reasoning_authority:v1"
+  # alert-delivery/v1: the runtime authors and signs every record, so the
+  # producer cases hold its bytes, and its refusals, to the corpus.
+  "alert-delivery/vectors:tests/vectors/alert_delivery:v1"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then

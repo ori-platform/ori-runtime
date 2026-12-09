@@ -51,6 +51,14 @@ class _Sender:
         return None
 
 
+def _packaged_skill() -> list[Any]:
+    """The first-party skill the test binding names, as the loader loads it."""
+    from ori.skills.loader import SkillLoader
+
+    root = Path(__file__).resolve().parents[1] / "skills"
+    return [SkillLoader().load_one(root / SKILL)]
+
+
 async def _runtime(tmp_path: Path, *, cap: int, recipient: bool = True) -> OriRuntime:
     runtime = OriRuntime(config_path="ori.yaml")
     dispatcher = ActionDispatcher()
@@ -182,6 +190,7 @@ class TestWhatTheCapWithholdsIsTallied:
             alert_classes.TRIGGER_ALERT_CLASS, (SKILL, TRIGGER), "grid_power_restored"
         )
         runtime = await _runtime(tmp_path, cap=0, recipient=recipient)
+        runtime._loaded_skills = _packaged_skill()
         sender = _Sender()
         store = runtime._state_store
         assert store is not None
@@ -203,6 +212,7 @@ class TestWhatTheCapWithholdsIsTallied:
             alert_classes.TRIGGER_ALERT_CLASS, (SKILL, TRIGGER), "grid_power_restored"
         )
         runtime = await _runtime(tmp_path, cap=0)
+        runtime._loaded_skills = _packaged_skill()
         sender = _Sender()
         store = runtime._state_store
         assert store is not None

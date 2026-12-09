@@ -8,7 +8,11 @@ import logging
 
 from ori.runtime._core import RuntimeCore
 from ori.skills.loader import MAX_TOTAL_SUBSCRIPTIONS as SKILL_SUBSCRIPTION_BUDGET
-from ori.skills.selection import load_selection, skills_dir_for
+from ori.skills.selection import (
+    load_selection,
+    log_alert_class_bindings,
+    skills_dir_for,
+)
 from ori.utils.path_utils import shown
 
 logger = logging.getLogger("ori.runtime")
@@ -98,6 +102,7 @@ class SkillReload(RuntimeCore):
                 raise
 
             self._loaded_skills = loaded
+            log_alert_class_bindings(loaded)
             for skill in loaded:
                 self._startup_skill_configs.setdefault(skill.name, dict(skill.config))
             logger.info(

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from ori.state._alert_report_migrations import migrate_alert_reports
 from ori.utils.time_utils import now_ms
 
 _LEGACY_OUTBOX_INDEXES: tuple[str, ...] = ("idx_alert_outbox_status_tier_ts",)
@@ -36,6 +37,7 @@ def migrate_alert_outbox(conn: sqlite3.Connection) -> None:
         "WHERE retry_seq IS NULL"
     )
     classify_outbox_notices(conn)
+    migrate_alert_reports(conn)
     conn.commit()
 
 

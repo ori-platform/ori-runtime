@@ -5,6 +5,7 @@
 
 from ori.state._action_records import _check_action_record_shape
 from ori.state._actions import ActionLogStore
+from ori.state._alert_reports import AlertReportStore
 from ori.state._alerts import AlertOutboxStore
 from ori.state._approvers import ApproverStore
 from ori.state._commissioning import CommissioningStore
@@ -66,6 +67,7 @@ class StateStore(
     TierCStore,
     RemoteCommandStore,
     AlertOutboxStore,
+    AlertReportStore,
     FirmwareStore,
     FirmwareProvisioningStore,
     CommissioningStore,

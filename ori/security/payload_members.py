@@ -218,6 +218,25 @@ EVIDENCE_OUTBOUND_ACK_MEMBERS: frozenset[str] = frozenset(
         "signed_at_ms",
     }
 )
+ALERT_DELIVERY_ACK_MEMBERS: frozenset[str] = frozenset(
+    {
+        "acknowledged_at_ms",
+        "auth",
+        "ciphertext",
+        "device_id",
+        "encrypted",
+        "encryption",
+        "format",
+        "key_id",
+        "nonce",
+        "outcome",
+        "reason",
+        "record_digest",
+        "scheme",
+        "signature",
+        "signed_at_ms",
+    }
+)
 EVIDENCE_INBOUND_MEMBERS: frozenset[str] = frozenset(
     {
         "artifact",

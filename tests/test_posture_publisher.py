@@ -20,8 +20,8 @@ from ori.gateway.posture_publisher import (
     PostureContent,
     PostureSchedule,
     RuntimePosturePublisher,
-    installed_alert_classes,
 )
+from ori.policy.alert_classes import supported_alert_classes
 from ori.security.posture import SIGNING_DOMAIN, PostureMembers, build_record
 from ori.security.signing_clock import SigningClockUnavailableError
 
@@ -209,17 +209,30 @@ async def test_a_record_that_cannot_be_signed_uses_no_sequence() -> None:
     assert record is not None and _verified(record)["posture_seq"] == 1
 
 
-def test_alert_classes_come_only_from_installed_first_party_handlers() -> None:
+def test_alert_classes_come_only_from_bindings_the_loaded_release_honours() -> None:
     skills = [
-        SimpleNamespace(name="energy", first_party=True, triggers=[{"name": "spike"}]),
-        SimpleNamespace(name="energy", first_party=False, triggers=[{"name": "x"}]),
         SimpleNamespace(
-            name="gen", first_party=True, triggers=[SimpleNamespace(name="run")]
+            name="energy",
+            first_party=True,
+            triggers=[{"name": "spike", "action_tier": "A"}],
+        ),
+        SimpleNamespace(
+            name="community",
+            first_party=False,
+            triggers=[{"name": "x", "action_tier": "A"}],
+        ),
+        SimpleNamespace(
+            name="gen",
+            first_party=True,
+            triggers=[SimpleNamespace(name="run", action_tier="A", bypass_llm=False)],
         ),
     ]
-    table = {("energy", "spike"): "unusual_consumption_spike", ("energy", "x"): "c"}
-    table[("gen", "run")] = "generator_running_too_long"
-    assert installed_alert_classes(skills, lambda s, t: table.get((s, t))) == (
+    table = {
+        ("energy", "spike"): "unusual_consumption_spike",
+        ("community", "x"): "battery_underperforming",
+        ("gen", "run"): "generator_running_too_long",
+    }
+    assert supported_alert_classes(skills, table) == (
         "generator_running_too_long",
         "unusual_consumption_spike",
     )

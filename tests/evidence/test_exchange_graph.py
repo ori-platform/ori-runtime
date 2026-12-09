@@ -388,6 +388,14 @@ VECTOR_CONSUMERS = {
         "test_reasoning_authority_vectors.py::test_approval_plan",
         "test_reasoning_authority_vectors.py::test_gateway_egress",
     ),
+    ("alert_delivery", "alert-delivery-v1"): (
+        "test_alert_delivery_vectors.py"
+        "::test_the_producer_rebuilds_every_stored_record_byte_for_byte",
+        "test_alert_delivery_vectors.py"
+        "::test_the_producer_refuses_to_sign_every_record_refused_for_its_members",
+        "test_alert_delivery_vectors.py"
+        "::test_the_producer_never_emits_a_non_canonical_record",
+    ),
     ("tier_c_approval", "admission"): (
         "test_tier_c_approval_vectors.py::test_authority_snapshots",
         "test_tier_c_approval_vectors.py::test_safe_default_cases",

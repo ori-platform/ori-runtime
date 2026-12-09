@@ -11,6 +11,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ori.config import Config, ConfigValidationError
+from ori.gateway.alert_delivery_publisher import (
+    AlertDeliveryPublisher,
+    AlertReportSigning,
+)
 from ori.gateway.envelope_auth import (
     build_gateway_message_auth as _build_gateway_message_auth,
 )
@@ -27,6 +31,7 @@ from ori.gateway.posture_publisher import (
 from ori.gateway.reasoning import MqttGatewayReasoner
 from ori.reasoning.capability_posture import CapabilityPostureTracker
 from ori.reasoning.context_enricher import ContextEnricher, ContextEnricherConfig
+from ori.runtime._alert_reporting import AlertReporter
 from ori.security.gateway_export_encryption import (
     ExportSecretError,
     GatewayExportSealer,
@@ -298,6 +303,88 @@ def build_runtime_posture_publisher(
         config.device.id,
     )
     return publisher
+
+
+def _reports_available(
+    config: Config,
+    envelope_state: GatewayEnvelopeState | None,
+    signer: Any,
+    store: Any,
+) -> bool:
+    """Whether alert-delivery/v1 reports can exist: a gateway, its durable
+    signing clock, the evidence attestor (the report key) and the store."""
+    return (
+        bool(config.gateway.enabled)
+        and envelope_state is not None
+        and envelope_state.signing_clock.durable
+        and signer is not None
+        and store is not None
+    )
+
+
+def build_alert_reporter(
+    config: Config,
+    store: Any,
+    envelope_state: GatewayEnvelopeState | None,
+    signer: Any,
+) -> AlertReporter | None:
+    """alert-delivery/v1's attempts, observations and tallies, or None while
+    reports are unavailable; notices are sent the same either way."""
+    if not _reports_available(config, envelope_state, signer, store):
+        logger.warning(
+            "[alert-delivery] notices are not reported: reports need gateway "
+            "authentication with a durable store (the signing clock) and "
+            "evidence (the report key)"
+        )
+        return None
+    assert envelope_state is not None
+    signing = AlertReportSigning(
+        store,
+        device_id=str(config.device.id),
+        signer=signer,
+        issue_time=envelope_state.signing_clock.issue,
+    )
+    return AlertReporter(
+        store,
+        issue_time=envelope_state.signing_clock.issue,
+        key_identity=signing.key_identity,
+    )
+
+
+def build_alert_delivery_publisher(
+    config: Config,
+    store: Any,
+    envelope_state: GatewayEnvelopeState | None,
+    signer: Any,
+) -> AlertDeliveryPublisher | None:
+    """alert-delivery/v1's publisher, or None while reports are unavailable.
+
+    Acknowledgements are authenticated envelopes, so it needs gateway auth.
+    """
+    if not _reports_available(config, envelope_state, signer, store):
+        return None
+    assert envelope_state is not None
+    try:
+        auth = _build_gateway_message_auth(config, envelope_state)
+        if auth is None:
+            return None
+        return AlertDeliveryPublisher(
+            broker_url=config.gateway.broker_url,
+            device_id=str(config.device.id),
+            store=store,
+            signing=AlertReportSigning(
+                store,
+                device_id=str(config.device.id),
+                signer=signer,
+                issue_time=envelope_state.signing_clock.issue,
+            ),
+            message_auth=auth,
+            client_factory=_default_client_factory,
+            tls_config=getattr(config.gateway, "tls", {}),
+        )
+    except Exception:
+        logger.exception("[runtime] invalid alert-delivery publisher configuration")
+        return None
 
 
 def build_context_enricher(config: Config) -> ContextEnricher | None:

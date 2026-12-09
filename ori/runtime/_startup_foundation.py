@@ -3,9 +3,11 @@
 
 """The startup stages that lay the foundation, from configuration to the dispatcher."""
 
+import asyncio
 import functools
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 from ori.actions.alert_failover import AlertFailoverSender
@@ -80,11 +82,30 @@ from ori.security.firmware.reconciliation import (
 )
 from ori.security.firmware.reconciliation import FirmwareConfirmationReconciler
 from ori.startup_stages import StartupContext
+from ori.state._alert_report_migrations import create_reset_database
 from ori.state.store import StateStore, TripJournal
 from ori.utils.path_utils import shown
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger("ori.runtime")
+
+
+def _store_reset_under_existing_key(config: Any) -> bool:
+    """alert-delivery/v1 *Destructive reset*, as this start can observe it:
+    the state database is absent while the evidence key file exists.
+
+    Read before the store opens, and before the evidence stage, the key's
+    only creator, so a key made at this start is never taken for an old one.
+    A database restored in place is not observed.
+    """
+    database = str(config.database_path)
+    key_path = getattr(getattr(config, "evidence", None), "key_path", None)
+    return (
+        database != ":memory:"
+        and key_path is not None
+        and not Path(database).exists()
+        and Path(str(key_path)).exists()
+    )
 
 
 class StartupFoundation(Commissioning, RemoteCommands):
@@ -210,6 +231,12 @@ class StartupFoundation(Commissioning, RemoteCommands):
     async def _stage_store(self, context: StartupContext) -> None:
         # Startup is the one opener allowed to rebuild pre-receipt history,
         # because it is the moment the device is being upgraded on purpose.
+        # The reset is recorded in the database's creation itself, so no
+        # interrupted start leaves a database that does not say it.
+        if _store_reset_under_existing_key(context.config):
+            await asyncio.to_thread(
+                create_reset_database, str(context.config.database_path)
+            )
         self._state_store = StateStore(
             db_path=context.config.database_path, allow_history_rebuild=True
         )

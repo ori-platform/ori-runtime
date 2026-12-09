@@ -40,6 +40,7 @@ from ori.actions.alert_delivery import (
     WhatsAppSessionReply,
     build_outbound_alert,
 )
+from ori.actions.attempt_observation import begin_attempt, settle_attempt
 from ori.network.events import ReasoningResult
 from ori.reasoning.approval_replies import names_another_proposal
 from ori.reasoning.approval_sms import model_output_label
@@ -449,17 +450,20 @@ class WhatsAppAction:
     ) -> AlertSendReceipt:
         """Submit a business-initiated alert through an approved template."""
 
+        begun = await begin_attempt("whatsapp")
         template_id = self._templates.get(alert.intent.value, "")
         if not template_id:
             logger.error(
                 "WhatsAppAction.submit: no template configured for intent=%s",
                 alert.intent.value,
             )
-            return AlertSendReceipt.refused(
+            refusal = AlertSendReceipt.refused(
                 channel="whatsapp", error="template_not_configured"
             )
+            settle_attempt(begun, refusal)
+            return refusal
         try:
-            return await self._provider.send_template(
+            receipt = await self._provider.send_template(
                 to_number,
                 template_id,
                 alert.template_variables,
@@ -469,7 +473,10 @@ class WhatsAppAction:
                 "WhatsAppAction.submit: provider raised unexpectedly for to=%r",
                 to_number,
             )
+            settle_attempt(begun, None)
             return AlertSendReceipt.refused(channel="whatsapp", error="provider_raised")
+        settle_attempt(begun, receipt)
+        return receipt
 
     async def send_reply(
         self,
