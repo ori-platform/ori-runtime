@@ -70,6 +70,7 @@ PUBLISHED_TEST_KEYS_B64: Final[tuple[str, ...]] = (
     "i7BOHBuD3d8xH1vN33xQ7ePAgC9H7HluKhMc9BKY2fM=",
     "ivC0z71ruLNOSRqZ47jQ1QJrDBavwYc+Wb3DEk8RAwk=",
     "k50SoHCH2i/67jZrrlejkC4LBfFjGOyVWViNbUR0Hvg=",
+    "m7RuylBhIn3Op/PwhqIPFYqrFWN34L8/F+Ou6QVrtDo=",
     "nYmHHqsN3pZV0GiZTuh1moseZN8LcmQyzafiw/TotnY=",
     "ncD5PLGaHZB2WOaVbZgsExrIPb2aqvMTpJLLoaM2Swo=",
     "nrnipCyE+VlyHkHP7iIj+EptRSYfYFxNRfoPjmlW1AE=",
