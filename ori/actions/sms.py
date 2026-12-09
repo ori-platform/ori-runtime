@@ -30,6 +30,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from ori.actions.alert_delivery import AlertSendReceipt, OutboundAlert
+from ori.actions.attempt_observation import begin_attempt, bool_receipt, settle_attempt
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.approval_replies import names_another_proposal
 from ori.reasoning.tier_c_approvers import approver_registry
@@ -345,11 +346,17 @@ class SMSAction:
 
         for transport in transport_order:
             if transport == "ip":
-                if await self._send_ip(message=message, to_number=to_number):
+                begun = await begin_attempt("sms")
+                sent = await self._send_ip(message=message, to_number=to_number)
+                settle_attempt(begun, bool_receipt(sent, "sms"))
+                if sent:
                     return True
                 continue
             if transport == "gsm":
-                if await self._send_gsm(message=message, to_number=to_number):
+                begun = await begin_attempt("sms")
+                sent = await self._send_gsm(message=message, to_number=to_number)
+                settle_attempt(begun, bool_receipt(sent, "sms"))
+                if sent:
                     return True
                 continue
 
@@ -364,14 +371,20 @@ class SMSAction:
 
         for transport in self._resolve_transport_order():
             if transport == "ip":
+                begun = await begin_attempt("sms")
                 receipt = await self._submit_ip(alert.sms_body, to_number)
+                settle_attempt(begun, receipt)
                 if receipt.accepted:
                     return receipt
                 continue
-            if transport == "gsm" and await self._send_gsm(alert.sms_body, to_number):
-                return AlertSendReceipt.accepted_without_provider_receipt(
-                    channel="sms", provider_status="accepted_by_modem"
-                )
+            if transport == "gsm":
+                begun = await begin_attempt("sms")
+                sent = await self._send_gsm(alert.sms_body, to_number)
+                settle_attempt(begun, bool_receipt(sent, "sms"))
+                if sent:
+                    return AlertSendReceipt.accepted_without_provider_receipt(
+                        channel="sms", provider_status="accepted_by_modem"
+                    )
         return AlertSendReceipt.refused(
             channel="sms", error="provider_submission_failed"
         )

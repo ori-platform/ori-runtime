@@ -257,24 +257,3 @@ class RuntimePosturePublisher:
     def _skip(self, reason: str) -> None:
         self._skipped.warn(reason, "[runtime-posture] no record published: %s", reason)
         return None
-
-
-def installed_alert_classes(
-    loaded_skills: list[Any],
-    class_for: Callable[[str, str], str | None],
-) -> tuple[str, ...]:
-    """The classes whose bound first-party skill and trigger have a handler."""
-    classes = {
-        cls
-        for skill in loaded_skills
-        if getattr(skill, "first_party", False) is True
-        for trigger in getattr(skill, "triggers", None) or ()
-        if (cls := class_for(str(skill.name), _trigger_name(trigger))) is not None
-    }
-    return tuple(sorted(classes, key=lambda name: name.encode("ascii")))
-
-
-def _trigger_name(trigger: Any) -> str:
-    if isinstance(trigger, dict):
-        return str(trigger.get("name", ""))
-    return str(getattr(trigger, "name", ""))

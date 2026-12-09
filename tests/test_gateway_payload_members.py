@@ -30,6 +30,7 @@ from ori.security.gateway_messages import (
     GatewayMessageAuthenticator,
 )
 from ori.security.payload_members import (
+    ALERT_DELIVERY_ACK_MEMBERS,
     CASE_VARIANT_MEMBER,
     DUPLICATE_MEMBER,
     EVIDENCE_INBOUND_MEMBERS,
@@ -66,6 +67,7 @@ RUNTIME_SETS = {
     "ori/{device_id}/export/response/{request_id}": EXPORT_RESPONSE_MEMBERS,
     "ori/{device_id}/evidence/outbound/ack": EVIDENCE_OUTBOUND_ACK_MEMBERS,
     "ori/{device_id}/evidence/inbound": EVIDENCE_INBOUND_MEMBERS,
+    "ori/{device_id}/runtime/alert-delivery/ack": ALERT_DELIVERY_ACK_MEMBERS,
 }
 
 

@@ -27,6 +27,7 @@ from ori.actions.alert_delivery import (
 from ori.policy import alert_classes
 from ori.runtime import OriRuntime
 from ori.runtime._alert_text import resolve_notice_kind
+from ori.skills.loader import SkillLoader
 from ori.state.store import StateStore
 
 MANDATORY = [NoticeKind.TIER_D.value, NoticeKind.PROTECTION_DEGRADED.value]
@@ -269,13 +270,21 @@ class TestKindIsDecidedOnceAndStored:
         sent: bool,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        # Bound to a preference class, so the preference applies to this trigger.
+        # Bound to a preference class the loaded skill supports, so the
+        # preference applies to this trigger.
         monkeypatch.setitem(
             alert_classes.TRIGGER_ALERT_CLASS,
-            ("energy-anomaly-detector", "dangerous_overcurrent"),
-            alert_classes.UNUSUAL_CONSUMPTION_SPIKE,
+            ("energy-anomaly-detector", "grid_phcn_restored"),
+            alert_classes.GRID_POWER_RESTORED,
         )
         runtime = await _runtime(tmp_path)
+        runtime._loaded_skills = [
+            SkillLoader().load_one(
+                Path(__file__).resolve().parents[1]
+                / "skills"
+                / "energy-anomaly-detector"
+            )
+        ]
         store = runtime._state_store
         assert store is not None
         runtime._dispatcher = _Dispatcher()  # type: ignore[assignment]
@@ -287,7 +296,7 @@ class TestKindIsDecidedOnceAndStored:
                 message="m",
                 recipient="+2340000000000",
                 action_tier=action_tier,
-                trigger_name="dangerous_overcurrent",
+                trigger_name="grid_phcn_restored",
                 original_ts=1,
                 received_at_ms=1,
                 alert_sender=sender,

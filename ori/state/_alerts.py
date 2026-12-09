@@ -4,6 +4,7 @@
 """The outbound alert outbox and delivery receipts."""
 
 import json
+import secrets
 import sqlite3
 
 from ori.state._core import StoreCore
@@ -28,8 +29,13 @@ class AlertOutboxStore(StoreCore):
         trigger_name: str,
         original_ts: int,
         notice_kind: str,
+        report_alert_id: str | None = None,
+        alert_class: str | None = None,
     ) -> bool:
         """Insert an outbound alert row into alert_outbox.
+
+        *report_alert_id* is the opaque id alert-delivery/v1 publishes for the
+        notice; a random one is minted when none is given.
 
         Returns:
             True if a new row was inserted, False if a row with alert_id already
@@ -47,6 +53,8 @@ class AlertOutboxStore(StoreCore):
             trigger_name,
             original_ts,
             notice_kind,
+            report_alert_id or secrets.token_hex(16),
+            alert_class,
         )
 
     def _enqueue_alert_sync(
@@ -61,6 +69,8 @@ class AlertOutboxStore(StoreCore):
         trigger_name: str,
         original_ts: int,
         notice_kind: str,
+        report_alert_id: str,
+        alert_class: str | None,
     ) -> bool:
         assert self._conn is not None
         # A new row is held from before it is visible, so no summary reads it
@@ -82,8 +92,9 @@ class AlertOutboxStore(StoreCore):
                 INSERT INTO alert_outbox
                     (alert_id, channel, recipient, message, intent,
                      template_variables_json, action_tier, trigger_name, original_ts,
-                     queued_at_ms, notice_kind, retry_seq, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                     queued_at_ms, notice_kind, report_alert_id, alert_class,
+                     retry_seq, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         (SELECT COALESCE(MAX(retry_seq), 0) + 1 FROM alert_outbox), 'pending')
                 ON CONFLICT(alert_id) DO NOTHING
                 """,
@@ -99,6 +110,8 @@ class AlertOutboxStore(StoreCore):
                     original_ts,
                     now_ms(),
                     notice_kind,
+                    report_alert_id,
+                    alert_class,
                 ),
             )
             self._conn.commit()
@@ -140,7 +153,7 @@ class AlertOutboxStore(StoreCore):
             SELECT alert_id, channel, recipient, message, intent,
                    template_variables_json, action_tier, trigger_name,
                    original_ts, queued_at_ms, attempt_count, last_attempt_ts, status,
-                   notice_kind
+                   notice_kind, report_alert_id, alert_class
             FROM alert_outbox
             WHERE status IN ('pending', 'failed')
               AND (? IS NULL OR (COALESCE(notice_kind, '') != 'optional') = ?)

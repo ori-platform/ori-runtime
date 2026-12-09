@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ori.config import anchor_to_config
+from ori.policy.alert_classes import binding_problems
 from ori.skills.loader import Skill, SkillLoader, SkillSelectionError
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,18 @@ def load_selection(
         return None
 
 
+def log_alert_class_bindings(skills: Sequence[Any]) -> None:
+    """Log every alert-class entry that breaks a release rule against *skills*.
+
+    The posture record leaves such a class out of the classes it reports, and
+    dispatch resolves no notice to it.
+    """
+    for problem in binding_problems(skills):
+        logger.error("[skill] alert class binding not honoured: %s", problem)
+
+
 def log_tier_configuration(skills: Sequence[Any]) -> None:
+    log_alert_class_bindings(skills)
     for skill in skills:
         logger.info("[skill] %s v%s loaded", skill.name, skill.version)
         for trigger in skill.triggers:

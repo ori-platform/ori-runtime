@@ -53,6 +53,7 @@ from ori.runtime._firmware_wiring import (
     firmware_telemetry_config,
 )
 from ori.runtime._gateway_wiring import (
+    build_alert_reporter,
     build_context_enricher,
     build_gateway_heartbeat_subscriber,
     build_gateway_reasoner,
@@ -155,6 +156,16 @@ class StartupStages(
         # owns this state database's replay store, which refuses the start.
         context.gateway_envelope_state = _build_gateway_envelope_state(context.config)
         self._gateway_envelope_state = context.gateway_envelope_state
+        reporter = build_alert_reporter(
+            context.config,
+            self._state_store,
+            context.gateway_envelope_state,
+            self._evidence_attestor,
+        )
+        if reporter is not None:
+            # Tracked, never awaited: nothing that alerts or reasons waits on it.
+            self._background_tasks.append(reporter.start())
+        self._alert_reporter = reporter
         gateway_reasoner = build_gateway_reasoner(
             context.config, context.gateway_envelope_state
         )
