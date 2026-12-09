@@ -98,8 +98,10 @@ def run_v3(case: dict[str, Any], *, size_check: bool = True) -> Any:
         )
     ctx = ProfileContext.from_corpus(case["context"])
     if size_check:
-        return verify_firmware_profile_bytes(case["message"].encode("utf-8"), ctx)
-    return verify_firmware_profile_envelope(parse_document(case["message"]), ctx)
+        verify_firmware_profile_bytes(case["message"].encode("utf-8"), ctx)
+    else:
+        verify_firmware_profile_envelope(parse_document(case["message"]), ctx)
+    return None
 
 
 def _verdict(call: Any) -> tuple[str, str] | None:
