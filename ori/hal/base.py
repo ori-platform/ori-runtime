@@ -276,6 +276,16 @@ class CircuitState(enum.Enum):
     HALF_OPEN = "half_open"  # Recovery probe — one read allowed to test recovery.
 
 
+def _hardware_failed(exc: BaseException | None) -> bool:
+    """Whether a read that raised *exc* counts against the hardware.
+
+    A refused measurement is the sensor answering with a signal that is not a
+    measurement, so it counts neither way. An operation the bus or device could
+    not perform is raised as another error type at its origin, and counts.
+    """
+    return not isinstance(exc, MeasurementRefusedError)
+
+
 class HardwareCircuitBreaker:
     """Per-instance circuit breaker for HAL adapters using an async context manager.
 
@@ -283,7 +293,8 @@ class HardwareCircuitBreaker:
     threshold is reached, preventing cascading hardware errors from flooding
     the event loop.  After ``recovery_timeout_s`` the breaker moves to
     HALF_OPEN and allows a single probe read.  Consecutive successes in
-    HALF_OPEN close the circuit again.
+    HALF_OPEN close the circuit again. A refused measurement is neither a
+    failure nor a success (`_hardware_failed`).
 
     Initialize once during adapter ``connect()``.
     Wrap every ``read()`` body with ``async with self._breaker:``.
@@ -314,7 +325,7 @@ class HardwareCircuitBreaker:
         if issubclass(exc_type, asyncio.CancelledError):
             return False
 
-        if issubclass(exc_type, Exception):
+        if issubclass(exc_type, Exception) and _hardware_failed(exc_val):
             just_tripped = self._record_failure()
             if just_tripped:
                 logger.warning(

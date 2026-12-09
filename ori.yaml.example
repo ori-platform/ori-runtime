@@ -618,7 +618,8 @@ actions:
 
 hal:
   circuit_breaker:
-    failure_threshold: 5             # consecutive failures before circuit opens
+    failure_threshold: 5             # consecutive hardware failures before circuit opens;
+                                     # a refused measurement window is not one
     recovery_timeout_s: 300          # seconds to wait before probing (HALF_OPEN)
     success_threshold: 2             # consecutive successes in HALF_OPEN to close
   external_watchdog:

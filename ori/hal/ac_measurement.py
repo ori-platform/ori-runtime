@@ -47,6 +47,12 @@ class WindowSpec:
       supply. That reaches about 7%, several times the geometry's own floor,
       and it is the only frequency error worth an operator's attention.
 
+    These are a sine's figures. A steep load, a phase cut or a narrow pulse,
+    carries more of its RMS in the part of a cycle the window may cut, and was
+    simulated reading up to 22% low across 45 to 55 Hz while still wide enough
+    for the samples to resolve; `test_ads1115_measurement_integrity.py` holds
+    it under 25%.
+
     **Every one of these is worse downward than upward.** The worst case is an
     under-report, which is a Tier D threshold reached later than it should be
     or not at all, so these bounds are not symmetric and must not be quoted as
@@ -80,12 +86,32 @@ class WindowSpec:
         return self.window_cycles / self.mains_frequency_hz
 
 
+# A waveform carried by fewer samples than this per declared cycle is narrower
+# than the samples resolve: a conduction interval under about two sample
+# intervals is caught by one sample, or by none, depending on where each
+# falls.
+SIGNAL_SAMPLES_PER_CYCLE = 2
+
+# The quality such a window is published at. Reduced, so it never reads as a
+# full-quality measurement, and above zero, so a safety condition still
+# evaluates it: a refusal would withhold every reading of that load.
+UNRESOLVED_QUALITY = 0.5
+
+
 @dataclass(frozen=True)
 class WindowResult:
     rms_volts: float
     bias_volts: float
     sample_count: int
     elapsed_s: float
+    # How many samples carry the signal: the participation ratio of the
+    # deviations from the bias, (sum x^2)^2 / sum x^4. About two thirds of the
+    # count for a sine, the whole count for a square wave, and the number of
+    # samples inside a pulse for a narrow one.
+    signal_samples: float
+    # Why the samples did not resolve the waveform, when they did not. The RMS
+    # is then not a measurement of the load's current in either direction.
+    unresolved: str | None
 
 
 def summarise_window(
@@ -96,6 +122,12 @@ def summarise_window(
     Refusals are the point of this function. An AC clamp read at one arbitrary
     phase produces a plausible number that is not a measurement, and a threshold
     over such numbers is decided by sampling phase.
+
+    A window whose signal too few samples carry is returned with `unresolved`
+    set rather than refused: its RMS is wrong in either direction, and refusing
+    would withhold every reading of a load with that shape. A load narrow enough
+    that no sample catches it leaves the samples at the bias, and reads as an
+    idle circuit; nothing in the samples can show otherwise.
     """
     if len(samples) < spec.min_samples:
         raise WindowRefusedError(
@@ -148,10 +180,26 @@ def summarise_window(
             "network may have failed, or the samples did not resolve the waveform"
         )
 
-    mean_square = math.fsum((sample - bias) ** 2 for sample in samples) / len(samples)
+    squares = [(sample - bias) ** 2 for sample in samples]
+    sum_squares = math.fsum(squares)
+    fourth = math.fsum(square * square for square in squares)
+    # A window with no deviation at all has nothing to resolve.
+    signal_samples = (
+        sum_squares * sum_squares / fourth if fourth > 0 else float(len(samples))
+    )
+    needed = SIGNAL_SAMPLES_PER_CYCLE * spec.window_cycles
+    unresolved = (
+        f"the signal was carried by {signal_samples:.1f} of {len(samples)} samples, "
+        f"fewer than {SIGNAL_SAMPLES_PER_CYCLE} per declared cycle, so the samples "
+        "did not resolve the waveform and its RMS may be under- or over-reported"
+        if signal_samples < needed
+        else None
+    )
     return WindowResult(
-        rms_volts=math.sqrt(mean_square),
+        rms_volts=math.sqrt(sum_squares / len(samples)),
         bias_volts=bias,
         sample_count=len(samples),
         elapsed_s=elapsed_s,
+        signal_samples=signal_samples,
+        unresolved=unresolved,
     )

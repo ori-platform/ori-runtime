@@ -37,6 +37,9 @@ can claim.
 | Three consecutive refusals mark the sensor degraded; five consecutive good windows clear it | `MEASUREMENT_REFUSALS_BEFORE_DEGRADED`, `MEASUREMENT_WINDOWS_TO_RECOVER` |
 | A current window whose mean sits outside the bias midpoint's tolerance is refused: a disconnected input floats far from it while its hum reads as a plausible current | `summarise_window`, `_bias_bounds` |
 | A chip found running a configuration this runtime did not set is quarantined for the life of the process | `_refuse_if_configuration_moved` |
+| A refused window is not a hardware failure: it neither opens nor closes the adapter's circuit breaker, so a channel is read again on the next poll once its signal returns. A configuration readback that could not be performed is raised as a failed read and counts | `_hardware_failed` in `ori/hal/base.py` |
+| The hardware fault indicator is lit while a sensor's measurement is degraded, as well as while its breaker is open, and clears once neither holds for any sensor | `_indicate_hardware_fault` |
+| A current window whose signal fewer than two samples per declared cycle carry is published at quality 0.5, with the reason in `metadata.unresolved`; a safety condition still evaluates it | `summarise_window`, `SIGNAL_SAMPLES_PER_CYCLE`, `UNRESOLVED_QUALITY` |
 | Health reports the degradation per sensor, with the latest refusal's reason seen by this process, or a stated unknown for one restored from before it started, and in the aggregate `status` | `_build_health_snapshot` |
 | Affected safety pairs are told their measurement is unavailable — **dormant**, since `note_sensor_unavailable` returns false while every profile is a candidate | the safety registry |
 | A Tier A notice fires on the transition into degraded, then at 6 h, 12 h and daily, escalating to the secondary contact | `MEASUREMENT_REMINDER_AFTER_MS` and the constants beside it |
@@ -52,8 +55,28 @@ peaks the samples catch over a window spanning at least one true cycle. Two
 declared cycles span that at every supply from 45 to 65 Hz under either
 declaration; a shorter or sparser window is refused at connect. A pulse too
 narrow for 860 samples a second to catch falls outside it and can be refused
-near the edge of the tolerance; at nominal bias the same window was already
-published as near 0 A, an under-report this check does not introduce.
+near the edge of the tolerance.
+
+A load narrower than the samples resolve, such as a pulse of duty 0.05 or less
+or a dimmer firing at 162 degrees, is caught by one sample a cycle or by none,
+and its RMS is then wrong in either direction. How many samples carry the
+signal is measured as the participation ratio of the window's deviations from
+its bias, which is about two thirds of the count for a sine and the number of
+samples inside a pulse for a narrow one. Below two per declared cycle the
+reading is published at quality 0.5 and not refused: refusing would degrade
+the channel and withhold every reading of a load with that shape, an
+overcurrent included. The ratio is a heuristic over the observed samples: it
+measures how concentrated the energy they caught is, cannot see what happened
+between them and does not measure conduction width, so two per cycle is a
+tested threshold rather than a qualified resolution bound. In simulation a
+conduction of about two sample intervals or wider keeps full quality, and on a
+steep load the window's geometry still reads up to about 22% low across 45 to
+55 Hz.
+
+**Reduced quality does not close the gap.** A reading at quality 0.5 is still
+credible input: a safety condition evaluates it and it keeps the channel's
+measurement health fresh, so a value the window under-reports can sit below a
+trip threshold the true current exceeds without anything reporting a loss.
 
 What the check admits is a window mean within 0.169 V plus a quarter of the
 window's peak-to-peak of 1.65 V. With the largest unclipped peak-to-peak the
@@ -72,6 +95,32 @@ readings above its `noise_floor` as the load changes
 (`commissioned-safety-binding/v3`), provided the readings recorded are the
 sensor's own, which the runtime cannot check. A clamp that comes uncoupled after commissioning is not detected at
 all.
+
+**Supported-load boundary for `ads1115_current`.** Loads with narrow
+energy-bearing current peaks are outside the supported boundary. About two
+nominal sample intervals, roughly 2.3 ms at 860 samples a second, is an
+exclusion guideline, not sufficient qualification of a waveform; longer overall
+conduction does not establish support. In simulation a 4 ms conduction with a
+low shoulder and a narrow high peak read about 3% of its true RMS at full
+quality. Commissioning qualifies a circuit by load type: only loads that draw
+current through the whole cycle (resistive heating, incandescent lamps, motors
+started direct on line) are inside the boundary, and a circuit with any
+electronic input stage, or of unknown type, is not bound to protection. It is a
+limit of the converter's sample rate, so no change in software lifts it, and a
+faster converter alone does not qualify a waveform either.
+
+**A pulse no sample catches is outside that boundary.** A conduction narrower than
+the gaps between a window's samples, nominally 1.16 ms at 860 samples a
+second, with a 1.22 ms worst gap measured on the bench, can fall between every sample of a window:
+in simulation, pulses of duty 0.03 and less at 50 Hz, and 0.05 at 45 Hz. The
+samples then sit at the bias and the window reads 0 A at full quality, which
+is what an idle circuit reads. The same load in another window is caught and
+published at reduced quality, so a channel carrying it alternates between the
+two.
+
+The breaker and the fault indicator are host-tested only. The participation
+ratio is host-tested over simulated waveforms only: no narrow-pulse or
+phase-cut load has been measured on the bench.
 
 Recovery is deliberately slower than failure. A measurement path that
 alternates is not trustworthy, and flapping between degraded and healthy

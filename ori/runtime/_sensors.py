@@ -114,10 +114,10 @@ class SensorPolling(MeasurementSupervision):
                         "[runtime] sensor recovered from stale state sensor_id=%s",
                         sensor_cfg.id,
                     )
-                if sensor_cfg.id in self._faulted_sensors:
-                    self._faulted_sensors.discard(sensor_cfg.id)
-                    if self._status_indicator is not None and not self._faulted_sensors:
-                        self._status_indicator.set_hardware_fault(False)
+                self._indicate_hardware_fault(
+                    str(sensor_cfg.id),
+                    str(sensor_cfg.id) in self._measurement_degraded,
+                )
                 # Adapters publish protocol provenance through
                 # reading.metadata["source"]; the poll path names no default.
                 event = OriEvent.published_reading(reading, device_id)
@@ -160,14 +160,26 @@ class SensorPolling(MeasurementSupervision):
                         sensor_id=str(sensor_cfg.id),
                         detail=str(exc),
                     )
-                if self._status_indicator is not None and "circuit breaker OPEN" in str(
-                    exc
+                if (
+                    "circuit breaker OPEN" in str(exc)
+                    or str(sensor_cfg.id) in self._measurement_degraded
                 ):
-                    self._faulted_sensors.add(sensor_cfg.id)
-                    self._status_indicator.set_hardware_fault(True)
+                    self._indicate_hardware_fault(str(sensor_cfg.id), True)
             except Exception:
                 logger.exception("[sensor] unexpected error polling %s", sensor_cfg.id)
             await asyncio.sleep(sensor_cfg.poll_interval_ms / 1000)
+
+    def _indicate_hardware_fault(self, sensor_id: str, active: bool) -> None:
+        """Light the fault indicator while any sensor's breaker is open or its
+        measurement is degraded; clear it once none is."""
+        if active:
+            self._faulted_sensors.add(sensor_id)
+        elif sensor_id in self._faulted_sensors:
+            self._faulted_sensors.discard(sensor_id)
+        else:
+            return
+        if self._status_indicator is not None:
+            self._status_indicator.set_hardware_fault(bool(self._faulted_sensors))
 
     def _log_read_failure(self, sensor_id: str, exc: AdapterReadError) -> None:
         """Log a failed read at WARNING once per interval per sensor, otherwise DEBUG."""
