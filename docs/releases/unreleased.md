@@ -107,6 +107,17 @@ release is cut.
   narrow energy-bearing current peaks are outside it; about 2.3 ms of
   conduction is an exclusion guideline, not qualification. Commissioning
   qualifies a circuit by load type. Host-tested, not bench-proven.
+- An older DevicePolicy can no longer replace a newer one when two
+  acceptances overlap (the refresh loop, `REFRESH_POLICY`, `APPLY_POLICY`, or
+  the cached policy loaded at startup). Each checked the version only before
+  its fetch, so the one that finished last was applied even when older: a
+  suspension could be undone by the entitlement it superseded until the next
+  refresh. A policy is now put in force only if its `policy_version` is at
+  least the version in force at that moment, checked in the same step as the
+  apply; an older one is refused and audited as `version_downgrade`, and an
+  `APPLY_POLICY` that loses reports `referenced DevicePolicy rejected:
+  version_downgrade`. An equal version is still applied. Tier D was never
+  affected. Closes #1249.
 
 ## Upgrade notes
 
