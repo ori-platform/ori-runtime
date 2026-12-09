@@ -205,8 +205,6 @@ async def test_a_database_migrated_from_before_the_alert_tables_is_no_reset(conf
     await _a_start(config)
 
     def to_pre_alert_schema(path: str) -> None:
-        import sqlite3
-
         conn = sqlite3.connect(path)
         for table in _ALERT_TABLES:
             conn.execute(f"DROP TABLE IF EXISTS {table}")
