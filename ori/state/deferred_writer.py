@@ -241,3 +241,163 @@ class DeferredWriter:
                 self._in_flight = None
             self._queue.popleft()
             delay = _RETRY_FIRST_S
+
+
+_AWAITED_ATTEMPTS = 6
+_AWAITED_RETRY_MAX_S = 0.5
+
+
+class AwaitedWrites:
+    """Writes a caller waits on before it reports what they record.
+
+    Each write is retried briefly while the store is locked, since a record the
+    caller reports must land or be counted lost before the report; any other
+    error counts it lost at once, as a retry could write it twice. It runs in
+    its own task, so a cancelled caller does not interrupt it; the task lives
+    until it lands or is counted lost, or is cut short at shutdown: counted
+    unknown mid-attempt, lost while waiting to retry.
+    """
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._tasks: set[asyncio.Task[bool]] = set()
+        # Tasks waiting to retry: their last attempt is known not to have landed.
+        self._between: set[asyncio.Task[bool]] = set()
+        self._closed = False
+        self.lost = 0
+        self.unknown = 0
+
+    @property
+    def pending(self) -> int:
+        return len(self._tasks)
+
+    def start(
+        self,
+        write: Callable[[], Awaitable[None]],
+        *,
+        label: str,
+        on_lost: Callable[[], None] | None = None,
+    ) -> asyncio.Task[bool]:
+        """Begin *write* now; the task's result says whether it landed. After
+        `close`, nothing is written and the write is counted lost."""
+        attempt = (
+            self._refused(label, on_lost)
+            if self._closed
+            else self._attempt(write, label, on_lost)
+        )
+        task = asyncio.get_running_loop().create_task(
+            attempt, name=f"awaited-write:{self._name}"
+        )
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def drain(self, timeout: float) -> None:
+        if self._tasks:
+            await asyncio.wait(set(self._tasks), timeout=timeout)
+
+    async def close(self, *, grace_s: float = 5.0) -> int:
+        """Cut short what is still writing after *grace_s*: one cut during an
+        attempt is unknown (the store may have it, or it may still have been
+        waiting for the store's lock), one waiting to retry after a refused
+        attempt is lost. Returns how many are unknown."""
+        self._closed = True
+        await self.drain(grace_s)
+        # A task that just finished stays in the set until its callback runs.
+        stranded = [task for task in self._tasks if not task.done()]
+        writing = [task for task in stranded if task not in self._between]
+        for task in stranded:
+            task.cancel()
+        await asyncio.gather(*stranded, return_exceptions=True)
+        if writing:
+            self.unknown += len(writing)
+            logger.critical(
+                "%s: %d record(s) were still being written at shutdown; the store "
+                "may have taken them, so their outcome is unknown",
+                self._name,
+                len(writing),
+            )
+        return len(writing)
+
+    async def _attempt(
+        self,
+        write: Callable[[], Awaitable[None]],
+        label: str,
+        on_lost: Callable[[], None] | None,
+    ) -> bool:
+        delay = _RETRY_FIRST_S
+        for attempt in range(_AWAITED_ATTEMPTS):
+            try:
+                await write()
+                return True
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if current is not None and current.cancelling():
+                    raise
+                # The write cancelled itself, not this attempt: it has no
+                # result, and like the queue's, it is counted lost.
+                logger.critical(
+                    "%s: a record was lost — its write was cancelled (%s)",
+                    self._name,
+                    label,
+                )
+                return self._lost(on_lost)
+            except Exception as exc:
+                # Only a locked store took nothing: the failed write was rolled
+                # back. Any other error may follow a commit, and a retry could
+                # write the record twice.
+                try:
+                    transient = is_transient_store_error(exc)
+                except Exception:
+                    transient = False  # an error whose text raises is no lock
+                if transient and attempt + 1 < _AWAITED_ATTEMPTS:
+                    logger.warning(
+                        "%s: the store did not take a record (%s); retrying in %.2fs",
+                        self._name,
+                        exc,
+                        delay,
+                    )
+                    current = asyncio.current_task()
+                    assert current is not None
+                    self._between.add(current)
+                    try:
+                        await asyncio.sleep(delay)
+                    except asyncio.CancelledError:
+                        self._lost(on_lost)
+                        raise
+                    finally:
+                        self._between.discard(current)
+                    delay = min(delay * 2, _AWAITED_RETRY_MAX_S)
+                    continue
+                logger.critical(
+                    "%s: a record was lost — the store refused it after %d "
+                    "attempt(s) (%r) (%s)",
+                    self._name,
+                    attempt + 1,
+                    exc,
+                    label,
+                )
+                break
+        return self._lost(on_lost)
+
+    def lose(self, label: str) -> None:
+        """Count a write that could not begin."""
+        logger.critical(
+            "%s: a record was lost — it could not begin (%s)", self._name, label
+        )
+        self._lost(None)
+
+    async def _refused(self, label: str, on_lost: Callable[[], None] | None) -> bool:
+        logger.critical(
+            "%s: a record was lost — the writer is shut down (%s)", self._name, label
+        )
+        return self._lost(on_lost)
+
+    def _lost(self, on_lost: Callable[[], None] | None) -> bool:
+        self.lost += 1
+        if on_lost is not None:
+            try:
+                on_lost()
+            except Exception:
+                logger.exception("%s: a loss handler failed", self._name)
+        return False

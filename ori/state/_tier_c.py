@@ -82,7 +82,7 @@ _EXPORTED_RECEIPT_MEMBERS: dict[str, tuple[type, ...] | frozenset[str]] = {
     "accepted_at_ms": (int, _NULL),
     "delivered_at_ms": (int, _NULL),
 }
-_RECEIPT_MEMBERS = ("approval_delivery", "escalation_delivery")
+_RECEIPT_MEMBERS = ("approval_delivery",)
 
 
 def _admitted(value: Any, allowed: tuple[type, ...] | frozenset[str]) -> bool:

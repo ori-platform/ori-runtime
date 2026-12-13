@@ -3,8 +3,9 @@
 
 """A decision an approval workflow carried out is recorded, or counted lost.
 
-The act and its action row come first; the decision record is queued after.
-A fault between the two used to return the act with no decision recorded.
+The act and its action row come first; the decision record is written after,
+and awaited before the result returns. A fault between the two used to return
+the act with no decision recorded.
 """
 
 from __future__ import annotations
@@ -50,6 +51,22 @@ def _faulting(d: ActionDispatcher, prefix: str, *, once: bool = True) -> Any:
     return defer
 
 
+def _faulting_start(d: ActionDispatcher, prefix: str, *, once: bool = True) -> Any:
+    """`AwaitedWrites.start` raising for writes whose label starts with *prefix*."""
+    original = d._awaited.start
+    raised = {"n": 0}
+
+    def start(write: Any, **kwargs: Any) -> Any:
+        if str(kwargs.get("label", "")).startswith(prefix) and (
+            not once or raised["n"] == 0
+        ):
+            raised["n"] += 1
+            raise RuntimeError("injected")
+        return original(write, **kwargs)
+
+    return start
+
+
 async def _dispatch(d: ActionDispatcher, ctx: SkillContext, reply: str | None) -> Any:
     with patch.object(d, "_listen_for_response", new=AsyncMock(return_value=reply)):
         return await d.dispatch(
@@ -62,10 +79,19 @@ async def _dispatch(d: ActionDispatcher, ctx: SkillContext, reply: str | None) -
         )
 
 
-@pytest.mark.parametrize("prefix", ["override_log", "rejection_pattern"])
-async def test_a_fault_after_a_rejection_still_records_it(prefix: str) -> None:
+@pytest.mark.parametrize(
+    ("target", "prefix"),
+    [("_awaited.start", "override_log"), ("_defer_record", "rejection_pattern")],
+)
+async def test_a_fault_after_a_rejection_still_records_it(
+    target: str, prefix: str
+) -> None:
     d, store, ctx = _dispatcher_and_context()
-    with patch.object(d, "_defer_record", new=_faulting(d, prefix)):
+    if target == "_awaited.start":
+        fault = patch.object(d._awaited, "start", new=_faulting_start(d, prefix))
+    else:
+        fault = patch.object(d, "_defer_record", new=_faulting(d, prefix))
+    with fault:
         result = await _dispatch(d, ctx, "NO")
     assert result.approved is False
     await drained(d)
@@ -73,6 +99,9 @@ async def test_a_fault_after_a_rejection_still_records_it(prefix: str) -> None:
     assert (
         store.log_tier_c_decision.await_args.kwargs["operator_decision"] == "rejected"
     )
+    if target == "_awaited.start":
+        # An override that could not begin is a lost action record.
+        assert d.record_backlog()["lost"] == 1
     store.log_action_for_event.assert_awaited()
 
 
@@ -89,10 +118,10 @@ async def test_a_fault_while_escalating_a_timeout_still_records_it() -> None:
     assert decision not in {"approved", "rejected", "approval_error"}
 
 
-async def test_a_decision_that_cannot_be_queued_is_counted_lost() -> None:
+async def test_a_decision_whose_write_cannot_begin_is_counted_lost_once() -> None:
     d, store, ctx = _dispatcher_and_context()
     with patch.object(
-        d, "_defer_record", new=_faulting(d, "tier_c_decision", once=False)
+        d._awaited, "start", new=_faulting_start(d, "tier_c_decision", once=False)
     ):
         result = await _dispatch(d, ctx, "NO")
     assert result.approved is False
