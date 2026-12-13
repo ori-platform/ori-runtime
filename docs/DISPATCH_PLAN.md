@@ -528,8 +528,8 @@ was never raised.
 The record comes after the act, never ahead of it: no store write, read or
 signature sits before a Tier D act, between two Tier D acts of one discovery
 set, or between an operator's decision and its act. The Tier D override entry,
-every Tier C/D action row with its confirmation read and signature, the Tier C
-decision record and a rejection's override and pattern are written in order by
+every Tier C/D action row with its confirmation read and signature, the governed
+path's decision record and a rejection's pattern are written in order by
 one bounded writer that retries a locked or busy store, and are drained at
 shutdown before the store and the attestor close. That makes the record
 eventual rather than immediate, and it has a loss window: a process that dies
@@ -778,6 +778,49 @@ send through `AlertFailoverSender`, wait for the scoped reply within
 timeout executes `safe_default_action`. A timeout also notifies
 `actions.secondary_contact` once; that notice carries no approval authority and
 nothing re-asks.
+
+On this workflow, the decision record (and a refusal's override) lands before
+the decision is reported. The override is begun as soon as the safe default
+returns and the decision record after it, before either is awaited, so a failure
+once the act's result is held still leaves both landing or counted lost. They
+are never queued behind the action records, so the writer's ceiling never drops
+them. Each is retried while the store is locked, six attempts in all; each
+attempt waits out the store's busy timeout, so a store held for about half a
+minute drops the record, counted lost. Any other store error, or a write that
+cancels itself, counts the record lost at once: the store may have committed
+before it failed, and a retry could write the record twice. Once begun, a write
+is not interrupted by a cancelled caller. The result returns, and the secondary
+contact is notified, only after both have landed, been counted lost, or been cut
+at a graceful stop with their outcome unknown, and the proposal holds its
+resource-gate token until then. A decision whose record every attempt refuses is
+a lost decision record, and makes health critical. A refused override is a lost
+action record, and degrades it. A recording failure never runs the act again.
+The limits:
+
+- A fault between an executor's return and its result being held (only
+  memory exhaustion reaches it) is handled as an approval error: the
+  non-actuating safe default runs, and the decision is recorded as
+  `approval_error`.
+- The act runs before its decision record commits. Its authority is the
+  operator's reply, which the store committed before the act.
+- A process that dies between the act and the write leaves no decision row and
+  raises no loss incident: the consumed reply is the only trace. At a graceful
+  stop, a write cut mid-attempt is reported as outcome unknown, and one
+  waiting to retry after a refused attempt is counted lost.
+- A graceful stop cancels a proposal still open, with no decision row and no
+  safe default. A stop that cancels the workflow after a timeout's safe default
+  and before its records land leaves the escalation unsent, and logs that; so
+  does a workflow that fails there. A stop earlier, before the safe default,
+  sends nothing and says nothing of the escalation, and a cancellation the safe
+  default's executor absorbs lets the workflow finish and escalate, unless the
+  stop also cuts one of its records.
+- A proposal still open at a restart is gone: it is never replayed, a late
+  scoped reply matches nothing, and its non-actuating safe default does not
+  run. These actions sit outside `tier-c-approval/v1`, so its restart
+  settlement does not apply to them.
+- The secondary contact is notified after the decision lands, so the decision
+  row does not record whether the escalation was accepted. That outcome is in
+  the runtime log only; alert-delivery/v1 does not report escalation traffic.
 
 **Governed approval** (a physical Tier C action on a commissioned zone,
 `tier-c-approval/v1`):

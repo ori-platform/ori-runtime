@@ -162,12 +162,8 @@ async def test_an_exported_decision_carries_its_table_and_no_identifier(
         assert "operator_response_provider_message_id" not in result
         assert result["approval_delivery"]["accepted"] is True
         # Every member the dispatcher writes has the type the export expects.
-        assert set(result) == set(_EXPORTED_RESULT_MEMBERS) | {
-            "approval_delivery",
-            "escalation_delivery",
-        }
-        for receipt in ("approval_delivery", "escalation_delivery"):
-            assert set(result[receipt]) == set(_EXPORTED_RECEIPT_MEMBERS)
+        assert set(result) == set(_EXPORTED_RESULT_MEMBERS) | {"approval_delivery"}
+        assert set(result["approval_delivery"]) == set(_EXPORTED_RECEIPT_MEMBERS)
         assert "provider_message_id" not in result["approval_delivery"]
     finally:
         await store.close()
@@ -248,9 +244,8 @@ def _planted_results() -> list[dict[str, Any]]:
     for value in (_HIDDEN, [_HIDDEN], _CARRIER):
         for name in _WRITTEN_RESULT_MEMBERS:
             planted.append({name: value})
-        for receipt in ("approval_delivery", "escalation_delivery"):
-            for name in _WRITTEN_RECEIPT_MEMBERS:
-                planted.append({receipt: {name: value}})
+        for name in _WRITTEN_RECEIPT_MEMBERS:
+            planted.append({"approval_delivery": {name: value}})
     return planted
 
 
@@ -313,7 +308,6 @@ def test_the_result_keeps_only_its_exported_members() -> None:
         "tier": "C",
         "approved": True,
         "approval_delivery": {"accepted": True, "channel": "sms", "accepted_at_ms": 5},
-        "escalation_delivery": {"accepted": False},
     }
     assert _exported_final_action_result({"tier": "E"}) == {}
     assert _exported_final_action_result(None) == {}

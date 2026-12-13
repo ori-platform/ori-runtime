@@ -40,7 +40,6 @@ from ori.actions.alert_delivery import (
     OutboundAlert,
     build_outbound_alert,
     coerce_alert_send_receipt,
-    receipt_audit_fields,
 )
 from ori.actions.logger import LoggerAction
 from ori.network.events import (
@@ -87,7 +86,6 @@ from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
 from ori.reasoning.reasoning_authority import (
     effective_approval_timeout,
     plan_defaults,
-    requested_approval_timeout,
 )
 from ori.reasoning.resource_gate import Admission, Contributor
 from ori.reasoning.tier_c_admission import (
@@ -121,6 +119,7 @@ from ori.reasoning.tier_c_approvers import (
     next_approver_reply,
     sms_approvers,
 )
+from ori.reasoning.tier_c_decision_record import log_tier_c_decision
 from ori.reasoning.tier_c_settlement import (
     admit_reply,
     before_the_act,
@@ -137,7 +136,7 @@ from ori.security.offline_tokens import (
     TokenVerificationResult,
 )
 from ori.security.remote_commands.commands import extract_remote_command_payload
-from ori.state.deferred_writer import DeferredWriter
+from ori.state.deferred_writer import AwaitedWrites, DeferredWriter
 from ori.utils.bool_utils import is_truthy
 from ori.utils.time_utils import now_ms
 
@@ -320,6 +319,16 @@ def _completed_at(context: Any) -> int:
         return at if isinstance(at, int) else 0
 
 
+async def _carrying(write: Awaitable[Any], acted: ActionResult) -> None:
+    """Await a record write; a cancellation leaves carrying the act it records,
+    so the interrupted action row still says what ran."""
+    try:
+        await write
+    except asyncio.CancelledError as exc:
+        setattr(exc, "ori_acted", acted)  # noqa: B010
+        raise
+
+
 def _cancelled_here(exc: BaseException) -> bool:
     """Whether *exc* is a cancellation of the running task itself, which must
     propagate. A CancelledError a listener raised of its own accord is a
@@ -353,7 +362,7 @@ def _interrupted_result(
         executed=False,
         approved=None,
         action_taken="",
-        timestamp=now_ms(),
+        timestamp=_completed_at(None),
     )
 
 
@@ -372,10 +381,11 @@ class _ApprovalProgress:
     def __init__(self) -> None:
         self.proposal_id: str | None = None
         self.acted: ActionResult | None = None
-        # The decision `acted` carries out, and whether its record is queued:
+        # The decision `acted` carries out, and whether its record is begun:
         # a failure between the two must still leave the decision recorded.
         self.decision: str | None = None
         self.decision_queued = False
+        self.writes: list[asyncio.Task[bool]] = []  # begun as soon as the act returns
         self.started_at_ms: int | None = None
         self.approval_receipt: AlertSendReceipt | None = None
 
@@ -522,6 +532,8 @@ class ActionDispatcher:
         self._records = DeferredWriter(
             "ActionDispatcher records", ceiling=_RECORD_QUEUE_CEILING
         )
+        # Records an approval workflow waits on before it reports a decision.
+        self._awaited = AwaitedWrites("ActionDispatcher decision records")
         self._records_awaiting = 0
         self._unsettled_at_close = 0
         # Operator decisions whose record the store never took. A lost decision
@@ -717,7 +729,7 @@ class ActionDispatcher:
 
     def pending_record_count(self) -> int:
         """Records not yet written: queued, or waiting on an act to settle."""
-        return self._records.pending + self._records_awaiting
+        return self._records.pending + self._records_awaiting + self._awaited.pending
 
     def record_backlog(self) -> dict[str, int]:
         """What is waiting for the store, how long, what was lost, the ceiling."""
@@ -725,8 +737,8 @@ class ActionDispatcher:
             "pending": self._records.pending,
             "unsettled": self._records_awaiting,
             "oldest_pending_age_ms": self._records.oldest_pending_age_ms(),
-            "lost": self._records.lost,
-            "unknown": self._records.unknown,
+            "lost": self._records.lost + self._awaited.lost,
+            "unknown": self._records.unknown + self._awaited.unknown,
             "ceiling": self._records.ceiling,
         }
 
@@ -745,6 +757,7 @@ class ActionDispatcher:
         turn lets an act that has just returned hand its record over first.
         """
         await asyncio.sleep(0)
+        await self._awaited.drain(timeout)
         await self._records.drain(timeout=timeout)
 
     async def abandon_records(self) -> int:
@@ -763,6 +776,7 @@ class ActionDispatcher:
                 "recorded",
                 unsettled,
             )
+        await self._awaited.close()
         lost = await self._records.close()
         if lost:
             logger.critical(
@@ -1767,22 +1781,18 @@ class ActionDispatcher:
                 progress=progress,
             )
         except (Exception, asyncio.CancelledError) as exc:
+            # An act that ran has its decision record begun first, cancelled or not.
+            if progress.acted is not None and not progress.decision_queued:
+                self._record_decision_after_failure(
+                    context=context,
+                    result=result,
+                    action=action,
+                    progress=progress,
+                    approval_timeout_seconds=approval_timeout_seconds,
+                    safe_default_action=self._vet_safe_default(safe_default_action),
+                )
             if _cancelled_here(exc):
                 if progress.acted is not None:
-                    # The act already ran: its decision is recorded, or counted
-                    # lost, before the cancellation leaves, and the act itself
-                    # travels with it so the row says what happened.
-                    if not progress.decision_queued:
-                        self._record_decision_after_failure(
-                            context=context,
-                            result=result,
-                            action=action,
-                            progress=progress,
-                            approval_timeout_seconds=approval_timeout_seconds,
-                            safe_default_action=self._vet_safe_default(
-                                safe_default_action
-                            ),
-                        )
                     setattr(exc, "ori_acted", progress.acted)  # noqa: B010
                 raise
             logger.exception(
@@ -1792,14 +1802,18 @@ class ActionDispatcher:
                 progress.proposal_id,
             )
             if progress.acted is not None:
-                if not progress.decision_queued:
-                    self._record_decision_after_failure(
-                        context=context,
-                        result=result,
-                        action=action,
-                        progress=progress,
-                        approval_timeout_seconds=approval_timeout_seconds,
-                        safe_default_action=self._vet_safe_default(safe_default_action),
+                timed_out = progress.decision in _APPROVAL_END_DECISION.values()
+                await _carrying(
+                    self._await_writes(
+                        progress.writes, str(progress.proposal_id), escalating=timed_out
+                    ),
+                    progress.acted,
+                )
+                if timed_out:
+                    logger.warning(
+                        "ActionDispatcher: the escalation of proposal_id=%s was "
+                        "not sent: the workflow failed after its safe default",
+                        progress.proposal_id,
                     )
                 return progress.acted
             resolved = await self._resolve_failed_approval(
@@ -1809,7 +1823,7 @@ class ActionDispatcher:
                 self._vet_safe_default(safe_default_action),
                 progress.proposal_id,
             )
-            self._defer_tier_c_decision(
+            write, label = self._tier_c_end_write(
                 store=self._resolve_state_store(context),
                 context=context,
                 result=result,
@@ -1820,6 +1834,12 @@ class ActionDispatcher:
                 approval_timeout_seconds=approval_timeout_seconds,
                 safe_default_action=self._vet_safe_default(safe_default_action),
                 approval_receipt=progress.approval_receipt,
+            )
+            recording = self._awaited.start(
+                write, label=label, on_lost=self._note_decision_lost
+            )
+            await _carrying(
+                self._await_writes([recording], "", escalating=False), resolved
             )
             return resolved
 
@@ -1833,10 +1853,11 @@ class ActionDispatcher:
         approval_timeout_seconds: int,
         safe_default_action: str,
     ) -> None:
-        """Queue the decision an act already carried out, or count it lost."""
+        """Begin the record of the decision an act already carried out, onto
+        `progress.writes`; one that cannot begin is counted lost."""
         assert progress.acted is not None
         try:
-            self._defer_tier_c_decision(
+            write, label = self._tier_c_end_write(
                 store=self._resolve_state_store(context),
                 context=context,
                 result=result,
@@ -1848,17 +1869,30 @@ class ActionDispatcher:
                 safe_default_action=safe_default_action,
                 approval_receipt=progress.approval_receipt,
             )
+            progress.writes.insert(
+                0,
+                self._awaited.start(
+                    write, label=label, on_lost=self._note_decision_lost
+                ),
+            )
         except Exception:
             logger.exception(
                 "ActionDispatcher: the decision for action=%r proposal_id=%s "
-                "could not be queued; counted lost",
+                "could not be recorded; counted lost",
                 action,
                 progress.proposal_id,
             )
             self._note_decision_lost()
         progress.decision_queued = True
 
-    def _defer_tier_c_decision(
+    def _defer_tier_c_decision(self, **fields: Any) -> None:
+        """Queue the decision-log record of a Tier C end no operator decided."""
+        write, label = self._tier_c_end_write(**fields)
+        self._defer_record(
+            write, label=label, report=True, on_lost=self._note_decision_lost
+        )
+
+    def _tier_c_end_write(
         self,
         *,
         store: Any,
@@ -1871,17 +1905,18 @@ class ActionDispatcher:
         approval_timeout_seconds: int,
         safe_default_action: str,
         approval_receipt: AlertSendReceipt | None = None,
-    ) -> None:
-        """Queue the decision-log record of a Tier C end no operator decided."""
+    ) -> tuple[Callable[[], Awaitable[None]], str]:
+        """The decision-log write, and its label, of a Tier C end no operator
+        decided."""
         channel = str(self._config.get("primary_alert_channel", "sms"))
-        completed_at = now_ms()
+        completed_at = _completed_at(context)
         started_at = (
             completed_at if approval_started_at is None else approval_started_at
         )
         receipt = approval_receipt or AlertSendReceipt.refused(
             channel=channel, error="approval_not_submitted"
         )
-        self._defer_record(
+        return (
             lambda: self._log_tier_c_decision(
                 store=store,
                 context=context,
@@ -1895,19 +1930,14 @@ class ActionDispatcher:
                 safe_default_action=safe_default_action,
                 safe_default_used=bool(action_result.safe_default_used),
                 approval_receipt=receipt,
-                escalation_receipt=AlertSendReceipt.refused(
-                    channel=channel, error="escalation_not_required"
-                ),
                 inbound_response=None,
                 durable=True,
             ),
-            label=(
+            (
                 f"tier_c_decision action={action} "
                 f"proposal_id={action_result.proposal_id or '-'} "
                 f"decision={operator_decision}"
             ),
-            report=True,
-            on_lost=self._note_decision_lost,
         )
 
     async def _resolve_failed_approval(
@@ -1939,7 +1969,7 @@ class ActionDispatcher:
             executed=executed,
             approved=False,
             action_taken=action_taken,
-            timestamp=now_ms(),
+            timestamp=_completed_at(context),
             operator_response="approval_error",
             proposal_id=proposal_id,
             safe_default_used=executed,
@@ -2863,10 +2893,6 @@ class ActionDispatcher:
                     safe_default_action=safe_default_action,
                     safe_default_used=bool(action_result.safe_default_used),
                     approval_receipt=approval_receipt,
-                    escalation_receipt=AlertSendReceipt.refused(
-                        channel=str(self._config.get("primary_alert_channel", "sms")),
-                        error="escalation_not_required",
-                    ),
                     inbound_response=inbound,
                     durable=True,
                 ),
@@ -3516,20 +3542,8 @@ class ActionDispatcher:
            - YES/approve → :meth:`_execute_immediately` with original *action*.
            - NO/cancel or ``None`` → :meth:`_execute_immediately` with
              *safe_default_action*.
-        4. On timeout: execute *safe_default_action*; escalate to secondary
+        4. Record the decision, then on timeout escalate to the secondary
            contact if configured.
-
-        Args:
-            action: The proposed action awaiting approval.
-            tier: Action tier.
-            context: Skill execution context.
-            result: Reasoning result for message formatting.
-            safe_default_action: Fallback action on timeout/NO.
-            approval_timeout_seconds: Approval wait window.
-
-        Returns:
-            :class:`~ori.network.events.ActionResult` with ``approved`` set to
-            ``True`` / ``False`` based on the operator response.
         """
         # Vetted again here rather than trusted from the caller. This is the
         # method that actually runs the fallback without approval, so it
@@ -3817,10 +3831,6 @@ class ActionDispatcher:
                             verify_result.reason,
                         )
 
-            escalation_receipt = AlertSendReceipt.refused(
-                channel=str(self._config.get("primary_alert_channel", "sms")),
-                error="escalation_not_required",
-            )
             refused_late = (
                 await late_refusal(
                     action,
@@ -3848,7 +3858,7 @@ class ActionDispatcher:
                     executed=False,
                     approved=True,
                     action_taken=action_taken,
-                    timestamp=now_ms(),
+                    timestamp=_completed_at(context),
                     operator_response=operator_response,
                     proposal_id=proposal_id,
                     safe_default_used=safe_default_used,
@@ -3864,74 +3874,38 @@ class ActionDispatcher:
                     executed=executed,
                     approved=True,
                     action_taken=action_taken,
-                    timestamp=now_ms(),
+                    timestamp=_completed_at(context),
                     operator_response=operator_response,
                     proposal_id=proposal_id,
                     safe_default_used=safe_default_used,
                 )
             else:
                 # NO, None, or timeout → safe default
+                progress.decision = (
+                    _APPROVAL_END_DECISION[approval_end] if timed_out else "rejected"
+                )
                 inner = await self._execute_immediately(
                     safe_default_action, tier, context
                 )
                 action_taken = inner.action_taken
                 executed = inner.executed
                 safe_default_used = inner.executed
-                progress.decision = (
-                    _APPROVAL_END_DECISION[approval_end] if timed_out else "rejected"
-                )
                 progress.acted = ActionResult(
                     action_name=action,
                     tier=tier,
                     executed=executed,
                     approved=False,
                     action_taken=action_taken,
-                    timestamp=now_ms(),
+                    timestamp=_completed_at(context),
                     operator_response=operator_response,
                     proposal_id=proposal_id,
                     safe_default_used=safe_default_used,
                 )
-                if timed_out:
-                    escalation_receipt = await self._escalate_to_secondary(
-                        action,
-                        context,
-                        result,
-                        proposal_id=proposal_id,
-                        safe_default_action=safe_default_action,
-                        safe_default_executed=executed,
-                        approval_end=approval_end,
-                    )
-                # The operator's refusal, or the window ending, is a decision
-                # the record keeps: written off this path, and retried until
-                # the store takes it.
-                if store is not None and hasattr(store, "log_override"):
-                    rejection_store = store
-                    rejection_response = operator_response
-                    rejection_reason = (
-                        _APPROVAL_END_DECISION[approval_end]
-                        if timed_out
-                        else "operator_rejection"
-                    )
-                    self._defer_record(
-                        lambda: rejection_store.log_override(
-                            trigger_name=(
-                                context.event.sensor_id if context.event else ""
-                            ),
-                            action=action,
-                            reason=rejection_reason,
-                            operator_response=rejection_response,
-                            override_type="rejection",
-                            device_id=(
-                                context.event.device_id if context.event else "unknown"
-                            ),
-                        ),
-                        label=(
-                            f"override_log rejection action={action} "
-                            f"proposal_id={proposal_id} reason={rejection_reason}"
-                        ),
-                        report=True,
-                        on_lost=self._note_decision_lost,
-                    )
+                # Begun first: any failure after the act still leaves it.
+                reason = progress.decision if timed_out else "operator_rejection"
+                progress.writes = self._begin_override(
+                    store, context, action, proposal_id, reason, operator_response
+                )
                 if not timed_out and operator_response is not None:
                     rejected_with = operator_response
                     self._defer_record(
@@ -3948,7 +3922,7 @@ class ActionDispatcher:
                         ),
                     )
 
-            completed_at = now_ms()
+            completed_at = _completed_at(context)
             action_result = ActionResult(
                 action_name=action,
                 tier=tier,
@@ -3967,10 +3941,10 @@ class ActionDispatcher:
                 if timed_out
                 else "rejected"
             )
-            # The decision record is written off the act's path and retried
-            # until the store takes it: a busy store must not drop what the
-            # operator decided.
-            self._defer_record(
+            # Both records land, or are counted lost, before the result or the
+            # escalation.
+            writes = list(progress.writes)
+            recording = self._awaited.start(
                 lambda: self._log_tier_c_decision(
                     store=store,
                     context=context,
@@ -3984,7 +3958,6 @@ class ActionDispatcher:
                     safe_default_action=safe_default_action,
                     safe_default_used=safe_default_used,
                     approval_receipt=approval_receipt,
-                    escalation_receipt=escalation_receipt,
                     inbound_response=inbound_response,
                     durable=True,
                 ),
@@ -3994,10 +3967,21 @@ class ActionDispatcher:
                     f"operator_response={operator_response!r} "
                     f"taken={action_taken}"
                 ),
-                report=True,
                 on_lost=self._note_decision_lost,
             )
             progress.decision_queued = True
+            writes.insert(0, recording)
+            await self._await_writes(writes, proposal_id, escalating=timed_out)
+            if timed_out:
+                await self._escalate_to_secondary(
+                    action,
+                    context,
+                    result,
+                    proposal_id=proposal_id,
+                    safe_default_action=safe_default_action,
+                    safe_default_executed=executed,
+                    approval_end=approval_end,
+                )
             return action_result
         finally:
             if self._status_indicator is not None:
@@ -4011,138 +3995,60 @@ class ActionDispatcher:
                         "Tier C pending"
                     )
 
-    async def _log_tier_c_decision(
+    def _begin_override(
         self,
-        *,
         store: Any,
         context: SkillContext,
-        result: ReasoningResult,
         action: str,
-        action_result: ActionResult,
-        operator_decision: str,
-        approval_started_at: int,
-        completed_at: int,
-        approval_timeout_seconds: int,
-        safe_default_action: str,
-        safe_default_used: bool,
-        approval_receipt: AlertSendReceipt,
-        escalation_receipt: AlertSendReceipt,
-        inbound_response: InboundApprovalResponse | None,
-        durable: bool = False,
-    ) -> None:
-        """Persist the rich Tier C proposal/decision record if supported.
-
-        With *durable*, a store that is busy or failing is raised to the
-        caller, which retries, rather than the decision being dropped.
-        """
-        if store is None or not hasattr(store, "log_tier_c_decision"):
-            return
-
-        event = context.event if context else None
-        reading = event.reading if event is not None else None
-        event_context = (
-            event.context
-            if event is not None and isinstance(event.context, dict)
-            else {}
-        )
-        skill = context.skill if context else None
-        skill_name = str(getattr(skill, "name", "") or "")
-        trigger_name = str(getattr(context, "trigger_name", "") or "")
-        if not trigger_name and event is not None:
-            trigger_name = event.sensor_id
-
-        history_window = (
-            event_context.get("history_window")
-            or event_context.get("history")
-            or event_context.get("readings_window")
-        )
-        prompt_context_summary = result.prompt or result.reasoning or result.text
-        if len(prompt_context_summary) > 4000:
-            prompt_context_summary = prompt_context_summary[:4000]
-
+        proposal_id: str,
+        reason: str,
+        operator_response: str | None,
+    ) -> list[asyncio.Task[bool]]:
+        """Begin a safe default's override record; a refusal is a lost action record."""
+        if store is None or not hasattr(store, "log_override"):
+            return []
+        label = f"override_log rejection action={action} proposal_id={proposal_id}"
         try:
-            await store.log_tier_c_decision(
-                device_id=event.device_id if event is not None else "unknown",
-                site_type=event_context.get("site_type", ""),
-                location=event_context.get("location", ""),
-                timezone=event_context.get(
-                    "device_timezone", self._config.get("device_timezone", "")
-                ),
-                sensor_id=reading.sensor_id if reading is not None else "",
-                sensor_type=reading.sensor_type if reading is not None else "",
-                reading_value=reading.value if reading is not None else None,
-                reading_unit=reading.unit if reading is not None else "",
-                reading_timestamp=reading.timestamp if reading is not None else None,
-                history_window=history_window,
-                skill_name=skill_name,
-                trigger_name=trigger_name,
-                proposed_action=action,
-                reasoning_tier=result.tier,
-                reasoning_model=result.model,
-                prompt_context_summary=prompt_context_summary,
-                operator_decision=operator_decision,
-                operator_response=action_result.operator_response,
-                operator_response_channel=(
-                    inbound_response.channel if inbound_response is not None else ""
-                ),
-                operator_response_provider_message_id=(
-                    inbound_response.provider_message_id
-                    if inbound_response is not None
-                    else ""
-                ),
-                operator_response_from_number=(
-                    inbound_response.from_number if inbound_response is not None else ""
-                ),
-                operator_response_received_at_ms=(
-                    inbound_response.received_at_ms
-                    if inbound_response is not None
-                    else None
-                ),
-                decision_latency_ms=max(0, completed_at - approval_started_at),
-                approval_timeout_seconds=approval_timeout_seconds,
-                requested_approval_timeout_seconds=requested_approval_timeout(context),
-                safe_default_action=safe_default_action,
-                safe_default_used=safe_default_used,
-                action_taken=action_result.action_taken,
-                action_executed=action_result.executed,
-                final_action_result={
-                    "action_name": action_result.action_name,
-                    "tier": action_result.tier,
-                    "executed": action_result.executed,
-                    "approved": action_result.approved,
-                    "action_taken": action_result.action_taken,
-                    "operator_response": action_result.operator_response,
-                    "operator_response_channel": (
-                        inbound_response.channel if inbound_response is not None else ""
+            event = context.event
+            return [
+                self._awaited.start(
+                    lambda: store.log_override(
+                        trigger_name=event.sensor_id if event else "",
+                        action=action,
+                        reason=reason,
+                        operator_response=operator_response,
+                        override_type="rejection",
+                        device_id=event.device_id if event else "unknown",
                     ),
-                    "operator_response_provider_message_id": (
-                        inbound_response.provider_message_id
-                        if inbound_response is not None
-                        else ""
-                    ),
-                    "operator_response_received_at_ms": (
-                        inbound_response.received_at_ms
-                        if inbound_response is not None
-                        else None
-                    ),
-                    "proposal_id": action_result.proposal_id,
-                    "timestamp": action_result.timestamp,
-                    "approval_delivery": receipt_audit_fields(approval_receipt),
-                    "escalation_delivery": receipt_audit_fields(escalation_receipt),
-                },
-                proposal_id=action_result.proposal_id,
-                later_outcome=None,
-                created_at=completed_at,
-            )
+                    label=label,
+                )
+            ]
         except Exception:
-            # A durable record is the writer's to retry or count lost; any
-            # failure swallowed here would read to it as a record written.
-            if durable:
+            self._awaited.lose(label)
+            return []
+
+    async def _await_writes(
+        self, writes: list[asyncio.Task[bool]], proposal_id: str, *, escalating: bool
+    ) -> None:
+        """Wait for records already begun. A cancelled caller leaves them
+        landing; an escalation it would have sent is not sent, and is logged."""
+        for write in writes:
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError as exc:
+                if not _cancelled_here(exc):
+                    continue  # the write was cut at shutdown, counted unknown
+                if escalating:
+                    logger.warning(
+                        "ActionDispatcher: the escalation of proposal_id=%s was not "
+                        "sent: cancelled before its records landed",
+                        proposal_id,
+                    )
                 raise
-            logger.exception(
-                "ActionDispatcher: failed to log Tier C decision for action=%r",
-                action,
-            )
+
+    async def _log_tier_c_decision(self, **fields: Any) -> None:
+        """Persist the rich Tier C decision record; see `log_tier_c_decision`."""
+        await log_tier_c_decision(config=self._config, **fields)
 
     async def _listen_for_local_console_response(
         self,
@@ -4444,11 +4350,6 @@ class ActionDispatcher:
         """Notify the secondary contact when a Tier C approval ends unanswered.
 
         No-op if no secondary contact is configured or alert_sender is absent.
-
-        Args:
-            action: The action that timed out.
-            context: Skill execution context.
-            result: Reasoning result for message context.
         """
         secondary = self._config.get("secondary_contact", "")
         if not secondary or self._alert_sender is None:
@@ -4457,7 +4358,7 @@ class ActionDispatcher:
                 error="secondary_contact_unavailable",
             )
         device_id = context.event.device_id if context.event else "unknown"
-        timestamp_ms = now_ms()
+        timestamp_ms = _completed_at(context)
         formatted_time = self._format_local_time(
             timestamp_ms,
             self._config.get("device_timezone", "Africa/Lagos"),
@@ -4482,7 +4383,7 @@ class ActionDispatcher:
             ),
         )
         try:
-            return coerce_alert_send_receipt(
+            receipt = coerce_alert_send_receipt(
                 await self._alert_sender.send(alert=alert, to_number=secondary),
                 fallback_channel=str(self._config.get("primary_alert_channel", "sms")),
             )
@@ -4490,10 +4391,22 @@ class ActionDispatcher:
             logger.exception(
                 "ActionDispatcher: failed to send escalation to secondary contact"
             )
-            return AlertSendReceipt.refused(
+            receipt = AlertSendReceipt.refused(
                 channel=str(self._config.get("primary_alert_channel", "sms")),
                 error="sender_raised",
             )
+        # The decision lands before this is sent, so its row cannot carry the
+        # receipt: whether the secondary contact was reached is kept here.
+        logger.log(
+            logging.INFO if receipt.accepted else logging.WARNING,
+            "ActionDispatcher: escalation of proposal_id=%s to the secondary "
+            "contact: accepted=%s channel=%s error=%s",
+            proposal_id,
+            receipt.accepted,
+            receipt.channel,
+            receipt.error or "-",
+        )
+        return receipt
 
     async def _emergency_sms(self, action: str, device_id: str) -> None:
         """Notify the operator that a Tier D act failed. Never raises.

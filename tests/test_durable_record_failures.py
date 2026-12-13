@@ -90,15 +90,35 @@ async def _health_status(dispatcher: ActionDispatcher) -> str:
     return str(snapshot["status"])
 
 
-async def test_a_lost_tier_c_decision_is_counted_and_makes_health_critical(
+async def test_a_decision_write_refused_by_a_non_lock_error_is_lost_not_retried(
     tmp_path: Path,
 ) -> None:
     result, d, action, safe_default, failing, decisions = await _dispatch(
         tmp_path, fail={"log_tier_c_decision": [NOT_A_LOCK]}
     )
 
-    # Not a lock, so the writer does not retry it: one attempt, counted lost.
+    # The store may have committed before it failed: a retry could write the
+    # decision twice, so it is counted lost at once.
     assert failing["log_tier_c_decision"].await_count == 1
+    assert decisions == 0
+    assert d.decision_records_lost() == 1
+    assert d.record_backlog()["lost"] == 1
+    assert await _health_status(d) == "critical"
+    assert result.approved is False
+    action.assert_not_awaited()
+    safe_default.assert_awaited_once()
+
+
+async def test_a_store_locked_through_every_attempt_loses_the_decision(
+    tmp_path: Path,
+) -> None:
+    locked = sqlite3.OperationalError("database is locked")
+    result, d, action, safe_default, failing, decisions = await _dispatch(
+        tmp_path, fail={"log_tier_c_decision": [locked] * 6}
+    )
+
+    # Every bounded attempt refused: counted lost once, never retried further.
+    assert failing["log_tier_c_decision"].await_count == 6
     assert decisions == 0
     assert d.decision_records_lost() == 1
     assert d.record_backlog()["lost"] == 1

@@ -192,6 +192,19 @@ release is cut.
 - **A sensor-configuration `number` bound must have a finite double value.**
   A `minimum` or `maximum` written as an integer too large for a double is
   refused, as schema-descriptor/v2 requires. Closes #1267.
+- **An operator's decision on the host-state approval workflow is no longer
+  lost to a full or failing record queue.** For host-state Tier C actions and
+  Tier B actions with `requires_approval`, the decision record and a
+  refusal's override are now written and awaited, retried while the store is
+  locked, before the result returns and before the secondary contact is
+  notified. They no longer wait behind the action records, where the writer's
+  ceiling or shutdown could drop them. Any other store error counts the record
+  lost at once, so no record is ever written twice. A refused override now
+  counts as a lost action record, not a lost decision. The `tier_c_decision_log` row's
+  `final_action_result` no longer carries `escalation_delivery`, because the
+  decision lands before the escalation is sent; the decision-log export drops
+  it from rows earlier releases wrote too. Whether the escalation was
+  accepted is now in the runtime log only. Limits are in `docs/DISPATCH_PLAN.md`. Closes #696.
 
 ## Upgrade notes
 
