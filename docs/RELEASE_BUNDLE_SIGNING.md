@@ -29,18 +29,19 @@ release carries one.
 
 ### ML-DSA-87 cost
 
-Measured with `scripts/measure_release_ml_dsa.py` on a Raspberry Pi 4 Model B
-(Raspberry Pi OS Trixie `aarch64`, Python 3.13.5, the hash-locked
-`cryptography` 50.0.2 wheel with its bundled OpenSSL 4.0.3), over a
-1,840-byte signing input:
+Measured with `scripts/measure_release_ml_dsa.py` over a 1,840-byte signing
+input, through the hash-locked `cryptography` 50.0.2 wheel with its bundled
+OpenSSL 4.0.3: on a Raspberry Pi 4 Model B (Raspberry Pi OS Trixie `aarch64`,
+Python 3.13.5), and on CI's `x86_64` runner (Ubuntu 26.04, Python 3.12.16),
+where the latency job records it on every run:
 
-| Measurement | Result |
-| --- | --- |
-| ML-DSA-87 verify, 500 runs | median 1.04 ms, p99 1.07 ms |
-| ML-DSA-87 key load and verify, 500 runs | median 1.08 ms |
-| Ed25519 verify, 500 runs, for comparison | median 0.27 ms |
-| Peak RSS of a fresh process after imports, then after one verify | about 24.9 MB, unchanged |
-| One `openssl pkeyutl -verify` process, OpenSSL 3.5.6, 50 runs | median 14.2 ms |
+| Measurement | Pi 4 `aarch64` | CI `x86_64` |
+| --- | --- | --- |
+| ML-DSA-87 verify, 500 runs | median 1.04 ms, p99 1.07 ms | median 0.22 ms, p99 0.23 ms |
+| ML-DSA-87 key load and verify, 500 runs | median 1.08 ms | median 0.23 ms |
+| Ed25519 verify, 500 runs, for comparison | median 0.27 ms | median 0.09 ms |
+| Peak RSS of a fresh process after imports, then after one verify | about 24.9 MB, unchanged | about 28.1 MB, unchanged |
+| One `openssl pkeyutl -verify` process, 50 runs | median 14.2 ms (OpenSSL 3.5.6) | median 3.1 ms (OpenSSL 3.5.5) |
 
 The Pi 4 is the slowest supported host. The pinned wheel is one `abi3` build
 per architecture, so it serves every published Python target; CI's Linux test
