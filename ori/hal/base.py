@@ -10,7 +10,7 @@ import re
 import socket
 import time
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -584,7 +584,7 @@ class BaseAdapter(ABC):
         description: str,
         *,
         release: Callable[[], Awaitable[None]] | None = None,
-    ) -> AsyncIterator[None]:
+    ) -> AsyncGenerator[None, None]:
         """Run an adapter's connect body under the lifecycle guarantee above.
 
         Args:

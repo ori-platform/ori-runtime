@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol
@@ -90,7 +90,7 @@ _OBSERVER: ContextVar[AttemptObserver | None] = ContextVar(
 
 
 @contextlib.contextmanager
-def observing_attempts(observer: AttemptObserver | None) -> Iterator[None]:
+def observing_attempts(observer: AttemptObserver | None) -> Generator[None, None, None]:
     """Observe the provider calls made inside this block, in this task."""
     token = _OBSERVER.set(observer)
     try:

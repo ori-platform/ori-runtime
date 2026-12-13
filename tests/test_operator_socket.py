@@ -18,7 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Iterator
+from collections.abc import AsyncGenerator, Awaitable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -115,7 +115,7 @@ async def _no_commission(*_args: Any) -> Any:
 @contextlib.asynccontextmanager
 async def serving(
     directory: Path, recorder: Recorder, **kwargs: Any
-) -> AsyncIterator[OperatorSocketServer]:
+) -> AsyncGenerator[OperatorSocketServer, None]:
     kwargs.setdefault("operator_uid", os.geteuid)
     kwargs.setdefault("commission", _no_commission)
     kwargs.setdefault("grant", lambda _d, _s, _u: None)

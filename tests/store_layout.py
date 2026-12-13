@@ -17,7 +17,7 @@ import functools
 import importlib
 import inspect
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Generator
 
 import pytest
 
@@ -89,7 +89,7 @@ def freeze_store_clock(
 
 
 @contextlib.contextmanager
-def store_clock_at(timestamp: int) -> Iterator[None]:
+def store_clock_at(timestamp: int) -> Generator[None, None, None]:
     """Hold every store module's clock at *timestamp* for the block."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         freeze_store_clock(monkeypatch, lambda: timestamp)

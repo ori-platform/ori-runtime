@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -43,7 +43,9 @@ def _overrides(db: Path) -> int:
 
 
 @contextlib.asynccontextmanager
-async def _rig(tmp_path: Path) -> AsyncIterator[tuple[ActionDispatcher, Any, Path]]:
+async def _rig(
+    tmp_path: Path,
+) -> AsyncGenerator[tuple[ActionDispatcher, Any, Path], None]:
     db = tmp_path / "state.db"
     store = StateStore(str(db))
     await store.open()

@@ -5,12 +5,14 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 
 @contextmanager
-def closed_on_failure(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def closed_on_failure(
+    conn: sqlite3.Connection,
+) -> Generator[sqlite3.Connection, None, None]:
     """Yield *conn*, closing it if anything inside raises.
 
     Whatever runs between a connect and the connection's hand-off (pragmas,

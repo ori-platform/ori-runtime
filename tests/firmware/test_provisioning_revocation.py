@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +73,7 @@ def _publisher(port: int) -> MqttFirmwareCommandPublisher:
 @contextlib.asynccontextmanager
 async def _runtime(
     store: StateStore, port: int
-) -> AsyncIterator[FirmwareCommandService]:
+) -> AsyncGenerator[FirmwareCommandService, None]:
     """One runtime's command egress; leaving the block is its stop."""
     publisher = _publisher(port)
     try:

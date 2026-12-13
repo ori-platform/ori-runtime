@@ -8,7 +8,7 @@ import contextlib
 import json
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -116,7 +116,7 @@ class AlertDelivery(RuntimeCore):
         )
 
     @contextlib.contextmanager
-    def _first_attempt(self, alert_id: str) -> Iterator[_FirstAttempt]:
+    def _first_attempt(self, alert_id: str) -> Generator[_FirstAttempt, None, None]:
         """Keep *alert_id*'s row out of the retry loop while its first send runs.
 
         Each send holds the row once, so an overlapping send of the same alert
