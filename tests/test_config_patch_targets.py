@@ -19,7 +19,7 @@ import os
 import sys
 import types
 from collections import ChainMap
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from pathlib import Path
 from typing import Any, cast
 from unittest import mock
@@ -459,7 +459,7 @@ def test_a_patch_stopped_before_the_test_returns_is_still_checked() -> None:
 
 
 @contextlib.contextmanager
-def _context(patch) -> Iterator[None]:
+def _context(patch) -> Generator[None, None, None]:
     with pytest.MonkeyPatch.context() as mp:
         patch(mp)
         yield

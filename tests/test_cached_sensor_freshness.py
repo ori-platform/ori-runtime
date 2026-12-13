@@ -16,7 +16,7 @@ import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, AsyncIterator, Callable
+from typing import Any, AsyncGenerator, Callable
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -415,7 +415,7 @@ TIER_D_CAPABLE = [
 
 
 @contextlib.asynccontextmanager
-async def _running(factory: Callable[[], Any]) -> AsyncIterator[Any]:
+async def _running(factory: Callable[[], Any]) -> AsyncGenerator[Any, None]:
     source = factory()
     await source.start()
     try:
@@ -621,7 +621,7 @@ class _Harness:
 
 
 @contextlib.asynccontextmanager
-async def _runtime(tmp_path: Path) -> AsyncIterator[_Harness]:
+async def _runtime(tmp_path: Path) -> AsyncGenerator[_Harness, None]:
     from tests.safety.test_registry import build
 
     store = StateStore(str(tmp_path / "state.db"))

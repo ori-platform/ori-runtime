@@ -35,7 +35,7 @@ import json
 import logging
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -1487,7 +1487,7 @@ class EvidenceDeliveryLedger:
         self._store.connection = connection
 
     @contextmanager
-    def _application(self) -> Iterator[None]:
+    def _application(self) -> Generator[None, None, None]:
         """One transaction for every read and write applying one artifact.
 
         Anything raised inside it, or by its commit, rolls every write back,

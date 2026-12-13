@@ -44,7 +44,7 @@ import inspect
 import pkgutil
 import sys
 import types
-from collections.abc import Iterator
+from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -282,7 +282,9 @@ def patch_runtime(monkeypatch: Any, name: str, value: object) -> None:
 
 
 @contextlib.contextmanager
-def patched_runtime(name: str, new: Any = mock.DEFAULT, **kwargs: Any) -> Iterator[Any]:
+def patched_runtime(
+    name: str, new: Any = mock.DEFAULT, **kwargs: Any
+) -> Generator[Any, None, None]:
     """``mock.patch`` every binding of *name* under ``ori/runtime/`` with one object.
 
     Yields what ``mock.patch`` yields for the first binding: the mock it made

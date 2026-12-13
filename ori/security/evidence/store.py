@@ -16,7 +16,7 @@ import logging
 import os
 import sqlite3
 import urllib.parse
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from ori.security.evidence.policy import safe_failure_reason
@@ -101,7 +101,7 @@ class EvidenceConnection:
     @contextmanager
     def transaction(
         self, *, on_begin_failure: Callable[[], Exception] | None = None
-    ) -> Iterator[sqlite3.Connection]:
+    ) -> Generator[sqlite3.Connection, None, None]:
         """`BEGIN IMMEDIATE` ... `COMMIT`, rolled back whole on any exception.
 
         The exception that ended the transaction is the one raised, also when

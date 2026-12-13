@@ -36,7 +36,7 @@ import sqlite3
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -661,7 +661,9 @@ class _Site:
 
 
 @asynccontextmanager
-async def _site(root: Path, *, courier: _Courier | None = None) -> AsyncIterator[_Site]:
+async def _site(
+    root: Path, *, courier: _Courier | None = None
+) -> AsyncGenerator[_Site, None]:
     site = _Site(root, courier=courier or _Courier())
     await site.open()
     try:
@@ -955,7 +957,7 @@ def test_a_failing_evidence_store_leaves_an_attestation_gap(tmp_path: Path) -> N
 
 
 @contextmanager
-def _held(executors: list[Any], count: int) -> Iterator[None]:
+def _held(executors: list[Any], count: int) -> Generator[None, None, None]:
     """Occupy every thread of *executors* until the block ends."""
     hold = threading.Event()
     for executor in executors:
@@ -1290,7 +1292,7 @@ def _listening(port: int) -> bool:
 
 
 @contextmanager
-def _broker_on(root: Path, port: int) -> Iterator[Supervised]:
+def _broker_on(root: Path, port: int) -> Generator[Supervised, None, None]:
     """A Mosquitto listening on *port*, never yielded once it has exited.
 
     A port something already listens on is refused before the broker starts,
@@ -1326,7 +1328,7 @@ def _broker_on(root: Path, port: int) -> Iterator[Supervised]:
 
 
 @contextmanager
-def _broker(root: Path) -> Iterator[int]:
+def _broker(root: Path) -> Generator[int, None, None]:
     port = _free_port()
     with _broker_on(root, port):
         yield port
@@ -1494,7 +1496,7 @@ def _deliver(client: Any, mids: range, payload: bytes = _MALFORMED_RECEIPT) -> N
 
 
 @asynccontextmanager
-async def _fast_reconnect(seconds: float = 0.05) -> AsyncIterator[None]:
+async def _fast_reconnect(seconds: float = 0.05) -> AsyncGenerator[None, None]:
     with patch.object(evidence_inbound, "_RECONNECT_MIN_S", seconds):
         yield
 
