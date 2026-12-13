@@ -23,6 +23,7 @@ DIRECTIONS = {
     pb.GATEWAY_HEALTH: TO_RUNTIME,
     pb.RUNTIME_HEARTBEAT: TO_GATEWAY,
     pb.RUNTIME_POSTURE: TO_GATEWAY,
+    pb.NODE_STATE: TO_GATEWAY,
     pb.ALERT_DELIVERY: TO_GATEWAY,
     pb.ALERT_DELIVERY_ACK: TO_RUNTIME,
     pb.REASONING_REQUEST: TO_GATEWAY,
@@ -42,8 +43,9 @@ DIRECTIONS = {
 }
 
 
-# gateway-api/v2 publishes the posture record retained; every other topic is not.
-RETAINED = {pb.RUNTIME_POSTURE}
+# gateway-api/v2 publishes the posture and node-state records retained; every
+# other topic is not.
+RETAINED = {pb.RUNTIME_POSTURE, pb.NODE_STATE}
 
 
 def _example_topic(template: str) -> str:

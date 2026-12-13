@@ -1504,6 +1504,94 @@
       "note": "configuration never lowers a maximum below the floor"
     },
     {
+      "name": "runtime_node-state_at_maximum",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 49152,
+      "sha256": "0ab901bae924366fc2fd1d87c65e4534b300f23959effb6594540d236c5aadb0",
+      "verdict": "admitted",
+      "note": "exactly the maximum"
+    },
+    {
+      "name": "runtime_node-state_one_over",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 49153,
+      "sha256": "8514fe59d2debe9bb313538a0ca0630be5adc8232e03706b99cc8e5c5a4b7ccc",
+      "verdict": "payload_too_large",
+      "note": "one byte over the maximum"
+    },
+    {
+      "name": "runtime_node-state_four_times",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 196608,
+      "sha256": "e1ba5db7fc52ff0ba09e161f5a1b42689eb8abfa9621b77a307fd0b1db232e2d",
+      "verdict": "payload_too_large",
+      "note": "refused without reading past the length"
+    },
+    {
+      "name": "runtime_node-state_invalid_utf8_one_over",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "invalid_utf8",
+      "length": 49153,
+      "sha256": "6b929367cecaa6279e058313e561918e1e4c5834eeff0f4c78d3be2956918564",
+      "verdict": "payload_too_large",
+      "note": "size is decided before the Payload Member Rule's invalid_unicode"
+    },
+    {
+      "name": "runtime_node-state_configured_half_at",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 24576,
+      "construction": "json_object",
+      "length": 24576,
+      "sha256": "394474a77dae3bb24f5f5cb77bd26a0752cb87f5b1b1f7e81512779c347a597b",
+      "verdict": "admitted",
+      "note": "a configured lower maximum admits a payload at it"
+    },
+    {
+      "name": "runtime_node-state_configured_half_over",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 24576,
+      "construction": "json_object",
+      "length": 24577,
+      "sha256": "602108b5f7109c749fed999040d7983aa558cbc7438fa92e94c572d922983af9",
+      "verdict": "payload_too_large",
+      "note": "a configured lower maximum refuses a conforming payload above it"
+    },
+    {
+      "name": "runtime_node-state_configured_above_table",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 49153,
+      "construction": "json_object",
+      "length": 49152,
+      "sha256": "0ab901bae924366fc2fd1d87c65e4534b300f23959effb6594540d236c5aadb0",
+      "verdict": "configuration_refused",
+      "note": "configuration may lower a maximum, never raise it"
+    },
+    {
+      "name": "runtime_node-state_configured_below_floor",
+      "topic": "ori/{device_id}/runtime/node-state",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 4095,
+      "construction": "json_object",
+      "length": 4095,
+      "sha256": "210260f892464ec0a18ff601a02de4c0973605cf3192a67015f3969991842af7",
+      "verdict": "configuration_refused",
+      "note": "configuration never lowers a maximum below the floor"
+    },
+    {
       "name": "runtime_alert-delivery_at_maximum",
       "topic": "ori/{device_id}/runtime/alert-delivery",
       "direction": "runtime_to_gateway",
