@@ -22,6 +22,8 @@ from ori.security.gateway_messages import GatewayReplayCache
 from ori.security.replay_ownership import own_replay_store
 from tests.waiting import wait_until
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 
 @pytest.fixture(autouse=True)
 def _short_waits(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -174,6 +176,8 @@ def test_a_receiver_that_stores_nothing_reads_and_never_writes(tmp_path: Path) -
 
 
 def test_a_receiver_that_stores_nothing_creates_no_store(tmp_path: Path) -> None:
+    for name in ("state.db", "replay.db"):  # no runtime has started here
+        (tmp_path / name).unlink()
     db = tmp_path / "state.db"
     cache = _cache(db, stores=False)
     try:

@@ -61,6 +61,7 @@ import asyncio
 import base64
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
@@ -231,11 +232,16 @@ async def _open_store(db_path: str) -> Any:
     runtime uses — not a private copy."""
     from ori.state.store import HistoryReceiptMigrationRequiredError, StateStore
 
-    store = StateStore(db_path=db_path)
+    store = StateStore(db_path=db_path, create=False)
     try:
         await store.open()
     except HistoryReceiptMigrationRequiredError as exc:
         raise ProvisionerError(str(exc)) from exc
+    except sqlite3.DatabaseError as exc:
+        raise ProvisionerError(
+            f"cannot open the state database {db_path} ({exc}); the runtime "
+            "creates it when it first starts"
+        ) from exc
     return store
 
 

@@ -19,6 +19,14 @@ TESTS = Path(__file__).resolve().parent
 #: (path relative to tests/, enclosing function) -> why the default is sound.
 EXEMPT = {
     (
+        "test_state_store_lost_file.py",
+        "test_a_replay_cache_never_creates_the_state_database",
+    ): "checks only that building the cache creates no file; verifies no envelope",
+    (
+        "test_state_store_lost_file.py",
+        "test_no_caller_writes_into_an_emptied_database",
+    ): "checks only that the cache writes nothing into an empty file; verifies no envelope",
+    (
         "test_gateway_payload_bounds.py",
         "test_a_key_is_kept_as_before_and_until_its_envelope_is_stale",
     ): "covers the cache the authenticator builds itself, with now_ms pinned to 0",

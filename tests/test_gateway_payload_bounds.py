@@ -86,6 +86,8 @@ from tests.gateway_auth_helpers import cache_for
 from tests.gateway_export_reader import open_export_page
 from tests.waiting import quiesce, wait_until
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 CORPUS = json.loads(
     (
         pathlib.Path(__file__).parent

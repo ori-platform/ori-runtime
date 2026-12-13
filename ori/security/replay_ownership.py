@@ -43,19 +43,14 @@ def own_replay_store(path: str) -> Any | None:
     if not os.path.isdir(directory):
         return None
     try:
-        # Created here only if new, so the lock can be named by the file
-        # itself. An existing store is never opened here: closing any
-        # descriptor on it releases every POSIX lock this process holds on it,
-        # SQLite's included (fcntl(2)).
-        try:
-            os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
-        except FileExistsError:
-            effective = os.access in os.supports_effective_ids
-            if not os.access(path, os.R_OK | os.W_OK, effective_ids=effective):
-                raise PermissionError(
-                    errno.EACCES, os.strerror(errno.EACCES), path
-                ) from None
+        # Never created here: the state store creates the file, and a lost one
+        # stays lost until the next start (alert-delivery/v1 *Destructive
+        # reset*). Nor is it opened: closing any descriptor on it releases
+        # every POSIX lock this process holds on it, SQLite's included.
         identity = os.stat(path)
+        effective = os.access in os.supports_effective_ids
+        if not os.access(path, os.R_OK | os.W_OK, effective_ids=effective):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
         lock_path = os.path.join(
             directory,
             f".ori-gateway-replay-{identity.st_dev}-{identity.st_ino}.lock",

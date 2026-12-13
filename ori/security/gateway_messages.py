@@ -47,6 +47,7 @@ from ori.security.replay_ownership import (
 from ori.security.signing_clock import SigningClock, durable_store
 from ori.utils.coalesced_log import CoalescedWarning
 from ori.utils.path_utils import shown
+from ori.utils.sqlite_utils import connect_existing
 from ori.utils.time_utils import now_ms
 
 AUTH_FIELD = "auth"
@@ -434,7 +435,7 @@ class GatewayReplayCache:
             raise sqlite3.OperationalError("the replay store's directory is missing")
         # Transactions are explicit: every change is one BEGIN IMMEDIATE,
         # written whole or not at all.
-        conn = sqlite3.connect(
+        conn = connect_existing(
             self._path,
             check_same_thread=False,
             isolation_level=None,
@@ -454,7 +455,7 @@ class GatewayReplayCache:
         if self._stores:
             if not os.path.isdir(os.path.dirname(self._path)):
                 raise OSError("the replay store's directory is missing")
-            conn = sqlite3.connect(
+            conn = connect_existing(
                 self._path, isolation_level=None, timeout=_STORE_BUSY_TIMEOUT_MS / 1000
             )
             try:

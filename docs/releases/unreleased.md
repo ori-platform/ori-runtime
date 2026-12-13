@@ -205,6 +205,16 @@ release is cut.
   decision lands before the escalation is sent; the decision-log export drops
   it from rows earlier releases wrote too. Whether the escalation was
   accepted is now in the runtime log only. Limits are in `docs/DISPATCH_PLAN.md`. Closes #696.
+- **A lost state database stays lost until the next start.** Only the
+  runtime's start creates the state database. Store reads, skill-hook
+  connections, the gateway signing clock, the gateway replay store, the
+  firmware provisioner and the commissioning proof operation no longer create
+  it, and an empty file counts as absent. The provisioner now refuses when it
+  is absent. Before this, any of them could rebuild a lost database. The
+  next start then missed alert-delivery/v1's destructive reset and signed
+  alert reports under the old key. After a loss, until the next start, store
+  and hook reads fail and the gateway refuses every envelope below its replay
+  floor. Closes #1273.
 
 ## Upgrade notes
 

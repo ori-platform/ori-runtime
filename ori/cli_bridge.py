@@ -90,6 +90,7 @@ from ori.state.store import (
 )
 from ori.utils.bool_utils import is_truthy
 from ori.utils.net_utils import is_loopback_host, strip_white_space
+from ori.utils.sqlite_utils import database_present
 
 _SCHEMA_VERSION = 1
 _DEFAULT_HEALTH_TIMEOUT_MS = 3000
@@ -910,7 +911,7 @@ def _state_limit(raw: str | None, *, default: int) -> int:
 
 def _commissioning_store(config: Config, *, read_only: bool = False) -> StateStore:
     """The store the runtime itself opens, resolved the way the runtime does."""
-    return StateStore(db_path=config.database_path, read_only=read_only)
+    return StateStore(db_path=config.database_path, read_only=read_only, create=False)
 
 
 def _declared_actuators(config: Config) -> list[dict[str, Any]]:
@@ -943,7 +944,7 @@ async def _in_force_binding(config: Config) -> AcceptedBinding | None:
     onto a document this device never accepted.
     """
     db_path = Path(config.database_path)
-    if not _store_present(db_path):
+    if not database_present(db_path):
         # A device that has never started has no store, and asking it a
         # question must not build one. Opening the store applies the DDL, so
         # this read would otherwise materialise the runtime's whole durable
@@ -1206,7 +1207,7 @@ def _replaceable_without_force(
 async def _proof_state(config: Config):
     """The provisional and in-force bindings this device holds."""
     db_path = Path(config.database_path)
-    if not _store_present(db_path):
+    if not database_present(db_path):
         raise BridgeError(
             "no_provisional_binding",
             f"no state store at {db_path}, so this device holds no "
@@ -1727,7 +1728,7 @@ def _state_store_from_config(config: Config) -> StateStore:
             "state_store_unavailable",
             f"state database path is not a file: {path}",
         )
-    if not _store_present(path):
+    if not database_present(path):
         raise BridgeError(
             "state_store_unavailable",
             f"state database is empty: {path}",
@@ -1759,15 +1760,6 @@ async def _open_state_store(store: StateStore) -> None:
         raise BridgeError(
             "state_store_unavailable", f"state database cannot be read: {exc}"
         ) from exc
-
-
-def _store_present(path: Path) -> bool:
-    """A store exists to be read: a file with something in it.
-
-    An empty file is what SQLite would build a store from, not one the runtime
-    wrote, so it is answered as no store rather than as an old one.
-    """
-    return path.is_file() and path.stat().st_size > 0
 
 
 def _read_refused(exc: sqlite3.DatabaseError) -> BridgeError:

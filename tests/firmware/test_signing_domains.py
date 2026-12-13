@@ -42,6 +42,8 @@ from tests.firmware.test_commands import (
     _confirm_active,
 )
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 SEALED = MANIFEST_CASES["manifest_full_sealed"]["input"]
 DEVICE = SEALED["device_id"]
 

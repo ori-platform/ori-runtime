@@ -13,6 +13,9 @@ from ori.security.gateway_messages import (
     GatewayReplayCache,
     canonical_gateway_json,
 )
+from tests.store_layout import runtime_created_database
+
+pytestmark = pytest.mark.usefixtures("state_database_files")
 
 
 def _cache(
@@ -899,6 +902,7 @@ def test_an_alias_of_an_owned_store_reaches_the_same_owner(tmp_path, alias):
     real_dir = tmp_path / "real"
     real_dir.mkdir()
     db = real_dir / "replay.db"
+    runtime_created_database(db)
     owner = _cache(db_path=str(db))
     if alias == "symlink":
         aliased = tmp_path / "alias.db"
@@ -951,6 +955,8 @@ def test_ownership_that_cannot_be_taken_refuses_rather_than_running_alone(tmp_pa
 
 
 def test_an_in_memory_database_is_no_store_and_takes_no_lock(tmp_path, monkeypatch):
+    for name in ("state.db", "replay.db"):  # no runtime has started here
+        (tmp_path / name).unlink()
     monkeypatch.chdir(tmp_path)
     cache = _cache(db_path=":memory:")
     assert cache.persistent is False and cache._ownership is None
