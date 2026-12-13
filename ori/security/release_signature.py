@@ -109,7 +109,7 @@ def _strict_json(raw: bytes, code: str) -> Any:
     try:
         value = json.loads(
             raw.decode("utf-8"),
-            object_pairs_hook=unique_members(lambda name: ValueError(name)),
+            object_pairs_hook=unique_members(ValueError),
             parse_int=integer,
             parse_float=refused,
             parse_constant=refused,
@@ -152,7 +152,7 @@ def parse_policy(value: object, *, ordered: bool, code: str) -> Policy:
     ):
         _fail(code, "accepted and required are lists of distinct identifiers")
     if ordered and any(
-        names != sorted(names, key=lambda n: REGISTRY_ORDER.index(n))
+        names != sorted(names, key=REGISTRY_ORDER.index)
         for names in lists
         if set(names) <= set(REGISTRY_ORDER)
     ):
