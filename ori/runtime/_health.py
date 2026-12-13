@@ -30,6 +30,7 @@ from ori.runtime._health_status import (
     named_floor_conditions,
     past_startup_deadline,
 )
+from ori.runtime._near_floor import near_floor_members
 from ori.security.evidence.chain import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from ori.security.evidence.registration import RegistrationOffer, RegistrationStatus
 from ori.security.remote_commands.lockout import SENDER_HEALTH_MEMBERS
@@ -217,6 +218,8 @@ class HealthSnapshot(Commissioning):
     def _sensors_health(self) -> list[dict[str, Any]]:
         """Each configured sensor's health entry now (runtime-health/v4)."""
         now_monotonic = monotonic_ms()
+        state = self._commissioning_state
+        binding = state.in_force if state is not None else None
         sensors: list[dict[str, Any]] = []
         for sensor_cfg in self._configured_sensors:
             sensor_id = str(sensor_cfg.id)
@@ -228,6 +231,9 @@ class HealthSnapshot(Commissioning):
             stale = False
             if silent_since is not None:
                 stale = (now_monotonic - silent_since) > silence_bound_ms(poll_ms)
+            near_floor, near_floor_ms = near_floor_members(
+                self._near_floor_runs.get(sensor_id), binding, sensor_id
+            )
             sensors.append(
                 {
                     "id": sensor_id,
@@ -246,6 +252,8 @@ class HealthSnapshot(Commissioning):
                     if last_seen_ms is not None
                     else None,
                     "stale": bool(stale),
+                    "near_floor": near_floor,
+                    "near_floor_ms": near_floor_ms,
                 }
             )
         return sensors

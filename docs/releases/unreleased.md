@@ -5,6 +5,16 @@ release is cut.
 
 ## Added
 
+- **How long a sensor has read its noise floor.** Each runtime-health/v4
+  `sensors[]` row carries `near_floor` (`unbound`, `no_reading`,
+  `above_floor`, `at_or_below_floor`) and `near_floor_ms`: how long the
+  sensor's accepted readings have stayed at or below the `noise_floor` its
+  zone in the binding in force declares, on the monotonic clock. A reading
+  above the floor, a gap past the silence bound, a restart or a change of
+  binding ends the run, and a refused window ends it only through its gap.
+  A clamp off its conductor reads like an idle circuit, so this reports how
+  long the two cannot be told apart and asserts no fault; it decides no
+  condition and never changes `status`. Refs ori-runtime #633.
 - **Telemetry export resumes at a newer device policy.** Under
   runtime-telemetry/v3, a terminal refusal's suspension also ends when the
   runtime accepts and applies a device policy whose `policy_version` is

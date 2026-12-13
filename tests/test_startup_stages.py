@@ -171,6 +171,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_measurement_refusal_reason",
             "_measurement_refusals",
             "_measurement_valid_streak",
+            "_near_floor_runs",
             "_read_failure_logged_at",
             "_retrying_sensors_announced",
             "_sensor_heard_at_monotonic_ms",
