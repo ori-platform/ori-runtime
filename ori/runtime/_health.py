@@ -22,6 +22,7 @@ from ori.runtime._alert_outbox_health import (
     alert_outbox_conditions,
 )
 from ori.runtime._commissioning import Commissioning
+from ori.runtime._health_projection import health_export
 from ori.runtime._health_status import (
     degradation_reasons,
     firmware_liveness_severity,
@@ -40,13 +41,6 @@ from ori.utils.path_utils import path_is_relative_to
 from ori.utils.time_utils import monotonic_ms, now_ms
 
 logger = logging.getLogger("ori.runtime")
-
-#: `firmware_liveness` device-id sets kept on the device, and the count the
-#: health export carries in place of each (runtime-health/v4).
-LOCAL_ONLY_DEVICE_SETS = {
-    "expiring_device_ids": "expiring_device_count",
-    "undeclared_device_ids": "undeclared_device_count",
-}
 
 
 class HealthSnapshot(Commissioning):
@@ -716,20 +710,8 @@ class HealthSnapshot(Commissioning):
         return health
 
     async def _exported_health_snapshot(self) -> dict[str, Any]:
-        """The snapshot the health export sends, without local-only device ids.
-
-        runtime-health/v4 keeps `firmware_liveness`'s two device-id sets on
-        the device and projects each as a count; the scheduler's `last_error`
-        is prose, which stays on the device too.
-        """
-        snapshot = await self._build_health_snapshot()
-        liveness = dict(snapshot["firmware_liveness"])
-        for ids, count in LOCAL_ONLY_DEVICE_SETS.items():
-            if ids in liveness:
-                liveness[count] = len(liveness.pop(ids))
-        liveness.pop("last_error", None)
-        snapshot["firmware_liveness"] = liveness
-        return snapshot
+        """What the health export sends: each block reduced to v4's members."""
+        return health_export(await self._build_health_snapshot())
 
     def _capability_posture_health(self) -> dict[str, Any]:
         """The capability posture block, or every member unavailable."""

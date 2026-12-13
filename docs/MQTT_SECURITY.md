@@ -166,7 +166,11 @@ AES-256-GCM key from `GATEWAY_SHARED_SECRET` with HKDF domain separation, so the
 raw HMAC key is never the encryption key, and seals under the current secret
 only. Each envelope names its secret by `key_id`. Health export responses
 remain plaintext, so basic operational posture can be inspected without
-decrypting historical business and audit data.
+decrypting historical business and audit data. Inside each block they
+carry only the members runtime-health/v4's remote projection lists: sender
+numbers, device and actuator identities, prose and every path but
+`health_socket_path`, which the current encoding requires, stay on the device,
+and counts take the place of identity lists.
 
 With encryption enabled, in every deployment profile, the runtime refuses to
 start when the current or previous shared secret holds fewer than 32 bytes once

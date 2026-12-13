@@ -214,6 +214,25 @@ async def test_the_health_export_carries_counts_never_device_ids(
     assert "last_error" in local
     raw = json.dumps(exported)
     assert DEVICE not in raw and "ori-fw-expiring" not in raw
+    # A reader of an unmarked export checks the current top-level members
+    # and their JSON kinds (gateway-api/v2's pre-v4 member table).
+    full = await runtime._build_health_snapshot()
+    for name, value in full.items():
+        if name in exported:
+            assert type(exported[name]) is type(value) or value is None, name
+    for name in GATEWAY_REQUIRED:
+        assert name in exported, name
+
+
+GATEWAY_REQUIRED = (
+    "device_id", "uptime_s", "health_socket_path", "sensors",
+    "degradation_reasons", "safety", "alert_outbox", "capability_posture",
+    "commissioning", "community_skills", "config_authority", "device_policy",
+    "evidence", "firmware_liveness", "firmware_mqtt_operator",
+    "gateway_broker_posture", "last_alert_timestamps",
+    "remote_command_lockout", "state_store_encryption", "telemetry_export",
+    "critical", "firmware_reading_age", "firmware_controller_profiles",
+)  # fmt: skip
 
 
 # --- mqtt_ingress ------------------------------------------------------------
