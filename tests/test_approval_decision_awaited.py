@@ -457,7 +457,8 @@ async def test_a_write_begun_after_shutdown_is_counted_lost(tmp_path: Path) -> N
     async with _rig(tmp_path) as (d, _store, _db):
         await d.abandon_records()
         written = AsyncMock()
-        assert await d._awaited.start(written, label="late") is False
+        landed = await d._awaited.start(written, label="late")
+        assert landed is False
         written.assert_not_awaited()
         assert d.record_backlog()["lost"] == 1
 
@@ -672,7 +673,8 @@ async def test_a_write_cut_while_waiting_to_retry_is_lost_not_unknown(
             await refused.wait()
             await wait_until(lambda: _overrides(db) == 1, what="the override")
             await wait_until(lambda: d._awaited._between, what="the retry wait")
-            assert await d._awaited.close(grace_s=0) == 0
+            cut = await d._awaited.close(grace_s=0)
+            assert cut == 0
             await proposal
         assert d.record_backlog()["unknown"] == 0
         assert d.decision_records_lost() == 1
@@ -692,7 +694,8 @@ async def test_a_write_cut_at_shutdown_is_not_the_callers_cancellation(
             proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
             await writing.wait()
             await wait_until(lambda: _overrides(db) == 1, what="the override")
-            assert await d._awaited.close(grace_s=0) == 1
+            cut = await d._awaited.close(grace_s=0)
+            assert cut == 1
             result = await proposal
         assert result.approved is False
         assert _overrides(db) == 1
@@ -719,7 +722,8 @@ async def test_an_approval_error_write_cut_at_shutdown_is_not_an_unhandled_failu
         ):
             proposal = asyncio.create_task(_propose(d, store, _proposal_reply("YES")))
             await writing.wait()
-            assert await d._awaited.close(grace_s=0) == 1
+            cut = await d._awaited.close(grace_s=0)
+            assert cut == 1
             result = await proposal
         await drained(d)
         assert result.operator_response == "approval_error"
