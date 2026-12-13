@@ -15,6 +15,7 @@ from ori.config._env import _ENV_VAR_RE, expand_env_vars
 from ori.config._fields import ConfigValidationError
 from ori.utils.net_utils import without_userinfo
 from ori.utils.path_utils import shown
+from ori.utils.strict_yaml import construct_yaml_int, flatten_merge_keys
 
 
 class _ConfigDocumentLimitError(Exception):
@@ -167,6 +168,13 @@ class _BoundedConfigSafeLoader(yaml.SafeLoader):
             )
         return node
 
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        flatten_merge_keys(node, "configuration mapping")
+
+    def construct_bounded_int(self, node: Any) -> int:
+        """YAML 1.1 integers, read alike under any `PYTHONINTMAXSTRDIGITS`."""
+        return construct_yaml_int(self, node, self.max_scalar_length)
+
     def construct_config_mapping(
         self, node: yaml.MappingNode, deep: bool = False
     ) -> dict[str, Any]:
@@ -232,6 +240,11 @@ _BoundedConfigSafeLoader.add_constructor(
 )
 
 
+_BoundedConfigSafeLoader.add_constructor(
+    "tag:yaml.org,2002:int", _BoundedConfigSafeLoader.construct_bounded_int
+)
+
+
 class _ExpandingConfigSafeLoader(_BoundedConfigSafeLoader):
     """The same loader, resolving `${VAR}` inside each scalar as it composes."""
 
@@ -239,14 +252,21 @@ class _ExpandingConfigSafeLoader(_BoundedConfigSafeLoader):
 
 
 def _load_config_document(text: str, path: str, *, expand_env: bool = False) -> Any:
-    """Parse a configuration document, answering any parser failure with a refusal.
+    """Parse a configuration document, answering any parser failure with a refusal."""
+    loader = _ExpandingConfigSafeLoader if expand_env else _BoundedConfigSafeLoader
+    return _parse_config_document(text, path, loader)
+
+
+def _parse_config_document(
+    text: str, path: str, loader: type[_BoundedConfigSafeLoader]
+) -> Any:
+    """Parse with `loader`, answering any parser failure with a refusal.
 
     The two known shapes are not special-cased. The loader's contract is that
     a bad document produces ``ConfigValidationError`` naming the file, so
     anything the parser raises is classified here rather than reaching the
     caller as an interpreter error.
     """
-    loader = _ExpandingConfigSafeLoader if expand_env else _BoundedConfigSafeLoader
     try:
         return yaml.load(text, Loader=loader)
     except _ConfigDocumentLimitError as exc:

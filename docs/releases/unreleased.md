@@ -163,6 +163,19 @@ release is cut.
   `APPLY_POLICY` that loses reports `referenced DevicePolicy rejected:
   version_downgrade`. An equal version is still applied. Tier D was never
   affected. Closes #1249.
+- **A key repeated inside a YAML merge (`<<`) is refused.** `ori.yaml`,
+  posture files and skill manifests loaded a short key repeated in a merged
+  mapping with its first value; every repeat now reaches the duplicate-key
+  refusal, and so does a repeated `<<`.
+- **Integers read alike under any `PYTHONINTMAXSTRDIGITS`.** The strict YAML
+  readers parse integer digits themselves, so a document no longer loads in
+  one process and fails in another. Skill manifests, parsed before their
+  signature is checked, bound an integer at 4,300 digits. An explicit `!!int`
+  that is not plain digits is refused, and the refusal does not quote the
+  value.
+- **A sensor-configuration `number` bound must have a finite double value.**
+  A `minimum` or `maximum` written as an integer too large for a double is
+  refused, as schema-descriptor/v2 requires. Closes #1267.
 
 ## Upgrade notes
 

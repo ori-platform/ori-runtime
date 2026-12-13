@@ -385,6 +385,21 @@ def test_bounds_and_enums_are_enforced() -> None:
         validate_document({"a": "X"}, schema, context="s")
 
 
+@pytest.mark.parametrize("bound", ["minimum", "maximum"])
+def test_a_number_bound_with_no_finite_double_is_refused(bound: str) -> None:
+    """An integer too large for a double is no bound on a number; exact on an integer."""
+    with pytest.raises(SchemaError, match="no finite double value"):
+        _ok(
+            {
+                "a": {
+                    "type": "number",
+                    bound: (-1 if bound == "minimum" else 1) * 10**400,
+                }
+            }
+        )
+    _ok({"a": {"type": "integer", bound: (-1 if bound == "minimum" else 1) * 10**400}})
+
+
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 @pytest.mark.parametrize(
     "descriptor",
@@ -1381,15 +1396,14 @@ def test_a_non_string_conditional_target_is_refused_by_type() -> None:
     "descriptor",
     [
         {"type": "integer", "minimum": _HUGE},
-        {"type": "number", "minimum": _HUGE},
         {"type": "integer", "maximum": -_HUGE},
     ],
 )
 def test_an_arbitrary_size_integer_bound_is_a_normal_bound(descriptor: dict) -> None:
-    """`math.isfinite` converts its argument, so it overflows on a large int.
+    """An integer bound is exact however many digits it has, so it is accepted.
 
-    An integer is finite however many digits it has, so this is accepted rather
-    than refused — the interpreter's conversion limit is not a contract rule.
+    On `type: number` the same bound has no finite double value and is refused:
+    `test_a_number_bound_with_no_finite_double_is_refused`.
     """
     assert isinstance(validate_schema({"a": descriptor}, name="test"), ValidatedSchema)
 

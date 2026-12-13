@@ -308,6 +308,37 @@ class TestLoadOne:
                 """,
                 "skill mapping keys must be strings",
             ),
+            (
+                """
+                <<: [{x: A}, {x: C}]
+                name: merged
+                version: 0.1.0
+                author: test
+                signature: bundled
+                triggers: []
+                actions: {}
+                """,
+                "duplicate skill mapping key 'x'",
+            ),
+            (
+                """
+                <<: {x: A}
+                <<: {y: C}
+                name: merged
+                version: 0.1.0
+                author: test
+                signature: bundled
+                triggers: []
+                actions: {}
+                """,
+                "duplicate skill mapping key '<<'",
+            ),
+            (
+                "\n                limit: "
+                + "7" * 4301
+                + "\n                name: merged\n",
+                "an integer may have at most 4300 digits",
+            ),
         ],
     )
     def test_rejects_ambiguous_or_non_json_yaml_mappings(
@@ -2563,3 +2594,54 @@ def test_rejects_unknown_action_key_through_load_all(
     _write_skill_yaml(good_dir, _minimal_yaml())
     good_skills = _first_party_loader().load_all(str(good_dir.parent))
     assert any(s.name == "test-skill" for s in good_skills)
+
+
+@pytest.mark.parametrize("process_limit", [0, 640, 4300])
+def test_a_manifest_integer_reads_alike_under_any_process_digit_limit(
+    process_limit: int,
+) -> None:
+    """Parsed before its signature is checked, so the process must not decide."""
+    import sys
+    from decimal import Decimal
+
+    import yaml
+
+    from ori.skills._manifest import UniqueStringKeySafeLoader
+
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(process_limit)
+    try:
+        loaded = yaml.load("v: " + "7" * 4300, Loader=UniqueStringKeySafeLoader)
+        assert loaded["v"] == int(Decimal("7" * 4300))
+        with pytest.raises(yaml.YAMLError, match="at most 4300 digits"):
+            yaml.load("v: " + "7" * 4301, Loader=UniqueStringKeySafeLoader)
+    finally:
+        sys.set_int_max_str_digits(before)
+
+
+@pytest.mark.parametrize("process_limit", [0, 640])
+@pytest.mark.parametrize(
+    "spelling",
+    ["\u0661" * 4400, " " + "1" * 4400, "1:-" + "1" * 4400, "-+" + "1" * 4400],
+)
+def test_an_explicit_int_that_is_not_ascii_digits_is_refused_alike(
+    process_limit: int, spelling: str
+) -> None:
+    import sys
+
+    import yaml
+
+    from ori.config._document import _BoundedConfigSafeLoader
+    from ori.config._runtime_config_v2 import _ProvisioningDocumentLoader
+    from ori.skills._manifest import UniqueStringKeySafeLoader
+
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(process_limit)
+    try:
+        for loader in (UniqueStringKeySafeLoader, _ProvisioningDocumentLoader):
+            with pytest.raises(yaml.YAMLError):
+                yaml.load(f"v: !!int '{spelling}'", Loader=loader)
+        with pytest.raises(yaml.YAMLError):
+            yaml.load(f"v: !!int '{spelling[:900]}'", Loader=_BoundedConfigSafeLoader)
+    finally:
+        sys.set_int_max_str_digits(before)

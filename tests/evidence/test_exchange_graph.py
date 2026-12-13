@@ -592,6 +592,16 @@ VECTOR_CONSUMERS = {
         "test_operator_socket_reconcile_vectors.py::test_operator_socket_sequence",
         "test_operator_socket_reconcile_vectors.py::test_operator_uid_cases",
     ),
+    # runtime-config/v2's loader is dormant: nothing at startup calls it yet.
+    ("runtime_config", "schema"): ("test_runtime_config_v2.py::test_document_case",),
+    ("runtime_config", "schema-load"): (
+        "test_runtime_config_v2.py::test_schema_load_case",
+    ),
+    ("runtime_config", "documents"): (
+        "test_runtime_config_v2.py::test_document_case",
+        "test_runtime_config_v2.py::test_document_case_through_the_file",
+        "test_runtime_config_v2.py::test_migration_case",
+    ),
     ("sensor_configuration", "schema-load"): (
         "test_sensor_config_schema.py"
         "::test_schema_load_conforms_to_the_vendored_contract_vectors",

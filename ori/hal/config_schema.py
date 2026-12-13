@@ -283,38 +283,10 @@ def _validate_descriptor(descriptor: Any, where: str) -> None:
         raise SchemaError(f"{where}: 'items' is only valid on 'type: array'")
 
     for bound in ("minimum", "maximum"):
-        if bound not in descriptor:
-            continue
-        if kind not in _NUMERIC:
-            raise SchemaError(f"{where}: '{bound}' is only valid on a numeric type")
-        # A non-numeric bound would otherwise surface as a raw TypeError during
-        # a comparison, at document validation, blaming the wrong party.
-        value = descriptor[bound]
-        # Checked before the numeric test: in Python a bool *is* an int, so
-        # "must be numeric" would deny something true and misdirect the author.
-        if isinstance(value, bool):
-            raise SchemaError(
-                f"{where}: '{bound}' must not be a boolean, got {_show(value)}"
-            )
-        if not isinstance(value, (int, float)):
-            raise SchemaError(
-                f"{where}: '{bound}' must be numeric, got "
-                f"{type(value).__name__} ({_show(value)})"
-            )
-        # NaN admits everything, because every comparison against it is false:
-        # the declaration reads as a constraint and enforces nothing.
-        # Guarded on float: `math.isfinite` converts its argument, so asking it
-        # about a large int raises OverflowError. An int is finite by
-        # construction, however many digits it has.
-        if isinstance(value, float) and not math.isfinite(value):
-            raise SchemaError(f"{where}: '{bound}' must be finite, got {value!r}")
-        # A fractional bound on an integer field describes a boundary no valid
-        # value can sit on, and implementations disagree about which side wins.
-        if kind == "integer" and not isinstance(value, int):
-            raise SchemaError(
-                f"{where}: '{bound}' must be an integer on 'type: integer', "
-                f"got {_show(value)}"
-            )
+        if bound in descriptor:
+            defect = _bound_defect(kind, bound, descriptor[bound])
+            if defect:
+                raise SchemaError(f"{where}: {defect}")
     lo, hi = descriptor.get("minimum"), descriptor.get("maximum")
     if lo is not None and hi is not None and lo > hi:
         raise SchemaError(f"{where}: minimum {_show(lo)} exceeds maximum {_show(hi)}")
@@ -338,6 +310,36 @@ def _validate_descriptor(descriptor: Any, where: str) -> None:
             _validate_fallback_path(descriptor[prop], where, prop)
     if "must_be_subset_of" in descriptor and kind != "array":
         raise SchemaError(f"{where}: 'must_be_subset_of' requires 'type: array'")
+
+
+def _bound_defect(kind: str, bound: str, value: Any) -> str | None:
+    """Why `value` cannot be the `bound` of a `kind` descriptor, or None.
+
+    The bound rules of schema-descriptor/v2, shared with every adopter's loader.
+    """
+    if kind not in _NUMERIC:
+        return f"'{bound}' is only valid on a numeric type"
+    # A non-numeric bound would otherwise surface as a raw TypeError during
+    # a comparison, at document validation, blaming the wrong party.
+    # Checked before the numeric test: in Python a bool *is* an int, so
+    # "must be numeric" would deny something true and misdirect the author.
+    if isinstance(value, bool):
+        return f"'{bound}' must not be a boolean, got {_show(value)}"
+    if not isinstance(value, (int, float)):
+        return f"'{bound}' must be numeric, got {type(value).__name__} ({_show(value)})"
+    # NaN admits everything, because every comparison against it is false:
+    # the declaration reads as a constraint and enforces nothing.
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"'{bound}' must be finite, got {value!r}"
+    # An integer bound on `type: number` is read as a double, and one too large
+    # for a double has none; on `type: integer` it is exact at any size.
+    if kind == "number" and not _finite_number(value):
+        return f"'{bound}' has no finite double value, got {_show(value)}"
+    # A fractional bound on an integer field describes a boundary no valid
+    # value can sit on, and implementations disagree about which side wins.
+    if kind == "integer" and not isinstance(value, int):
+        return f"'{bound}' must be an integer on 'type: integer', got {_show(value)}"
+    return None
 
 
 def _validate_fallback_path(path: Any, where: str, prop: str) -> None:
@@ -515,6 +517,19 @@ def _schema_path(fields: dict[str, Any], path: str, where: str) -> dict[str, Any
 # ── Value checking, shared by both phases ────────────────────────────────────
 
 
+def _value_has_type(kind: str, value: Any) -> bool:
+    """Whether `value` is of descriptor type `kind`, with no coercion."""
+    # A boolean is not an integer, whatever the host language says, and 7.0 is
+    # not 7: they are different documents and parsers disagree about them.
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, _TYPES[kind])
+
+
 def _finite_number(value: int | float) -> bool:
     try:
         return math.isfinite(float(value))
@@ -528,17 +543,7 @@ def _check_value(
     error = SchemaError if schema_phase else DocumentError
     kind = descriptor["type"]
 
-    # A boolean is not an integer, whatever the host language says, and 7.0 is
-    # not 7: they are different documents and parsers disagree about them.
-    if kind == "boolean":
-        ok = isinstance(value, bool)
-    elif kind == "integer":
-        ok = isinstance(value, int) and not isinstance(value, bool)
-    elif kind == "number":
-        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
-    else:
-        ok = isinstance(value, _TYPES[kind])
-    if not ok:
+    if not _value_has_type(kind, value):
         raise error(
             f"{where}: expected {kind}, got {type(value).__name__} ({_show(value)}). "
             f"Values are not coerced."
