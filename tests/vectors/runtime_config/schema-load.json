@@ -1,0 +1,472 @@
+{
+  "contract": "runtime-config/v2",
+  "version": 2,
+  "comment": "Descriptor fragments loaded on their own terms, with no document in hand. loaded or schema_error. Each refused fragment carries exactly one defect, and must_name lists words the refusal must contain. These are the load-time rules of schema-descriptor/v2 plus the v2 extensions; a consumer that validates a document against an unloaded schema has not validated it.",
+  "cases": [
+    {
+      "name": "bounded_integer_loads",
+      "note": "A well-formed descriptor.",
+      "descriptor": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10,
+        "default": 5
+      },
+      "expect": "loaded"
+    },
+    {
+      "name": "unrecognised_property_refused",
+      "note": "Neither the core nor v2 defines minLength; a validator would silently not enforce it.",
+      "descriptor": {
+        "type": "string",
+        "minLength": 1
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "minLength"
+      ]
+    },
+    {
+      "name": "nan_bound_refused",
+      "note": "Every comparison against NaN is false, so the bound admits everything.",
+      "descriptor": {
+        "type": "number",
+        "minimum": {
+          "non_finite": "nan"
+        }
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "minimum"
+      ]
+    },
+    {
+      "name": "infinite_bound_refused",
+      "note": "Infinity is not a finite bound.",
+      "descriptor": {
+        "type": "number",
+        "maximum": {
+          "non_finite": "+inf"
+        }
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "maximum"
+      ]
+    },
+    {
+      "name": "boolean_bound_refused",
+      "note": "true is not a number.",
+      "descriptor": {
+        "type": "integer",
+        "minimum": true
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "minimum"
+      ]
+    },
+    {
+      "name": "fractional_bound_on_integer_refused",
+      "note": "1.5 is a boundary no integer sits on.",
+      "descriptor": {
+        "type": "integer",
+        "minimum": 1.5
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "minimum"
+      ]
+    },
+    {
+      "name": "minimum_above_maximum_refused",
+      "note": "A descriptor admitting nothing.",
+      "descriptor": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 1
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "minimum"
+      ]
+    },
+    {
+      "name": "exclusive_minimum_with_minimum_refused",
+      "note": "The two lower bounds are mutually exclusive.",
+      "descriptor": {
+        "type": "number",
+        "minimum": 0.0,
+        "exclusive_minimum": 0.0
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "exclusive_minimum"
+      ]
+    },
+    {
+      "name": "exclusive_minimum_at_maximum_refused",
+      "note": "Nothing lies strictly above the maximum.",
+      "descriptor": {
+        "type": "number",
+        "exclusive_minimum": 5.0,
+        "maximum": 5.0
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "exclusive_minimum"
+      ]
+    },
+    {
+      "name": "exclusive_minimum_just_below_maximum_loaded",
+      "note": "The largest double below the maximum: the bounds admit the maximum itself.",
+      "descriptor": {
+        "type": "number",
+        "exclusive_minimum": 4.999999999999999,
+        "maximum": 5.0
+      },
+      "expect": "loaded"
+    },
+    {
+      "name": "bound_on_string_refused",
+      "note": "Bounds are numeric.",
+      "descriptor": {
+        "type": "string",
+        "minimum": 1
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "minimum"
+      ]
+    },
+    {
+      "name": "empty_enum_refused",
+      "note": "A vocabulary with no members.",
+      "descriptor": {
+        "type": "string",
+        "enum": []
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "enum"
+      ]
+    },
+    {
+      "name": "enum_member_of_wrong_type_refused",
+      "note": "An integer in a string vocabulary.",
+      "descriptor": {
+        "type": "string",
+        "enum": [
+          "a",
+          1
+        ]
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "enum"
+      ]
+    },
+    {
+      "name": "enum_member_outside_bounds_refused",
+      "note": "A member the descriptor's own bounds reject.",
+      "descriptor": {
+        "type": "integer",
+        "minimum": 1,
+        "enum": [
+          0,
+          1
+        ]
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "enum"
+      ]
+    },
+    {
+      "name": "object_without_properties_refused",
+      "note": "An open object one level down.",
+      "descriptor": {
+        "type": "object"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "properties"
+      ]
+    },
+    {
+      "name": "object_with_properties_and_entries_refused",
+      "note": "Exactly one of the two.",
+      "descriptor": {
+        "type": "object",
+        "properties": {},
+        "entries": {
+          "type": "string"
+        }
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "properties"
+      ]
+    },
+    {
+      "name": "array_without_items_refused",
+      "note": "Unvalidated elements.",
+      "descriptor": {
+        "type": "array"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "items"
+      ]
+    },
+    {
+      "name": "items_on_non_array_refused",
+      "note": "items only describes an array.",
+      "descriptor": {
+        "type": "string",
+        "items": {
+          "type": "string"
+        }
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "items"
+      ]
+    },
+    {
+      "name": "default_rejected_by_own_descriptor_refused",
+      "note": "A default the descriptor refuses appears only for whoever omits the key.",
+      "descriptor": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 0
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "default"
+      ]
+    },
+    {
+      "name": "required_with_default_refused",
+      "note": "Mutually exclusive.",
+      "descriptor": {
+        "type": "string",
+        "required": true,
+        "default": "x"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "required"
+      ]
+    },
+    {
+      "name": "required_not_boolean_refused",
+      "note": "required is a boolean.",
+      "descriptor": {
+        "type": "string",
+        "required": "yes"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "required"
+      ]
+    },
+    {
+      "name": "unknown_type_refused",
+      "note": "float is not a descriptor type.",
+      "descriptor": {
+        "type": "float"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "float"
+      ]
+    },
+    {
+      "name": "pattern_on_non_string_refused",
+      "note": "A pattern only constrains a string.",
+      "descriptor": {
+        "type": "integer",
+        "pattern": "^[0-9]+$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "pattern_that_does_not_compile_refused",
+      "note": "Refused at load, not at the first document that exercises it.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "([unclosed"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "default_not_matching_pattern_refused",
+      "note": "The default is checked against the pattern like any other value.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^0o[0-7]{3}$",
+        "default": "660"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "default"
+      ]
+    },
+    {
+      "name": "delegate_unknown_contract_refused",
+      "note": "Delegation names a contract this version lists.",
+      "descriptor": {
+        "type": "object",
+        "properties": {},
+        "delegate": "skills-package/v9"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "skills-package/v9"
+      ]
+    },
+    {
+      "name": "delegate_without_properties_refused",
+      "note": "Delegation extends declared properties; it does not replace them.",
+      "descriptor": {
+        "type": "object",
+        "entries": {
+          "type": "string"
+        },
+        "delegate": "sensor-configuration/v2"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "delegate"
+      ]
+    },
+    {
+      "name": "nested_defect_named_by_path_refused",
+      "note": "A defect two levels down is named by its path.",
+      "descriptor": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "object",
+            "properties": {
+              "b": {
+                "type": "integer",
+                "minimum": 2.5
+              }
+            }
+          }
+        }
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "a.b"
+      ]
+    },
+    {
+      "name": "non_portable_pattern_refused",
+      "note": "\\\\S reads differently in Python, RE2 and ECMAScript, so engines would admit different values.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^\\S+$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "portable_pattern_loads",
+      "note": "ASCII bracket classes and bounded quantifiers read alike in every engine.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]{1,128}$"
+      },
+      "expect": "loaded"
+    },
+    {
+      "name": "repeat_count_over_1000_refused",
+      "note": "RE2 refuses a count above 1000, or counts multiplied through nested groups above it, which Python and ECMAScript compile.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^(a{1,100}){1,100}$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "leading_zero_count_refused",
+      "note": "Go reads a{01} as the literal text a{01}; Python and ECMAScript read one a.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^a{01}$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "leading_zero_range_bound_refused",
+      "note": "A leading zero in either bound of a range is read differently by Go.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^a{1,02}$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "overflowing_number_bound_refused",
+      "note": "A bound written as 1e400 has no finite double value.",
+      "descriptor_text": "{\"type\": \"number\", \"maximum\": 1e400}",
+      "expect": "schema_error",
+      "must_name": [
+        "maximum"
+      ]
+    },
+    {
+      "name": "overflowing_integer_literal_number_bound_refused",
+      "note": "A 401-digit integer bound on a number descriptor has an infinite double.",
+      "descriptor_text": "{\"type\": \"number\", \"minimum\": -10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}",
+      "expect": "schema_error",
+      "must_name": [
+        "minimum"
+      ]
+    },
+    {
+      "name": "overflowing_integer_bound_on_integer_loads",
+      "note": "An integer bound is an exact integer with no double reading, so a 401-digit bound on an integer descriptor loads.",
+      "descriptor_text": "{\"type\": \"integer\", \"maximum\": 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}",
+      "expect": "loaded"
+    },
+    {
+      "name": "overflowing_enum_member_refused",
+      "note": "An enum member must satisfy its own descriptor, so a member written as -1e400 is refused at schema load.",
+      "descriptor_text": "{\"type\": \"number\", \"enum\": [1.5, -1e400]}",
+      "expect": "schema_error",
+      "must_name": [
+        "enum"
+      ]
+    },
+    {
+      "name": "overflowing_default_refused",
+      "note": "A default must satisfy its own descriptor, so a default written as 1e400 is refused at schema load.",
+      "descriptor_text": "{\"type\": \"number\", \"default\": 1e400}",
+      "expect": "schema_error",
+      "must_name": [
+        "default"
+      ]
+    }
+  ]
+}

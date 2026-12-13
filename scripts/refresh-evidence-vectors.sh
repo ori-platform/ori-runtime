@@ -115,6 +115,10 @@ SETS=(
   # runtime-release-bundle/v3: the installers decide every load, install and
   # rollback case the corpus states, so it is their conformance fixture.
   "runtime-release-bundle:tests/vectors/runtime_release_bundle:v3"
+  # runtime-config/v2: the provisioning document's closed schema, the
+  # schema-load corpus and the document verdicts. The runtime's config loader
+  # is the consumer, so the corpora are its conformance fixtures.
+  "runtime-config/vectors:tests/vectors/runtime_config:v2"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then

@@ -6938,3 +6938,53 @@ def test_a_null_skill_version_loads_as_absent(tmp_path):
         _STRING_FIELDS_YAML.format(**dict(_STRING_FIELD_DEFAULTS, version="null")),
     )
     assert Config.load(path).skills[0].version == ""
+
+
+@pytest.mark.parametrize("expand_env", [False, True])
+@pytest.mark.parametrize(
+    "document",
+    ["<<: [{x: A}, {x: C}]\n", "<<: {x: A, x: C}\n", "<<: {x: A}\n<<: {y: C}\n"],
+)
+def test_the_config_reader_refuses_a_repeat_inside_a_merge(
+    document: str, expand_env: bool
+) -> None:
+    with pytest.raises(ConfigValidationError, match="duplicate"):
+        _load_config_document(document, "ori.yaml", expand_env=expand_env)
+
+
+@pytest.mark.parametrize("process_limit", [0, 640, 4300])
+def test_ori_yaml_integers_read_alike_under_any_process_digit_limit(
+    process_limit: int,
+) -> None:
+    """`PYTHONINTMAXSTRDIGITS` may be lowered to 640; a document still reads."""
+    import sys
+    from decimal import Decimal
+
+    import yaml
+
+    from ori.config._document import _BoundedConfigSafeLoader
+
+    expected = int(Decimal("7" * 1000))
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(process_limit)
+    try:
+        loaded = yaml.load("a: " + "7" * 1000, Loader=_BoundedConfigSafeLoader)
+        assert loaded["a"] == expected
+    finally:
+        sys.set_int_max_str_digits(before)
+
+
+def test_an_explicit_int_refusal_never_quotes_an_expanded_secret(
+    tmp_path, monkeypatch
+) -> None:
+    secret = "sk_live_SUPERSECRETTOKEN_abcdef1234567890"
+    monkeypatch.setenv("ORI_TEST_SECRET", secret)
+    path = tmp_path / "ori.yaml"
+    path.write_text("a: !!int ${ORI_TEST_SECRET}\n")
+    from ori.config._document import _load_config_document
+
+    with pytest.raises(ConfigValidationError) as refused:
+        _load_config_document(path.read_text(), str(path), expand_env=True)
+    text = str(refused.value)
+    assert "not an integer" in text
+    assert "SUPERSECRET" not in text and "abcdef" not in text

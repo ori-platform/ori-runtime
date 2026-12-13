@@ -13,6 +13,8 @@ from typing import Any
 
 import yaml
 
+from ori.utils.strict_yaml import construct_yaml_int, flatten_merge_keys
+
 # Every part of the loader logs as it did before the split, under one name an
 # operator's logging configuration may already select.
 logger = logging.getLogger("ori.skills.loader")
@@ -369,6 +371,14 @@ class UniqueStringKeySafeLoader(yaml.SafeLoader):
             )
         return node
 
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        flatten_merge_keys(node, "skill mapping")
+
+    def construct_yaml_int(self, node: Any) -> int:
+        # CPython's default digit limit, held here rather than read from the
+        # environment: this content is parsed before its signature is checked.
+        return construct_yaml_int(self, node, 4_300)
+
 
 def _construct_unique_string_mapping(
     loader: UniqueStringKeySafeLoader,
@@ -400,6 +410,9 @@ def _construct_unique_string_mapping(
 UniqueStringKeySafeLoader.add_constructor(
     yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
     _construct_unique_string_mapping,
+)
+UniqueStringKeySafeLoader.add_constructor(
+    "tag:yaml.org,2002:int", UniqueStringKeySafeLoader.construct_yaml_int
 )
 
 
