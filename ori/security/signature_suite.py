@@ -14,7 +14,7 @@ import base64
 import binascii
 from dataclasses import dataclass
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.mldsa import (
     MLDSA65PublicKey,
     MLDSA87PublicKey,
@@ -132,4 +132,21 @@ def component_verifies(
             return False
     except (InvalidSignature, ValueError, TypeError):
         return False
+    return True
+
+
+def backend_can_verify(algorithm: str, public_key: bytes) -> bool:
+    """False only when the cryptographic backend lacks *algorithm*. A key that
+    cannot be loaded for any other reason fails verification instead."""
+    try:
+        if algorithm == "ed25519":
+            admit_public_key(public_key)
+        elif algorithm == "ml-dsa-65":
+            MLDSA65PublicKey.from_public_bytes(public_key)
+        elif algorithm == "ml-dsa-87":
+            MLDSA87PublicKey.from_public_bytes(public_key)
+    except UnsupportedAlgorithm:
+        return False
+    except (ValueError, TypeError):
+        return True
     return True

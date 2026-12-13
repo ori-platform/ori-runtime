@@ -40,8 +40,8 @@ from ori.security.android_payloads import (
     verify_payload,
 )
 from ori.security.published_test_keys import PUBLISHED_TEST_KEYS
-from ori.security.release_bundles import SIGNATURE_DOMAIN as BUNDLE_DOMAIN
 from ori.security.release_bundles import ReleaseKey, load_release_key_registry
+from ori.security.release_signature import MESSAGE_DOMAIN as BUNDLE_DOMAIN
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTOR_DIR = ROOT / "tests" / "vectors" / "runtime_mobile_payload"
@@ -162,7 +162,10 @@ def test_the_payload_key_is_the_release_key_under_its_own_purpose_and_id() -> No
     assert set(payload).isdisjoint(bundle), (
         "a key_id is shared across the two registries"
     )
-    bundle_keys = {key.public_key_b64 for key in bundle.values()}
+    bundle_keys = {
+        base64.b64encode(key_set.keys["ed25519"]).decode("ascii")
+        for key_set in bundle.values()
+    }
     for key in payload.values():
         assert key.purpose == "android_runtime_payload"
         assert key.public_key_b64 in bundle_keys

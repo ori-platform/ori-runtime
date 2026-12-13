@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import os
 import stat
 import sys
@@ -99,16 +98,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         registry = load_release_key_registry(args.key_registry)
-        release_key = registry.get(args.key_id)
-        if release_key is None or release_key.status != "active":
+        key_set = registry.get(args.key_id)
+        if key_set is None or key_set.status != "active":
             raise ReleaseBundleError(
-                "signing_failed", "signing key must be active in the pinned registry"
+                "signing_failed",
+                "signing key set must be active in the pinned registry",
             )
         private_key = _load_private_key(Path(args.private_key_file))
-        public_key_b64 = base64.b64encode(
-            private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-        ).decode("ascii")
-        if public_key_b64 != release_key.public_key_b64:
+        public_key = private_key.public_key().public_bytes(
+            Encoding.Raw, PublicFormat.Raw
+        )
+        if public_key != key_set.keys.get("ed25519"):
             raise ReleaseBundleError(
                 "signing_failed", "private key does not match the pinned active key"
             )
@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             runtime_version=args.runtime_version,
             target=args.target,
             key_id=args.key_id,
-            signer=private_key.sign,
+            signers={"ed25519": private_key.sign},
         )
         write_signature_envelope(args.output, envelope)
     except ReleaseBundleError as exc:

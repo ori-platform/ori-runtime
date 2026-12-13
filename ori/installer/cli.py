@@ -38,12 +38,14 @@ from ori.installer.linux import (
     retire_release,
     uninstall_runtime,
 )
+from ori.installer.release_policies import kept_reader
 from ori.security.release_bundles import (
     ReleaseBundleError,
     extract_verified_bundle,
     load_release_key_registry,
     verify_release_bundle,
 )
+from ori.security.release_signature import KeySet
 from ori.utils import terminal
 
 _SERVICE_NAME = "ori-runtime.service"
@@ -68,6 +70,13 @@ _ARCHITECTURE_ALIASES = {
     "arm64": "aarch64",
     "aarch64": "aarch64",
 }
+
+
+def pinned_release_keys() -> dict[str, KeySet]:
+    """The `ori.runtime_release_keys.v2` registry this installer ships."""
+    registry_resource = resources.files("ori.installer").joinpath("release-keys.json")
+    with resources.as_file(registry_resource) as registry_path:
+        return load_release_key_registry(registry_path)
 
 
 def detected_release_target() -> str:
@@ -111,7 +120,7 @@ def _profile(scope: str, service_user: str | None = None) -> SystemdServiceProfi
     return SystemdServiceProfile.system()
 
 
-def _release_layout(scope: str, root: Path | None) -> InstallLayout:
+def release_layout(scope: str, root: Path | None) -> InstallLayout:
     """The install root alone, for commands that never touch a systemd unit.
 
     `_paths` also resolves unit and environment-file locations and validates
@@ -197,13 +206,11 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
     # On a host this installer cannot serve at all, a package list is the
     # wrong thing to talk about.
     target = detected_release_target()
-    registry_resource = resources.files("ori.installer").joinpath("release-keys.json")
-    with resources.as_file(registry_resource) as registry_path:
-        registry = load_release_key_registry(registry_path)
     verified = verify_release_bundle(
         artifact_path=args.bundle,
         envelope_path=args.signature,
-        key_registry=registry,
+        key_registry=pinned_release_keys(),
+        kept=kept_reader(layout.root),
         expected_version=args.expected_version,
         expected_target=target,
     )
@@ -389,7 +396,7 @@ def _release_list(args: argparse.Namespace) -> dict[str, object]:
             "config_validation_failed",
             "release list requires --scope system or --scope user",
         )
-    layout = _release_layout(args.scope, args.root)
+    layout = release_layout(args.scope, args.root)
     return {
         "schema_version": RESULT_SCHEMA_VERSION,
         "ok": True,
@@ -405,7 +412,7 @@ def _release_retire(args: argparse.Namespace) -> dict[str, object]:
             "config_validation_failed",
             "release retire requires --scope system or --scope user",
         )
-    layout = _release_layout(args.scope, args.root)
+    layout = release_layout(args.scope, args.root)
     destination = retire_release(layout, args.version, scope=args.scope)
     return {
         "schema_version": RESULT_SCHEMA_VERSION,

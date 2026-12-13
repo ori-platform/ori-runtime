@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import base64
-import builtins
 import hashlib
 import io
 import json
@@ -14,26 +13,32 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from ori.security import release_bundles
+from ori.security import release_bundles, release_signature
 from ori.security.release_bundles import (
-    KEY_REGISTRY_SCHEMA,
     MANIFEST_SCHEMA,
     RELEASE_KEY_PURPOSE,
-    SIGNATURE_SCHEMA,
     ExtractedReleaseBundle,
     ReleaseBundleError,
-    ReleaseKey,
     VerifiedReleaseBundle,
-    canonical_signature_message,
     create_signature_envelope,
     extract_verified_bundle,
     load_release_key_registry,
-    load_signature_envelope,
     verify_release_bundle,
     write_signature_envelope,
+)
+from ori.security.release_signature import (
+    ENVELOPE_SCHEMA,
+    MAX_ENVELOPE_BYTES,
+    OPERATING_POLICIES,
+    PREDECESSOR_SCHEMA,
+    REGISTRY_SCHEMA,
+    KeySet,
+    Policy,
+    sign_envelope,
 )
 
 VERSION = "2.3.0"
@@ -46,16 +51,12 @@ def _private_key() -> Ed25519PrivateKey:
     return Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
 
 
-def _release_key(
-    *, purpose: str = RELEASE_KEY_PURPOSE, status: str = "active"
-) -> ReleaseKey:
-    public = _private_key().public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    return ReleaseKey(
-        key_id=KEY_ID,
-        public_key_b64=base64.b64encode(public).decode("ascii"),
-        purpose=purpose,
-        status=status,
-    )
+def _public_key() -> bytes:
+    return _private_key().public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+def _release_key(*, status: str = "active") -> KeySet:
+    return KeySet(key_id=KEY_ID, keys={"ed25519": _public_key()}, status=status)
 
 
 def _manifest(files: dict[str, bytes]) -> bytes:
@@ -126,14 +127,14 @@ def _write_envelope(
         "artifact_size": len(raw),
         "key_id": KEY_ID,
         "runtime_version": VERSION,
-        "schema": SIGNATURE_SCHEMA,
-        "signature": "ed25519:" + base64.b64encode(bytes(64)).decode("ascii"),
+        "schema": ENVELOPE_SCHEMA,
+        "signature_policies": dict(OPERATING_POLICIES),
+        "signatures": ["ed25519:" + base64.b64encode(bytes(64)).decode("ascii")],
         "target": TARGET,
     }
     envelope.update(changes or {})
     if resign:
-        signature = _private_key().sign(canonical_signature_message(envelope))
-        envelope["signature"] = "ed25519:" + base64.b64encode(signature).decode("ascii")
+        envelope = sign_envelope(envelope, {"ed25519": _private_key().sign})
     path = tmp_path / f"{artifact.name}.signature.json"
     path.write_text(json.dumps(envelope), encoding="utf-8")
     return path
@@ -146,6 +147,7 @@ def _verify(tmp_path: Path) -> tuple[Path, VerifiedReleaseBundle]:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
         expected_version=VERSION,
         expected_target=TARGET,
     )
@@ -176,6 +178,7 @@ def test_extraction_members_remain_below_exact_private_workspace_under_umask_000
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
     destination = tmp_path / "extract"
     previous_umask = os.umask(0o002)
@@ -201,100 +204,96 @@ def test_verify_only_key_can_verify_existing_release(tmp_path: Path) -> None:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key(status="verify_only")},
+        kept=lambda: [],
     )
 
     assert verified.key_id == KEY_ID
 
 
-def test_reports_crypto_backend_unavailable(
+def test_reports_crypto_backend_unavailable_and_verifies_nothing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     artifact = _write_archive(tmp_path)
     envelope = _write_envelope(tmp_path, artifact)
-    real_import = builtins.__import__
+    verified: list[str] = []
 
-    def guarded_import(
-        name: str,
-        globals: dict[str, object] | None = None,
-        locals: dict[str, object] | None = None,
-        fromlist: tuple[str, ...] = (),
-        level: int = 0,
-    ) -> object:
-        if name == "cryptography.hazmat.primitives.asymmetric.ed25519":
-            raise ImportError("simulated unavailable cryptography")
-        return real_import(name, globals, locals, fromlist, level)
+    def unsupported(_key: bytes) -> object:
+        raise UnsupportedAlgorithm("simulated backend without the algorithm")
 
-    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    monkeypatch.setattr("ori.security.signature_suite.admit_public_key", unsupported)
+    monkeypatch.setattr(
+        release_signature,
+        "component_verifies",
+        lambda name, *_args: verified.append(name) or True,
+    )
     with pytest.raises(ReleaseBundleError) as exc:
         verify_release_bundle(
             artifact_path=artifact,
             envelope_path=envelope,
             key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
         )
 
     assert exc.value.code == "crypto_unavailable"
+    assert verified == []
+
+
+def _registry_document(**entry: object) -> dict[str, object]:
+    key_set: dict[str, object] = {
+        "key_id": KEY_ID,
+        "keys": {"ed25519": base64.b64encode(_public_key()).decode("ascii")},
+        "purpose": RELEASE_KEY_PURPOSE,
+        "status": "active",
+    }
+    key_set.update(entry)
+    return {"key_sets": [key_set], "schema": REGISTRY_SCHEMA}
 
 
 def test_loads_strict_purpose_bound_release_key_registry(tmp_path: Path) -> None:
-    key = _release_key()
     path = tmp_path / "release-keys.json"
-    path.write_text(
-        json.dumps(
-            {
-                "keys": [
-                    {
-                        "key_id": key.key_id,
-                        "public_key_b64": key.public_key_b64,
-                        "purpose": key.purpose,
-                        "status": key.status,
-                    }
-                ],
-                "schema": KEY_REGISTRY_SCHEMA,
-            }
-        ),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(_registry_document()), encoding="utf-8")
 
-    registry = load_release_key_registry(path)
-
-    assert registry == {KEY_ID: key}
+    assert load_release_key_registry(path) == {KEY_ID: _release_key()}
 
 
 @pytest.mark.parametrize(
-    "mutation",
+    "document",
     [
-        {"schema": "ori.runtime_release_keys.v2"},
-        {"keys": []},
-        {"keys": [{"key_id": KEY_ID}]},
-        {
-            "keys": [
-                {
-                    "key_id": KEY_ID,
-                    "public_key_b64": "AA==",
-                    "purpose": RELEASE_KEY_PURPOSE,
-                    "status": "active",
-                }
-            ]
-        },
+        {**_registry_document(), "schema": "ori.runtime_release_keys.v1"},
+        _registry_document(purpose="community_skill"),
+        _registry_document(status="retired"),
+        _registry_document(keys={}),
+        _registry_document(keys={"ed25519": "AA=="}),
+        _registry_document(keys={"ml-dsa-65": "AA=="}),
+        {"keys": [], "schema": REGISTRY_SCHEMA},
     ],
 )
 def test_rejects_malformed_release_key_registry(
     tmp_path: Path,
-    mutation: dict[str, object],
+    document: dict[str, object],
 ) -> None:
-    value: dict[str, object] = {
-        "keys": [],
-        "schema": KEY_REGISTRY_SCHEMA,
-    }
-    value.update(mutation)
     path = tmp_path / "release-keys.json"
-    path.write_text(json.dumps(value), encoding="utf-8")
+    path.write_text(json.dumps(document), encoding="utf-8")
 
     with pytest.raises(ReleaseBundleError) as exc:
         load_release_key_registry(path)
 
-    assert exc.value.code == "untrusted_release_key"
+    assert exc.value.code == "invalid_release_key_registry"
+
+
+def test_the_shipped_registry_is_v2_and_pins_the_ceremony_key() -> None:
+    registry = load_release_key_registry(
+        Path(release_bundles.__file__).parents[1] / "installer" / "release-keys.json"
+    )
+    assert set(registry) == {"ori-runtime-release-2026-01"}
+    key_set = registry["ori-runtime-release-2026-01"]
+    assert key_set.status == "active"
+    assert set(key_set.keys) == {"ed25519"}
+    assert (
+        hashlib.sha256(key_set.keys["ed25519"]).hexdigest()
+        == "d4f44308d60fb78a33f709eebc85271f2b8c0d4e59e50bb77bf08f5864918c90"
+    )
 
 
 def test_creates_writes_and_verifies_signature_envelope(tmp_path: Path) -> None:
@@ -304,7 +303,7 @@ def test_creates_writes_and_verifies_signature_envelope(tmp_path: Path) -> None:
         runtime_version=VERSION,
         target=TARGET,
         key_id=KEY_ID,
-        signer=_private_key().sign,
+        signers={"ed25519": _private_key().sign},
     )
     path = tmp_path / f"{artifact.name}.signature.json"
 
@@ -313,6 +312,7 @@ def test_creates_writes_and_verifies_signature_envelope(tmp_path: Path) -> None:
         artifact_path=artifact,
         envelope_path=path,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     assert verified.artifact_sha256 == envelope["artifact_sha256"]
@@ -328,24 +328,16 @@ def test_rejects_signer_returning_wrong_length(tmp_path: Path) -> None:
             runtime_version=VERSION,
             target=TARGET,
             key_id=KEY_ID,
-            signer=lambda _: b"short",
+            signers={"ed25519": lambda _: b"short"},
         )
 
     assert exc.value.code == "signing_failed"
 
 
-@pytest.mark.parametrize(
-    ("key", "code"),
-    [
-        (None, "untrusted_release_key"),
-        (_release_key(purpose="community_skill"), "untrusted_release_key"),
-        (_release_key(status="revoked"), "untrusted_release_key"),
-    ],
-)
-def test_rejects_unknown_wrong_purpose_and_revoked_keys(
+@pytest.mark.parametrize("key", [None, _release_key(status="revoked")])
+def test_rejects_unknown_and_revoked_key_sets(
     tmp_path: Path,
-    key: ReleaseKey | None,
-    code: str,
+    key: KeySet | None,
 ) -> None:
     artifact = _write_archive(tmp_path)
     envelope = _write_envelope(tmp_path, artifact)
@@ -356,20 +348,20 @@ def test_rejects_unknown_wrong_purpose_and_revoked_keys(
             artifact_path=artifact,
             envelope_path=envelope,
             key_registry=registry,
+            kept=lambda: [],
         )
 
-    assert exc.value.code == code
+    assert exc.value.code == "untrusted_release_key"
 
 
-def test_rejects_signature_from_other_profile(tmp_path: Path) -> None:
+def test_rejects_signature_over_the_message_without_the_suite_input(
+    tmp_path: Path,
+) -> None:
     artifact = _write_archive(tmp_path)
     envelope = _write_envelope(tmp_path, artifact)
     parsed = json.loads(envelope.read_text())
-    unsigned = {key: value for key, value in parsed.items() if key != "signature"}
-    wrong_payload = json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode()
-    parsed["signature"] = "ed25519:" + base64.b64encode(
-        _private_key().sign(wrong_payload)
-    ).decode("ascii")
+    signature = _private_key().sign(release_signature.signing_message(parsed))
+    parsed["signatures"] = ["ed25519:" + base64.b64encode(signature).decode("ascii")]
     envelope.write_text(json.dumps(parsed), encoding="utf-8")
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -377,6 +369,7 @@ def test_rejects_signature_from_other_profile(tmp_path: Path) -> None:
             artifact_path=artifact,
             envelope_path=envelope,
             key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
         )
 
     assert exc.value.code == "signature_verification_failed"
@@ -392,6 +385,25 @@ def test_rejects_artifact_mutation_after_valid_signature(tmp_path: Path) -> None
             artifact_path=artifact,
             envelope_path=envelope,
             key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
+        )
+
+    assert exc.value.code == "artifact_integrity_mismatch"
+
+
+def test_rejects_a_same_length_artifact_with_other_bytes(tmp_path: Path) -> None:
+    artifact = _write_archive(tmp_path)
+    envelope = _write_envelope(tmp_path, artifact)
+    raw = bytearray(artifact.read_bytes())
+    raw[-1] ^= 0xFF
+    artifact.write_bytes(bytes(raw))
+
+    with pytest.raises(ReleaseBundleError) as exc:
+        verify_release_bundle(
+            artifact_path=artifact,
+            envelope_path=envelope,
+            key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
         )
 
     assert exc.value.code == "artifact_integrity_mismatch"
@@ -422,6 +434,7 @@ def test_rejects_symlink_artifact_even_when_target_bytes_are_valid(
             artifact_path=artifact,
             envelope_path=envelope,
             key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
         )
 
     assert exc.value.code == "artifact_integrity_mismatch"
@@ -435,6 +448,7 @@ def test_rejects_authenticated_bytes_that_are_not_a_tar_archive(tmp_path: Path) 
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -445,27 +459,35 @@ def test_rejects_authenticated_bytes_that_are_not_a_tar_archive(tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    "changes",
+    ("changes", "code"),
     [
-        {"artifact_size": 0},
-        {"artifact_size": 4 * 1024 * 1024 * 1024 + 1},
-        {"artifact_sha256": "sha256:" + "A" * 64},
-        {"runtime_version": "latest"},
-        {"target": "linux-any-python3.12"},
-        {"unexpected": True},
+        ({"artifact_size": -1}, "invalid_signature_envelope"),
+        ({"artifact_sha256": "sha256:" + "A" * 64}, "invalid_signature_envelope"),
+        ({"unexpected": True}, "invalid_signature_envelope"),
+        ({"signature_policies": {}}, "invalid_signature_envelope"),
+        ({"schema": PREDECESSOR_SCHEMA}, "release_predates_contract"),
+        ({"runtime_version": "latest"}, "artifact_integrity_mismatch"),
+        ({"target": "linux-any-python3.12"}, "unsupported_target"),
     ],
 )
-def test_rejects_malformed_signature_envelope(
+def test_refuses_each_envelope_defect_under_its_identifier(
     tmp_path: Path,
     changes: dict[str, object],
+    code: str,
 ) -> None:
     artifact = _write_archive(tmp_path)
-    envelope = _write_envelope(tmp_path, artifact, changes=changes)
+    resign = code not in {"invalid_signature_envelope", "release_predates_contract"}
+    envelope = _write_envelope(tmp_path, artifact, changes=changes, resign=resign)
 
     with pytest.raises(ReleaseBundleError) as exc:
-        load_signature_envelope(envelope)
+        verify_release_bundle(
+            artifact_path=artifact,
+            envelope_path=envelope,
+            key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
+        )
 
-    assert exc.value.code == "invalid_signature_envelope"
+    assert exc.value.code == code
 
 
 def test_rejects_duplicate_signature_envelope_key(tmp_path: Path) -> None:
@@ -474,8 +496,90 @@ def test_rejects_duplicate_signature_envelope_key(tmp_path: Path) -> None:
     raw = envelope.read_text()
     envelope.write_text(raw.replace('{"artifact":', '{"artifact":"other","artifact":'))
 
-    with pytest.raises(ReleaseBundleError, match="duplicate JSON key"):
-        load_signature_envelope(envelope)
+    with pytest.raises(ReleaseBundleError) as exc:
+        verify_release_bundle(
+            artifact_path=artifact,
+            envelope_path=envelope,
+            key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
+        )
+
+    assert exc.value.code == "invalid_signature_envelope"
+
+
+def test_an_oversize_envelope_is_refused_before_it_is_parsed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifact = _write_archive(tmp_path)
+    envelope = tmp_path / f"{artifact.name}.signature.json"
+    envelope.write_bytes(b"{" + b" " * MAX_ENVELOPE_BYTES + b"}")
+    monkeypatch.setattr(
+        release_signature,
+        "_strict_json",
+        lambda *_args: pytest.fail("an oversize envelope was parsed"),
+    )
+
+    with pytest.raises(ReleaseBundleError) as exc:
+        verify_release_bundle(
+            artifact_path=artifact,
+            envelope_path=envelope,
+            key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
+        )
+
+    assert exc.value.code == "invalid_signature_envelope"
+
+
+def test_a_release_below_a_kept_policy_is_refused_before_the_artifact_checks(
+    tmp_path: Path,
+) -> None:
+    artifact = _write_archive(tmp_path)
+    envelope = _write_envelope(tmp_path, artifact)
+    artifact.write_bytes(b"mutated")
+    raised = Policy(
+        2, frozenset({"ed25519", "ml-dsa-87"}), frozenset({"ed25519", "ml-dsa-87"})
+    )
+
+    with pytest.raises(ReleaseBundleError) as exc:
+        verify_release_bundle(
+            artifact_path=artifact,
+            envelope_path=envelope,
+            key_registry={KEY_ID: _release_key()},
+            # The release must meet every root's record, not just the first.
+            kept=lambda: [{}, {"runtime_release_bundle": raised}],
+        )
+
+    assert exc.value.code == "release_policy_rollback"
+
+
+def test_the_operating_policies_are_the_ones_the_verifiers_build_in() -> None:
+    from ori.security.commissioning.binding import BINDING_POLICY, PROFILE_POLICY
+
+    policies = release_signature.operating_policies()
+    assert set(policies) == {
+        "runtime_release_bundle",
+        "commissioned_safety_binding",
+        "commissioned_firmware_profile",
+    }
+    assert policies["commissioned_safety_binding"] == BINDING_POLICY
+    assert policies["commissioned_firmware_profile"] == PROFILE_POLICY
+    assert policies["runtime_release_bundle"] == release_signature.installer_policy()
+
+
+def test_the_produced_envelope_declares_the_operating_policies(tmp_path: Path) -> None:
+    """The producer test the contract owes: no installer can check this."""
+    artifact = _write_archive(tmp_path)
+    envelope = create_signature_envelope(
+        artifact_path=artifact,
+        runtime_version=VERSION,
+        target=TARGET,
+        key_id=KEY_ID,
+        signers={"ed25519": _private_key().sign},
+    )
+    assert envelope["signature_policies"] == OPERATING_POLICIES
+    assert release_signature.operating_policies() == release_signature.parse_policies(
+        envelope["signature_policies"], code="test"
+    )
 
 
 def test_rejects_target_and_version_mismatch(tmp_path: Path) -> None:
@@ -487,6 +591,7 @@ def test_rejects_target_and_version_mismatch(tmp_path: Path) -> None:
             artifact_path=artifact,
             envelope_path=envelope,
             key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
             expected_target="linux-aarch64-python3.12",
         )
     with pytest.raises(ReleaseBundleError) as version_exc:
@@ -494,6 +599,7 @@ def test_rejects_target_and_version_mismatch(tmp_path: Path) -> None:
             artifact_path=artifact,
             envelope_path=envelope,
             key_registry={KEY_ID: _release_key()},
+            kept=lambda: [],
             expected_version="2.2.0",
         )
 
@@ -534,6 +640,7 @@ def test_rejects_unsafe_archive_members(tmp_path: Path, kind: str) -> None:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -553,6 +660,7 @@ def test_rejects_archive_member_count_over_bound(
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
     monkeypatch.setattr(release_bundles, "_MAX_ARCHIVE_MEMBERS", 2)
 
@@ -572,6 +680,7 @@ def test_rejects_archive_expansion_over_bound(
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
     monkeypatch.setattr(release_bundles, "_MAX_EXTRACTED_BYTES", 1)
 
@@ -590,6 +699,7 @@ def test_rejects_authenticated_truncated_tar_archive(tmp_path: Path) -> None:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -613,6 +723,7 @@ def test_manifest_rejects_undeclared_file(tmp_path: Path) -> None:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -633,6 +744,7 @@ def test_manifest_rejects_declared_digest_mismatch(tmp_path: Path) -> None:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -649,6 +761,7 @@ def test_rejects_archive_root_not_bound_to_signed_identity(tmp_path: Path) -> No
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -668,6 +781,7 @@ def test_rejects_case_colliding_archive_members(tmp_path: Path) -> None:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry={KEY_ID: _release_key()},
+        kept=lambda: [],
     )
 
     with pytest.raises(ReleaseBundleError) as exc:
@@ -697,3 +811,32 @@ def test_extraction_destination_parent_must_already_exist(tmp_path: Path) -> Non
     assert exc.value.code == "unsafe_bundle_archive"
     assert "workspace could not be prepared" in exc.value.detail
     assert not destination.parent.exists()
+
+
+@pytest.mark.parametrize(
+    "raw", [b"[" * 16000, rb'{"runtime_version":"\ud800"}'], ids=["deep", "surrogate"]
+)
+def test_hostile_json_is_an_envelope_refusal_not_a_crash(raw: bytes) -> None:
+    with pytest.raises(ReleaseBundleError) as refused:
+        release_signature.decide_envelope(
+            raw,
+            registry={},
+            policy=release_signature.installer_policy(),
+            kept=lambda: [],
+        )
+    assert refused.value.code == "invalid_signature_envelope"
+
+
+def test_a_lone_surrogate_is_not_strict_json() -> None:
+    with pytest.raises(ReleaseBundleError) as refused:
+        release_signature._strict_json(rb'{"a":"\ud800"}', "invalid_signature_envelope")
+    assert refused.value.code == "invalid_signature_envelope"
+
+
+def test_an_envelope_the_producer_cannot_form_is_a_signing_failure() -> None:
+    private = Ed25519PrivateKey.generate()
+    with pytest.raises(ReleaseBundleError) as refused:
+        release_signature.sign_envelope(
+            {"schema": release_signature.ENVELOPE_SCHEMA}, {"ed25519": private.sign}
+        )
+    assert refused.value.code == "signing_failed"

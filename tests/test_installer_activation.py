@@ -16,8 +16,11 @@ import pytest
 
 from ori.installer import activation, launcher
 from ori.installer.linux import LinuxInstallError
+from ori.security.release_signature import operating_policies
 
 DEVICE_ID = "pi-01"
+
+S1_POLICIES = operating_policies()
 
 
 def _healthy_checks() -> list[dict[str, object]]:
@@ -778,6 +781,7 @@ def _install_release_for_real(root: Path, diagnose_as: str) -> tuple[Path, objec
     install_release(
         layout=layout,
         version=version,
+        policies=S1_POLICIES,
         prepare=prepare,
         validate=lambda _path: None,
         restart_service=lambda: None,

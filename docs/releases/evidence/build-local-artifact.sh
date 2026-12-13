@@ -140,8 +140,8 @@ encoded = base64.b64encode(public).decode()
 # Only in the extracted copy: the checkout's trust root is not touched.
 registry = source / "ori" / "installer" / "release-keys.json"
 document = json.loads(registry.read_text())
-for entry in document["keys"]:
-    entry["public_key_b64"] = encoded
+for entry in document["key_sets"]:
+    entry["keys"] = {"ed25519": encoded}
 registry.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
 print(f"sha256:{hashlib.sha256(public).hexdigest()}")
 PYKEY

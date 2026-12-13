@@ -43,6 +43,7 @@ from ori import doctor
 from ori.installer import activation, trusted_paths
 from ori.installer.linux import InstallLayout, SystemdServiceProfile, install_release
 from ori.installer.trusted_paths import trust_failure
+from ori.security.release_signature import operating_policies
 from ori.utils.platform import runtime_platform
 
 _REQUIRED = os.environ.get("ORI_REQUIRE_ROOT_TESTS") == "1"
@@ -88,6 +89,8 @@ _BASE_INTERPRETER_CANDIDATES = (
     "/usr/local/bin/python3",
     sys.executable,
 )
+
+S1_POLICIES = operating_policies()
 
 
 def test_this_module_is_running_as_root() -> None:
@@ -198,6 +201,7 @@ def _install_system_scope(root: Path) -> tuple[InstallLayout, Path]:
     install_release(
         layout=layout,
         version="2.4.0-rc.5",
+        policies=S1_POLICIES,
         prepare=prepare,
         validate=lambda _path: None,
         restart_service=lambda: None,

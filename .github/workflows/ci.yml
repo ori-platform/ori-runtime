@@ -538,6 +538,18 @@ jobs:
           tests/test_tier_d_never_waits_on_evidence.py
           tests/test_tier_d_never_waits_on_hooks.py
 
+      - name: Measure ML-DSA-87 release verification
+        if: steps.scope.outputs.run == 'true' && matrix.role == 'latency'
+        # runtime-release-bundle/v3 owes this cost on every supported host;
+        # this is the x86_64 one, on Ubuntu 24.04 with the hash-locked wheel.
+        run: |
+          {
+            echo '### ML-DSA-87 release verification'
+            echo '```json'
+            python scripts/measure_release_ml_dsa.py
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Release wheel smoke test
         if: steps.scope.outputs.run == 'true' && matrix.role == 'checks'
         run: bash scripts/smoke-release-wheel.sh

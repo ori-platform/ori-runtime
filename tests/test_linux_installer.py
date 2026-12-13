@@ -41,7 +41,11 @@ from ori.installer.linux import (
     render_systemd_unit,
     uninstall_runtime,
 )
+from ori.installer.release_policies import leave_policies
 from ori.security.release_bundles import RELEASE_MANIFEST, ExtractedReleaseBundle
+from ori.security.release_signature import operating_policies
+
+S1_POLICIES = operating_policies()
 
 
 def _short_socket_temp_dir() -> str:
@@ -352,6 +356,7 @@ def test_first_install_activates_only_after_prepare_and_validate(
     result = install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -377,6 +382,7 @@ def test_first_install_scaffolding_is_private_under_group_writable_umask(
         install_release(
             layout=layout,
             version="2.3.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=lambda: None,
@@ -426,6 +432,7 @@ def test_creation_provenance_race_refuses_existing_entry_and_rolls_back_only_our
         install_release(
             layout=layout,
             version="2.3.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=lambda: None,
@@ -617,7 +624,7 @@ def test_composed_install_orders_assets_health_and_enablement(
     result = install_composed_release(
         layout=layout,
         bundle=ExtractedReleaseBundle(
-            tmp_path, "2.3.0", "linux-x86_64-python3.12", "3.12", 1
+            tmp_path, "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
         ),
         values=InstallerConfigInput("ori-01", "Office", "Lagos"),
         service_profile=SystemdServiceProfile.user(),
@@ -645,7 +652,7 @@ def test_composed_install_orders_assets_health_and_enablement(
     repeated = install_composed_release(
         layout=layout,
         bundle=ExtractedReleaseBundle(
-            tmp_path, "2.3.0", "linux-x86_64-python3.12", "3.12", 1
+            tmp_path, "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
         ),
         values=InstallerConfigInput("ori-01", "Office", "Lagos"),
         service_profile=SystemdServiceProfile.user(),
@@ -709,7 +716,7 @@ def test_composed_first_install_failure_attempts_all_rollback_steps(
         install_composed_release(
             layout=layout,
             bundle=ExtractedReleaseBundle(
-                tmp_path, "2.3.0", "linux-x86_64-python3.12", "3.12", 1
+                tmp_path, "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
             ),
             values=InstallerConfigInput("ori-01", "Office", "Lagos"),
             service_profile=SystemdServiceProfile.user(),
@@ -830,7 +837,7 @@ def test_composed_reinstall_integrates_config_dac_and_live_health_socket(
         )
         monkeypatch.setattr("ori.installer.linux.os.fchown", lambda *_args: None)
         bundle = ExtractedReleaseBundle(
-            Path(root), "2.3.0", "linux-x86_64-python3.12", "3.12", 1
+            Path(root), "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
         )
         kwargs: dict[str, Any] = {
             "layout": layout,
@@ -870,6 +877,7 @@ def test_release_is_revalidated_after_staging_move(tmp_path: Path) -> None:
     install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=validate,
         restart_service=lambda: None,
@@ -892,6 +900,7 @@ def test_failed_post_move_validation_removes_unusable_release(tmp_path: Path) ->
         install_release(
             layout=layout,
             version="2.3.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=validate,
             restart_service=lambda: None,
@@ -1254,6 +1263,7 @@ def test_failed_upgrade_restores_healthy_previous_release(tmp_path: Path) -> Non
     install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -1274,6 +1284,7 @@ def test_failed_upgrade_restores_healthy_previous_release(tmp_path: Path) -> Non
         install_release(
             layout=layout,
             version="2.4.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=restart,
@@ -1291,6 +1302,7 @@ def test_rollback_failure_has_distinct_error(tmp_path: Path) -> None:
     install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -1302,6 +1314,7 @@ def test_rollback_failure_has_distinct_error(tmp_path: Path) -> None:
         install_release(
             layout=layout,
             version="2.4.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=lambda: None,
@@ -1317,6 +1330,7 @@ def test_a_rollback_failing_twice_reports_its_first_failure(tmp_path: Path) -> N
     install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -1338,6 +1352,7 @@ def test_a_rollback_failing_twice_reports_its_first_failure(tmp_path: Path) -> N
         install_release(
             layout=layout,
             version="2.4.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=restart,
@@ -1356,6 +1371,7 @@ def test_same_version_is_idempotent_and_downgrade_requires_opt_in(
     layout = InstallLayout.resolve(tmp_path / "ori")
     kwargs: dict[str, Any] = dict(
         layout=layout,
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -1380,6 +1396,7 @@ def test_a_rollback_and_a_downgrade_keep_the_data_stores_as_left(
     layout = InstallLayout.resolve(tmp_path / "ori")
     kwargs: dict[str, Any] = dict(
         layout=layout,
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         stop_service=lambda: None,
@@ -1456,6 +1473,7 @@ def test_uninstall_retains_data_unless_explicitly_removed(tmp_path: Path) -> Non
     install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -1487,6 +1505,7 @@ def test_prerelease_numeric_identifiers_use_semver_ordering(tmp_path: Path) -> N
     layout = InstallLayout.resolve(tmp_path / "ori")
     kwargs: dict[str, Any] = dict(
         layout=layout,
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -1514,6 +1533,7 @@ def test_first_install_failure_removes_active_pointer_and_stops_service(
         install_release(
             layout=layout,
             version="2.3.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=lambda: None,
@@ -1535,6 +1555,7 @@ def test_releases_symlink_is_rejected(tmp_path: Path) -> None:
         install_release(
             layout=layout,
             version="2.3.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=lambda: None,
@@ -1551,6 +1572,7 @@ def test_dangling_managed_current_pointer_is_repaired(tmp_path: Path) -> None:
     install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -1584,7 +1606,9 @@ def test_offline_preparer_uses_only_verified_wheelhouse_and_exact_version(
     (wheelhouse / "requirements.txt").write_text("locked", encoding="utf-8")
     (wheelhouse.parent / RELEASE_MANIFEST).write_bytes(b"{}")
     (wheelhouse / "ori_runtime-2.3.0-py3-none-any.whl").write_bytes(b"wheel")
-    bundle = ExtractedReleaseBundle(root, "2.3.0", "linux-x86_64-python3.12", "3.12", 2)
+    bundle = ExtractedReleaseBundle(
+        root, "2.3.0", "linux-x86_64-python3.12", "3.12", 2, S1_POLICIES
+    )
     commands: list[Sequence[str]] = []
 
     def runner(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -1646,7 +1670,7 @@ def _pi_preparer(
     (wheelhouse / "requirements-pi.txt").write_text("locked", encoding="utf-8")
     (wheelhouse / "ori_runtime-2.3.0-py3-none-any.whl").write_bytes(b"wheel")
     bundle = ExtractedReleaseBundle(
-        root, "2.3.0", "linux-aarch64-python3.13", "3.13", 2
+        root, "2.3.0", "linux-aarch64-python3.13", "3.13", 2, S1_POLICIES
     )
 
     site_packages = purelib or tmp_path / "release" / "venv" / "site-packages"
@@ -2100,7 +2124,9 @@ def test_offline_preparer_leaves_a_generic_venv_isolated(tmp_path: Path) -> None
     (wheelhouse / "requirements.txt").write_text("locked", encoding="utf-8")
     (wheelhouse.parent / RELEASE_MANIFEST).write_bytes(b"{}")
     (wheelhouse / "ori_runtime-2.3.0-py3-none-any.whl").write_bytes(b"wheel")
-    bundle = ExtractedReleaseBundle(root, "2.3.0", "linux-x86_64-python3.13", "3.13", 2)
+    bundle = ExtractedReleaseBundle(
+        root, "2.3.0", "linux-x86_64-python3.13", "3.13", 2, S1_POLICIES
+    )
     commands: list[Sequence[str]] = []
 
     def runner(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -2132,7 +2158,9 @@ def test_offline_preparer_rejects_missing_or_ambiguous_runtime_wheel(
     wheelhouse.mkdir(parents=True)
     (wheelhouse / "requirements.txt").write_text("locked", encoding="utf-8")
     (wheelhouse.parent / RELEASE_MANIFEST).write_bytes(b"{}")
-    bundle = ExtractedReleaseBundle(root, "2.3.0", "linux-x86_64-python3.12", "3.12", 1)
+    bundle = ExtractedReleaseBundle(
+        root, "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
+    )
     preparer = OfflineReleasePreparer(bundle=bundle)
     with pytest.raises(LinuxInstallError, match="offline_install_failed"):
         preparer.prepare(tmp_path / "release")
@@ -2151,7 +2179,7 @@ def test_offline_preparer_accepts_a_candidate_reporting_its_pep440_version(
     root = tmp_path / "bundle"
     root.mkdir()
     bundle = ExtractedReleaseBundle(
-        root, "2.4.0-rc.3", "linux-x86_64-python3.12", "3.12", 1
+        root, "2.4.0-rc.3", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
     )
     release = tmp_path / "release"
     interpreter = release / "venv" / "bin" / "python"
@@ -2179,7 +2207,7 @@ def test_offline_preparer_rejects_a_candidate_reporting_the_final_version(
     root = tmp_path / "bundle"
     root.mkdir()
     bundle = ExtractedReleaseBundle(
-        root, "2.4.0-rc.3", "linux-x86_64-python3.12", "3.12", 1
+        root, "2.4.0-rc.3", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
     )
     release = tmp_path / "release"
     interpreter = release / "venv" / "bin" / "python"
@@ -2199,7 +2227,9 @@ def test_offline_preparer_rejects_installed_runtime_version_mismatch(
 ) -> None:
     root = tmp_path / "bundle"
     root.mkdir()
-    bundle = ExtractedReleaseBundle(root, "2.3.0", "linux-x86_64-python3.12", "3.12", 1)
+    bundle = ExtractedReleaseBundle(
+        root, "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
+    )
     release = tmp_path / "release"
     interpreter = release / "venv" / "bin" / "python"
     interpreter.parent.mkdir(parents=True)
@@ -2705,7 +2735,7 @@ def test_a_composed_system_install_writes_the_grant_into_the_unit(
     install_composed_release(
         layout=layout,
         bundle=ExtractedReleaseBundle(
-            tmp_path, "2.3.0", "linux-aarch64-python3.12", "3.12", 1
+            tmp_path, "2.3.0", "linux-aarch64-python3.12", "3.12", 1, S1_POLICIES
         ),
         values=InstallerConfigInput("ori-01", "Office", "Lagos"),
         service_profile=SystemdServiceProfile.system(),
@@ -2791,6 +2821,7 @@ def test_system_upgrade_preserves_access_and_reapplies_permissions(
     install_release(
         layout=layout,
         version="2.3.0",
+        policies=S1_POLICIES,
         prepare=_prepare,
         validate=_validate,
         restart_service=lambda: None,
@@ -3258,7 +3289,9 @@ def test_the_probe_runs_the_release_captured_at_the_start(
     layout.root.mkdir(parents=True, mode=0o750)
     layout.data.mkdir(mode=0o700)
     captured = _release_with_interpreter(layout, "2.4.0")
+    leave_policies(captured, S1_POLICIES)
     decoy = _release_with_interpreter(layout, "2.3.0")
+    leave_policies(decoy, S1_POLICIES)
     layout.current.symlink_to(captured)
 
     monkeypatch.setattr("ori.installer.linux.os.geteuid", lambda: 0)
@@ -3284,6 +3317,7 @@ def test_the_probe_runs_the_release_captured_at_the_start(
     install_release(
         layout=layout,
         version="2.5.0",
+        policies=S1_POLICIES,
         prepare=prepare,
         validate=lambda _path: None,
         restart_service=lambda: None,
@@ -3415,6 +3449,7 @@ def test_permission_failure_removes_new_release_before_activation(
         install_release(
             layout=layout,
             version="2.3.0",
+            policies=S1_POLICIES,
             prepare=_prepare,
             validate=_validate,
             restart_service=lambda: None,
@@ -3684,6 +3719,7 @@ def _install(layout: InstallLayout, version: str, **overrides: object) -> object
     arguments: dict[str, object] = {
         "layout": layout,
         "version": version,
+        "policies": S1_POLICIES,
         "prepare": _real_venv_prepare,
         "validate": lambda _path: None,
         "restart_service": lambda: None,
@@ -3866,6 +3902,7 @@ def test_real_packaged_commands_start_from_the_final_release(tmp_path: Path) -> 
     install_release(
         layout=layout,
         version="2.3.1",
+        policies=S1_POLICIES,
         prepare=prepare,
         validate=lambda _path: None,
         restart_service=lambda: None,
@@ -4434,6 +4471,7 @@ def test_a_partially_created_scaffolding_is_still_cleaned_up(
         install_release(
             layout=layout,
             version="2.4.0-rc.4",
+            policies=S1_POLICIES,
             prepare=lambda _p: None,
             validate=lambda _p: None,
             restart_service=lambda: None,

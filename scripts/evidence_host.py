@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -41,15 +42,12 @@ from pathlib import Path
 from typing import Sequence
 
 SUPPORTED_PYTHON = ("3.11", "3.12", "3.13")
-SIGNATURE_DOMAIN = b"ori.runtime_release_bundle_signature.v1\0"
-_ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+REGISTRY_SCHEMA = "ori.runtime_release_keys.v2"
 
-# `ori/security/release_bundles.py` refuses a key that is not purpose-bound, and
-# refuses a revoked one at verification. Checking less here would let this
-# report a signature verified for an artifact the installer then refuses —
-# a PASS recorded for a claim that is not true.
+# The installer refuses a key set that is not purpose-bound, and a revoked one
+# after verification. Checking less here would record a PASS for an artifact
+# the installer then refuses.
 RELEASE_KEY_PURPOSE = "runtime_release_bundle"
-TRUSTED_KEY_STATUS = frozenset({"active", "verify_only"})
 
 # uname reports these; the tuple names the left-hand form.
 _ARCH_ALIASES = {
@@ -143,21 +141,6 @@ def _decode_base64(value: str, description: str) -> bytes:
         raise EvidenceError(f"{description} is not valid base64: {exc}") from exc
 
 
-def _run_openssl(arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    """Run openssl, reporting its absence as a prerequisite rather than a crash.
-
-    This is the tooling that predates the artifact, so a host without it cannot
-    verify at all — an operator needs to be told that, not shown a traceback
-    from deep inside subprocess.
-    """
-    try:
-        return subprocess.run(
-            ["openssl", *arguments], capture_output=True, text=True, check=False
-        )
-    except OSError as exc:
-        raise EvidenceError(f"openssl could not be run: {exc}") from exc
-
-
 def _read_json(path: Path, description: str) -> dict[str, object]:
     """Read JSON as an operator error rather than a traceback.
 
@@ -249,6 +232,80 @@ def envelope_target(signature: Path) -> Target:
     return Target.parse(str(document["target"]))
 
 
+def _bootstrap_verifier() -> dict[str, object]:
+    """The bootstrap installer's own verifier, from this checkout.
+
+    The harness decides an envelope exactly as `install-linux.sh` does, with
+    the same stdlib code and OpenSSL, rather than through a third copy.
+    """
+    return runpy.run_path(str(Path(__file__).with_name("install-linux.sh")))
+
+
+_KEY_SET_FIELDS = frozenset({"key_id", "keys", "purpose", "status"})
+_KEY_SET_STATUSES = frozenset({"active", "verify_only", "revoked"})
+_RELEASE_KEY_LENGTHS = {"ed25519": 32, "ml-dsa-87": 2592}
+
+
+def _key_sets(registry: Path) -> dict[str, tuple[str, dict[str, bytes]]]:
+    """An `ori.runtime_release_keys.v2` registry under the installer's rules.
+
+    Whatever the installer refuses as `invalid_release_key_registry` or
+    `shared_release_key` is refused here too, so no PASS is recorded for an
+    artifact the installer would then refuse.
+    """
+    strict_json = _bootstrap_verifier()["strict_json"]
+    try:
+        document = strict_json(_read_bytes(registry, "key registry"), "registry")  # type: ignore[operator]
+    except Exception as exc:  # noqa: BLE001 - the bootstrap's refusal type
+        raise EvidenceError(f"key registry is not strict JSON: {exc}") from exc
+    if (
+        not isinstance(document, dict)
+        or set(document) != {"schema", "key_sets"}
+        or document["schema"] != REGISTRY_SCHEMA
+        or not isinstance(document["key_sets"], list)
+    ):
+        raise EvidenceError("key registry is not ori.runtime_release_keys.v2")
+    key_sets: dict[str, tuple[str, dict[str, bytes]]] = {}
+    holders: dict[tuple[str, bytes], str] = {}
+    for entry in document["key_sets"]:
+        if not isinstance(entry, dict) or set(entry) != _KEY_SET_FIELDS:
+            raise EvidenceError(
+                "a key set has exactly key_id, keys, purpose and status"
+            )
+        key_id, status, keys = entry["key_id"], entry["status"], entry["keys"]
+        if (
+            not isinstance(key_id, str)
+            or entry["purpose"] != RELEASE_KEY_PURPOSE
+            or status not in _KEY_SET_STATUSES
+            or key_id in key_sets
+        ):
+            raise EvidenceError(f"key set {key_id!r} is invalid or repeated")
+        if not isinstance(keys, dict) or not keys:
+            raise EvidenceError(f"key set {key_id} holds no keys")
+        decoded: dict[str, bytes] = {}
+        for name, value in keys.items():
+            raw = _decode_base64(value, name) if isinstance(value, str) else b""
+            if (
+                _RELEASE_KEY_LENGTHS.get(name) != len(raw)
+                or base64.b64encode(raw).decode("ascii") != value
+            ):
+                raise EvidenceError(f"key set {key_id} holds an invalid {name!r} key")
+            refused = _refused_public_key_clause(raw) if name == "ed25519" else None
+            if refused is not None:
+                # OpenSSL verifies a keyless signature under some small-order keys.
+                raise EvidenceError(f"public key for {key_id} is refused: {refused}")
+            # A key and its negation are one holder's (ori.security.ed25519_keys).
+            holder = raw[:31] + bytes([raw[31] & 0x7F]) if name == "ed25519" else raw
+            if (name, holder) in holders:
+                raise EvidenceError(
+                    f"{holders[(name, holder)]} and {key_id} share a key"
+                )
+            holders[(name, holder)] = key_id
+            decoded[name] = raw
+        key_sets[key_id] = (status, decoded)
+    return key_sets
+
+
 def verify_artifact(
     *,
     bundle: Path,
@@ -261,8 +318,8 @@ def verify_artifact(
     """Verify digest and signature with tooling that predates the artifact.
 
     Installing first and letting the newly installed code check its own source
-    inverts the trust boundary; this runs as root, so it uses openssl and
-    hashlib against a registry the caller supplies.
+    inverts the trust boundary; this runs as root, so it uses the bootstrap's
+    stdlib verifier, OpenSSL and hashlib against a registry the caller supplies.
     """
     payload = _read_bytes(bundle, f"the artifact {bundle.name}")
     actual = hashlib.sha256(payload).hexdigest()
@@ -270,21 +327,22 @@ def verify_artifact(
         raise EvidenceError(
             f"artifact digest is {actual}, the record says {expected_sha256}"
         )
-
-    envelope = _read_json(signature, "signature envelope")
-    required = {
-        "artifact",
-        "artifact_sha256",
-        "artifact_size",
-        "key_id",
-        "runtime_version",
-        "schema",
-        "signature",
-        "target",
-    }
-    missing = sorted(required - set(envelope))
-    if missing:
-        raise EvidenceError(f"signature envelope is missing {', '.join(missing)}")
+    key_sets = _key_sets(registry)
+    verifier = _bootstrap_verifier()
+    try:
+        workspace.mkdir(parents=True, exist_ok=True)
+        raw = _read_bytes(signature, "signature envelope")
+        envelope = verifier["decide_envelope"](  # type: ignore[operator]
+            raw,
+            key_sets=key_sets,
+            policy=verifier["POLICY"],
+            kept=lambda: [],
+            workspace=workspace,
+        )
+    except OSError as exc:
+        raise EvidenceError(f"verification workspace is unusable: {exc}") from exc
+    except verifier["BootstrapError"] as exc:  # type: ignore[misc]
+        raise EvidenceError(f"signature did not verify: {exc}") from exc
     if envelope["runtime_version"] != expected_version:
         raise EvidenceError(
             f"envelope names {envelope['runtime_version']}, expected {expected_version}"
@@ -295,76 +353,6 @@ def verify_artifact(
         raise EvidenceError("artifact size does not match the envelope")
     if envelope["artifact_sha256"] != f"sha256:{actual}":
         raise EvidenceError("artifact digest does not match the envelope")
-
-    entries = _read_json(registry, "key registry").get("keys")
-    if not isinstance(entries, list):
-        raise EvidenceError("key registry declares no keys")
-    keys = {entry.get("key_id"): entry for entry in entries if isinstance(entry, dict)}
-    key = keys.get(envelope["key_id"])
-    if key is None:
-        raise EvidenceError(
-            f"envelope names key {envelope['key_id']}, absent from the registry"
-        )
-    if key.get("purpose") != RELEASE_KEY_PURPOSE:
-        raise EvidenceError(f"key {envelope['key_id']} is not a release-bundle key")
-    if key.get("status") not in TRUSTED_KEY_STATUS:
-        raise EvidenceError(
-            f"key {envelope['key_id']} has status {key.get('status')!r}, not trusted"
-        )
-
-    scheme, _, encoded = str(envelope["signature"]).partition(":")
-    if scheme != "ed25519":
-        raise EvidenceError(f"unsupported signature scheme: {scheme}")
-
-    unsigned = {k: v for k, v in envelope.items() if k != "signature"}
-    message = (
-        SIGNATURE_DOMAIN
-        + json.dumps(
-            unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode()
-    )
-
-    public_key = _decode_base64(
-        _required_field(key, "public_key_b64", f"key {envelope['key_id']}"),
-        f"public key for {envelope['key_id']}",
-    )
-    refused = _refused_public_key_clause(public_key)
-    if refused is not None:
-        # OpenSSL verifies a keyless signature under some small-order keys.
-        raise EvidenceError(
-            f"public key for {envelope['key_id']} is refused: {refused}"
-        )
-    signature_bytes = _decode_base64(encoded, "signature")
-
-    public = workspace / "public.der"
-    try:
-        workspace.mkdir(parents=True, exist_ok=True)
-        public.write_bytes(_ED25519_SPKI_PREFIX + public_key)
-        (workspace / "message.bin").write_bytes(message)
-        (workspace / "signature.bin").write_bytes(signature_bytes)
-    except OSError as exc:
-        raise EvidenceError(f"verification workspace is unusable: {exc}") from exc
-
-    result = _run_openssl(
-        [
-            "pkeyutl",
-            "-verify",
-            "-pubin",
-            "-inkey",
-            str(public),
-            "-keyform",
-            "DER",
-            "-rawin",
-            "-in",
-            str(workspace / "message.bin"),
-            "-sigfile",
-            str(workspace / "signature.bin"),
-        ]
-    )
-    if result.returncode != 0:
-        raise EvidenceError(
-            f"signature did not verify: {result.stdout.strip()} {result.stderr.strip()}"
-        )
     return f"{bundle.name} verified against {envelope['key_id']}"
 
 

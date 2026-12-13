@@ -20,14 +20,23 @@ import time
 import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
-from typing import Callable, Generator, Literal, NoReturn, Sequence
+from typing import Callable, Generator, Literal, Mapping, NoReturn, Sequence
 
 import yaml
 
 from ori.config import DEVICE_ID_RE
 from ori.installer import identity
+from ori.installer.release_policies import (
+    admit_activation,
+    leave_policies,
+    record_kept,
+    remove_kept,
+    remove_lone_kept,
+    rollback_refused,
+)
 from ori.installer.trusted_paths import trust_failure
 from ori.security.release_bundles import ExtractedReleaseBundle, distribution_version
+from ori.security.release_signature import Policy
 from ori.utils.path_utils import shown
 
 _VERSION_RE = re.compile(
@@ -2613,6 +2622,7 @@ def install_composed_release(
     install = install_release(
         layout=layout,
         version=bundle.runtime_version,
+        policies=bundle.policies,
         prepare=release_preparer.prepare,
         validate=release_preparer.validate,
         restart_service=service_manager.restart,
@@ -2845,6 +2855,7 @@ def install_release(
     *,
     layout: InstallLayout,
     version: str,
+    policies: Mapping[str, Policy],
     prepare: Callable[[Path], None],
     validate: Callable[[Path], None],
     restart_service: Callable[[], None],
@@ -2857,94 +2868,55 @@ def install_release(
     commit_activation: Callable[[Path], None] | None = None,
     allowed_data_sockets: Sequence[Path] = (),
 ) -> InstallResult:
-    """Prepare, activate, and health-gate one already-authenticated release."""
+    """Prepare, activate, and health-gate one already-authenticated release
+    whose envelope declared *policies*."""
     with release_lifecycle_lock(layout):
-        return _install_release_locked(
-            layout=layout,
-            version=version,
-            prepare=prepare,
-            validate=validate,
-            restart_service=restart_service,
-            stop_service=stop_service,
-            check_health=check_health,
-            allow_downgrade=allow_downgrade,
-            service_profile=service_profile,
-            prepare_activation=prepare_activation,
-            rollback_activation=rollback_activation,
-            commit_activation=commit_activation,
-            allowed_data_sockets=allowed_data_sockets,
-        )
-
-
-def _install_release_locked(
-    *,
-    layout: InstallLayout,
-    version: str,
-    prepare: Callable[[Path], None],
-    validate: Callable[[Path], None],
-    restart_service: Callable[[], None],
-    stop_service: Callable[[], None],
-    check_health: Callable[[Path], None],
-    allow_downgrade: bool,
-    service_profile: SystemdServiceProfile | None,
-    prepare_activation: Callable[[Path], None] | None,
-    rollback_activation: Callable[[], None] | None,
-    commit_activation: Callable[[Path], None] | None,
-    allowed_data_sockets: Sequence[Path],
-) -> InstallResult:
-    """The transaction itself, run while the lifecycle lock is held."""
-    destination = layout.release(version)
-    # Built inside the try, one directory at a time. A comprehension binds its
-    # result only after the last element, so a root that exists while `data` is
-    # a symlink would create `releases/`, raise, and leave it behind with no
-    # record that this run had made it.
-    scaffolding: list[_CreatedDirectory] = []
-    try:
-        # ``root`` is the first boundary the installer owns. Its parent may be
-        # a host-owned directory such as ``~/.local`` and is intentionally
-        # governed by host policy. Prepare it separately; every managed entry
-        # below it is then created exactly one component at a time so implicit
-        # parents cannot escape descriptor validation or rollback provenance.
+        destination = layout.release(version)
+        scaffolding: list[_CreatedDirectory] = []
         try:
-            layout.root.parent.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise LinuxInstallError(
-                "unsafe_install_root", "install root parent could not be prepared"
-            ) from exc
-        for directory in (layout.root, layout.releases, layout.data):
-            # Ordered outermost first, so cleanup can unwind it in reverse.
-            created_directory = _ensure_private_directory(directory)
-            if created_directory is not None:
-                scaffolding.append(created_directory)
-        return _install_release(
-            layout=layout,
-            version=version,
-            destination=destination,
-            prepare=prepare,
-            validate=validate,
-            restart_service=restart_service,
-            stop_service=stop_service,
-            check_health=check_health,
-            allow_downgrade=allow_downgrade,
-            service_profile=service_profile,
-            prepare_activation=prepare_activation,
-            rollback_activation=rollback_activation,
-            commit_activation=commit_activation,
-            allowed_data_sockets=allowed_data_sockets,
-        )
-    except Exception:
-        # A failed install leaves the host as it found it, as far as it still
-        # can. `_install_release` already removes the release tree it created;
-        # this takes the empty scaffolding with it, so a first install that
-        # fails does not leave an install root behind suggesting Ori is there.
-        _remove_created_scaffolding(scaffolding)
-        raise
+            # The parent is host-governed; entries below it are made one by one.
+            try:
+                layout.root.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise LinuxInstallError(
+                    "unsafe_install_root", "install root parent could not be prepared"
+                ) from exc
+            for directory in (layout.root, layout.releases, layout.data):
+                created_directory = _ensure_private_directory(directory)
+                if created_directory is not None:
+                    scaffolding.append(created_directory)
+            return _install_release(
+                layout=layout,
+                version=version,
+                policies=policies,
+                destination=destination,
+                prepare=prepare,
+                validate=validate,
+                restart_service=restart_service,
+                stop_service=stop_service,
+                check_health=check_health,
+                allow_downgrade=allow_downgrade,
+                service_profile=service_profile,
+                prepare_activation=prepare_activation,
+                rollback_activation=rollback_activation,
+                commit_activation=commit_activation,
+                allowed_data_sockets=allowed_data_sockets,
+            )
+        except Exception:
+            # A created root goes unless a release left more than its policies.
+            _remove_created_scaffolding(scaffolding)
+            if any(c.path == layout.root for c in scaffolding) and remove_lone_kept(
+                layout.root
+            ):
+                _remove_created_scaffolding(scaffolding)
+            raise
 
 
 def _install_release(
     *,
     layout: InstallLayout,
     version: str,
+    policies: Mapping[str, Policy],
     destination: Path,
     prepare: Callable[[Path], None],
     validate: Callable[[Path], None],
@@ -2958,8 +2930,11 @@ def _install_release(
     commit_activation: Callable[[Path], None] | None,
     allowed_data_sockets: Sequence[Path],
 ) -> InstallResult:
-    """Install into an install root whose directories already exist."""
+    """Install under the lock: refuse a release below a kept policy, record its
+    policies before the switch, roll back only where they admit it."""
+    admit_activation(layout.root, policies)
     previous = _active_release(layout)
+    refused = None if previous is None else rollback_refused(previous, policies)
     previous_version = previous.name if previous is not None else None
     same_version = previous == destination and destination.is_dir()
     if previous_version is not None and _version_key(version) < _version_key(
@@ -2976,11 +2951,11 @@ def _install_release(
         staging.mkdir(mode=0o700)
         try:
             prepare(staging)
+            leave_policies(staging, policies)
             validate(staging)
             os.replace(staging, destination)
             created = True
-            # Rebind before revalidating, so validation exercises the tree that
-            # will actually run — and before DAC hardening makes it read-only.
+            # Rebind, then revalidate the tree that will run, before DAC hardening.
             _repair_relocated_shebangs(staging, destination)
             validate(destination)
         except Exception:
@@ -2995,21 +2970,15 @@ def _install_release(
             "unsafe_install_root", "release destination is not a directory"
         )
     else:
+        leave_policies(destination, policies)
         validate(destination)
 
     if service_profile is not None and service_profile.scope == "system":
-        # `previous` as captured at the top of this transaction, not a fresh
-        # read of `current`. Re-resolving would probe whatever `current` points
-        # at now, which is not necessarily the release this transaction decided
-        # it would restore.
-        #
-        # It is probed by starting it rather than inspected: a live service
-        # proves the old release started once, not that it could start again if
-        # activation has to be undone.
-        if previous is not None:
-            _assert_release_starts(previous)
+        # `previous` as captured above, never a fresh read of `current`, and
+        # probed by starting it, only when it is a rollback target at all.
         scope = [destination]
-        if previous is not None:
+        if previous is not None and refused is None:
+            _assert_release_starts(previous)
             scope.append(previous)
         try:
             apply_system_service_permissions(
@@ -3030,14 +2999,22 @@ def _install_release(
                 shutil.rmtree(destination)
             raise
     try:
+        record_kept(layout.root, policies)
+    except OSError as exc:
+        if rollback_activation is not None:
+            rollback_activation()
+        if created and destination.exists():
+            shutil.rmtree(destination)
+        raise LinuxInstallError(
+            "unsafe_install_root", "the kept release policies could not be recorded"
+        ) from exc
+    try:
         _set_active(layout, destination)
         restart_service()
         check_health(destination)
         if commit_activation is not None:
             commit_activation(destination)
     except Exception as activation_error:
-        # A list, not a nonlocal, so the rollback_failed raise below stays
-        # visible to the type checker.
         rollback_errors: list[Exception] = []
 
         def attempt_rollback(operation: Callable[[], None]) -> None:
@@ -3051,7 +3028,7 @@ def _install_release(
             attempt_rollback(stop_service)
             if rollback_activation is not None:
                 attempt_rollback(rollback_activation)
-        else:
+        elif refused is None:
             attempt_rollback(lambda: _set_active(layout, previous))
             if rollback_activation is not None:
                 attempt_rollback(rollback_activation)
@@ -3063,6 +3040,16 @@ def _install_release(
                 "rollback_failed",
                 f"activation failed ({activation_error}); rollback failed ({rollback_error})",
             ) from rollback_error
+        if refused is not None:
+            # The candidate stays active with its config and unit: reverting
+            # those under it would leave neither release coherent.
+            code = getattr(activation_error, "code", "post_install_health_failed")
+            raise LinuxInstallError(
+                code,
+                f"activation failed ({activation_error}); automatic rollback "
+                f"refused ({refused}): recovery takes a release carrying the "
+                "kept policies",
+            ) from activation_error
         if created:
             shutil.rmtree(destination)
         if isinstance(activation_error, LinuxInstallError):
@@ -3096,6 +3083,8 @@ def uninstall_runtime(
         raise LinuxInstallError("unsafe_install_root", "releases must not be a symlink")
     if layout.releases.exists():
         shutil.rmtree(layout.releases)
+    if remove_data:
+        remove_kept(layout.root)
     if remove_data and layout.data.exists():
         _assert_managed_path(layout, layout.data)
         shutil.rmtree(layout.data)

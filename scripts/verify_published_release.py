@@ -311,6 +311,7 @@ def verify_target(resolve: Resolver, version: str, target: str) -> None:
         artifact_path=artifact,
         envelope_path=envelope,
         key_registry=registry,
+        kept=lambda: [],
         expected_version=version,
         expected_target=target,
     )
