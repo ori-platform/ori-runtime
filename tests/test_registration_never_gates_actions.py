@@ -501,6 +501,8 @@ _REVIEWED_COLLISIONS = {"start", "_open_sync"}
 _READERS = {
     "gateway/evidence_inbound.py",
     "gateway/evidence_outbound.py",
+    # The health export's allowlist names the evidence members it sends.
+    "runtime/_health_projection.py",
     *_REGISTRATION_MODULES,
     *_MIXED_MODULES,
 }

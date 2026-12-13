@@ -136,6 +136,18 @@ release is cut.
 
 ## Fixed
 
+- **The health export sends only runtime-health/v4's members inside each
+  block.** Each block keeps the members v4's remote projection lists, nested
+  objects included, so the remote-command lockout's sender phone numbers,
+  firmware device identities, zone actuator identities and wiring, refused
+  file names, trigger names, verdict reasons, exception and refusal text,
+  the firmware operator socket path and the safety registry's internals no
+  longer leave the device. Counts take the place of identity lists
+  (`sender_count`, `locked_out_sender_count`, `device_count`,
+  `unbounded_device_count`, `documents_refused_count` and the alarm-channel
+  counts). The top-level members and their JSON types are unchanged;
+  `safety` is sent as an empty object.
+
 - **A refused measurement window no longer opens the circuit breaker.** A
   window refused as not a measurement (clipped, off-bias) is the sensor
   answering, so a channel whose signal returns is read on the next poll
@@ -194,5 +206,10 @@ release is cut.
 
 ## Known gaps in this release
 
+- The health export is not yet runtime-health/v4's remote projection: it
+  carries no `projection` marker, `unknown_critical_blocks` or minimal
+  projection, and still sends `health_socket_path`, which the current
+  encoding requires. These follow the snapshot's adoption of v4's status
+  triple (ori-runtime#1265).
 - A published test ML-DSA-65 key is not refused as an anchor.
 - The firmware-profile verifier has no production caller.
