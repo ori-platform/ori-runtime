@@ -205,6 +205,7 @@ BLOCKS: dict[str, _Rule] = {
     ),
     "reasoning": _members("gateway_tier_overrides"),
     "process_supervision": _members("posture", "checked_at_ms"),
+    "node_state": {"state": True, "withheld": True},
     "last_alert_timestamps": {"by_channel": Map(_COUNT)},
 }  # fmt: skip
 

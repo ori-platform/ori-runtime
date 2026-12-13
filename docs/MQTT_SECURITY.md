@@ -203,6 +203,7 @@ For a runtime with `device_id=dev-01`, the gateway integration uses:
 | LAN disclosure check | gateway | runtime | `ori/dev-01/lan/disclosure/request` |
 | LAN disclosure decision | runtime | gateway | `ori/dev-01/lan/disclosure/response/+` |
 | Runtime posture record | runtime | gateway | `ori/dev-01/runtime/posture` |
+| Runtime node-state record | runtime | gateway | `ori/dev-01/runtime/node-state` |
 | Runtime alert delivery record | runtime | gateway | `ori/dev-01/runtime/alert-delivery` |
 | Runtime alert delivery acknowledgement | gateway | runtime | `ori/dev-01/runtime/alert-delivery/ack` |
 
@@ -284,8 +285,10 @@ Publishers must set `retain=false` for:
 - `ori/{device_id}/runtime/alert-delivery`
 - `ori/{device_id}/runtime/alert-delivery/ack`
 
-`ori/{device_id}/runtime/posture` is the exception: gateway-api/v2 publishes it
-retained.
+`ori/{device_id}/runtime/posture` and `ori/{device_id}/runtime/node-state` are
+the exceptions: gateway-api/v2 publishes both retained. The runtime does not
+publish a node-state/v1 record yet; the topic is listed so an ACL written now
+already covers it.
 
 A retained enrichment response would present stale advisory text against a
 later Tier C proposal, and a retained evidence artifact is a statement about a
@@ -303,8 +306,8 @@ implementations must do the same. If the broker supports policy plugins that
 deny retained publishes on `ori/+/reasoning/#`, `ori/+/export/#`,
 `ori/+/tier_c/#`, `ori/+/evidence/#`, `ori/+/lan/#`, `ori/+/runtime/heartbeat`,
 `ori/+/runtime/alert-delivery` and `ori/+/runtime/alert-delivery/ack`, enable
-that policy in production. Never deny them on `ori/+/runtime/posture`, which is
-retained.
+that policy in production. Never deny them on `ori/+/runtime/posture` or
+`ori/+/runtime/node-state`, which are retained.
 
 ## Mosquitto Example
 
@@ -351,6 +354,7 @@ topic read  ori/dev-01/lan/reply
 topic read  ori/dev-01/lan/disclosure/request
 topic write ori/dev-01/lan/disclosure/response/+
 topic write ori/dev-01/runtime/posture
+topic write ori/dev-01/runtime/node-state
 topic write ori/dev-01/runtime/alert-delivery
 topic read  ori/dev-01/runtime/alert-delivery/ack
 
@@ -373,6 +377,7 @@ topic write ori/dev-01/lan/reply
 topic write ori/dev-01/lan/disclosure/request
 topic read  ori/dev-01/lan/disclosure/response/+
 topic read  ori/dev-01/runtime/posture
+topic read  ori/dev-01/runtime/node-state
 topic read  ori/dev-01/runtime/alert-delivery
 topic write ori/dev-01/runtime/alert-delivery/ack
 ```
@@ -424,9 +429,10 @@ gateway reasoning/export transport also supports `mqtts://` broker URLs and the
 - [ ] Where Tier C enrichment or evidence is enabled, each side's ACL covers
       exactly its direction on `ori/{device_id}/tier_c/enrichment/*` and
       `ori/{device_id}/evidence/*` as listed above, and nothing wider.
-- [ ] Where the LAN reply relay, the posture record or the alert delivery
-      record is enabled, each side's ACL covers exactly its direction on
-      `ori/{device_id}/lan/*`, `ori/{device_id}/runtime/posture`,
+- [ ] Where the LAN reply relay, the posture record, the node-state record or
+      the alert delivery record is enabled, each side's ACL covers exactly its
+      direction on `ori/{device_id}/lan/*`, `ori/{device_id}/runtime/posture`,
+      `ori/{device_id}/runtime/node-state`,
       `ori/{device_id}/runtime/alert-delivery` and its `/ack`, as listed above.
 - [ ] Retained publishes are forbidden by client policy or broker policy on
       `ori/{device_id}/reasoning/*`, `ori/{device_id}/export/*`, and
