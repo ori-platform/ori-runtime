@@ -118,6 +118,7 @@ async def test_no_caller_writes_into_an_emptied_database(store) -> None:
         ttl_ms=1000, max_skew_ms=1000, db_path=str(path), stores=True
     )
     assert cache.unreadable
+    cache.close()
     assert path.stat().st_size == 0
 
 
@@ -134,13 +135,16 @@ def test_the_signing_clock_never_creates_the_state_database(tmp_path: Path) -> N
 def test_replay_ownership_never_creates_the_state_database(tmp_path: Path) -> None:
     path = tmp_path / "ori.db"
     with pytest.raises(ReplayStoreAccessError):
-        own_replay_store(str(path))
+        own_replay_store(str(path)).close()
     assert not path.exists()
 
 
 def test_a_replay_cache_never_creates_the_state_database(tmp_path: Path) -> None:
     path = tmp_path / "ori.db"
-    GatewayReplayCache(ttl_ms=1000, max_skew_ms=1000, db_path=str(path), stores=True)
+    cache = GatewayReplayCache(
+        ttl_ms=1000, max_skew_ms=1000, db_path=str(path), stores=True
+    )
+    cache.close()
     assert not path.exists()
 
 
