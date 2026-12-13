@@ -740,7 +740,6 @@ def test_a_descriptor_the_loader_admits(descriptor: Any) -> None:
         "^a{0}$",
         "^[A-Za-z0-9+/]{1000}[A-Za-z0-9+/]{1000}$",
         "^-a-$",
-        "^()$",
     ],
 )
 def test_a_pattern_in_the_portable_subset_loads(pattern: str) -> None:
@@ -782,6 +781,14 @@ def test_a_pattern_in_the_portable_subset_loads(pattern: str) -> None:
         "^(a{2}){501}$",
         "^((a{10}){10}){11}$",
         "^a{3,1}$",
+        "^()$",
+        "^(a())$",
+        "^a(()b)$",
+        "^a*?$",
+        "^a{2}+$",
+        "^[0[:alpha:]$",
+        "^[a]]$",
+        "^[]a]$",
         "^a{2$",
         "^a}$",
     ],

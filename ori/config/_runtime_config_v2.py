@@ -421,9 +421,12 @@ class _PatternReader:
         char = self._body[self._at]
         if char == "(":
             self._at += 1
+            opened = self._at
             inner = self._sequence()
             if self._at >= len(self._body):
                 raise _PatternError("an unclosed group")
+            if self._at == opened:
+                raise _PatternError(f"an empty group at {opened}")
             self._at += 1
             return inner
         if char == "[":

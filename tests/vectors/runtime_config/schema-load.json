@@ -427,6 +427,63 @@
       ]
     },
     {
+      "name": "group_pattern_loads",
+      "note": "A group holding atoms, quantified as a whole, reads alike in every engine.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^([a-z][0-9])+$"
+      },
+      "expect": "loaded"
+    },
+    {
+      "name": "empty_group_refused",
+      "note": "Every engine compiles () and matches only the empty string with it, so it changes nothing a whole-value match admits; the subset refuses it.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^()$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "second_quantifier_refused",
+      "note": "Every engine reads a*? as a lazy a*, which admits the same whole values; the subset refuses a quantifier on a quantifier.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^a*?$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "bracket_in_class_refused",
+      "note": "Python and ECMAScript read [0[:alpha:] as a class of 0, [, :, a, l, p and h; RE2 reads [:alpha:] inside it as a named class and refuses the pattern for the class left unclosed.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^[0[:alpha:]$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
+      "name": "empty_class_refused",
+      "note": "ECMAScript reads [] as an empty class followed by the literals a and ]; Python and RE2 read ] as the first member of the class {], a}. All three compile it, so only the subset's empty-class rule refuses it.",
+      "descriptor": {
+        "type": "string",
+        "pattern": "^[]a]$"
+      },
+      "expect": "schema_error",
+      "must_name": [
+        "pattern"
+      ]
+    },
+    {
       "name": "overflowing_number_bound_refused",
       "note": "A bound written as 1e400 has no finite double value.",
       "descriptor_text": "{\"type\": \"number\", \"maximum\": 1e400}",
