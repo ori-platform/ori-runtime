@@ -10,7 +10,8 @@ install it, and running last release's installer against new content discards
 that pairing.
 
 So the flow is: authenticate the requested bundle against the pinned key
-registry, build a throwaway environment from the wheelhouse *inside* that
+registry, under this release's own policy and the installation's kept
+policies (runtime-release-bundle/v3, steps 1 to 6), build a throwaway environment from the wheelhouse *inside* that
 verified bundle, and hand the installation to the ``ori-install-linux`` it
 ships. The installed ``ori`` orchestrates; the new bundle supplies the
 implementation.
@@ -26,17 +27,24 @@ import json
 import subprocess
 import sys
 import tempfile
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from ori.installer.cli import detected_release_target
+from ori.installer import scope_prompt
+from ori.installer.cli import (
+    detected_release_target,
+    operator_channel,
+    pinned_release_keys,
+    release_layout,
+)
+from ori.installer.linux import LinuxInstallError
+from ori.installer.release_policies import kept_reader
 from ori.security.release_bundles import (
     ReleaseBundleError,
     extract_verified_bundle,
-    load_release_key_registry,
     verify_release_bundle,
 )
+from ori.security.release_signature import KeptReader
 from ori.utils.path_utils import shown
 
 
@@ -52,14 +60,12 @@ def install_from_bundle(args: argparse.Namespace) -> dict[str, Any]:
         if not path.is_file():
             raise UpgradeError(f"{label} not found: {shown(path)}")
 
-    registry_resource = resources.files("ori.installer").joinpath("release-keys.json")
     try:
-        with resources.as_file(registry_resource) as registry_path:
-            registry = load_release_key_registry(registry_path)
         verified = verify_release_bundle(
             artifact_path=bundle,
             envelope_path=signature,
-            key_registry=registry,
+            key_registry=pinned_release_keys(),
+            kept=_kept_policies(args),
             expected_version=args.expected_version,
             expected_target=detected_release_target(),
         )
@@ -74,6 +80,25 @@ def install_from_bundle(args: argparse.Namespace) -> dict[str, Any]:
             raise UpgradeError(f"verified bundle could not be opened: {exc}") from exc
         installer = _build_installer(extracted.root, root / "installer-venv")
         return _run_installer(installer, bundle, signature, verified, args)
+
+
+def _kept_policies(args: argparse.Namespace) -> KeptReader:
+    """Read the kept policies of the installation this upgrade targets.
+
+    The scope is settled first, as the installer settles it, and forwarded to
+    it, so the root read here is the root the incoming installer will use.
+    """
+    prompt, write = operator_channel()
+    try:
+        args.scope = scope_prompt.choose_scope(
+            supplied=getattr(args, "scope", None),
+            unattended=bool(getattr(args, "unattended", False)),
+            prompt=prompt,
+            write=write,
+        )
+        return kept_reader(release_layout(args.scope, getattr(args, "root", None)).root)
+    except LinuxInstallError as exc:
+        raise UpgradeError(str(exc)) from exc
 
 
 def _build_installer(bundle_root: Path, environment: Path) -> Path:

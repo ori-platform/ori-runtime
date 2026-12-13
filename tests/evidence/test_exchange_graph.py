@@ -452,6 +452,11 @@ VECTOR_CONSUMERS = {
         "test_commissioned_binding_vectors.py"
         "::test_v3_reject_cases_refuse_at_their_declared_stage",
     ),
+    ("runtime_release_bundle", "vectors-v3"): (
+        "test_release_signature_vectors.py::test_load_cases",
+        "test_release_signature_vectors.py::test_install_cases",
+        "test_release_signature_vectors.py::test_rollback_cases",
+    ),
     # Driven like v2's corpus, and through the file loader re-signed in v3's form.
     ("commissioned_safety_binding", "proof-vectors-v3"): (
         "test_commissioned_binding_vectors.py"

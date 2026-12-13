@@ -112,6 +112,9 @@ SETS=(
   # alert-delivery/v1: the runtime authors and signs every record, so the
   # producer cases hold its bytes, and its refusals, to the corpus.
   "alert-delivery/vectors:tests/vectors/alert_delivery:v1"
+  # runtime-release-bundle/v3: the installers decide every load, install and
+  # rollback case the corpus states, so it is their conformance fixture.
+  "runtime-release-bundle:tests/vectors/runtime_release_bundle:v3"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then

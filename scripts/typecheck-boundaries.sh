@@ -30,6 +30,9 @@ fi
   ori/security/webhook_signatures.py \
   ori/security/remote_commands/commands.py \
   ori/security/release_bundles.py \
+  ori/security/release_signature.py \
+  ori/installer/release_policies.py \
+  ori/installer/upgrade.py \
   ori/security/aws_kms_release_signer.py \
   ori/installer/linux.py \
   ori/installer/cli.py \

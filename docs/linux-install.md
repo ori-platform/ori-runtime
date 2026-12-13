@@ -170,11 +170,14 @@ port — fails config validation rather than being reported later.
 ```sh
 curl -fsSL \
   https://github.com/ori-platform/ori-runtime/releases/download/v2.5.2/install-linux.sh \
-  | bash -s -- --version 2.5.2
+  | bash -s -- --version 2.5.2 -- --scope system
 ```
 
-You are asked, in order: the installation scope, a device ID, a device name, a
-location, and an optional operator contact. Then the values are read back and
+The bootstrap needs the installation scope (`--scope system` or `--scope user`,
+or `--root`) before it verifies anything, because the bundle is checked against
+the signature policies kept by the installation it will replace; without one it
+stops before downloading. You are then asked, in order: a device ID, a device
+name, a location, and an optional operator contact. Then the values are read back and
 you confirm. Nothing durable has been written to the host at that point — the
 bundle has been verified, but packages, the service account, the install root
 and the environment all follow your confirmation.
@@ -183,7 +186,8 @@ Piped installs reopen `/dev/tty` for those prompts; if no terminal is available
 the install fails rather than silently choosing defaults. Prompts and progress
 go to stderr, so `--json` output stays parseable even during an interactive run.
 
-Scope is asked first, and there is no silent default:
+`ori-install-linux` and `ori install`, run without `--scope`, ask for the scope
+first, and there is no silent default:
 
 ```text
 Installation scope:
@@ -249,16 +253,20 @@ curl -fsSL \
 
 `curl | bash` trusts HTTPS and GitHub release delivery for the bootstrap script
 itself — the key embedded in the script cannot authenticate the file containing
-it. To remove that residual trust, fetch the script and its checksum from the
-immutable tag, verify, inspect, then run it locally:
+it. The `install-linux.sh.sha256` published beside the script comes through the
+same channel, so it detects corruption, not substitution. To remove that
+residual trust, pin a version and compare the downloaded script with the one at
+the release's signed, immutable version tag, after verifying the tag's
+signature:
 
 ```sh
-base=https://github.com/ori-platform/ori-runtime/releases/download/v2.5.2
-curl -fsSLO "${base}/install-linux.sh"
-curl -fsSLO "${base}/install-linux.sh.sha256"
-sha256sum -c install-linux.sh.sha256
+version=2.6.0
+git clone --depth 1 --branch "v${version}" https://github.com/ori-platform/ori-runtime.git
+git -C ori-runtime verify-tag "v${version}"   # needs the maintainers' signing key
+curl -fsSLO "https://github.com/ori-platform/ori-runtime/releases/download/v${version}/install-linux.sh"
+cmp install-linux.sh ori-runtime/scripts/install-linux.sh
 less install-linux.sh
-bash install-linux.sh --version 2.5.2 -- --scope system --unattended ...
+bash install-linux.sh --version "${version}" -- --scope system --unattended ...
 ```
 
 Everything after the bootstrap is already covered by the KMS signature.
@@ -538,6 +546,30 @@ once the new one is healthy.
 Downgrades are refused unless you pass `--allow-downgrade`, so a stale command
 cannot quietly roll a fleet backwards.
 
+The installer keeps the signature policies each release declares
+(`release-policies.json` at the install root) and refuses a release below them
+as `release_policy_rollback`; `--allow-downgrade` never overrides that.
+`uninstall --remove-data` deletes the kept policies; otherwise only a failed
+first install that leaves nothing else under the root takes them with it.
+Every install entry point settles the scope before it verifies the bundle, so
+it reads the kept policies of the installation it will actually change.
+
+### Moving a host from a release before runtime-release-bundle/v3
+
+An installer from an earlier release cannot read a v3 signature envelope, so a
+host running one cannot upgrade in place: `ori-install-linux` from the old
+release refuses the new bundle. Move it once, with the bootstrap of the new
+release, by the [high-assurance install](#high-assurance-install) path only:
+a version-pinned script checked against the signed version tag. No installer
+can tell how it was obtained, so this step is the operator's to follow.
+
+That first install records the new release's policies. From then on an
+automatic rollback to the earlier release is refused as
+`release_predates_contract`: if the new release fails its health check it is
+reported as `post_install_health_failed` with the refusal in the detail, the
+new release stays active, and recovery is installing a release that carries
+the kept policies.
+
 Re-running the same version is safe: it re-verifies, re-applies config and
 permissions, and reports `"changed": false`.
 
@@ -551,7 +583,11 @@ health check, the installer restores the previous release, its config, and its
 unit, restarts the service, and confirms the previous release is healthy before
 reporting failure.
 
-The failure is reported as `post_install_health_failed`. If the rollback itself
+The failure is reported as `post_install_health_failed`. Rollback goes only to
+a release whose declared policies meet the kept ones; when it is refused, the
+detail says so (`release_policy_rollback` or `release_predates_contract`), no
+rollback runs, the failed release stays active, and recovery is installing a
+release that carries the kept policies. If the rollback itself
 fails — which means the device may be running neither release — the code is
 `rollback_failed` and the device needs attention.
 
@@ -646,15 +682,24 @@ sudo /opt/ori/current/venv/bin/python -m ori.cli_bridge config validate \
 ### Failure codes
 
 Every failure exits `2` and prints `code: detail` to stderr. The codes are
-stable and defined by `ori-specs/runtime-release-bundle/v1`.
+stable and defined by `ori-specs/runtime-release-bundle/v3`.
 
 | Code | Meaning |
 | --- | --- |
 | `unsupported_target` | Not Linux, or an unsupported architecture or Python version, or — for `--scope system` — a supported Python whose installation path is not root-controlled |
-| `crypto_unavailable` | OpenSSL is missing or older than 3 — not a bad signature |
-| `untrusted_release_key` | The bundle names a key that is not the pinned release key |
-| `invalid_signature_envelope` | The detached signature is malformed |
-| `signature_verification_failed` | The signature did not verify against the pinned key |
+| `crypto_unavailable` | The host cannot verify an algorithm the signature set carries: OpenSSL missing or older than 3, or, in the bootstrap, older than 3.5 for an `ml-dsa-87` component — not a bad signature |
+| `untrusted_release_key` | The bundle names a key set that is not pinned, or is revoked, or has no key for a component's algorithm |
+| `invalid_signature_envelope` | The detached signature envelope is malformed or larger than 16,384 bytes |
+| `malformed_signature_set` | The envelope's signature set is not well formed |
+| `unknown_algorithm` | The signature set names an algorithm the suite does not define |
+| `algorithm_not_accepted` | The signature set carries an algorithm this installer does not accept |
+| `missing_required_component` | The signature set lacks an algorithm this installer requires |
+| `signature_verification_failed` | A signature did not verify against the pinned key |
+| `release_policy_rollback` | The release is below a kept signature policy, or omits a kept purpose; also in a health-failure detail when automatic rollback is refused |
+| `release_predates_contract` | The envelope is from a release before runtime-release-bundle/v3; also in a health-failure detail when rollback to such a release is refused |
+| `invalid_release_key_registry` | The pinned key registry is invalid — a defect in the release, not the host |
+| `shared_release_key` | The pinned registry holds one public key in two key sets — a defect in the release |
+| `invalid_signature_policy` | The installer's own signature policy is invalid — a defect in the release |
 | `artifact_integrity_mismatch` | Size or digest mismatch, or a download problem |
 | `unsafe_bundle_archive` | The archive contains something unsafe to extract |
 | `bundle_manifest_mismatch` | Extracted files do not match the signed manifest |
@@ -665,7 +710,7 @@ stable and defined by `ori-specs/runtime-release-bundle/v1`.
 | `prerequisite_install_failed` | A required OS prerequisite is missing and was not installed |
 | `config_validation_failed` | Generated config was rejected, or an identity value was invalid |
 | `service_start_failed` | The systemd unit or service identity could not be set up |
-| `post_install_health_failed` | The new release did not become healthy; it was rolled back |
+| `post_install_health_failed` | The new release did not become healthy; it was rolled back, unless the detail says rollback was refused |
 | `rollback_failed` | Activation failed **and** rollback failed — the device needs attention |
 
 `crypto_unavailable` is worth calling out: it means the host cannot perform the
@@ -676,8 +721,10 @@ OpenSSL 1.1.1 systems such as Raspberry Pi OS Bullseye.
 
 ## Verifying what you installed
 
-The release key is pinned in this repository and normatively recorded in
-`ori-specs/runtime-release-bundle/v1`. Its fingerprint:
+The release key is the `ed25519` key of the key set `ori-runtime-release-2026-01`,
+pinned in this repository (`ori/installer/release-keys.json`) and in the
+bootstrap, and normatively recorded in `ori-specs/runtime-release-bundle/v3`.
+Its fingerprint:
 
 ```text
 Public key   aDlW3MqinQM8y96szEqNske2ytKkxbmMDl87CuLbAQ8=

@@ -24,11 +24,14 @@ The key was generated non-exportably inside AWS KMS. During the key ceremony,
 the public key was retrieved from and confirmed against the exact KMS key ID;
 the Base64 value and SHA-256 fingerprint above matched that result. The Runtime
 repository packages only this public verification material in
-`ori/installer/release-keys.json`. The private key is not exportable and is not
-present in this repository or ordinary CI secrets.
+`ori/installer/release-keys.json`, as the `ed25519` key of the key set
+`ori-runtime-release-2026-01` in an `ori.runtime_release_keys.v2` registry. The
+private key is not exportable and is not present in this repository or ordinary
+CI secrets. At migration step S1 releases carry this key's Ed25519 component
+only; no ML-DSA-87 release key exists yet.
 
 `status: active` in the packaged registry means release bundles signed by this
-key are accepted for verification. It does not by itself claim that release
+key set are accepted for verification. It does not by itself claim that release
 publication is operationally production-ready.
 
 ## Release publication preconditions
@@ -176,8 +179,8 @@ sensitive operational material.
   or unsigned artifact, and absence of live package resolution.
 
 The public key and fingerprint are normatively pinned in
-`ori-specs/runtime-release-bundle/v1` by the merged contract amendment in
-`ori-specs#63`.
+`ori-specs/runtime-release-bundle/v3`, carried forward from the amendment to v1
+in `ori-specs#63`.
 
 The controls that gate signing are in place, so the protected release path is
 enabled. It remains self-limiting: the workflow refuses to run without the

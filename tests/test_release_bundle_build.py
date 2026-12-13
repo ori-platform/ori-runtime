@@ -28,15 +28,14 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from ori.security.release_bundles import (
-    KEY_REGISTRY_SCHEMA,
     RELEASE_KEY_PURPOSE,
     ReleaseBundleError,
-    ReleaseKey,
     create_signature_envelope,
     extract_verified_bundle,
     verify_release_bundle,
     write_signature_envelope,
 )
+from ori.security.release_signature import REGISTRY_SCHEMA, KeySet
 from scripts.build_release_bundle import (
     BundleBuildError,
     _wheel_identity,
@@ -119,15 +118,15 @@ def _write_key_registry(
     path.write_text(
         json.dumps(
             {
-                "keys": [
+                "key_sets": [
                     {
                         "key_id": KEY_ID,
-                        "public_key_b64": base64.b64encode(public).decode("ascii"),
+                        "keys": {"ed25519": base64.b64encode(public).decode("ascii")},
                         "purpose": RELEASE_KEY_PURPOSE,
                         "status": status,
                     }
                 ],
-                "schema": KEY_REGISTRY_SCHEMA,
+                "schema": REGISTRY_SCHEMA,
             }
         ),
         encoding="utf-8",
@@ -264,7 +263,7 @@ def test_build_is_deterministic_and_verifies_end_to_end(tmp_path: Path) -> None:
         runtime_version=VERSION,
         target=TARGET,
         key_id=KEY_ID,
-        signer=private_key.sign,
+        signers={"ed25519": private_key.sign},
     )
     signature_path = first.with_name(f"{first.name}.signature.json")
     write_signature_envelope(signature_path, envelope)
@@ -272,13 +271,8 @@ def test_build_is_deterministic_and_verifies_end_to_end(tmp_path: Path) -> None:
     verified = verify_release_bundle(
         artifact_path=first,
         envelope_path=signature_path,
-        key_registry={
-            KEY_ID: ReleaseKey(
-                key_id=KEY_ID,
-                public_key_b64=base64.b64encode(public).decode("ascii"),
-                purpose=RELEASE_KEY_PURPOSE,
-            )
-        },
+        key_registry={KEY_ID: KeySet(KEY_ID, {"ed25519": public}, "active")},
+        kept=lambda: [],
     )
 
     extracted = extract_verified_bundle(verified, destination=tmp_path / "extract")
@@ -476,12 +470,8 @@ def test_offline_signing_cli_produces_verifiable_envelope(tmp_path: Path) -> Non
     verified = verify_release_bundle(
         artifact_path=artifact,
         envelope_path=signature_path,
-        key_registry={
-            KEY_ID: ReleaseKey(
-                key_id=KEY_ID,
-                public_key_b64=base64.b64encode(public).decode("ascii"),
-            )
-        },
+        key_registry={KEY_ID: KeySet(KEY_ID, {"ed25519": public}, "active")},
+        kept=lambda: [],
     )
     assert verified.key_id == KEY_ID
 

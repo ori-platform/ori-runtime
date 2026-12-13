@@ -190,8 +190,8 @@ pathlib.Path("/tmp/fingerprint.pub").write_text(f"{b64}\n{digest}\n")
 
 registry = pathlib.Path("/work/ori/installer/release-keys.json")
 document = json.loads(registry.read_text())
-for entry in document["keys"]:
-    entry["public_key_b64"] = b64
+for entry in document["key_sets"]:
+    entry["keys"] = {"ed25519": b64}
 registry.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
 
 bootstrap = pathlib.Path("/work/scripts/install-linux.sh")
@@ -237,13 +237,14 @@ printf '  artifact sha256 %s\n' "$h1"
 
 # --- sign the final immutable artifact; never patch it afterwards ---------
 python3 - <<'PY'
-from ori.security.release_bundles import KEY_REGISTRY_SCHEMA, RELEASE_KEY_PURPOSE
+from ori.security.release_bundles import RELEASE_KEY_PURPOSE
+from ori.security.release_signature import REGISTRY_SCHEMA
 import json, pathlib
 b64 = pathlib.Path("/tmp/fingerprint.pub").read_text().splitlines()[0]
 pathlib.Path("/tmp/reg.json").write_text(json.dumps({
-    "schema": KEY_REGISTRY_SCHEMA,
-    "keys": [{"key_id": "ori-runtime-release-2026-01", "public_key_b64": b64,
-              "purpose": RELEASE_KEY_PURPOSE, "status": "active"}]}))
+    "schema": REGISTRY_SCHEMA,
+    "key_sets": [{"key_id": "ori-runtime-release-2026-01", "keys": {"ed25519": b64},
+                  "purpose": RELEASE_KEY_PURPOSE, "status": "active"}]}))
 PY
 python3 scripts/sign-release-bundle.py --artifact "$ARTIFACT" \
     --runtime-version "$RELEASE_VERSION" --target "$TARGET" \

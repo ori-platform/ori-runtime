@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
 import io
 import json
@@ -740,11 +739,10 @@ def test_packaged_release_registry_pins_approved_public_key() -> None:
     registry = cli.load_release_key_registry(registry_path)
 
     assert list(registry) == ["ori-runtime-release-2026-01"]
-    key = registry["ori-runtime-release-2026-01"]
-    assert key.purpose == "runtime_release_bundle"
-    assert key.status == "active"
-    public_key = base64.b64decode(key.public_key_b64, validate=True)
-    assert hashlib.sha256(public_key).hexdigest() == (
+    key_set = registry["ori-runtime-release-2026-01"]
+    assert key_set.status == "active"
+    assert set(key_set.keys) == {"ed25519"}
+    assert hashlib.sha256(key_set.keys["ed25519"]).hexdigest() == (
         "d4f44308d60fb78a33f709eebc85271f2b8c0d4e59e50bb77bf08f5864918c90"
     )
 

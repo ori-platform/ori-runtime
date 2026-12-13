@@ -324,9 +324,14 @@ def test_release_bundle_refuses_a_small_order_release_key(tmp_path: Path) -> Non
     from ori.security.release_bundles import (
         RELEASE_KEY_PURPOSE,
         ReleaseBundleError,
-        ReleaseKey,
-        canonical_signature_message,
         verify_release_bundle,
+    )
+    from ori.security.release_signature import (
+        REGISTRY_SCHEMA,
+        KeySet,
+        load_key_registry,
+        signing_input,
+        signing_message,
     )
     from tests.test_release_bundles import (
         KEY_ID,
@@ -336,28 +341,41 @@ def test_release_bundle_refuses_a_small_order_release_key(tmp_path: Path) -> Non
         _write_envelope,
     )
 
+    # Refused where it is pinned: the registry does not load.
+    registry = {
+        "key_sets": [
+            {
+                "key_id": KEY_ID,
+                "keys": {"ed25519": _b64(IDENTITY)},
+                "purpose": RELEASE_KEY_PURPOSE,
+                "status": "active",
+            }
+        ],
+        "schema": REGISTRY_SCHEMA,
+    }
+    with pytest.raises(ReleaseBundleError) as at_load:
+        load_key_registry(json.dumps(registry).encode())
+    assert at_load.value.code == "invalid_release_key_registry"
+
+    # And at verification, for a key set built past the loader: the keyless
+    # signature the library accepts is a failed component.
     artifact = _write_archive(tmp_path)
     envelope_path = _write_envelope(tmp_path, artifact, resign=False)
     envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
-    envelope["signature"] = "ed25519:" + _b64(KEYLESS)
+    envelope["signatures"] = ["ed25519:" + _b64(KEYLESS)]
     envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
-    assert _library_accepts(IDENTITY, canonical_signature_message(envelope))
-    key = ReleaseKey(
-        key_id=KEY_ID,
-        public_key_b64=_b64(IDENTITY),
-        purpose=RELEASE_KEY_PURPOSE,
-        status="active",
-    )
+    data = signing_input((("ed25519", b""),), signing_message(envelope))
+    assert _library_accepts(IDENTITY, data)
     with pytest.raises(ReleaseBundleError) as caught:
         verify_release_bundle(
             artifact_path=artifact,
             envelope_path=envelope_path,
-            key_registry={KEY_ID: key},
+            key_registry={KEY_ID: KeySet(KEY_ID, {"ed25519": IDENTITY}, "active")},
+            kept=lambda: [],
             expected_version=VERSION,
             expected_target=TARGET,
         )
-    assert caught.value.code == "untrusted_release_key"
-    assert CLAUSE_SMALL_ORDER in str(caught.value)
+    assert caught.value.code == "signature_verification_failed"
 
 
 def test_android_payload_key_decoder_refuses_a_small_order_key() -> None:
@@ -740,34 +758,25 @@ def test_every_published_key_check_also_refuses_small_order_keys() -> None:
     )
 
 
-def test_a_release_key_registry_refuses_a_small_order_key(tmp_path: Path) -> None:
-    from ori.security.release_bundles import (
-        KEY_REGISTRY_SCHEMA,
-        RELEASE_KEY_PURPOSE,
-        ReleaseBundleError,
-        load_release_key_registry,
-    )
+def test_a_release_key_registry_refuses_a_small_order_key() -> None:
+    from ori.security.release_bundles import RELEASE_KEY_PURPOSE, ReleaseBundleError
+    from ori.security.release_signature import REGISTRY_SCHEMA, load_key_registry
     from tests.test_release_bundles import KEY_ID
 
-    path = tmp_path / "keys.json"
-    path.write_text(
-        json.dumps(
+    document = {
+        "key_sets": [
             {
-                "schema": KEY_REGISTRY_SCHEMA,
-                "keys": [
-                    {
-                        "key_id": KEY_ID,
-                        "public_key_b64": _b64(IDENTITY),
-                        "purpose": RELEASE_KEY_PURPOSE,
-                        "status": "active",
-                    }
-                ],
+                "key_id": KEY_ID,
+                "keys": {"ed25519": _b64(IDENTITY)},
+                "purpose": RELEASE_KEY_PURPOSE,
+                "status": "active",
             }
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(ReleaseBundleError, match=CLAUSE_SMALL_ORDER):
-        load_release_key_registry(path)
+        ],
+        "schema": REGISTRY_SCHEMA,
+    }
+    with pytest.raises(ReleaseBundleError) as refused:
+        load_key_registry(json.dumps(document).encode())
+    assert refused.value.code == "invalid_release_key_registry"
 
 
 def test_a_small_order_provisioning_anchor_reads_as_absent() -> None:
@@ -795,7 +804,12 @@ def _shipped_release_keys() -> list[tuple[str, str]]:
     for name in ("release-keys.json", "android-payload-keys.json"):
         registry = json.loads((REPO / "ori" / "installer" / name).read_text())
         keys += [
-            (f"{name} {k['key_id']}", k["public_key_b64"]) for k in registry["keys"]
+            (f"{name} {k['key_id']}", k["public_key_b64"])
+            for k in registry.get("keys", [])
+        ] + [
+            (f"{name} {k['key_id']}", k["keys"]["ed25519"])
+            for k in registry.get("key_sets", [])
+            if "ed25519" in k["keys"]
         ]
     installer = (REPO / "scripts" / "install-linux.sh").read_text(encoding="utf-8")
     pinned = re.search(

@@ -359,9 +359,11 @@ def test_the_artifact_is_verified_before_it_is_extracted_or_executed() -> None:
             f"{name} extracts before it verifies"
         )
     # The digest and signature checks themselves live in `evidence_host.py`,
-    # against tooling that predates the artifact; they are exercised there
-    # with real Ed25519 material rather than asserted as text here.
-    assert "openssl" in Path("scripts/evidence_host.py").read_text(encoding="utf-8")
+    # with the bootstrap's own verifier and its OpenSSL, against tooling that
+    # predates the artifact; they are exercised there with real key material.
+    host = Path("scripts/evidence_host.py").read_text(encoding="utf-8")
+    assert 'with_name("install-linux.sh")' in host
+    assert '"openssl"' in Path("scripts/install-linux.sh").read_text(encoding="utf-8")
 
 
 def test_the_release_tooling_is_installed_with_hashes_enforced() -> None:

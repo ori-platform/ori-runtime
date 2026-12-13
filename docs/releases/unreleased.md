@@ -90,6 +90,26 @@ release is cut.
 
 ## Changed
 
+- **Release bundles are signed and verified under
+  `runtime-release-bundle/v3`, at step S1.** The detached envelope is
+  `ori.runtime_release_bundle_signature.v2`: a `signature-suite/v1` signature
+  set plus the signature policies the release operates under, for
+  `runtime_release_bundle`, `commissioned_safety_binding` and
+  `commissioned_firmware_profile`. The pinned registry is
+  `ori.runtime_release_keys.v2`, whose key set holds the same Ed25519 release
+  key. The installer, the upgrade path and the bootstrap accept `ed25519` and
+  `ml-dsa-87` and require `ed25519`. The installer keeps the declared policies
+  at the install root before it switches releases and refuses a release, or an
+  automatic rollback, below them (`release_policy_rollback`); a refused
+  rollback leaves the failed release active and says so in the detail.
+  The scope is settled before verification: `install-linux.sh` needs
+  `-- --scope system`, `-- --scope user` or `-- --root` and stops before
+  downloading without one, and `ori install` asks for the scope first.
+  New failure codes: `release_policy_rollback`, `release_predates_contract`,
+  `malformed_signature_set`, `unknown_algorithm`, `algorithm_not_accepted`,
+  `missing_required_component`, `invalid_release_key_registry`,
+  `shared_release_key`, `invalid_signature_policy`.
+
 - **Commissioned safety bindings are verified under
   `commissioned-safety-binding/v3`, at step S1.** A binding is a signature
   set under `signature-suite/v1` in the v3 domain, naming its signer's
@@ -164,12 +184,15 @@ release is cut.
   produces v3, and its circuit leg must record the sensor's readings on
   every observation; v2 accepted a circuit leg without them.
 
+- **A host on an earlier release moves with the new bootstrap.** An earlier
+  installer cannot read the v3 envelope, so `ori-install-linux` from it
+  refuses this release. Run this release's `install-linux.sh` by the
+  high-assurance path only — version-pinned, compared with the script at the
+  signed version tag (`docs/linux-install.md`, *Moving a host from a release
+  before runtime-release-bundle/v3*). After that install, automatic rollback
+  to the earlier release is refused as `release_predates_contract`.
+
 ## Known gaps in this release
 
-- The binding policy is built into the release and not yet kept across
-  releases, as v3's *Kept Policy* requires; activating an older release is
-  not refused. Ruled (maintainer, 2026-12-08): the kept policy is delivered by
-  adopting runtime-release-bundle/v3 (#1248), and **no release ships this
-  change until #1248 lands**.
 - A published test ML-DSA-65 key is not refused as an anchor.
 - The firmware-profile verifier has no production caller.

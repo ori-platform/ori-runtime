@@ -52,7 +52,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/runtime/_shutdown.py::Shutdown.stop": 170,
     "ori/config/_hal.py::parse_hal": 168,
     "ori/state/_firmware.py::FirmwareStore._approve_firmware_device_sync": 168,
-    "ori/installer/cli.py::_install": 166,
+    "ori/installer/cli.py::_install": 164,
     "ori/runtime/_remote_commands.py::RemoteCommands._execute_remote_command": 165,
     "ori/security/firmware/telemetry.py::verify_fault_message": 156,
     "ori/config/_firmware_mqtt_provisioning.py::parse_firmware_mqtt_provisioning": 158,

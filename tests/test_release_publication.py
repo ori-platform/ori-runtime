@@ -1715,7 +1715,11 @@ def test_documented_failure_codes_all_exist_in_the_code() -> None:
 
     sources = "\n".join(
         path.read_text(encoding="utf-8")
-        for path in [*Path("ori/installer").glob("*.py"), *Path("scripts").glob("*")]
+        for path in [
+            *Path("ori/installer").glob("*.py"),
+            *Path("ori/security").glob("release_*.py"),
+            *Path("scripts").glob("*"),
+        ]
         if path.is_file()
     )
     unknown = sorted(code for code in documented if f'"{code}"' not in sources)

@@ -1,48 +1,54 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""Fail-closed verification and extraction for signed Runtime release bundles."""
+"""Fail-closed verification and extraction for signed Runtime release bundles.
+
+The detached envelope is decided under runtime-release-bundle/v3 by
+`release_signature`, steps 1 to 5; this module adds step 6, the artifact
+checks, then the archive and manifest checks before any file is used.
+"""
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
 import stat
 import tarfile
 import unicodedata
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import IO, Any, Callable, Generator, NoReturn
+from typing import IO, Any, Generator, NoReturn
 
-from ori.security.ed25519_keys import admit_public_key, refused_public_key_clause
+from ori.security.release_signature import (
+    ENVELOPE_SCHEMA,
+    MAX_ENVELOPE_BYTES,
+    OPERATING_POLICIES,
+    KeptReader,
+    KeySet,
+    Policy,
+    ReleaseBundleError,
+    canonical_json,
+    decide_envelope,
+    installer_policy,
+    load_key_registry,
+    read_envelope,
+    sign_envelope,
+)
 from ori.utils.strict_json import unique_members
 
-SIGNATURE_SCHEMA = "ori.runtime_release_bundle_signature.v1"
 MANIFEST_SCHEMA = "ori.runtime_release_bundle_manifest.v1"
 #: The verified bundle manifest, at a bundle's root and an installed release's.
 RELEASE_MANIFEST = "BUNDLE-MANIFEST.json"
-SIGNATURE_DOMAIN = b"ori.runtime_release_bundle_signature.v1\0"
+#: The `signature_policies` a release's envelope declared, kept beside its
+#: manifest so a later rollback can be decided against them.
+RELEASE_POLICIES = "RELEASE-POLICIES.json"
 RELEASE_KEY_PURPOSE = "runtime_release_bundle"
-KEY_REGISTRY_SCHEMA = "ori.runtime_release_keys.v1"
-_SIGNATURE_FIELDS = {
-    "artifact",
-    "artifact_sha256",
-    "artifact_size",
-    "key_id",
-    "runtime_version",
-    "schema",
-    "signature",
-    "target",
-}
 _MANIFEST_FIELDS = {"files", "python", "runtime_version", "schema", "target"}
-_KEY_REGISTRY_FIELDS = {"keys", "schema"}
-_KEY_FIELDS = {"key_id", "public_key_b64", "purpose", "status"}
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
 # One canonical release identity, and exactly one spelling of it. The release
 # pipeline carries two version vocabularies — SemVer for the git tag, the
@@ -55,7 +61,6 @@ _VERSION_RE = re.compile(
     r"^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-rc\.[1-9][0-9]*)?\Z"
 )
 _TARGET_RE = re.compile(r"^linux-(?:x86_64|aarch64)-python3\.(?:11|12|13)\Z")
-_KEY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}\Z")
 _MAX_JSON_BYTES = 1024 * 1024
 _MAX_ARTIFACT_BYTES = 4 * 1024 * 1024 * 1024
 _MAX_ARCHIVE_MEMBERS = 4096
@@ -64,17 +69,10 @@ _MAX_MEMBER_PATH_BYTES = 512
 _COPY_CHUNK_BYTES = 1024 * 1024
 
 
-class ReleaseBundleError(Exception):
-    """Stable, automation-safe release bundle verification failure."""
-
-    def __init__(self, code: str, detail: str) -> None:
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
-
-
 @dataclass(frozen=True)
 class ReleaseKey:
+    """One Ed25519 key of an Android payload registry (android-runtime-payload)."""
+
     key_id: str
     public_key_b64: str
     purpose: str = RELEASE_KEY_PURPOSE
@@ -89,6 +87,8 @@ class VerifiedReleaseBundle:
     key_id: str
     runtime_version: str
     target: str
+    #: The envelope's `signature_policies`, admitted against the kept ones.
+    policies: Mapping[str, Policy]
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,7 @@ class ExtractedReleaseBundle:
     target: str
     python: str
     file_count: int
+    policies: Mapping[str, Policy]
 
     def leave_manifest(self, release: Path) -> None:
         """Copy the verified manifest into the release this bundle installs.
@@ -158,100 +159,15 @@ def release_artifact_name(runtime_version: str, target: str) -> str:
     return f"ori-runtime-{runtime_version}-{target}.tar.gz"
 
 
-def load_release_key_registry(path: str | Path) -> dict[str, ReleaseKey]:
-    """Load a strict, purpose-bound pinned release-key registry."""
-    raw = _load_strict_json(
-        Path(path),
-        label="release key registry",
-        code="untrusted_release_key",
-    )
-    if not isinstance(raw, dict):
-        _fail("untrusted_release_key", "release key registry must be an object")
-    _require_exact_fields(
-        raw,
-        _KEY_REGISTRY_FIELDS,
-        code="untrusted_release_key",
-        label="release key registry",
-    )
-    if raw.get("schema") != KEY_REGISTRY_SCHEMA:
-        _fail("untrusted_release_key", "unsupported release key registry schema")
-    entries = raw.get("keys")
-    if not isinstance(entries, list) or not entries:
-        _fail("untrusted_release_key", "release key registry must contain keys")
-
-    registry: dict[str, ReleaseKey] = {}
-    for index, entry in enumerate(entries):
-        if not isinstance(entry, dict):
-            _fail(
-                "untrusted_release_key", f"release key entry {index} is not an object"
-            )
-        _require_exact_fields(
-            entry,
-            _KEY_FIELDS,
-            code="untrusted_release_key",
-            label=f"release key entry {index}",
-        )
-        key_id = _registry_string(entry, "key_id")
-        if not _KEY_ID_RE.fullmatch(key_id) or key_id in registry:
-            _fail("untrusted_release_key", "release key id is malformed or duplicated")
-        purpose = _registry_string(entry, "purpose")
-        if purpose != RELEASE_KEY_PURPOSE:
-            _fail("untrusted_release_key", "release key purpose is not allowed")
-        status = _registry_string(entry, "status")
-        if status not in {"active", "verify_only", "revoked"}:
-            _fail("untrusted_release_key", "release key status is unsupported")
-        public_key_b64 = _registry_string(entry, "public_key_b64")
-        decoded_key = _decode_canonical_base64(
-            public_key_b64,
-            label="release public key",
-            expected_length=32,
-            code="untrusted_release_key",
-        )
-        clause = refused_public_key_clause(decoded_key)
-        if clause is not None:
-            _fail(
-                "untrusted_release_key", f"release key {key_id!r} is refused: {clause}"
-            )
-        registry[key_id] = ReleaseKey(
-            key_id=key_id,
-            public_key_b64=public_key_b64,
-            purpose=purpose,
-            status=status,
-        )
-    return registry
-
-
-def load_signature_envelope(path: str | Path) -> dict[str, Any]:
-    """Load a strict detached signature envelope from disk."""
-    envelope = _load_strict_json(
-        Path(path),
-        label="signature envelope",
-        code="invalid_signature_envelope",
-    )
-    if not isinstance(envelope, dict):
-        _fail("invalid_signature_envelope", "signature envelope must be an object")
-    _require_exact_fields(
-        envelope,
-        _SIGNATURE_FIELDS,
-        code="invalid_signature_envelope",
-        label="signature envelope",
-    )
-    _validate_signature_envelope(envelope)
-    return envelope
-
-
-def canonical_signature_message(envelope: dict[str, Any]) -> bytes:
-    """Return domain-separated canonical bytes for the detached envelope."""
-    unsigned = {key: value for key, value in envelope.items() if key != "signature"}
-    _validate_json_value(unsigned, code="invalid_signature_envelope")
-    encoded = json.dumps(
-        unsigned,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
-    return SIGNATURE_DOMAIN + encoded
+def load_release_key_registry(path: str | Path) -> dict[str, KeySet]:
+    """The pinned `ori.runtime_release_keys.v2` registry shipped at *path*."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as exc:
+        raise ReleaseBundleError(
+            "invalid_release_key_registry", "the release key registry cannot be read"
+        ) from exc
+    return load_key_registry(raw)
 
 
 def create_signature_envelope(
@@ -260,61 +176,41 @@ def create_signature_envelope(
     runtime_version: str,
     target: str,
     key_id: str,
-    signer: Callable[[bytes], bytes],
+    signers: Mapping[str, Callable[[bytes], bytes]],
 ) -> dict[str, Any]:
-    """Create a strict envelope using a purpose-specific external signer.
-
-    The callable boundary allows an approved HSM or signing service to own the
-    private key. This function never loads a key from runtime configuration or
-    an environment variable.
-    """
+    """A v3 envelope over the exact artifact, declaring this code's operating
+    policies, signed by *signers* (one per identifier; an approved signing
+    service owns each private key, never runtime configuration)."""
     artifact = Path(artifact_path)
-    artifact_size, artifact_digest = _hash_file(artifact)
-    envelope: dict[str, Any] = {
-        "artifact": artifact.name,
-        "artifact_sha256": artifact_digest,
-        "artifact_size": artifact_size,
-        "key_id": key_id,
-        "runtime_version": runtime_version,
-        "schema": SIGNATURE_SCHEMA,
-        "signature": "ed25519:" + base64.b64encode(bytes(64)).decode("ascii"),
-        "target": target,
-    }
-    _validate_signature_envelope(envelope)
-    expected_name = release_artifact_name(runtime_version, target)
-    if artifact.name != expected_name:
+    if artifact.name != release_artifact_name(runtime_version, target):
         _fail(
             "invalid_signature_envelope",
             "artifact filename is not bound to runtime version and target",
         )
-    try:
-        signature = signer(canonical_signature_message(envelope))
-    except ReleaseBundleError:
-        raise
-    except Exception as exc:
-        raise ReleaseBundleError("signing_failed", "release signer failed") from exc
-    if not isinstance(signature, bytes) or len(signature) != 64:
-        _fail("signing_failed", "release signer must return exactly 64 bytes")
-    envelope["signature"] = "ed25519:" + base64.b64encode(signature).decode("ascii")
-    return envelope
-
-
-def write_signature_envelope(path: str | Path, envelope: dict[str, Any]) -> None:
-    """Atomically write a validated detached signature envelope."""
-    _require_exact_fields(
-        envelope,
-        _SIGNATURE_FIELDS,
-        code="invalid_signature_envelope",
-        label="signature envelope",
+    size, digest = _hash_file(artifact)
+    return sign_envelope(
+        {
+            "artifact": artifact.name,
+            "artifact_sha256": digest,
+            "artifact_size": size,
+            "key_id": key_id,
+            "runtime_version": runtime_version,
+            "schema": ENVELOPE_SCHEMA,
+            "signature_policies": dict(OPERATING_POLICIES),
+            "target": target,
+        },
+        signers,
     )
-    _validate_signature_envelope(envelope)
+
+
+def write_signature_envelope(path: str | Path, envelope: Mapping[str, Any]) -> None:
+    """Atomically write an envelope as canonical JSON, bounded as received."""
+    payload = canonical_json(envelope) + b"\n"
+    if len(payload) > MAX_ENVELOPE_BYTES:
+        _fail("signing_failed", "the envelope exceeds 16,384 bytes")
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
-    payload = (
-        json.dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        + "\n"
-    ).encode("utf-8")
     try:
         with temporary.open("xb") as handle:
             os.chmod(temporary, 0o600)
@@ -330,18 +226,32 @@ def verify_release_bundle(
     *,
     artifact_path: str | Path,
     envelope_path: str | Path,
-    key_registry: dict[str, ReleaseKey],
+    key_registry: Mapping[str, KeySet],
+    kept: KeptReader,
     expected_version: str | None = None,
     expected_target: str | None = None,
+    policy: Policy | None = None,
 ) -> VerifiedReleaseBundle:
-    """Authenticate exact bundle bytes before archive inspection."""
-    artifact = Path(artifact_path)
-    envelope = load_signature_envelope(envelope_path)
-    artifact_name = _string_field(envelope, "artifact")
-    runtime_version = _string_field(envelope, "runtime_version")
-    target = _string_field(envelope, "target")
-    key_id = _string_field(envelope, "key_id")
+    """Steps 1 to 6 of the verification order, before archive inspection.
 
+    *policy* is the installer's own for `runtime_release_bundle`, by default
+    the one this code ships; *kept* reads the kept policies at step 5.
+    """
+    admitted = decide_envelope(
+        read_envelope(Path(envelope_path)),
+        registry=key_registry,
+        policy=policy or installer_policy(),
+        kept=kept,
+    )
+    envelope = admitted.envelope
+    artifact = Path(artifact_path)
+    artifact_name: str = envelope["artifact"]
+    runtime_version: str = envelope["runtime_version"]
+    target: str = envelope["target"]
+    if not _VERSION_RE.fullmatch(runtime_version):
+        _fail("artifact_integrity_mismatch", "runtime_version is malformed")
+    if not _TARGET_RE.fullmatch(target):
+        _fail("unsupported_target", "bundle target is unsupported")
     if artifact.name != artifact_name:
         _fail(
             "artifact_integrity_mismatch", "artifact filename does not match envelope"
@@ -350,70 +260,25 @@ def verify_release_bundle(
         _fail("artifact_integrity_mismatch", "runtime version does not match request")
     if expected_target is not None and target != expected_target:
         _fail("unsupported_target", "bundle target does not match detected target")
-    expected_artifact_name = f"ori-runtime-{runtime_version}-{target}.tar.gz"
-    if artifact_name != expected_artifact_name:
+    if artifact_name != f"ori-runtime-{runtime_version}-{target}.tar.gz":
         _fail(
             "artifact_integrity_mismatch",
             "artifact filename is not bound to runtime version and target",
         )
-
-    release_key = key_registry.get(key_id)
-    if release_key is None:
-        _fail("untrusted_release_key", f"unknown release key id {key_id!r}")
-    if release_key.key_id != key_id or release_key.purpose != RELEASE_KEY_PURPOSE:
-        _fail("untrusted_release_key", "release key purpose or identity mismatch")
-    if release_key.status not in {"active", "verify_only"}:
-        _fail("untrusted_release_key", f"release key {key_id!r} is not trusted")
-
-    signature = _decode_signature(_string_field(envelope, "signature"))
-    public_key = _decode_canonical_base64(
-        release_key.public_key_b64,
-        label="release public key",
-        expected_length=32,
-        code="untrusted_release_key",
-    )
-    try:
-        verifier = admit_public_key(public_key)
-    except ImportError as exc:
-        raise ReleaseBundleError(
-            "crypto_unavailable",
-            "cryptography Ed25519 support is unavailable",
-        ) from exc
-    except ValueError as exc:
-        raise ReleaseBundleError(
-            "untrusted_release_key", f"release key {key_id!r} is refused: {exc}"
-        ) from exc
-    try:
-        verifier.verify(
-            signature,
-            canonical_signature_message(envelope),
-        )
-    except ImportError as exc:
-        raise ReleaseBundleError(
-            "crypto_unavailable",
-            "cryptography Ed25519 support is unavailable",
-        ) from exc
-    except ReleaseBundleError:
-        raise
-    except Exception as exc:
-        raise ReleaseBundleError(
-            "signature_verification_failed",
-            "release bundle signature verification failed",
-        ) from exc
-
-    expected_size = _integer_field(envelope, "artifact_size")
-    expected_digest = _string_field(envelope, "artifact_sha256")
     actual_size, actual_digest = _hash_file(artifact)
-    if actual_size != expected_size or actual_digest != expected_digest:
+    if (
+        actual_size != envelope["artifact_size"]
+        or actual_digest != envelope["artifact_sha256"]
+    ):
         _fail("artifact_integrity_mismatch", "artifact size or SHA-256 mismatch")
-
     return VerifiedReleaseBundle(
         artifact=artifact,
         artifact_sha256=actual_digest,
         artifact_size=actual_size,
-        key_id=key_id,
+        key_id=envelope["key_id"],
         runtime_version=runtime_version,
         target=target,
+        policies=admitted.policies,
     )
 
 
@@ -465,38 +330,6 @@ def extract_verified_bundle(
     except Exception:
         shutil.rmtree(destination_path, ignore_errors=True)
         raise
-
-
-def _validate_signature_envelope(envelope: dict[str, Any]) -> None:
-    if envelope.get("schema") != SIGNATURE_SCHEMA:
-        _fail("invalid_signature_envelope", "unsupported signature envelope schema")
-    artifact = _string_field(envelope, "artifact")
-    if Path(artifact).name != artifact or not artifact.endswith(".tar.gz"):
-        _fail("invalid_signature_envelope", "artifact must be a plain .tar.gz filename")
-    digest = _string_field(envelope, "artifact_sha256")
-    if not _SHA256_RE.fullmatch(digest):
-        _fail("invalid_signature_envelope", "artifact_sha256 is malformed")
-    artifact_size = _integer_field(envelope, "artifact_size")
-    if artifact_size <= 0 or artifact_size > _MAX_ARTIFACT_BYTES:
-        _fail("invalid_signature_envelope", "artifact_size is outside bounds")
-    if not _KEY_ID_RE.fullmatch(_string_field(envelope, "key_id")):
-        _fail("invalid_signature_envelope", "key_id is malformed")
-    if not _VERSION_RE.fullmatch(_string_field(envelope, "runtime_version")):
-        _fail("invalid_signature_envelope", "runtime_version is malformed")
-    if not _TARGET_RE.fullmatch(_string_field(envelope, "target")):
-        _fail("invalid_signature_envelope", "target is unsupported")
-    _decode_signature(_string_field(envelope, "signature"))
-
-
-def _decode_signature(value: str) -> bytes:
-    if not value.startswith("ed25519:"):
-        _fail("invalid_signature_envelope", "signature must use ed25519")
-    return _decode_canonical_base64(
-        value.removeprefix("ed25519:"),
-        label="release signature",
-        expected_length=64,
-        code="invalid_signature_envelope",
-    )
 
 
 def _validate_archive_members(
@@ -703,6 +536,7 @@ def _verify_extracted_manifest(
         target=verified.target,
         python=python_version,
         file_count=len(actual_paths),
+        policies=verified.policies,
     )
 
 
@@ -738,26 +572,6 @@ def _load_strict_json(path: Path, *, label: str, code: str) -> Any:
         ) from exc
 
 
-def _validate_json_value(value: Any, *, code: str, path: str = "$") -> None:
-    if value is None or isinstance(value, (str, bool, int)):
-        return
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            _fail(code, f"non-finite JSON value at {path}")
-        return
-    if isinstance(value, list):
-        for index, item in enumerate(value):
-            _validate_json_value(item, code=code, path=f"{path}[{index}]")
-        return
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if not isinstance(key, str):
-                _fail(code, f"non-string JSON key at {path}")
-            _validate_json_value(item, code=code, path=f"{path}.{key}")
-        return
-    _fail(code, f"non-JSON value at {path}")
-
-
 def _require_exact_fields(
     value: dict[str, Any],
     expected: set[str],
@@ -770,24 +584,6 @@ def _require_exact_fields(
         missing = sorted(expected - fields)
         unknown = sorted(fields - expected)
         _fail(code, f"{label} fields mismatch; missing={missing}, unknown={unknown}")
-
-
-def _decode_canonical_base64(
-    value: str,
-    *,
-    label: str,
-    expected_length: int,
-    code: str,
-) -> bytes:
-    try:
-        decoded = base64.b64decode(value.encode("ascii"), validate=True)
-    except Exception as exc:
-        raise ReleaseBundleError(code, f"{label} is not valid base64") from exc
-    if base64.b64encode(decoded).decode("ascii") != value:
-        _fail(code, f"{label} is not canonical base64")
-    if len(decoded) != expected_length:
-        _fail(code, f"{label} must decode to {expected_length} bytes")
-    return decoded
 
 
 def _hash_file(path: Path) -> tuple[int, str]:
@@ -838,27 +634,6 @@ def _is_safe_relative_path(value: str) -> bool:
         and ".." not in path.parts
         and "." not in path.parts
     )
-
-
-def _string_field(value: dict[str, Any], name: str) -> str:
-    field = value.get(name)
-    if not isinstance(field, str) or not field:
-        _fail("invalid_signature_envelope", f"{name} must be a non-empty string")
-    return field
-
-
-def _integer_field(value: dict[str, Any], name: str) -> int:
-    field = value.get(name)
-    if isinstance(field, bool) or not isinstance(field, int):
-        _fail("invalid_signature_envelope", f"{name} must be an integer")
-    return field
-
-
-def _registry_string(value: dict[str, Any], name: str) -> str:
-    field = value.get(name)
-    if not isinstance(field, str) or not field:
-        _fail("untrusted_release_key", f"{name} must be a non-empty string")
-    return field
 
 
 def _fail(code: str, detail: str) -> NoReturn:

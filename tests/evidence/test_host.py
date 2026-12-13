@@ -19,6 +19,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -177,11 +178,11 @@ def _signed(tmp_path: Path, payload: bytes = b"bundle") -> dict[str, Path]:
     registry.write_text(
         json.dumps(
             {
-                "schema": "ori.runtime_release_keys.v1",
-                "keys": [
+                "schema": "ori.runtime_release_keys.v2",
+                "key_sets": [
                     {
                         "key_id": "ori-runtime-release-2026-01",
-                        "public_key_b64": base64.b64encode(public).decode(),
+                        "keys": {"ed25519": base64.b64encode(public).decode()},
                         "purpose": "runtime_release_bundle",
                         "status": "active",
                     }
@@ -197,17 +198,28 @@ def _signed(tmp_path: Path, payload: bytes = b"bundle") -> dict[str, Path]:
         "artifact_size": len(payload),
         "key_id": "ori-runtime-release-2026-01",
         "runtime_version": "2.4.0-rc.5",
-        "schema": "ori.runtime_release_bundle_signature.v1",
+        "schema": "ori.runtime_release_bundle_signature.v2",
+        "signature_policies": {
+            "runtime_release_bundle": {
+                "generation": 1,
+                "accepted": ["ed25519", "ml-dsa-87"],
+                "required": ["ed25519"],
+            }
+        },
         "target": "linux-x86_64-python3.12",
     }
+    # Built by hand, not by the runtime's producer: the harness is the check.
     message = (
-        b"ori.runtime_release_bundle_signature.v1\0"
+        b"ori.runtime_release_bundle_signature.v2\0"
         + json.dumps(
             unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False
         ).encode()
     )
+    signing_input = b"ori.signature_suite.v1\0ed25519\0" + message
     envelope = dict(unsigned)
-    envelope["signature"] = "ed25519:" + base64.b64encode(key.sign(message)).decode()
+    envelope["signatures"] = [
+        "ed25519:" + base64.b64encode(key.sign(signing_input)).decode()
+    ]
     signature = tmp_path / "sig.json"
     signature.write_text(json.dumps(envelope), encoding="utf-8")
     return {"bundle": bundle, "signature": signature, "registry": registry}
@@ -292,8 +304,10 @@ def test_an_artifact_signed_by_another_key_is_refused(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("field", "value", "expected"),
     [
-        ("status", "revoked", "not trusted"),
-        ("purpose", "something_else", "not a release-bundle key"),
+        ("status", "revoked", "untrusted_release_key"),
+        ("purpose", "something_else", "is invalid or repeated"),
+        ("status", "bogus", "is invalid or repeated"),
+        ("extra", "field", "has exactly key_id"),
     ],
 )
 @requires_openssl
@@ -307,10 +321,67 @@ def test_a_key_production_would_refuse_is_refused_here(
     """
     paths = _signed(tmp_path)
     registry = json.loads(paths["registry"].read_text(encoding="utf-8"))
-    registry["keys"][0][field] = value
+    registry["key_sets"][0][field] = value
     paths["registry"].write_text(json.dumps(registry), encoding="utf-8")
 
     with pytest.raises(EvidenceError, match=expected):
+        verify_artifact(
+            bundle=paths["bundle"],
+            signature=paths["signature"],
+            registry=paths["registry"],
+            expected_sha256=hashlib.sha256(b"bundle").hexdigest(),
+            expected_version="2.4.0-rc.5",
+            workspace=tmp_path / "work",
+        )
+
+
+def _negated(text: str) -> str:
+    raw = bytearray(base64.b64decode(text))
+    raw[31] ^= 0x80
+    return base64.b64encode(bytes(raw)).decode("ascii")
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ("duplicate", "is invalid or repeated"),
+        ("shared", "share a key"),
+        ("negated", "share a key"),
+        ("non_canonical", "invalid 'ed25519' key"),
+        ("unknown_algorithm", "invalid 'ml-dsa-65' key"),
+        ("duplicate_member", "not strict JSON"),
+    ],
+)
+@requires_openssl
+def test_a_registry_the_installer_refuses_is_refused_here(
+    tmp_path: Path, change: str, expected: str
+) -> None:
+    """The installer's registry rules, so no PASS precedes its refusal."""
+    paths = _signed(tmp_path)
+    registry = json.loads(paths["registry"].read_text(encoding="utf-8"))
+    entry = registry["key_sets"][0]
+    key = entry["keys"]["ed25519"]
+    if change == "duplicate":
+        registry["key_sets"].append(dict(entry, status="revoked"))
+    elif change in {"shared", "negated"}:
+        other = key if change == "shared" else _negated(key)
+        registry["key_sets"].append(
+            dict(entry, key_id="other", keys={"ed25519": other})
+        )
+    elif change == "non_canonical":
+        # The same 32 bytes, with a padding bit set: decodable, not canonical.
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        entry["keys"]["ed25519"] = (
+            key[:-2] + alphabet[alphabet.index(key[-2]) ^ 1] + "="
+        )
+    elif change == "unknown_algorithm":
+        entry["keys"]["ml-dsa-65"] = key
+    text = json.dumps(registry)
+    if change == "duplicate_member":
+        text = text.replace('"schema":', '"schema": "x", "schema":', 1)
+    paths["registry"].write_text(text, encoding="utf-8")
+
+    with pytest.raises(EvidenceError, match=re.escape(expected)):
         verify_artifact(
             bundle=paths["bundle"],
             signature=paths["signature"],
@@ -533,9 +604,9 @@ def _corrupt(tmp_path: Path, **edits: object) -> dict[str, Path]:
         document = json.loads(paths[target].read_text(encoding="utf-8"))
         if target == "registry":
             if value is None:
-                del document["keys"][0][field]
+                del document["key_sets"][0][field]
             else:
-                document["keys"][0][field] = value
+                document["key_sets"][0][field] = value
         else:
             document[field] = value
         paths[target].write_text(json.dumps(document), encoding="utf-8")
@@ -547,19 +618,19 @@ def _corrupt(tmp_path: Path, **edits: object) -> dict[str, Path]:
     ("description", "edits", "expected"),
     [
         (
-            "a key entry with no public key",
-            {"registry": ("public_key_b64", None)},
-            "declares no public_key_b64",
+            "a key set with no keys",
+            {"registry": ("keys", None)},
+            "a key set has exactly key_id",
         ),
         (
             "a public key that is not base64",
-            {"registry": ("public_key_b64", "not!b64")},
+            {"registry": ("keys", {"ed25519": "not!b64"})},
             "not valid base64",
         ),
         (
             "a signature that is not base64",
-            {"signature": ("signature", "ed25519:@@@")},
-            "not valid base64",
+            {"signature": ("signatures", ["ed25519:@@@"])},
+            "malformed_signature_set",
         ),
     ],
 )
@@ -649,7 +720,7 @@ def test_a_host_without_openssl_is_told_so(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
-    assert "openssl could not be run" in result.stderr
+    assert "crypto_unavailable" in result.stderr
 
 
 def test_the_cli_records_and_then_requires_a_reboot(tmp_path: Path) -> None:
@@ -710,7 +781,7 @@ def test_a_small_order_registry_key_is_refused_before_openssl(tmp_path: Path) ->
     """OpenSSL verifies a keyless signature under the identity, so the key is refused first."""
     paths = _signed(tmp_path)
     registry = json.loads(paths["registry"].read_text(encoding="utf-8"))
-    registry["keys"][0]["public_key_b64"] = base64.b64encode(
+    registry["key_sets"][0]["keys"]["ed25519"] = base64.b64encode(
         (1).to_bytes(32, "little")
     ).decode()
     paths["registry"].write_text(json.dumps(registry), encoding="utf-8")

@@ -13,10 +13,11 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from ori.security.release_bundles import (
-    KEY_REGISTRY_SCHEMA,
-    RELEASE_KEY_PURPOSE,
-    ReleaseBundleError,
+from ori.security.release_bundles import RELEASE_KEY_PURPOSE, ReleaseBundleError
+from ori.security.release_signature import (
+    ENVELOPE_SCHEMA,
+    OPERATING_POLICIES,
+    REGISTRY_SCHEMA,
 )
 
 VERSION = "2.3.0"
@@ -30,22 +31,24 @@ def _registry(path: Path, *, status: str = "active") -> None:
     path.write_text(
         json.dumps(
             {
-                "keys": [
+                "key_sets": [
                     {
                         "key_id": KEY_ID,
                         # A real key: the registry refuses a small-order one.
-                        "public_key_b64": base64.b64encode(
-                            Ed25519PrivateKey.from_private_bytes(
-                                secrets.token_bytes(32)
-                            )
-                            .public_key()
-                            .public_bytes(Encoding.Raw, PublicFormat.Raw)
-                        ).decode(),
+                        "keys": {
+                            "ed25519": base64.b64encode(
+                                Ed25519PrivateKey.from_private_bytes(
+                                    secrets.token_bytes(32)
+                                )
+                                .public_key()
+                                .public_bytes(Encoding.Raw, PublicFormat.Raw)
+                            ).decode()
+                        },
                         "purpose": RELEASE_KEY_PURPOSE,
                         "status": status,
                     }
                 ],
-                "schema": KEY_REGISTRY_SCHEMA,
+                "schema": REGISTRY_SCHEMA,
             }
         ),
         encoding="utf-8",
@@ -102,6 +105,9 @@ def test_kms_cli_validates_identity_before_signing_and_writes_envelope(
     assert envelope["key_id"] == KEY_ID
     assert envelope["runtime_version"] == VERSION
     assert envelope["target"] == TARGET
+    assert envelope["schema"] == ENVELOPE_SCHEMA
+    assert envelope["signature_policies"] == OPERATING_POLICIES
+    assert [s.split(":")[0] for s in envelope["signatures"]] == ["ed25519"]
 
 
 def test_kms_cli_rejects_non_active_registry_key_before_signer_creation(

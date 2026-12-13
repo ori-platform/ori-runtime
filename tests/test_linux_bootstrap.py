@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
+import os
 import re
 import runpy
 import shutil
@@ -20,7 +22,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori.installer import cli
-from ori.security import release_bundles
+from ori.security import release_bundles, release_signature
+
+CORPUS = json.loads(
+    Path("tests/vectors/runtime_release_bundle/vectors-v3.json").read_text()
+)
+VERSION = "2.3.0"
+TARGET = "linux-x86_64-python3.12"
 
 
 @pytest.fixture
@@ -28,34 +36,42 @@ def bootstrap() -> dict[str, Any]:
     return runpy.run_path("scripts/install-linux.sh")
 
 
-def _envelope(
-    bootstrap: dict[str, Any], artifact: Path, private: Ed25519PrivateKey
-) -> dict[str, Any]:
-    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-    envelope: dict[str, Any] = {
-        "artifact": artifact.name,
-        "artifact_sha256": f"sha256:{digest}",
-        "artifact_size": artifact.stat().st_size,
-        "key_id": bootstrap["KEY_ID"],
-        "runtime_version": "2.3.0",
-        "schema": bootstrap["SIGNATURE_SCHEMA"],
-        "signature": "ed25519:" + base64.b64encode(bytes(64)).decode(),
-        "target": "linux-x86_64-python3.12",
+def _key_sets(registry: bytes) -> dict[str, tuple[str, dict[str, bytes]]]:
+    """A registry as the bootstrap holds its pinned one."""
+    return {
+        key_id: (key_set.status, dict(key_set.keys))
+        for key_id, key_set in release_signature.load_key_registry(registry).items()
     }
-    unsigned = {key: value for key, value in envelope.items() if key != "signature"}
-    message = (
-        bootstrap["SIGNATURE_DOMAIN"]
-        + json.dumps(
-            unsigned,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode()
+
+
+def _signed(
+    tmp_path: Path, private: Ed25519PrivateKey, content: bytes = b"release"
+) -> tuple[Path, Path]:
+    artifact = tmp_path / f"ori-runtime-{VERSION}-{TARGET}.tar.gz"
+    artifact.write_bytes(content)
+    envelope = release_bundles.create_signature_envelope(
+        artifact_path=artifact,
+        runtime_version=VERSION,
+        target=TARGET,
+        key_id="ori-runtime-release-2026-01",
+        signers={"ed25519": private.sign},
     )
-    envelope["signature"] = (
-        "ed25519:" + base64.b64encode(private.sign(message)).decode()
-    )
-    return envelope
+    path = tmp_path / "signature.json"
+    release_bundles.write_signature_envelope(path, envelope)
+    return artifact, path
+
+
+def _trust(bootstrap: dict[str, Any], private: Ed25519PrivateKey) -> None:
+    public = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    globals_ = bootstrap["load_envelope"].__globals__
+    globals_["KEY_SETS"] = {
+        "ori-runtime-release-2026-01": ("active", {"ed25519": public})
+    }
+    globals_["PUBLIC_KEY_SHA256"] = hashlib.sha256(public).hexdigest()
+
+
+def _openssl_has_ml_dsa(bootstrap: dict[str, Any]) -> bool:
+    return bootstrap["_openssl_version"]() >= (3, 5)
 
 
 def test_bootstrap_pins_normative_release_key(bootstrap: dict[str, Any]) -> None:
@@ -65,6 +81,50 @@ def test_bootstrap_pins_normative_release_key(bootstrap: dict[str, Any]) -> None
     assert bootstrap["PUBLIC_KEY_SHA256"] == (
         "d4f44308d60fb78a33f709eebc85271f2b8c0d4e59e50bb77bf08f5864918c90"
     )
+
+
+def test_bootstrap_registry_and_policy_are_the_installers(
+    bootstrap: dict[str, Any],
+) -> None:
+    shipped = Path(cli.__file__).with_name("release-keys.json").read_bytes()
+    assert bootstrap["KEY_SETS"] == _key_sets(shipped)
+    assert (
+        bootstrap["POLICY"]
+        == release_signature.OPERATING_POLICIES["runtime_release_bundle"]
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [c for c in CORPUS["cases"] if c["kind"] == "install"],
+    ids=lambda c: c["id"],
+)
+def test_the_bootstrap_decides_every_install_case(
+    bootstrap: dict[str, Any], tmp_path: Path, case: dict[str, Any]
+) -> None:
+    given = case["input"]
+    raw = base64.b64decode(given["envelope_b64"])
+    if bootstrap["_openssl_version"]() < (3, 0):
+        pytest.skip("the bootstrap needs OpenSSL 3; older is crypto_unavailable")
+    if b"ml-dsa-87:" in raw and not _openssl_has_ml_dsa(bootstrap):
+        pytest.skip("this OpenSSL cannot verify ML-DSA-87")
+    kept = bootstrap["parse_policies"](given["kept"], "test") if given["kept"] else {}
+    try:
+        bootstrap["decide_envelope"](
+            raw,
+            key_sets=_key_sets(
+                base64.b64decode(CORPUS["registries"][given["registry"]])
+            ),
+            policy=given["policy"],
+            kept=lambda: [kept],
+            workspace=tmp_path,
+        )
+    except bootstrap["BootstrapError"] as exc:
+        outcome = {"result": "refuse", "reason": exc.code}
+    else:
+        outcome = {"result": "accept"}
+    expected = {k: v for k, v in case["expected"].items() if k != "kept_after"}
+    assert outcome == expected
 
 
 def test_shell_polyglot_help_runs_without_importing_runtime() -> None:
@@ -104,70 +164,217 @@ def test_load_envelope_rejects_duplicate_fields(
 ) -> None:
     path = tmp_path / "signature.json"
     path.write_text('{"schema":"one","schema":"two"}', encoding="utf-8")
-    with pytest.raises(bootstrap["BootstrapError"], match="duplicate fields"):
-        bootstrap["load_envelope"](path, "2.3.0", "linux-x86_64-python3.12")
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["load_envelope"](path, VERSION, TARGET, lambda: [], tmp_path)
+    assert refused.value.code == "invalid_signature_envelope"
 
 
-def test_openssl_verifies_exact_canonical_signature(
+def test_a_signed_release_verifies_and_its_artifact_is_checked(
     bootstrap: dict[str, Any], tmp_path: Path
 ) -> None:
     private = Ed25519PrivateKey.generate()
-    public = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    artifact = tmp_path / "ori-runtime-2.3.0-linux-x86_64-python3.12.tar.gz"
-    artifact.write_bytes(b"authenticated release")
-    envelope = _envelope(bootstrap, artifact, private)
-    globals_ = bootstrap["verify_signature"].__globals__
-    globals_["PUBLIC_KEY_B64"] = base64.b64encode(public).decode()
-    globals_["PUBLIC_KEY_SHA256"] = hashlib.sha256(public).hexdigest()
+    artifact, signature = _signed(tmp_path, private)
+    _trust(bootstrap, private)
 
-    bootstrap["verify_signature"](envelope, artifact, tmp_path)
+    envelope = bootstrap["load_envelope"](
+        signature, VERSION, TARGET, lambda: [], tmp_path
+    )
+    bootstrap["check_artifact"](envelope, artifact)
 
-    artifact.write_bytes(b"tampered release")
-    with pytest.raises(
-        bootstrap["BootstrapError"], match="artifact size or SHA-256 mismatch"
-    ):
-        bootstrap["verify_signature"](envelope, artifact, tmp_path)
+    artifact.write_bytes(b"tampered")
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["check_artifact"](envelope, artifact)
+    assert refused.value.code == "artifact_integrity_mismatch"
 
 
-def test_invalid_signature_fails_closed(
+def test_a_signature_by_another_key_fails_closed(
     bootstrap: dict[str, Any], tmp_path: Path
 ) -> None:
+    _, signature = _signed(tmp_path, Ed25519PrivateKey.generate())
+    _trust(bootstrap, Ed25519PrivateKey.generate())
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["load_envelope"](signature, VERSION, TARGET, lambda: [], tmp_path)
+    assert refused.value.code == "signature_verification_failed"
+
+
+@pytest.mark.parametrize(
+    ("version", "with_ml_dsa"),
+    [
+        ("OpenSSL 1.1.1w  11 Sep 2023", False),
+        ("OpenSSL 3.0.13 30 Jan 2024", True),
+        # New enough, but built without the algorithm: its key does not load.
+        ("OpenSSL 3.5.6 7 Apr 2026", True),
+    ],
+)
+def test_an_openssl_that_cannot_verify_the_set_is_crypto_unavailable(
+    bootstrap: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    with_ml_dsa: bool,
+) -> None:
+    """Refused before any component is verified."""
     private = Ed25519PrivateKey.generate()
-    other = Ed25519PrivateKey.generate()
-    public = other.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    artifact = tmp_path / "ori-runtime-2.3.0-linux-x86_64-python3.12.tar.gz"
-    artifact.write_bytes(b"release")
-    envelope = _envelope(bootstrap, artifact, private)
-    globals_ = bootstrap["verify_signature"].__globals__
-    globals_["PUBLIC_KEY_B64"] = base64.b64encode(public).decode()
-    globals_["PUBLIC_KEY_SHA256"] = hashlib.sha256(public).hexdigest()
-    with pytest.raises(bootstrap["BootstrapError"], match="signature verification"):
-        bootstrap["verify_signature"](envelope, artifact, tmp_path)
+    _, signature = _signed(tmp_path, private)
+    _trust(bootstrap, private)
+    if with_ml_dsa:
+        envelope = json.loads(signature.read_text())
+        envelope["signatures"].append(
+            "ml-dsa-87:" + base64.b64encode(bytes(4627)).decode()
+        )
+        signature.write_text(json.dumps(envelope))
+        globals_ = bootstrap["load_envelope"].__globals__
+        status, keys = globals_["KEY_SETS"]["ori-runtime-release-2026-01"]
+        globals_["KEY_SETS"] = {
+            "ori-runtime-release-2026-01": (status, {**keys, "ml-dsa-87": bytes(2592)})
+        }
+    globals_ = bootstrap["load_envelope"].__globals__
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        commands.append(command)
+        loads = command[1] != "pkey" or "ml-dsa-87" not in command[-2]
+        return SimpleNamespace(returncode=0 if loads else 1, stdout=version)
+
+    monkeypatch.setattr(globals_["subprocess"], "run", run)
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["load_envelope"](signature, VERSION, TARGET, lambda: [], tmp_path)
+    assert refused.value.code == "crypto_unavailable"
+    assert commands[0] == ["openssl", "version"]
+    assert not any(command[1] == "pkeyutl" for command in commands)
 
 
-def test_openssl_before_version_three_is_reported_as_crypto_unavailable(
+def test_an_oversize_envelope_is_refused_before_it_is_parsed(
     bootstrap: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    private = Ed25519PrivateKey.generate()
-    public = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    artifact = tmp_path / "ori-runtime-2.3.0-linux-x86_64-python3.12.tar.gz"
-    artifact.write_bytes(b"release")
-    envelope = _envelope(bootstrap, artifact, private)
-    globals_ = bootstrap["verify_signature"].__globals__
-    globals_["PUBLIC_KEY_B64"] = base64.b64encode(public).decode()
-    globals_["PUBLIC_KEY_SHA256"] = hashlib.sha256(public).hexdigest()
-    monkeypatch.setattr(
-        globals_["subprocess"],
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0, stdout="OpenSSL 1.1.1w  11 Sep 2023"
-        ),
+    path = tmp_path / "signature.json"
+    path.write_bytes(b"{" + b" " * bootstrap["MAX_ENVELOPE_BYTES"] + b"}")
+    monkeypatch.setitem(
+        bootstrap["decide_envelope"].__globals__,
+        "strict_json",
+        lambda *_args: pytest.fail("an oversize envelope was parsed"),
     )
-    with pytest.raises(
-        bootstrap["BootstrapError"], match="OpenSSL 3 or newer"
-    ) as error:
-        bootstrap["verify_signature"](envelope, artifact, tmp_path)
-    assert error.value.code == "crypto_unavailable"
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["load_envelope"](path, VERSION, TARGET, lambda: [], tmp_path)
+    assert refused.value.code == "invalid_signature_envelope"
+
+
+def test_a_kept_policy_above_the_release_refuses_it(
+    bootstrap: dict[str, Any], tmp_path: Path
+) -> None:
+    private = Ed25519PrivateKey.generate()
+    _, signature = _signed(tmp_path, private)
+    _trust(bootstrap, private)
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "release-policies.json").write_text(
+        json.dumps(
+            {
+                "runtime_release_bundle": {
+                    "generation": 2,
+                    "accepted": ["ed25519", "ml-dsa-87"],
+                    "required": ["ed25519", "ml-dsa-87"],
+                }
+            }
+        )
+    )
+    kept = bootstrap["kept_policies"](["--unattended", "--root", str(root)])
+    assert bootstrap["kept_policies"]([f"--root={root}"])() == kept()
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["load_envelope"](signature, VERSION, TARGET, kept, tmp_path)
+    assert refused.value.code == "release_policy_rollback"
+    # Every root's record counts, not just the first.
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["load_envelope"](
+            signature, VERSION, TARGET, lambda: [{}, *kept()], tmp_path
+        )
+    assert refused.value.code == "release_policy_rollback"
+
+
+def test_kept_policies_are_read_at_step_5_from_the_named_root_only(
+    bootstrap: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    user_root = tmp_path / "home" / ".local" / "ori"
+    user_root.mkdir(parents=True)
+    assert bootstrap["kept_policies"](["--root", str(tmp_path)])() == [{}]
+    # Read when called, never when the flags are parsed.
+    reader = bootstrap["kept_policies"](["--scope", "user"])
+    (user_root / "release-policies.json").write_text("not json")
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        reader()
+    assert refused.value.code == "release_policy_rollback"
+
+
+@pytest.mark.parametrize("forwarded", [[], ["--unattended"], ["--scope", "both"]])
+def test_an_install_naming_no_target_is_refused_before_verification(
+    bootstrap: dict[str, Any], forwarded: list[str]
+) -> None:
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["kept_policies"](forwarded)
+    assert refused.value.code == "config_validation_failed"
+
+
+def test_main_stops_before_downloading_without_a_scope(
+    bootstrap: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    downloads: list[object] = []
+    monkeypatch.setitem(
+        bootstrap["main"].__globals__, "detected_target", lambda: TARGET
+    )
+    monkeypatch.setitem(
+        bootstrap["main"].__globals__,
+        "download",
+        lambda *args, **_kwargs: downloads.append(args),
+    )
+    assert bootstrap["main"](["--version", VERSION]) == 2
+    assert capsys.readouterr().err.startswith("config_validation_failed:")
+    assert downloads == []
+
+
+@pytest.mark.parametrize("kind", ["fifo", "directory"])
+def test_a_kept_record_that_is_not_a_file_refuses_without_blocking(
+    bootstrap: dict[str, Any], tmp_path: Path, kind: str
+) -> None:
+    record = tmp_path / "release-policies.json"
+    os.mkfifo(record) if kind == "fifo" else record.mkdir()
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["kept_policies"](["--root", str(tmp_path)])()
+    assert refused.value.code == "release_policy_rollback"
+
+
+def test_an_oversize_envelope_download_is_an_envelope_refusal(
+    bootstrap: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Response(io.BytesIO):
+        headers: dict[str, str] = {}
+
+    class Opener:
+        def open(self, *_args: object, **_kwargs: object) -> Response:
+            return Response(b"{" * (bootstrap["MAX_ENVELOPE_BYTES"] + 1))
+
+    monkeypatch.setattr(
+        bootstrap["urllib"].request, "build_opener", lambda *_a: Opener()
+    )
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["download"](
+            "https://github.com/x",
+            tmp_path / "envelope",
+            bootstrap["MAX_ENVELOPE_BYTES"],
+            oversize="invalid_signature_envelope",
+        )
+    assert refused.value.code == "invalid_signature_envelope"
+
+
+@pytest.mark.parametrize("raw", [b"[" * 16000, rb'{"runtime_version":"\ud800"}'])
+def test_hostile_json_is_a_refusal_not_a_crash(
+    bootstrap: dict[str, Any], raw: bytes
+) -> None:
+    with pytest.raises(bootstrap["BootstrapError"]) as refused:
+        bootstrap["strict_json"](raw, "invalid_signature_envelope")
+    assert refused.value.code == "invalid_signature_envelope"
 
 
 def test_download_rejects_non_approved_origin(
@@ -223,19 +430,22 @@ def test_main_verifies_before_extracting_or_executing(
     monkeypatch.setitem(
         bootstrap["main"].__globals__,
         "download",
-        lambda *_args: calls.append("download"),
+        lambda *_args, **_kwargs: calls.append("download"),
     )
     monkeypatch.setitem(
         bootstrap["main"].__globals__,
         "load_envelope",
         lambda *_args: {"artifact_size": 1},
     )
+    monkeypatch.setitem(
+        bootstrap["main"].__globals__, "kept_policies", lambda *_args: lambda: []
+    )
 
     def reject(*_args: object) -> None:
         calls.append("verify")
         raise bootstrap["BootstrapError"]("signature_verification_failed", "bad")
 
-    monkeypatch.setitem(bootstrap["main"].__globals__, "verify_signature", reject)
+    monkeypatch.setitem(bootstrap["main"].__globals__, "check_artifact", reject)
     monkeypatch.setitem(
         bootstrap["main"].__globals__,
         "extract_verified_bundle",
@@ -251,8 +461,66 @@ def test_main_verifies_before_extracting_or_executing(
         "bootstrap_install",
         lambda *_args: calls.append("execute"),
     )
-    assert bootstrap["main"](["--version", "2.3.0"]) == 2
+    assert bootstrap["main"](["--version", "2.3.0", "--", "--scope", "user"]) == 2
     assert calls == ["download", "download", "verify"]
+
+
+def _serve(
+    bootstrap: dict[str, Any], monkeypatch: pytest.MonkeyPatch, body: bytes
+) -> None:
+    """Stub only the network: every download receives *body*."""
+
+    class Response(io.BytesIO):
+        headers: dict[str, str] = {}
+
+    class Opener:
+        def open(self, *_args: object, **_kwargs: object) -> Response:
+            return Response(body)
+
+    monkeypatch.setattr(
+        bootstrap["urllib"].request, "build_opener", lambda *_a: Opener()
+    )
+    monkeypatch.setitem(
+        bootstrap["main"].__globals__, "detected_target", lambda: TARGET
+    )
+
+
+def test_main_refuses_a_release_below_the_named_roots_kept_policy(
+    bootstrap: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    private = Ed25519PrivateKey.generate()
+    _, signature = _signed(tmp_path, private)
+    _trust(bootstrap, private)
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "release-policies.json").write_text(
+        json.dumps(
+            {
+                "runtime_release_bundle": {
+                    "generation": 2,
+                    "accepted": ["ed25519", "ml-dsa-87"],
+                    "required": ["ed25519", "ml-dsa-87"],
+                }
+            }
+        )
+    )
+    _serve(bootstrap, monkeypatch, signature.read_bytes())
+    assert bootstrap["main"](["--version", VERSION, "--", "--root", str(root)]) == 2
+    assert capsys.readouterr().err.startswith("release_policy_rollback:")
+
+
+def test_main_refuses_an_oversize_envelope_download_as_an_envelope(
+    bootstrap: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _serve(bootstrap, monkeypatch, b" " * (bootstrap["MAX_ENVELOPE_BYTES"] + 1))
+    assert bootstrap["main"](["--version", VERSION, "--", "--root", str(tmp_path)]) == 2
+    assert capsys.readouterr().err.startswith("invalid_signature_envelope:")
 
 
 def test_bootstrap_install_uses_only_verified_wheelhouse(
