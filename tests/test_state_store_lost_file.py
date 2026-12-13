@@ -135,7 +135,9 @@ def test_the_signing_clock_never_creates_the_state_database(tmp_path: Path) -> N
 def test_replay_ownership_never_creates_the_state_database(tmp_path: Path) -> None:
     path = tmp_path / "ori.db"
     with pytest.raises(ReplayStoreAccessError):
-        own_replay_store(str(path)).close()
+        lock = own_replay_store(str(path))
+        if lock is not None:
+            lock.close()
     assert not path.exists()
 
 
