@@ -26,6 +26,8 @@ from tests.gateway_auth_helpers import cache_for
 from tests.gateway_export_reader import open_export_page
 from tests.store_layout import store_clock_at
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 _SEALING_SECRET = "gateway-sealing-secret-0123456789abcdef"
 
 

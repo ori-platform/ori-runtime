@@ -59,6 +59,8 @@ VECTOR = (
     / "outbound-evidence.json"
 )
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 
 class Rig:
     """A real ledger on its own thread, reached only through the façade."""

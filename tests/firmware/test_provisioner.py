@@ -16,6 +16,7 @@ the firmware's own C tests; ``selfcheck`` guards that agreement here.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -29,6 +30,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori.firmware_provisioner import golden_selfcheck, main
 from ori.security.firmware.telemetry import canonical_json_bytes
+from ori.state.store import StateStore
 
 
 def _pub_b64(seed: bytes) -> str:
@@ -90,6 +92,17 @@ def signed_manifest(device_seed: bytes, **overrides) -> dict:
     }
 
 
+def _started_runtime_store(path: Path) -> None:
+    """The database the runtime's first start creates; the CLI never does."""
+
+    async def create() -> None:
+        store = StateStore(db_path=str(path))
+        await store.open()
+        await store.close()
+
+    asyncio.run(create())
+
+
 @pytest.fixture
 def bench(tmp_path):
     """A keyed bench: authority + runtime seeds on disk, a device
@@ -99,6 +112,7 @@ def bench(tmp_path):
     message = signed_manifest(device_seed)
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(message))
+    _started_runtime_store(tmp_path / "o.db")
     return {
         "db": str(tmp_path / "o.db"),
         "manifest": str(manifest_path),
@@ -860,3 +874,13 @@ def _store_unchecked(bench) -> None:
             await store.close()
 
     asyncio.run(_run())
+
+
+def test_no_command_creates_the_state_database(bench):
+    """A database the CLI created would hide a lost one from the next start's
+    reset check (alert-delivery/v1 *Destructive reset*)."""
+    db = Path(bench["db"])
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{db}{suffix}").unlink(missing_ok=True)
+    assert _register(bench) == 2
+    assert not db.exists()

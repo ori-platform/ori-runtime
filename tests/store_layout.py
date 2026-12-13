@@ -16,6 +16,7 @@ import contextlib
 import functools
 import importlib
 import inspect
+import sqlite3
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -94,3 +95,13 @@ def store_clock_at(timestamp: int) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as monkeypatch:
         freeze_store_clock(monkeypatch, lambda: timestamp)
         yield
+
+
+def runtime_created_database(path: Path) -> None:
+    """A database with a page in it, as the runtime's start leaves one; an
+    empty file counts as no database."""
+    conn = sqlite3.connect(path)
+    try:
+        conn.executescript("CREATE TABLE created (x); DROP TABLE created;")
+    finally:
+        conn.close()

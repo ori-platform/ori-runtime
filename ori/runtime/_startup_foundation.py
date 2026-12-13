@@ -85,6 +85,7 @@ from ori.startup_stages import StartupContext
 from ori.state._alert_report_migrations import create_reset_database
 from ori.state.store import StateStore, TripJournal
 from ori.utils.path_utils import shown
+from ori.utils.sqlite_utils import database_present
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger("ori.runtime")
@@ -92,7 +93,8 @@ logger = logging.getLogger("ori.runtime")
 
 def _store_reset_under_existing_key(config: Any) -> bool:
     """alert-delivery/v1 *Destructive reset*, as this start can observe it:
-    the state database is absent while the evidence key file exists.
+    the state database is absent, or an empty file, while the evidence key
+    file exists.
 
     Read before the store opens, and before the evidence stage, the key's
     only creator, so a key made at this start is never taken for an old one.
@@ -103,7 +105,7 @@ def _store_reset_under_existing_key(config: Any) -> bool:
     return (
         database != ":memory:"
         and key_path is not None
-        and not Path(database).exists()
+        and not database_present(database)
         and Path(str(key_path)).exists()
     )
 

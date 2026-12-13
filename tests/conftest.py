@@ -575,3 +575,13 @@ if _CLOCK_SCALE > 0:
         return _clock_origin + (_clock_time.monotonic() - _clock_origin) * _CLOCK_SCALE
 
     _clock_events.BaseEventLoop.time = _scaled_time  # type: ignore[method-assign]
+
+
+@pytest.fixture
+def state_database_files(tmp_path: Path) -> None:
+    """The state database the runtime's start creates, under both names these
+    tests give it; a replay store or signing clock only ever opens it."""
+    from tests.store_layout import runtime_created_database
+
+    for name in ("state.db", "replay.db"):
+        runtime_created_database(tmp_path / name)

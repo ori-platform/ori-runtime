@@ -20,6 +20,7 @@ import pytest
 
 from ori.security.signing_clock import SigningClock
 from ori.state.store import StateStore
+from tests.store_layout import runtime_created_database
 from tests.waiting import wait_until
 
 ORI = Path(__file__).resolve().parents[1] / "ori"
@@ -594,6 +595,7 @@ def test_a_signing_clock_whose_open_fails_closes_every_attempt(
 ) -> None:
     """It retries every second while the store fails: no attempt is leaked."""
     failing.fail_on = "PRAGMA synchronous"
+    runtime_created_database(tmp_path / "state.db")
     clock = SigningClock(str(tmp_path / "state.db"))
     try:
         for _ in range(3):

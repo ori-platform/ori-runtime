@@ -51,6 +51,8 @@ from ori.security.gateway_messages import (
 )
 from tests.waiting import wait_until
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 DEVICE = "energy-monitor-ikeja-01"
 ENVELOPE_SECRET = "site-envelope-secret"
 CUSTODY_SECRET = "site-custody-secret"

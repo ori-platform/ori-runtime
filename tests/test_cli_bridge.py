@@ -987,7 +987,7 @@ async def _retain_own_binding(config_path: Path) -> None:
     from ori.config import Config
 
     config = Config.load(str(config_path))
-    store = cli_bridge._commissioning_store(config)
+    store = StateStore(db_path=config.database_path)
     await store.open()
     try:
         await store.retain_commissioned_binding(
@@ -1479,7 +1479,7 @@ async def _retain_foreign_binding(config_path: Path) -> None:
     from ori.config import Config
 
     config = Config.load(str(config_path))
-    store = cli_bridge._commissioning_store(config)
+    store = StateStore(db_path=config.database_path)
     await store.open()
     try:
         await store.retain_commissioned_binding(
@@ -1536,7 +1536,7 @@ async def _retain_legacy_binding(config_path: Path) -> None:
     from ori.config import Config
 
     config = Config.load(str(config_path))
-    store = cli_bridge._commissioning_store(config)
+    store = StateStore(db_path=config.database_path)
     await store.open()
     try:
         conn = store._conn
@@ -1657,7 +1657,7 @@ def test_cli_bridge_commissioning_deliver_agrees_with_the_loader_at_startup(
 
     async def _load():
         config = Config.load(str(config_path))
-        store = cli_bridge._commissioning_store(config)
+        store = StateStore(db_path=config.database_path)
         await store.open()
         try:
             return await load_commissioning_state(
@@ -2011,7 +2011,7 @@ def _deliver_and_load(tmp_path, monkeypatch, capsys, envelope) -> Path:
 
     async def _load():
         config = Config.load(str(config_path))
-        store = cli_bridge._commissioning_store(config)
+        store = StateStore(db_path=config.database_path)
         await store.open()
         try:
             await load_commissioning_state(
@@ -2208,7 +2208,7 @@ def test_binding_export_refuses_a_row_in_force_that_is_not_eligible(tmp_path, ca
         from ori.config import Config
 
         config = Config.load(str(config_path))
-        store = cli_bridge._commissioning_store(config)
+        store = StateStore(db_path=config.database_path)
         await store.open()
         try:
             assert store._conn is not None

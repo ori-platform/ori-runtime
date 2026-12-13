@@ -25,6 +25,8 @@ from ori.security.gateway_messages import (
     GatewayReplayCache,
 )
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 #: Cases whose declared outcome is one the contract permits and this runtime
 #: declines, each with what the runtime does instead, event by event. Each
 #: must differ from the corpus, or it declines nothing.

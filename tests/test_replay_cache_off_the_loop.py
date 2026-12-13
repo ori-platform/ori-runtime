@@ -40,6 +40,8 @@ from ori.security.gateway_messages import (
 from tests.gateway_auth_helpers import cache_for
 from tests.waiting import wait_until
 
+pytestmark = pytest.mark.usefixtures("state_database_files")
+
 ORI = Path(__file__).resolve().parents[1] / "ori"
 DEVICE = "site-a-edge-01"
 #: The authenticator's and the replay cache's synchronous entry points: each

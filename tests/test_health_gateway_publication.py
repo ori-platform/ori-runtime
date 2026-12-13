@@ -27,6 +27,7 @@ from ori.security.gateway_messages import (
 )
 from ori.security.signing_clock import SigningClock
 from tests.empty_outbox import EmptyOutboxStore
+from tests.store_layout import runtime_created_database
 from tests.test_health_signing_domains_and_ingress import _gateway_config
 from tests.test_runtime_node_heartbeat import _FakeClient, _publisher, _verifier_cache
 from tests.waiting import wait_until
@@ -167,6 +168,7 @@ async def test_the_signing_flag_is_current_not_the_last_attempt(
         assert snapshot["gateway_publication"]["signing_clock_refusing"] is True
         assert snapshot["status"] == "degraded"
         store.parent.mkdir()
+        runtime_created_database(store)
         await wait_until(lambda: not clock.refusing(), what="the clock to claim")
         snapshot = await runtime._build_health_snapshot()
     finally:

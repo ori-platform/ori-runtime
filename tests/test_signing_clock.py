@@ -23,9 +23,16 @@ from ori.security.signing_clock import (
     SigningClockUnavailableError,
     reservation_for_skew,
 )
+from tests.store_layout import runtime_created_database
 from tests.waiting import wait_until
 
 ORI = Path(__file__).resolve().parent.parent / "ori"
+
+
+@pytest.fixture(autouse=True)
+def _state_database(tmp_path: Path) -> None:
+    """The store's open creates the database; a clock only ever opens it."""
+    runtime_created_database(tmp_path / "state.db")
 
 
 class _Clock:
@@ -525,6 +532,7 @@ async def test_refusing_reports_now_without_a_signing_attempt(tmp_path):
     # Nothing claimed and nothing attempted yet: signing would be refused.
     assert clock.refusing()
     store.parent.mkdir()
+    runtime_created_database(store)
     await wait_until(lambda: not clock.refusing(), what="the claim to land")
     assert clock._last is None
     # A clock stepped back past the reservation: refused before any attempt.

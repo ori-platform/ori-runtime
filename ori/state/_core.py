@@ -18,7 +18,7 @@ from typing import Any, Callable, Concatenate, Optional, ParamSpec, TypeVar
 
 from ori.state._migrations import StoreMigrations
 from ori.state.deferred_writer import DeferredWriter
-from ori.utils.sqlite_utils import closed_on_failure
+from ori.utils.sqlite_utils import closed_on_failure, connect_existing
 from ori.utils.time_utils import monotonic_ms
 
 _P = ParamSpec("_P")
@@ -164,9 +164,12 @@ class StoreCore(StoreMigrations):
         *,
         allow_history_rebuild: bool = False,
         read_only: bool = False,
+        create: bool = True,
     ) -> None:
         if read_only and (db_path == ":memory:" or allow_history_rebuild):
             raise ValueError("a read-only store is an existing file and never migrates")
+        if not create and db_path == ":memory:":
+            raise ValueError("an in-memory store is always created")
         self._db_path = db_path
         # A read-only store changes nothing on disk: no DDL, no WAL pragma, no
         # permission change, and no -wal or -shm file it did not find.
@@ -174,6 +177,9 @@ class StoreCore(StoreMigrations):
         # Only the runtime's startup passes True: the rebuild discards rows,
         # and a tool that only reads must never do that on the way in.
         self._allow_history_rebuild = allow_history_rebuild
+        # A tool opening the runtime's store passes False: a database it
+        # created would hide a lost one from the next start's reset check.
+        self._create = create
         self._conn: Optional[sqlite3.Connection] = None
         # What the last future-receipt warning reported, and when, so a
         # persistent condition is reported on change and daily, not every cycle.
@@ -284,7 +290,10 @@ class StoreCore(StoreMigrations):
         # open must leave the file byte-for-byte as it found it, and the WAL
         # pragma below already writes the header.
         self._refuse_unreceipted_history_unless_allowed()
-        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        if self._create:
+            conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        else:
+            conn = connect_existing(self._db_path, check_same_thread=False)
         with closed_on_failure(conn):
             self._restrict_db_file_permissions()
             conn.row_factory = sqlite3.Row
@@ -384,17 +393,19 @@ class StoreCore(StoreMigrations):
         def call_with_conn() -> _T:
             return self._run_read_with_conn(fn, *args, **kwargs)
 
-        if self._read_executor is None:
-            self._read_executor = ThreadPoolExecutor(
-                max_workers=_READ_WORKERS, thread_name_prefix="ori-store-read"
-            )
         # Admission, not a queue: no more reads are handed to the pool than it
         # has threads, and the rest wait here holding nothing.
         if self._read_admission is None:
             self._read_admission = asyncio.Semaphore(_READ_WORKERS)
         async with self._read_admission:
+            # Never the loop's default pool, even for a read admitted after a close.
+            executor = self._read_executor
+            if executor is None:
+                executor = self._read_executor = ThreadPoolExecutor(
+                    max_workers=_READ_WORKERS, thread_name_prefix="ori-store-read"
+                )
             return await asyncio.get_running_loop().run_in_executor(
-                self._read_executor, call_with_conn
+                executor, call_with_conn
             )
 
     async def _on_writer(
@@ -517,7 +528,7 @@ class StoreCore(StoreMigrations):
         if conn is None:
             # Thread affinity is enforced by sqlite3 itself: a connection
             # used from any thread but its opener raises ProgrammingError.
-            conn = sqlite3.connect(self._db_path, timeout=HOOK_BUSY_TIMEOUT_S)
+            conn = connect_existing(self._db_path, timeout=HOOK_BUSY_TIMEOUT_S)
             conn.row_factory = sqlite3.Row
             self._hook_local.conn = conn
             with self._hook_lock:
@@ -532,7 +543,7 @@ class StoreCore(StoreMigrations):
         if self._read_only:
             return self._connect_read_only(), True
 
-        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        conn = connect_existing(self._db_path, check_same_thread=False)
         with closed_on_failure(conn):
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA journal_mode=WAL;")

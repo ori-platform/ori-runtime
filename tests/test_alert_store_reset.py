@@ -141,7 +141,9 @@ def _sidecar_holding_the_whole_database(path: str, suffix: str) -> bytes:
         # A hot journal from a writer that died before committing: secure
         # delete journals every page it frees, and with synchronous off the
         # header lets the journal's whole length replay.
-        conn = sqlite3.connect(path, isolation_level=None)
+        # A read the stopped runtime queued before closing may still hold
+        # the file for a moment (`StateStore.close` waits for no read).
+        conn = sqlite3.connect(path, isolation_level=None, timeout=30)
         conn.execute("PRAGMA journal_mode=DELETE")
         conn.close()
         writer = (
@@ -157,7 +159,7 @@ def _sidecar_holding_the_whole_database(path: str, suffix: str) -> bytes:
         )
         subprocess.run([sys.executable, "-c", writer, path], check=True)
         return Path(path + suffix).read_bytes()
-    conn = sqlite3.connect(path, isolation_level=None)
+    conn = sqlite3.connect(path, isolation_level=None, timeout=30)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA wal_autocheckpoint=0")
@@ -199,6 +201,17 @@ async def test_a_database_lost_under_an_existing_key_signs_nothing_through_resta
     assert again["held"] == 0
     assert again["counters"][_alert_reports.UNREPORTED_OBSERVATIONS] == 2
     assert again["counters"][_alert_reports.UNREPORTED_WITHHOLDINGS] == 2
+
+
+async def test_an_empty_database_under_an_existing_key_is_a_reset(config):
+    """An empty file holds no state: it is the database lost, not kept."""
+    before = await _a_start(config)
+    _remove_database(config)
+    Path(config.database_path).touch()
+
+    reset = await _a_start(config)
+    assert reset["key"] == before["key"]
+    assert (reset["flag"], reset["signed"], reset["held"]) == (True, 0, 0)
 
 
 async def test_a_database_migrated_from_before_the_alert_tables_is_no_reset(config):
