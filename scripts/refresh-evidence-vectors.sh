@@ -119,6 +119,10 @@ SETS=(
   # schema-load corpus and the document verdicts. The runtime's config loader
   # is the consumer, so the corpora are its conformance fixtures.
   "runtime-config/vectors:tests/vectors/runtime_config:v2"
+  # runtime-config-signing/v2: the provisioning envelope's signature set,
+  # selection and authority verdicts. Its corpus sits beside the contract,
+  # so the directory's only JSON file is the set.
+  "runtime-config-signing:tests/vectors/runtime_config_signing_v2:v2"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then

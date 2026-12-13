@@ -82,15 +82,34 @@ def select_signer(
         raise KeySelectionRefusedError("shared_key")
     if current is None:
         raise KeySelectionRefusedError("unknown_signer")
-    candidates = {
-        name: dict(slot)
-        for name, slot in (
-            ("current", current),
-            ("previous", previous),
-            ("provisioning", provisioning),
-        )
-        if slot is not None
-    }
+    return select_among(
+        signing_keys,
+        component_algorithms,
+        {
+            name: slot
+            for name, slot in (
+                ("current", current),
+                ("previous", previous),
+                ("provisioning", provisioning),
+            )
+            if slot is not None
+        },
+    )
+
+
+def select_among(
+    signing_keys: KeySet,
+    component_algorithms: tuple[str, ...],
+    anchors: Mapping[str, KeySet],
+) -> str:
+    """The name of the one anchor whose whole key set `signing_keys` is.
+
+    Compares raw bytes, as signature-suite/v1 and runtime-config-orchestration/v1
+    select: keys each held by some anchor but not all by one are
+    `mixed_key_set`, decided first; otherwise a key no anchor holds, a set equal
+    to no anchor's, or a component with no named key is `unknown_signer`.
+    """
+    candidates = {name: dict(slot) for name, slot in anchors.items()}
     matches = [
         {name for name, slot in candidates.items() if slot.get(algorithm) == key}
         for algorithm, key in signing_keys.items()

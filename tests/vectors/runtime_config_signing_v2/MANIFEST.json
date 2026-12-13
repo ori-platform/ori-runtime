@@ -1,0 +1,10 @@
+{
+  "source_repository": "ori-platform/ori-specs",
+  "source_path": "runtime-config-signing",
+  "source_commit": "6f64729ddf3a2cd81ef71bd45e30d9bb945865e3",
+  "contract_version": "v2",
+  "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
+  "files": {
+    "signature-set-vectors-v2.json": "66c2b1a7d61798e2948cf6fc9cb10f8e0681ba014be57f43f8b8687fa26bb9a2"
+  }
+}

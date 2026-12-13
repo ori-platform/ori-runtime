@@ -399,7 +399,7 @@ _CLASSIFIED: dict[tuple[str, str], str] = {
     (
         "ori/security/commissioning/anchors.py",
         "from_public_bytes",
-    ): "an ML-DSA-65 key; the slot's Ed25519 key is admitted by _decode_anchor",
+    ): "an ML-DSA-65 key; the slot's Ed25519 key is admitted by decode_anchor",
     (
         "ori/security/signature_suite.py",
         "from_public_bytes",
@@ -679,12 +679,12 @@ async def test_a_provisioning_response_under_a_small_order_key_is_named() -> Non
 
 
 def test_a_commissioning_anchor_is_refused_where_it_is_loaded() -> None:
-    from ori.security.commissioning.anchors import AnchorError, _decode_anchor
+    from ori.security.commissioning.anchors import AnchorError, decode_anchor
 
     with pytest.raises(AnchorError, match=CLAUSE_SMALL_ORDER):
-        _decode_anchor("ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64", _b64(IDENTITY))
+        decode_anchor("ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64", _b64(IDENTITY))
     _, honest = _honest()
-    assert _decode_anchor("ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64", _b64(honest))
+    assert decode_anchor("ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64", _b64(honest))
 
 
 def test_a_skill_trust_anchor_is_reported_as_the_fault() -> None:
@@ -987,8 +987,8 @@ def test_a_shifted_published_key_is_refused_though_its_seed_signs_under_it() -> 
 def test_one_key_cannot_be_both_anchors_by_shifting_one_of_them() -> None:
     from ori.security.commissioning.anchors import (
         AnchorError,
-        _decode_anchor,
         anchor_collision,
+        decode_anchor,
         load_commissioning_anchors,
         provisioning_anchor,
     )
@@ -1008,7 +1008,7 @@ def test_one_key_cannot_be_both_anchors_by_shifting_one_of_them() -> None:
     # where each anchor is read, not left to the comparison.
     assert provisioning_anchor(security, env) is None
     with pytest.raises(AnchorError, match=CLAUSE_MIXED_ORDER):
-        _decode_anchor("ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64", _b64(shifted))
+        decode_anchor("ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64", _b64(shifted))
     anchors = load_commissioning_anchors(env)
     assert anchor_collision(anchors, {"ed25519": honest})
 
