@@ -136,6 +136,10 @@ release is cut.
 
 ## Fixed
 
+- **The Ed25519 keys of runtime-config-signing/v2's vectors are refused as
+  anchors.** Their private seeds are published in the vendored corpus, so every
+  anchor loader that refuses published test keys (configuration signing,
+  commissioning, offline tokens, payload signing) now refuses them too.
 - **The health export sends only runtime-health/v4's members inside each
   block.** Each block keeps the members v4's remote projection lists, nested
   objects included, so the remote-command lockout's sender phone numbers,

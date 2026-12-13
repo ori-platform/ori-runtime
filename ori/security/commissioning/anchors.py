@@ -52,8 +52,18 @@ class CommissioningAnchors:
         return self.current is not None
 
 
-def _decode_anchor(name: str, text: str) -> bytes:
-    """Exactly one spelling of a 32-byte key, like the key inside a binding."""
+#: What a forged binding would license, for the published-key refusal.
+BINDING_FORGERY = (
+    "a binding this device would accept -- including one claiming both proof "
+    "legs, which licenses autonomous actuation"
+)
+
+
+def decode_anchor(name: str, text: str, *, forges: str = BINDING_FORGERY) -> bytes:
+    """Exactly one spelling of a 32-byte Ed25519 anchor key.
+
+    *forges* says what a holder of a published key could forge, for the refusal.
+    """
     try:
         raw = base64.b64decode(text, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -65,11 +75,9 @@ def _decode_anchor(name: str, text: str) -> bytes:
     if raw in PUBLISHED_TEST_KEYS:
         raise AnchorError(
             f"{name} names a key whose private seed is published test "
-            "material in this repository, so anyone holding a clone can forge a "
-            "binding this device would accept -- including one claiming both "
-            "proof legs, which licenses autonomous actuation. Generate a "
-            "commissioning key that has never left the producer and write its "
-            "public half here instead. This is refused at every deployment "
+            f"material in this repository, so anyone holding a clone can forge "
+            f"{forges}. Generate a key that has never left its producer and write "
+            "its public half here instead. This is refused at every deployment "
             "profile: a development runtime drives the same relay as a "
             "production one."
         )
@@ -77,41 +85,53 @@ def _decode_anchor(name: str, text: str) -> bytes:
     if clause is not None:
         raise AnchorError(
             f"{name} is refused ({clause}): it is not an Ed25519 public key a "
-            "private key can stand behind, so it can authenticate no binding. "
-            "Write the public half of a commissioning key generated from a "
-            "private seed."
+            "private key can stand behind, so it can authenticate nothing. "
+            "Write the public half of a key generated from a private seed."
         )
     return raw
 
 
-def _decode_ml_dsa_anchor(name: str, text: str) -> bytes:
+def decode_ml_dsa_anchor(name: str, text: str) -> bytes:
     """Exactly one spelling of an encoded ML-DSA-65 public key."""
     raw = canonical_base64(text)
     if raw is None:
-        raise AnchorError(f"{name} is not canonical base64")
+        raise AnchorError(f"invalid_anchor: {name} is not canonical base64")
     if len(raw) != KEY_LENGTH["ml-dsa-65"]:
-        raise AnchorError(f"{name} does not hold a 1952-byte ML-DSA-65 public key")
+        raise AnchorError(
+            f"invalid_anchor: {name} does not hold a 1952-byte ML-DSA-65 public key"
+        )
     try:
         MLDSA65PublicKey.from_public_bytes(raw)
     except ValueError as exc:
-        raise AnchorError(f"{name} is not an ML-DSA-65 public key") from exc
+        raise AnchorError(
+            f"invalid_anchor: {name} is not an ML-DSA-65 public key"
+        ) from exc
     return raw
 
 
-def _slot(env: Mapping[str, str], ed25519_name: str, ml_dsa_name: str) -> KeySet | None:
-    """One slot's key set. Its ML-DSA key without its Ed25519 key configures nothing."""
+def read_slot(
+    env: Mapping[str, str],
+    ed25519_name: str,
+    ml_dsa_name: str | None,
+    *,
+    forges: str = BINDING_FORGERY,
+) -> KeySet | None:
+    """One slot's key set. Its ML-DSA key without its Ed25519 key configures
+    nothing; a slot with no ML-DSA location reads its Ed25519 key alone."""
     ed25519_text = (env.get(ed25519_name) or "").strip()
-    ml_dsa_text = (env.get(ml_dsa_name) or "").strip()
-    ml_dsa = _decode_ml_dsa_anchor(ml_dsa_name, ml_dsa_text) if ml_dsa_text else None
+    ml_dsa_text = (env.get(ml_dsa_name) or "").strip() if ml_dsa_name else ""
+    ml_dsa = (
+        decode_ml_dsa_anchor(str(ml_dsa_name), ml_dsa_text) if ml_dsa_text else None
+    )
     if not ed25519_text:
         if ml_dsa is not None:
             logger.warning(
-                "[commissioning] %s is set without %s; that slot is not configured",
+                "%s is set without %s; that slot is not configured",
                 ml_dsa_name,
                 ed25519_name,
             )
         return None
-    slot = {"ed25519": _decode_anchor(ed25519_name, ed25519_text)}
+    slot = {"ed25519": decode_anchor(ed25519_name, ed25519_text, forges=forges)}
     if ml_dsa is not None:
         slot["ml-dsa-65"] = ml_dsa
     return slot
@@ -122,8 +142,10 @@ def load_commissioning_anchors(
 ) -> CommissioningAnchors:
     """Read both slots from the environment; a previous without a current is an error."""
     env = os.environ if environ is None else environ
-    current = _slot(env, COMMISSIONING_ANCHOR_ENV, COMMISSIONING_ANCHOR_ML_DSA_65_ENV)
-    previous = _slot(
+    current = read_slot(
+        env, COMMISSIONING_ANCHOR_ENV, COMMISSIONING_ANCHOR_ML_DSA_65_ENV
+    )
+    previous = read_slot(
         env,
         COMMISSIONING_ANCHOR_PREVIOUS_ENV,
         COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_ENV,

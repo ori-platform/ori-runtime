@@ -44,6 +44,17 @@ _OWN = re.compile(
 _CITED = re.compile(r"(?P<name>[a-z][a-z0-9-]*)/v(?P<version>[1-9][0-9]*)\b")
 _CLAIM = re.compile(r"^v(?P<version>[1-9][0-9]*)$")
 
+#: Sets vendored at an earlier version of a contract another set claims later,
+#: because the runtime still conforms to both, and why.
+KEPT_EARLIER: dict[str, tuple[str, int, str]] = {
+    "runtime_config_signing": (
+        "runtime-config-signing",
+        1,
+        "v2 keeps v1's serialization and cites v1's float-spelling corpus as its "
+        "proof, and verifies a legacy document under v1 until migration step S3.",
+    ),
+}
+
 #: Vector directories that are not ori-specs corpora, and why.
 NOT_SPECS_CORPORA = {
     "telemetry_refusals": (
@@ -165,6 +176,7 @@ def contract_violations(root: Path) -> list[str]:
         problems.append(f"{name}: listed in NOT_SPECS_CORPORA but not vendored")
 
     claims: dict[str, int] = {}
+    kept: dict[str, tuple[str, int]] = {}
     for set_name, manifest in sets.items():
         contract = str(manifest.get("source_path", "")).split("/")[0]
         claim = _claim(manifest)
@@ -174,10 +186,27 @@ def contract_violations(root: Path) -> list[str]:
                 f"unreadable contract_version ({manifest.get('contract_version')!r})"
             )
             continue
+        if set_name in KEPT_EARLIER:
+            if KEPT_EARLIER[set_name][:2] != (contract, claim):
+                problems.append(
+                    f"{set_name}: in KEPT_EARLIER for {KEPT_EARLIER[set_name][:2]}, "
+                    f"but claims {contract}/v{claim}"
+                )
+            kept[set_name] = (contract, claim)
+            continue
         if claims.setdefault(contract, claim) != claim:
             problems.append(
                 f"{set_name}: claims {contract}/v{claim}, another set claims "
                 f"{contract}/v{claims[contract]}"
+            )
+
+    for set_name in sorted(set(KEPT_EARLIER) - set(kept)):
+        problems.append(f"{set_name}: in KEPT_EARLIER but not a vendored claim")
+    for set_name, (contract, claim) in sorted(kept.items()):
+        if claim >= claims.get(contract, 0):
+            problems.append(
+                f"{set_name}: in KEPT_EARLIER, but no other set claims {contract} "
+                f"above its v{claim}; remove it from KEPT_EARLIER"
             )
 
     known = set(UNDECLARED) | set(DECLARATION_DEFECTS)
@@ -528,3 +557,23 @@ def test_each_untokened_misdeclaration_is_refused(
     _with_untokened_v3_set(root, files)
     problems = contract_violations(root)
     assert any(expected in problem for problem in problems), problems
+
+
+def test_a_kept_earlier_set_with_no_later_claim_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "vectors"
+    shutil.copytree(VECTORS, root)
+    shutil.rmtree(root / "runtime_config_signing_v2")
+    assert any(
+        p.startswith("runtime_config_signing: in KEPT_EARLIER, but no other set")
+        for p in contract_violations(root)
+    )
+
+
+def test_a_kept_earlier_set_that_is_gone_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "vectors"
+    shutil.copytree(VECTORS, root)
+    shutil.rmtree(root / "runtime_config_signing")
+    assert (
+        "runtime_config_signing: in KEPT_EARLIER but not a vendored claim"
+        in contract_violations(root)
+    )

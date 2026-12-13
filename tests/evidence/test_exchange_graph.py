@@ -602,6 +602,11 @@ VECTOR_CONSUMERS = {
         "test_runtime_config_v2.py::test_document_case_through_the_file",
         "test_runtime_config_v2.py::test_migration_case",
     ),
+    # runtime-config-signing/v2's envelope verification is dormant with the loader.
+    ("runtime_config_signing_v2", "signature-set-vectors-v2"): (
+        "test_config_signature_v2.py::test_each_case_reaches_its_verdict",
+        "test_config_signature_v2.py::test_the_signed_bytes_are_the_corpus_s",
+    ),
     ("sensor_configuration", "schema-load"): (
         "test_sensor_config_schema.py"
         "::test_schema_load_conforms_to_the_vendored_contract_vectors",
