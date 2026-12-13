@@ -24,7 +24,6 @@ from tests.test_i2c_adapter import _connected_ads_adapter
 FLOOR = 0.05  # A; the bench's idle clamp read 0.016 to 0.037 A
 POLL_MS = 1000
 BOUND_MS = 2 * POLL_MS
-_FULL_SCALE = 4.096
 _DT = 1.0 / 860
 
 
