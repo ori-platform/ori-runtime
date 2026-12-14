@@ -48,7 +48,6 @@ class RequestResponder(Protocol):
 
     async def answer(self, payload: bytes) -> tuple[str, bytes] | None:
         """The response topic and bytes for *payload*, or None to drop it."""
-        ...
 
 
 class MqttRequestServer:
