@@ -13,7 +13,7 @@ loader patches the binding its caller reads in those modules;
 
 Usage::
 
-    loader = SkillLoader(elevator, state_store, dispatcher)
+    loader = SkillLoader(coordinator=coordinator)
     skills = loader.load_selected([("pc-system-health", "")], "/path/to/skills")
     for skill in skills:
         loader.register(skill, event_bus)

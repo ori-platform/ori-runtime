@@ -14,7 +14,7 @@ import unicodedata
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -28,9 +28,9 @@ from cryptography.hazmat.primitives.serialization import (
 
 from ori.network.event_bus import EventBus
 from ori.network.events import OriEvent, SensorReading
+from ori.reasoning.dispatch_coordinator import DispatchCoordinator
 from ori.skills._manifest import ACTION_ALLOWED_KEYS, TRIGGER_ALLOWED_KEYS
 from ori.skills._provenance import _source_checkout
-from ori.skills._registration import _CooldownTracker
 from ori.skills.loader import (
     Skill,
     SkillLoader,
@@ -230,37 +230,6 @@ class TestSkillGetDefaultActions:
             actions={},
         )
         assert skill.get_default_actions("current_clamp") == []
-
-
-# ─── _CooldownTracker ────────────────────────────────────────────────────────
-
-
-class TestCooldownTracker:
-    def test_first_call_always_allowed(self):
-        tracker = _CooldownTracker()
-        assert tracker.can_fire("t", cooldown_seconds=60) is True
-
-    def test_fires_immediately_after_record(self):
-        tracker = _CooldownTracker()
-        tracker.record_fire("t")
-        assert tracker.can_fire("t", cooldown_seconds=60) is False
-
-    def test_fires_after_cooldown_expires(self):
-        tracker = _CooldownTracker()
-        tracker.record_fire("t")
-        # Manually backdate the last_fired time
-        tracker._last_fired["t"] -= 61
-        assert tracker.can_fire("t", cooldown_seconds=60) is True
-
-    def test_zero_cooldown_always_fires(self):
-        tracker = _CooldownTracker()
-        tracker.record_fire("t")
-        assert tracker.can_fire("t", cooldown_seconds=0) is True
-
-    def test_independent_triggers(self):
-        tracker = _CooldownTracker()
-        tracker.record_fire("trigger_a")
-        assert tracker.can_fire("trigger_b", cooldown_seconds=60) is True
 
 
 # ─── SkillLoader.load_one ─────────────────────────────────────────────────────
@@ -1986,116 +1955,64 @@ class TestLoadSelected:
 # ─── SkillLoader.register — EventBus handler ─────────────────────────────────
 
 
+class _RecordingCoordinator:
+    """Stands in for the barrier: records the skills and events it is given."""
+
+    def __init__(self) -> None:
+        self.skills: list[Any] = []
+        self.events: list[OriEvent] = []
+
+    def add_skill(self, skill: Any) -> None:
+        self.skills.append(skill)
+
+    def clear_skills(self) -> None:
+        self.skills = []
+
+    async def handle_event(self, event: OriEvent) -> None:
+        self.events.append(event)
+
+
 class TestRegister:
     async def test_handler_subscribed_for_each_sensor_type(self, tmp_path):
         skill_dir = tmp_path / "s"
         _write_skill_yaml(skill_dir, _minimal_yaml())
-        loader = _first_party_loader()
+        loader = _first_party_loader(coordinator=_RecordingCoordinator())
         skill = loader.load_one(skill_dir)
         bus = EventBus()
         loader.register(skill, bus)
         # One trigger × one sensor_type → one handler
         assert bus.subscriber_count("current_clamp") == 1
 
-    async def test_handler_fires_create_task_when_elevator_present(self, tmp_path):
+    async def test_a_loader_without_a_coordinator_registers_nothing(self, tmp_path):
+        """A trigger dispatched alone would bypass the barrier and Tier D first."""
         skill_dir = tmp_path / "s"
         _write_skill_yaml(skill_dir, _minimal_yaml())
+        loader = _first_party_loader()
+        skill = loader.load_one(skill_dir)
+        bus = EventBus()
+        with pytest.raises(RuntimeError, match="without a dispatch coordinator"):
+            loader.register(skill, bus)
+        assert bus.subscriber_count("current_clamp") == 0
+        assert loader.active_subscriptions == 0
 
-        mock_elevator = MagicMock()
-        mock_elevator.reason_and_dispatch = AsyncMock(return_value=None)
-
-        loader = _first_party_loader(elevator=mock_elevator)
+    async def test_every_event_goes_to_the_coordinator_and_nothing_else(self, tmp_path):
+        """The handler schedules no reasoning of its own; the barrier decides."""
+        skill_dir = tmp_path / "s"
+        _write_skill_yaml(skill_dir, _minimal_yaml())
+        coordinator = _RecordingCoordinator()
+        loader = _first_party_loader(coordinator=coordinator)
         skill = loader.load_one(skill_dir)
         bus = EventBus()
         loader.register(skill, bus)
+        assert [s.name for s in coordinator.skills] == [skill.name]
 
+        before = asyncio.all_tasks()
         event = _make_event()
+        await bus.publish(event)
+        await bus.publish(event)
 
-        # patch asyncio.create_task to capture the coroutine
-        created_coros = []
-
-        def fake_create_task(coro, **_kwargs):
-            created_coros.append(coro)
-            # Schedule it so it actually runs
-            return asyncio.ensure_future(coro)
-
-        with patch(
-            "ori.skills._registration.asyncio.create_task", side_effect=fake_create_task
-        ):
-            await bus.publish(event)
-            # Flush tasks
-            await asyncio.sleep(0)
-
-        assert len(created_coros) == 1
-        mock_elevator.reason_and_dispatch.assert_awaited_once()
-
-    async def test_handler_respects_cooldown(self, tmp_path):
-        skill_dir = tmp_path / "s"
-        _write_skill_yaml(skill_dir, _minimal_yaml())
-
-        mock_elevator = MagicMock()
-        mock_elevator.reason_and_dispatch = AsyncMock(return_value=None)
-
-        loader = _first_party_loader(elevator=mock_elevator)
-        skill = loader.load_one(skill_dir)
-        bus = EventBus()
-        loader.register(skill, bus)
-
-        event = _make_event()
-
-        task_calls = []
-
-        def fake_create_task(coro, **_kwargs):
-            task_calls.append(coro)
-            return asyncio.ensure_future(coro)
-
-        with patch(
-            "ori.skills._registration.asyncio.create_task", side_effect=fake_create_task
-        ):
-            await bus.publish(event)  # first — fires
-            await bus.publish(event)  # second — blocked by cooldown (10s)
-            await asyncio.sleep(0)
-
-        # Only one task should have been created
-        assert len(task_calls) == 1
-
-    async def test_handler_no_elevator_does_not_raise(self, tmp_path):
-        skill_dir = tmp_path / "s"
-        _write_skill_yaml(skill_dir, _minimal_yaml())
-        loader = _first_party_loader(elevator=None)
-        skill = loader.load_one(skill_dir)
-        bus = EventBus()
-        loader.register(skill, bus)
-        # Must not raise even without an elevator
-        await bus.publish(_make_event())
-
-    async def test_handler_returns_immediately(self, tmp_path):
-        """Handler must return before the background task completes."""
-        skill_dir = tmp_path / "s"
-        _write_skill_yaml(skill_dir, _minimal_yaml())
-
-        finished_order: list[str] = []
-
-        async def slow_reason(*args, **kwargs):
-            await asyncio.sleep(0.05)
-            finished_order.append("reason_done")
-
-        mock_elevator = MagicMock()
-        mock_elevator.reason_and_dispatch = slow_reason
-
-        loader = _first_party_loader(elevator=mock_elevator)
-        skill = loader.load_one(skill_dir)
-        bus = EventBus()
-        loader.register(skill, bus)
-
-        await bus.publish(_make_event())
-        finished_order.append("publish_returned")
-
-        # publish_returned must appear before reason_done
-        assert finished_order == ["publish_returned"]
-
-        # Clean up the background task
-        await asyncio.sleep(0.1)
+        assert [e.event_id for e in coordinator.events] == [event.event_id] * 2
+        assert asyncio.all_tasks() - before == set()
 
 
 # ─── Integration: load_all + register ────────────────────────────────────────
@@ -2108,10 +2025,7 @@ class TestIntegration:
         if not (skills_root / "pc-system-health" / "skill.yaml").exists():
             pytest.skip("skills directory not present")
 
-        mock_elevator = MagicMock()
-        mock_elevator.reason_and_dispatch = AsyncMock(return_value=None)
-
-        loader = _first_party_loader(elevator=mock_elevator)
+        loader = _first_party_loader(coordinator=DispatchCoordinator())
         skills = loader.load_all(str(skills_root))
         assert any(s.name == "pc-system-health" for s in skills)
 

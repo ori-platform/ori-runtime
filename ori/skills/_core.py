@@ -29,21 +29,14 @@ class LoaderCore:
 
     def __init__(
         self,
-        elevator: Any = None,
-        state_store: Any = None,
-        dispatcher: Any = None,
+        *,
         os_sandbox_config: dict[str, Any] | None = None,
         community_trust_anchor_public_key_b64: str | None = None,
         require_signed: bool = False,
         coordinator: Any = None,
     ) -> None:
-        self._elevator = elevator
-        self._state_store = state_store
-        self._dispatcher = dispatcher
-        # When present, every handler funnels one event into a single
-        # evaluation of every registered skill. Without it each handler
-        # evaluates its own skill and schedules its own reasoning, so "Tier D
-        # is attempted first" holds only within a skill.
+        # Every handler funnels one event into a single evaluation of every
+        # registered skill; without a coordinator the loader registers nothing.
         self._coordinator = coordinator
         self._os_sandbox_config = (
             dict(os_sandbox_config) if isinstance(os_sandbox_config, dict) else {}

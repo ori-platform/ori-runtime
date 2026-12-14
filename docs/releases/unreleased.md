@@ -146,6 +146,14 @@ release is cut.
 
 ## Fixed
 
+- **A skill reload no longer outlives the runtime.** The reload a `SIGHUP`
+  requests is a tracked task: `stop()` cancels it and waits for it to end
+  before the state store closes, and a `SIGHUP` received once shutdown has
+  begun starts no reload. The skill loader's dispatch path without a dispatch
+  coordinator is removed: it dispatched each trigger alone, outside the
+  discovery barrier and Tier D first, and nothing in the runtime took it.
+  `SkillLoader` now takes keyword arguments only, and `register()` refuses a
+  loader built without a coordinator.
 - **The Ed25519 keys of runtime-config-signing/v2's vectors are refused as
   anchors.** Their private seeds are published in the vendored corpus, so every
   anchor loader that refuses published test keys (configuration signing,

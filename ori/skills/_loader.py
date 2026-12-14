@@ -3,14 +3,13 @@
 
 """``SkillLoader``: discovery, selection and loading, over its other concerns.
 
-The EventBus handler registered for each trigger returns in microseconds. With
-a dispatch coordinator configured it hands the event to the event-wide barrier,
-where the first handler to arrive evaluates every registered skill once and the
-rest return; reasoning is scheduled there, and cooldown is charged there
-against the outcome each trigger actually reached. Without one, the handler
-checks cooldown itself and fires
-``asyncio.create_task(elevator.reason_and_dispatch(...))``. Either way all I/O
-— LLM inference, network, GPIO — runs inside a background task.
+The EventBus handler registered for each trigger returns in microseconds: it
+hands the event to the dispatch coordinator's event-wide barrier, where the
+first handler to arrive evaluates every registered skill once and the rest
+return. Reasoning is scheduled there, and cooldown is charged there against the
+outcome each trigger actually reached, so all I/O (LLM inference, network,
+GPIO) runs inside a background task. A loader without a coordinator registers
+no handler.
 """
 
 import errno
@@ -61,12 +60,9 @@ logger = logging.getLogger("ori.skills.loader")
 class SkillLoader(SkillValidation, SkillRegistration):
     """Loads, validates, and registers skills from the filesystem.
 
-    Args:
-        elevator: :class:`~ori.reasoning.elevator.IntelligenceElevator` instance.
-        state_store: :class:`~ori.state.store.StateStore` instance (may be ``None``
-            during testing).
-        dispatcher: :class:`~ori.reasoning.action_dispatcher.ActionDispatcher`
-            instance (may be ``None`` during testing).
+    Registering handlers needs a
+    :class:`~ori.reasoning.dispatch_coordinator.DispatchCoordinator`; a loader
+    built without one only loads and validates.
     """
 
     def load_all(self, skills_dir: str) -> list[Skill]:

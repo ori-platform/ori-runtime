@@ -23,6 +23,29 @@ class SkillReload(RuntimeCore):
 
     # ── Public API ────────────────────────────────────────────────────────────
 
+    def _request_reload(self) -> None:
+        """Start a skill reload that ``stop()`` cancels and awaits (SIGHUP).
+
+        The reload runs as a tracked background task, so it never outlives the
+        store; once shutdown has begun a request starts nothing.
+        """
+        if (
+            self._stop_requested_during_startup
+            or self._stop_task is not None
+            or self._shutdown_event.is_set()
+        ):
+            logger.info("[runtime] skill reload not started: shutdown has begun")
+            return
+        task = asyncio.create_task(self.reload_skills(), name="skill-reload")
+        self._background_tasks.append(task)
+        task.add_done_callback(self._reload_settled)
+
+    def _reload_settled(self, task: asyncio.Task[bool]) -> None:
+        if task in self._background_tasks:
+            self._background_tasks.remove(task)
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("[runtime] skill reload failed", exc_info=task.exception())
+
     async def reload_skills(self, *, refuse_unresolved: bool = False) -> bool:
         """Reload the skills ``skills:`` names without restarting the runtime.
 

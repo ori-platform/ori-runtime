@@ -243,9 +243,6 @@ class StartupStages(
         self._dispatch_coordinator = dispatch_coordinator
 
         loader = SkillLoader(
-            elevator=context.elevator,
-            state_store=self._state_store,
-            dispatcher=context.dispatcher,
             os_sandbox_config=context.config.os_sandbox,
             require_signed=skills_require_signed,
             coordinator=dispatch_coordinator,
@@ -272,9 +269,7 @@ class StartupStages(
         loop.add_signal_handler(signal.SIGTERM, self._request_stop)
         loop.add_signal_handler(signal.SIGINT, self._request_stop)
         if hasattr(signal, "SIGHUP"):
-            loop.add_signal_handler(
-                signal.SIGHUP, lambda: asyncio.create_task(self.reload_skills())
-            )
+            loop.add_signal_handler(signal.SIGHUP, self._request_reload)
             logger.info(
                 "[runtime] SIGHUP handler active — reload applies to new events only; in-flight tasks keep previous skill config"
             )
