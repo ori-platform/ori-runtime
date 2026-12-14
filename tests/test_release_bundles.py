@@ -553,6 +553,7 @@ def test_a_release_below_a_kept_policy_is_refused_before_the_artifact_checks(
 
 
 def test_the_operating_policies_are_the_ones_the_verifiers_build_in() -> None:
+    from ori.security.approvers.lan_reply import LAN_REPLY_POLICY
     from ori.security.commissioning.binding import BINDING_POLICY, PROFILE_POLICY
 
     policies = release_signature.operating_policies()
@@ -560,7 +561,9 @@ def test_the_operating_policies_are_the_ones_the_verifiers_build_in() -> None:
         "runtime_release_bundle",
         "commissioned_safety_binding",
         "commissioned_firmware_profile",
+        "lan_tier_c_reply",
     }
+    assert policies["lan_tier_c_reply"] == LAN_REPLY_POLICY
     assert policies["commissioned_safety_binding"] == BINDING_POLICY
     assert policies["commissioned_firmware_profile"] == PROFILE_POLICY
     assert policies["runtime_release_bundle"] == release_signature.installer_policy()

@@ -873,6 +873,16 @@ class ApproverRegistry:
         self._site_matches(header, self._verified_site())
         return header
 
+    def active_lan_credentials(self, conn: sqlite3.Connection) -> list[dict[str, Any]]:
+        """Every active `lan_ed25519` credential of a registry bound to this
+        device and its verified site; refused when the registry is not."""
+        self._bound_header(conn)
+        return [c for c in self._active(conn) if c["channel"] == "lan_ed25519"]
+
+    def current_epoch(self, conn: sqlite3.Connection) -> str:
+        """The bound registry's identity epoch; refused when it is not bound."""
+        return self._bound_header(conn).identity_epoch
+
     def proposal_cutoff(self, conn: sqlite3.Connection) -> Cutoff:
         """The cutoff a proposal opening now records, or the refusal."""
         header = self._bound_header(conn)

@@ -5,6 +5,18 @@ release is cut.
 
 ## Added
 
+- **lan-app-api/v2's reply pre-admission, not yet reachable.** A relayed
+  Tier C reply is decided by the contract's twelve steps, in order: its form,
+  its signature set under the kept policy, the active credential holding the
+  forwarded Ed25519 key, each component under that credential's key set, then
+  site and device, identity epoch, proposal, snapshot digest and cutoff. The
+  v1 approver registry is read as tier-c-approvers/v2 carries it over, so
+  every key set is Ed25519 alone and an ML-DSA-65 component is
+  `unknown_signer`. The release declares `lan_tier_c_reply` at S1, so the
+  installer keeps it.
+  Every case of the vendored reply corpus is decided at its step. Nothing
+  delivers a reply to it yet: the MQTT relay and its admission come next.
+  Refs ori-runtime #1242.
 - **How long a sensor has read its noise floor.** Each runtime-health/v4
   `sensors[]` row carries `near_floor` (`unbound`, `no_reading`,
   `above_floor`, `at_or_below_floor`) and `near_floor_ms`: how long the
@@ -109,8 +121,8 @@ release is cut.
   `runtime-release-bundle/v3`, at step S1.** The detached envelope is
   `ori.runtime_release_bundle_signature.v2`: a `signature-suite/v1` signature
   set plus the signature policies the release operates under, for
-  `runtime_release_bundle`, `commissioned_safety_binding` and
-  `commissioned_firmware_profile`. The pinned registry is
+  `runtime_release_bundle`, `commissioned_safety_binding`,
+  `commissioned_firmware_profile` and `lan_tier_c_reply`. The pinned registry is
   `ori.runtime_release_keys.v2`, whose key set holds the same Ed25519 release
   key. The installer, the upgrade path and the bootstrap accept `ed25519` and
   `ml-dsa-87` and require `ed25519`. The installer keeps the declared policies
