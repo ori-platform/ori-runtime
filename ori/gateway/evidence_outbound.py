@@ -39,7 +39,7 @@ from ori.gateway.payload_bounds import (
     IN_FLIGHT_EXCEEDED,
     IngressBound,
 )
-from ori.gateway.route_io import RouteIO, Slots
+from ori.gateway.route_io import RouteIO, RouteJobs
 from ori.security.evidence.bound import BoundOutboundQueue
 from ori.security.evidence.executor import EvidenceExecutorSaturatedError
 from ori.security.evidence.ledger import (
@@ -472,7 +472,7 @@ class MqttEvidenceOutboundPublisher:
         self._published = 0
         self._io = RouteIO("ori-evidence-out")
         # Taken in the client's callback thread, before anything is scheduled.
-        self._ack_slots = Slots(ACK_IN_FLIGHT_BOUND)
+        self._acks = RouteJobs(ACK_IN_FLIGHT_BOUND, logger)
         self._ingress = IngressBound(EVIDENCE_OUTBOUND_ACK)
         self._acks_shed = 0
         self._refusal_log = CoalescedWarning(logger)
@@ -509,9 +509,12 @@ class MqttEvidenceOutboundPublisher:
         self._loop = asyncio.get_running_loop()
         self._wake = asyncio.Event()
         self._io.open()
+        self._acks.open()
         try:
             await self._serve(shutdown_event)
         finally:
+            # Every acknowledgement ends before the I/O it may still be using.
+            await self._acks.close()
             self._io.shutdown()
 
     async def _serve(self, shutdown_event: asyncio.Event) -> None:
@@ -898,28 +901,11 @@ class MqttEvidenceOutboundPublisher:
         if self._ingress.admit(payload) is not None:
             # Dropped unread; the artifact stays retained, as at the bound below.
             return
-        if not self._ack_slots.try_take():
+        if not self._acks.submit(loop, functools.partial(self._apply_ack, payload)):
             # Dropped before anything is scheduled; the artifact stays retained
             # and its next attempt draws another acknowledgement.
             self._acks_shed += 1
             self._ingress.refuse(IN_FLIGHT_EXCEEDED)
-            return
-        started = [False]
-        try:
-            future = asyncio.run_coroutine_threadsafe(
-                self._route_ack(payload, started), loop
-            )
-        except Exception:
-            logger.warning("[evidence-outbound] could not schedule an acknowledgement")
-            self._ack_slots.give_back()
-            return
-
-        def settled(done: Any) -> None:
-            if not started[0]:
-                self._ack_slots.give_back()
-            _log_future_failure(done)
-
-        future.add_done_callback(settled)
 
     @property
     def acks_shed(self) -> int:
@@ -928,14 +914,7 @@ class MqttEvidenceOutboundPublisher:
 
     @property
     def _acks_in_flight(self) -> int:
-        return self._ack_slots.taken
-
-    async def _route_ack(self, payload: bytes, started: list[bool]) -> None:
-        started[0] = True
-        try:
-            await self._apply_ack(payload)
-        finally:
-            self._ack_slots.give_back()
+        return self._acks.taken
 
     async def _apply_ack(self, payload: bytes) -> None:
         routed = await self._router.handle_ack(payload)
@@ -977,16 +956,6 @@ async def _wait_first(*events: asyncio.Event) -> None:
     finally:
         for waiter in waiters:
             waiter.cancel()
-
-
-def _log_future_failure(future: Any) -> None:
-    if future.cancelled():
-        # Cancelled at shutdown: nothing failed.
-        return
-    try:
-        future.result()
-    except Exception:
-        logger.exception("[evidence-outbound] routing an acknowledgement failed")
 
 
 def _default_client_factory(*, client_id: str) -> Any:

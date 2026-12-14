@@ -88,9 +88,10 @@ class RouteIO:
 
 
 class Slots:
-    """A fixed number of slots, taken without blocking from any thread."""
+    """A fixed number of slots, or None for no limit, taken without blocking
+    from any thread."""
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int | None) -> None:
         self._limit = limit
         self._taken = 0
         self._lock = threading.Lock()
@@ -101,7 +102,7 @@ class Slots:
 
     def try_take(self) -> bool:
         with self._lock:
-            if self._taken >= self._limit:
+            if self._limit is not None and self._taken >= self._limit:
                 return False
             self._taken += 1
             return True
@@ -116,13 +117,21 @@ class Slots:
 class RouteJobs:
     """Coroutines a network callback starts on the loop, owned until they end.
 
-    At most *limit* run at once, and none is admitted once closed. `close()`
-    cancels every job still running and returns only when each has ended, so
-    no job reaches a dependency, such as the store, its owner then releases.
+    At most *limit* run at once (None: no limit), and none is admitted once
+    closed. `close()` cancels every job still running and returns only when
+    each has ended, so no job reaches a dependency, such as the store, its
+    owner then releases. *released*, from any thread, is told how many slots
+    remain taken each time one is released.
     """
 
-    def __init__(self, limit: int, log: logging.Logger) -> None:
+    def __init__(
+        self,
+        limit: int | None,
+        log: logging.Logger,
+        released: Callable[[int], None] | None = None,
+    ) -> None:
         self._slots = Slots(limit)
+        self._released = released
         self._lock = threading.Lock()
         self._closed = False
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -143,20 +152,25 @@ class RouteJobs:
         try:
             loop.call_soon_threadsafe(self._start, job)
         except RuntimeError:
-            self._slots.give_back()
+            self._give_back()
             return False
         return True
+
+    def _give_back(self) -> None:
+        remaining = self._slots.give_back()
+        if self._released is not None:
+            self._released(remaining)
 
     def _start(self, job: Callable[[], Awaitable[Any]]) -> None:
         # On the loop. A job admitted before close() but not yet started never
         # starts after it.
         if self._closed:
-            self._slots.give_back()
+            self._give_back()
             return
         try:
             task = asyncio.ensure_future(job())
         except Exception:
-            self._slots.give_back()
+            self._give_back()
             self._log.exception("[route-jobs] a job could not start")
             return
         self._tasks.add(task)
@@ -164,7 +178,7 @@ class RouteJobs:
 
     def _finished(self, task: asyncio.Task[Any]) -> None:
         self._tasks.discard(task)
-        self._slots.give_back()
+        self._give_back()
         if not task.cancelled() and task.exception() is not None:
             self._log.error("[route-jobs] a job failed", exc_info=task.exception())
 

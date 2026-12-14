@@ -13,9 +13,9 @@ recorded as evidence and never enter reasoning or action dispatch.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
-from concurrent.futures import Future as ConcurrentFuture
 from typing import Any, Callable, cast
 
 from ori.gateway.mqtt_retry import (
@@ -24,6 +24,7 @@ from ori.gateway.mqtt_retry import (
     start_mqtt_client,
 )
 from ori.gateway.mqtt_security import parse_gateway_broker_url
+from ori.gateway.route_io import RouteJobs
 from ori.hal.base import MeasurementRefusedError, refuse_unusable_reading
 from ori.network.deduplicator import EventDeduplicator
 from ori.network.event_bus import EventBus
@@ -109,20 +110,29 @@ class MqttFirmwareTelemetrySubscriber:
         self._client: Any = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._refusals = CoalescedWarning(logger)
+        # Unbounded, as before: a reading left unprocessed could be one a
+        # Tier D condition reads.
+        self._jobs = RouteJobs(None, logger)
 
     @property
     def telemetry_gate(self) -> FirmwareTelemetryGate:
         return self._telemetry_gate
 
     async def serve_until(self, shutdown_event: asyncio.Event) -> None:
+        """Serve telemetry until shutdown; returns only once every payload it
+        admitted has been processed or cancelled."""
         self._loop = asyncio.get_running_loop()
-        await serve_with_reconnect(
-            shutdown_event,
-            connect=self._connect,
-            close=self.close,
-            log=logger,
-            service="firmware-telemetry",
-        )
+        self._jobs.open()
+        try:
+            await serve_with_reconnect(
+                shutdown_event,
+                connect=self._connect,
+                close=self.close,
+                log=logger,
+                service="firmware-telemetry",
+            )
+        finally:
+            await self._jobs.close()
 
     async def _connect(self, session: MqttSession) -> Any:
         client = self._client_factory(client_id=f"ori-fw-{self._runtime_device_id}")
@@ -199,8 +209,7 @@ class MqttFirmwareTelemetrySubscriber:
             logger.debug("[firmware-telemetry] not consuming a %s payload", family)
             return
         ingest = self._ingest_telemetry if family == "envelope" else self._ingest_fault
-        future = asyncio.run_coroutine_threadsafe(ingest(payload), loop)
-        future.add_done_callback(_log_background_failure)
+        self._jobs.submit(loop, functools.partial(ingest, payload))
 
     async def _ingest_telemetry(self, payload: dict[str, Any]) -> None:
         verification, readings = await self._telemetry_gate.ingest(payload)
@@ -246,16 +255,6 @@ class MqttFirmwareTelemetrySubscriber:
 
     async def _ingest_fault(self, payload: dict[str, Any]) -> None:
         await self._telemetry_gate.ingest_fault(payload)
-
-
-def _log_background_failure(future: ConcurrentFuture[None]) -> None:
-    if future.cancelled():
-        # Cancelled at shutdown: nothing failed.
-        return
-    try:
-        future.result()
-    except Exception:
-        logger.exception("[firmware-telemetry] failed to process MQTT payload")
 
 
 def _default_client_factory(*, client_id: str) -> Any:
