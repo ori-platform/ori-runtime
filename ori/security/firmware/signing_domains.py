@@ -5,7 +5,7 @@
 Every signature the runtime command key makes covers a domain, a NUL, and the
 object bytes; nothing is signed over the object bytes alone. The runtime signs
 for a device only while its accepted manifest declares, by
-``runtime_key_domains``, the version it verifies (firmware-telemetry/v2,
+``runtime_key_domains``, the version it verifies (firmware-telemetry/v3,
 Runtime Key Domains), and only in that version's form.
 """
 

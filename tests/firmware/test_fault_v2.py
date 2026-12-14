@@ -49,7 +49,7 @@ CORPUS = json.loads(
         Path(__file__).parent.parent
         / "vectors"
         / "firmware_telemetry"
-        / "fault-vectors-v2.json"
+        / "fault-vectors-v3.json"
     ).read_text()
 )
 CASES = {case["name"]: case for case in CORPUS["cases"]}

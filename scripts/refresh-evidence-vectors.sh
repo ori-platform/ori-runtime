@@ -85,11 +85,15 @@ SETS=(
   # Both verifiers here, OpenSSL behind the Python admission and dalek's
   # verify behind the Android one, are held to its corpus.
   "ed25519-verification:tests/vectors/ed25519_verification:v1"
-  # This runtime holds local controller profiles by digest, not by fetching
-  # or listing release assets. Publication vectors apply only to the latter
-  # receivers (firmware-telemetry/v2, Publication). Keep drift detection for
-  # every other v2 corpus, including future additions.
-  "firmware-telemetry:tests/vectors/firmware_telemetry:v2:profile-publication-vectors-v2.json"
+  # firmware-telemetry/v3: main implements v3 (v2.5.2 was v2's implementation).
+  # The newest corpus at or below v3 is taken per stem, so the fault and
+  # manifest corpora are v3's and the controller-profile, envelope and
+  # reading-age corpora are v2's, which v3 reuses. This runtime holds local
+  # controller profiles by digest, not by fetching or listing release assets,
+  # so Publication vectors, which apply only to the latter receivers, are
+  # excluded. Keep drift detection for every other corpus, including future
+  # additions.
+  "firmware-telemetry:tests/vectors/firmware_telemetry:v3:profile-publication-vectors-v2.json"
   # firmware-commands/v2 commands and runtime liveness at v 2, and v3's
   # signature-set corpus. The runtime signs these messages, so the corpora
   # hold its signer to the device's bytes. The v1 liveness corpus is pinned by

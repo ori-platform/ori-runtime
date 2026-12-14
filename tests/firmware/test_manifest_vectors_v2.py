@@ -25,7 +25,7 @@ CORPUS = json.loads(
         Path(__file__).parent.parent
         / "vectors"
         / "firmware_telemetry"
-        / "manifest-vectors-v2.json"
+        / "manifest-vectors-v3.json"
     ).read_text(encoding="utf-8")
 )
 CONTEXT = CORPUS["verifier_context"]

@@ -100,6 +100,11 @@ release is cut.
 
 ## Changed
 
+- **firmware-telemetry vectors are re-vendored at v3.** The vendored corpora
+  are `firmware-telemetry/v3`'s fault and manifest vectors beside the v2
+  controller-profile, envelope and reading-age corpora v3 reuses, pinned at
+  ori-specs 282cc82; the runtime implements v3, where v2.5.2 implemented v2.
+  Closes ori-runtime #1301.
 - **Release bundles are signed and verified under
   `runtime-release-bundle/v3`, at step S1.** The detached envelope is
   `ori.runtime_release_bundle_signature.v2`: a `signature-suite/v1` signature
