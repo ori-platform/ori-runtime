@@ -1,6 +1,7 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""The Tier C approver registry's SQLite schema (tier-c-approvers/v1).
+"""The Tier C approver registry's SQLite schema (tier-c-approvers/v1), and
+the relayed LAN replies admitted against it (lan-app-api/v2).
 
 Held apart from `_migrations.py` so the migrations stay within their size
 ceiling; nothing here runs, it is the text the migrations execute.
@@ -78,6 +79,21 @@ CREATE TABLE IF NOT EXISTS approver_invalidated_phone (
     challenge_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
     PRIMARY KEY (challenge_id, run_id)
+);
+-- lan-app-api/v2: relayed LAN replies, recorded before the broker is
+-- acknowledged and decided only at admission. The key makes a republished
+-- reply idempotent and refuses a used nonce carrying other bytes; rows go
+-- when their proposal is no longer open.
+CREATE TABLE IF NOT EXISTS lan_tier_c_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_id TEXT NOT NULL,
+    app_spki_b64 TEXT NOT NULL,
+    client_nonce TEXT NOT NULL,
+    reply_json TEXT NOT NULL,
+    reply_sha256 TEXT NOT NULL,
+    received_at_ms INTEGER NOT NULL,
+    consumed_at_ms INTEGER,
+    UNIQUE (proposal_id, app_spki_b64, client_nonce)
 );
 """
 

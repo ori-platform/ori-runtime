@@ -8,6 +8,7 @@ import logging
 import sqlite3
 from typing import Any
 
+from ori.security.approvers.lan_reply import LAN_CHANNEL
 from ori.security.approvers.registry import (
     Admission,
     ApproverRegistry,
@@ -19,6 +20,7 @@ from ori.state._core import (
     StoreCore,
     _audit_bindable,
 )
+from ori.state._lan_replies import lan_admission
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger("ori.state.store")
@@ -1065,6 +1067,12 @@ def _admission(
     epoch = row["cutoff_identity_epoch"]
     if registry is None or sequence is None or epoch is None:
         raise RegistryRefusedError("registry_unavailable")
+    if ingress.get("ingress_channel") == LAN_CHANNEL:
+        # A relayed reply is decided from its recorded bytes alone: the
+        # twelve steps again, in this transaction.
+        return lan_admission(
+            conn, registry, row, str(ingress.get("ingress_message_id") or "")
+        )
     return registry.admission(
         conn,
         Cutoff(int(sequence), str(epoch)),
