@@ -60,7 +60,9 @@ class _Skill:
     first_party = True
 
 
-def _context() -> SkillContext:
+def _context(
+    device_id: str = DEVICE, metadata: dict[str, Any] | None = None
+) -> SkillContext:
     reading = SensorReading(
         sensor_id="load-current",
         sensor_type="current_clamp",
@@ -68,13 +70,18 @@ def _context() -> SkillContext:
         unit="ampere",
         timestamp=int(time.time() * 1000),
         quality=1.0,
+        metadata=dict(metadata or {}),
     )
     return SkillContext(
-        skill=_Skill(), event=OriEvent.from_reading(reading, DEVICE), state_store=None
+        skill=_Skill(),
+        event=OriEvent.from_reading(reading, device_id),
+        state_store=None,
     )
 
 
-async def _approved_decision(store: StateStore) -> None:
+async def _approved_decision(
+    store: StateStore, context: SkillContext | None = None
+) -> None:
     sender = AsyncMock()
     sender.send = AsyncMock(
         return_value=AlertSendReceipt(
@@ -106,7 +113,7 @@ async def _approved_decision(store: StateStore) -> None:
         result = await dispatcher.dispatch(
             "terminate_process",
             ActionTier.HARD_PHYSICAL,
-            _context(),
+            context or _context(),
             ReasoningResult(
                 text="Load is high.",
                 tier="local_slm",
@@ -354,3 +361,73 @@ async def test_the_other_paged_exports_carry_their_tables(
     assert response is not None and response.error is None
     (item,) = response.items
     assert set(item) == set(EXPORT_ITEM_MEMBERS[export_type])
+
+
+async def _export(responder: GatewayExportResponder, export_type: str) -> list[dict]:
+    response = await responder.handle_request(
+        {
+            "request_id": f"req-{export_type}",
+            "export_type": export_type,
+            "device_id": DEVICE,
+            "limit": 10,
+            "page_token": "",
+            "params": {},
+        }
+    )
+    assert response is not None and response.error is None
+    return list(response.items)
+
+
+async def test_rows_another_device_triggered_or_none_did_are_exported(
+    tmp_path: Path,
+) -> None:
+    """Every row this runtime recorded is exported with the device it was
+    recorded with: a firmware node's, or none."""
+    node = "fw-node-07"
+    store = StateStore(str(tmp_path / "state.db"))
+    await store.open()
+    try:
+        metadata = {
+            "source": "firmware",
+            "firmware_device_id": node,
+            "boot_id": 3,
+            "seq": 41,
+        }
+        await _approved_decision(store, _context(node, metadata))
+        assert store._conn is not None
+        for device_id in (node, ""):
+            store._conn.execute(
+                "INSERT INTO action_log (action_name, tier, executed, action_taken, "
+                "trigger_name, timestamp, device_id, correlation_id, record_kind, "
+                "record_key) VALUES ('alert_sms', 'A', 1, 'alert_sms', 't', 1000, "
+                "?, 'c', 'dispatch', ?)",
+                (device_id, f"k-{device_id}"),
+            )
+            store._conn.execute(
+                "INSERT INTO reasoning_log (trigger_name, tier_used, response, "
+                "confidence, action_tier, timestamp, device_id, correlation_id) "
+                "VALUES ('t', 'rule', 'r', 1.0, 'A', 1000, ?, 'c')",
+                (device_id,),
+            )
+        store._conn.execute(
+            "INSERT INTO tier_c_decision_log (proposal_id, proposed_action, "
+            "device_id, created_at) VALUES ('NODEVICE', 'terminate_process', '', 1000)"
+        )
+        store._conn.commit()
+        responder = GatewayExportResponder(
+            device_id=DEVICE, state_store=store, health_snapshot_provider=dict
+        )
+
+        decisions = await _export(responder, "tier_c_decision_log")
+        assert sorted(item["device_id"] for item in decisions) == ["", node]
+        actions = await _export(responder, "action_log")
+        (executed,) = [a for a in actions if a["action_name"] == "terminate_process"]
+        assert executed["device_id"] == node
+        assert executed["input_firmware_device_id"] == node
+        assert executed["input_firmware_boot_id"] == 3
+        assert executed["input_firmware_seq"] == 41
+        assert {"", node} <= {a["device_id"] for a in actions}
+        reasonings = await _export(responder, "reasoning_log")
+        assert sorted(r["device_id"] for r in reasonings) == ["", node]
+    finally:
+        await store.close()

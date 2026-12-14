@@ -964,7 +964,6 @@ class TierCStore(StoreCore):
     async def export_tier_c_decision_log(
         self,
         *,
-        device_id: str | None = None,
         since_ms: int | None = None,
         until_ms: int | None = None,
         limit: int = 100,
@@ -979,7 +978,6 @@ class TierCStore(StoreCore):
         """
         return await self._run_read(
             self._export_tier_c_decision_log_sync,
-            device_id,
             since_ms,
             until_ms,
             limit,
@@ -990,7 +988,6 @@ class TierCStore(StoreCore):
     def _export_tier_c_decision_log_sync(
         self,
         conn: sqlite3.Connection,
-        device_id: str | None,
         since_ms: int | None,
         until_ms: int | None,
         limit: int,
@@ -999,9 +996,6 @@ class TierCStore(StoreCore):
     ) -> list[dict]:
         where = []
         params: list[Any] = []
-        if device_id:
-            where.append("device_id = ?")
-            params.append(str(device_id))
         if since_ms is not None:
             where.append("created_at >= ?")
             params.append(int(since_ms))

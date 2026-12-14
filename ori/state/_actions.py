@@ -384,7 +384,6 @@ class ActionLogStore(StoreCore):
     async def export_action_log(
         self,
         *,
-        device_id: str | None = None,
         since_ms: int | None = None,
         until_ms: int | None = None,
         tier: str | None = None,
@@ -400,7 +399,6 @@ class ActionLogStore(StoreCore):
         """
         return await self._run_read(
             self._export_action_log_sync,
-            device_id,
             since_ms,
             until_ms,
             tier,
@@ -412,7 +410,6 @@ class ActionLogStore(StoreCore):
     def _export_action_log_sync(
         self,
         conn: sqlite3.Connection,
-        device_id: str | None,
         since_ms: int | None,
         until_ms: int | None,
         tier: str | None,
@@ -427,9 +424,6 @@ class ActionLogStore(StoreCore):
         # what was recorded.
         where = [f"NOT ({_UNKNOWN_TIER_REFUSAL})"]
         params: list[Any] = []
-        if device_id:
-            where.append("device_id = ?")
-            params.append(str(device_id))
         if since_ms is not None:
             where.append("timestamp >= ?")
             params.append(int(since_ms))

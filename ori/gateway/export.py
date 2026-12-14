@@ -265,7 +265,6 @@ class GatewayExportResponder:
 
         if export_type == "action_log":
             rows = await self._state_store.export_action_log(
-                device_id=self._device_id,
                 since_ms=since_ms,
                 until_ms=until_ms,
                 tier=str(params.get("tier", "") or "") or None,
@@ -277,7 +276,6 @@ class GatewayExportResponder:
 
         if export_type == "reasoning_log":
             rows = await self._state_store.export_reasoning_log(
-                device_id=self._device_id,
                 since_ms=since_ms,
                 until_ms=until_ms,
                 tier_used=str(params.get("tier_used", "") or "") or None,
@@ -290,7 +288,6 @@ class GatewayExportResponder:
             return self._paged_response(page, rows)
 
         rows = await self._state_store.export_tier_c_decision_log(
-            device_id=self._device_id,
             since_ms=since_ms,
             until_ms=until_ms,
             limit=limit + 1,
