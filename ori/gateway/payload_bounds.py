@@ -154,6 +154,8 @@ INGRESS_RATES: dict[str, Rate] = {
     EXPORT_REQUEST: Rate(per_second=2.0, burst=10),
     EVIDENCE_OUTBOUND_ACK: Rate(per_second=20.0, burst=64),
     EVIDENCE_INBOUND: Rate(per_second=10.0, burst=32),
+    # A person taps a reply: a few a second covers every app on a site.
+    LAN_REPLY: Rate(per_second=2.0, burst=16),
 }
 
 #: The fewest entries a gateway replay cache holds.

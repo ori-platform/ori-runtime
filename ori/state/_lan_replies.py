@@ -56,6 +56,22 @@ class SurfacedLanReply:
     received_at_ms: int
 
 
+@dataclass(frozen=True)
+class ProjectedProposal:
+    """An open proposal as the LAN relay shows it (gateway-api/v2 `lan_proposal`)."""
+
+    proposal_id: str
+    action: str
+    authority_snapshot_digest: str
+    created_at_ms: int
+    expires_at_ms: int
+
+
+def _snapshot_digest(authority_json: object) -> str:
+    """The digest of a proposal's recorded authority snapshot bytes."""
+    return "sha256:" + hashlib.sha256(str(authority_json).encode("utf-8")).hexdigest()
+
+
 def open_proposal(
     conn: sqlite3.Connection, proposal_id: str, epoch: str
 ) -> OpenProposal | None:
@@ -69,8 +85,7 @@ def open_proposal(
     ).fetchone()
     if row is None or row[1] is None:
         return None
-    digest = hashlib.sha256(str(row[0]).encode("utf-8")).hexdigest()
-    return OpenProposal("sha256:" + digest, int(row[1]))
+    return OpenProposal(_snapshot_digest(row[0]), int(row[1]))
 
 
 def _decide(
@@ -267,3 +282,33 @@ class LanReplyStore(StoreCore):
             if conn.in_transaction:
                 conn.rollback()
             raise
+
+    async def lan_projection(
+        self, registry: ApproverRegistry, at_ms: int
+    ) -> list[ProjectedProposal]:
+        """Every proposal a LAN app may answer at *at_ms*: open in the current
+        identity epoch and not yet expired. Raises `RegistryRefusedError` when
+        the registry is unavailable, and then nothing is projected."""
+        return await self._run_read(self._lan_projection_sync, registry, at_ms)
+
+    def _lan_projection_sync(
+        self, conn: sqlite3.Connection, registry: ApproverRegistry, at_ms: int
+    ) -> list[ProjectedProposal]:
+        epoch = registry.current_epoch(conn)
+        rows = conn.execute(
+            "SELECT proposal_id, action, authority_json, created_at_ms,"
+            " expires_at_ms FROM tier_c_proposals"
+            " WHERE decision_state = 'proposed' AND cutoff_identity_epoch = ?"
+            " AND expires_at_ms > ? ORDER BY created_at_ms, proposal_id",
+            (epoch, at_ms),
+        ).fetchall()
+        return [
+            ProjectedProposal(
+                str(pid),
+                str(action),
+                _snapshot_digest(authority),
+                int(created),
+                int(expires),
+            )
+            for pid, action, authority, created, expires in rows
+        ]

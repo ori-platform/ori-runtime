@@ -39,6 +39,7 @@ from ori.security.payload_members import (
     EXPORT_RESPONSE_ITEM_MEMBERS,
     EXPORT_RESPONSE_MEMBERS,
     GATEWAY_HEALTH_MEMBERS,
+    LAN_MEMBERS,
     REASONING_RESPONSE_MEMBERS,
     REASONS,
     PayloadMemberError,
@@ -68,6 +69,7 @@ RUNTIME_SETS = {
     "ori/{device_id}/evidence/outbound/ack": EVIDENCE_OUTBOUND_ACK_MEMBERS,
     "ori/{device_id}/evidence/inbound": EVIDENCE_INBOUND_MEMBERS,
     "ori/{device_id}/runtime/alert-delivery/ack": ALERT_DELIVERY_ACK_MEMBERS,
+    "ori/{device_id}/lan/reply": LAN_MEMBERS,
 }
 
 

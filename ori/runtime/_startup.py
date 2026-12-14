@@ -58,6 +58,7 @@ from ori.runtime._gateway_wiring import (
     build_context_enricher,
     build_gateway_heartbeat_subscriber,
     build_gateway_reasoner,
+    build_lan_reply_relay,
     build_runtime_node_heartbeat_publisher,
     build_runtime_posture_publisher,
     refuse_unusable_export_secrets,
@@ -649,6 +650,7 @@ class StartupStages(
                     name="evidence-inbound",
                 )
             )
+        self._start_lan_reply_relay(context)
 
         if (
             context.evidence_attestor is not None
@@ -764,6 +766,29 @@ class StartupStages(
                     name="evidence-checkpoint",
                 )
             )
+
+    def _start_lan_reply_relay(self, context: StartupContext) -> None:
+        """Serve the LAN Tier C reply relay and its proposal projection."""
+        lan_relay = build_lan_reply_relay(
+            context.config,
+            self._state_store,
+            self._approver_registry,
+            context.gateway_envelope_state,
+        )
+        if lan_relay is None:
+            return
+        lan_subscriber, lan_projector = lan_relay
+        self._gateway_ingress.add(lan_subscriber.ingress)
+        self._background_tasks.append(
+            asyncio.create_task(
+                lan_subscriber.serve_until(self._shutdown_event), name="lan-reply"
+            )
+        )
+        self._background_tasks.append(
+            asyncio.create_task(
+                lan_projector.run_until(self._shutdown_event), name="lan-proposal"
+            )
+        )
 
     async def _stage_operator_services(self, context: StartupContext) -> None:
         await self._start_firmware_mqtt_operator_if_enabled(context.config)
