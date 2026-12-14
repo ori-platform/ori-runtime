@@ -204,9 +204,9 @@ anyio==4.14.2 \
     # via
     #   asyncua
     #   httpx
-asyncua==2.1.0 \
-    --hash=sha256:81d0c66b93b2ffdf97f672572d1ac975cc0b86a62b4c4e67034485dc0a2a2994 \
-    --hash=sha256:d741f5e21f189ac0a45b8dda13539c2d49d8d992b9b62d2758efe1bfd3d1454c
+asyncua==2.2.0 \
+    --hash=sha256:44bd1843ce39cd7bcbcbdf00200560742139a3e411535a5a3cbbe326ea5c43b0 \
+    --hash=sha256:6389d9cbf7408ff578e2deaa6e935a257a028377402d9f93e3598ac4fb7a4c5b
     # via -r runtime.in
 attrs==26.1.0 \
     --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309 \
@@ -1131,7 +1131,6 @@ typing-extensions==4.15.0 \
     #   aiohttp
     #   aiosignal
     #   anyio
-    #   asyncua
     #   pyopenssl
 umodbus==1.0.4 \
     --hash=sha256:26bbbeff02d6d8a3e29bb0f9d9044c672d55fc1687afe4297a2f7d68175103a7 \
