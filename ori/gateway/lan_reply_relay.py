@@ -21,6 +21,7 @@ runtime has committed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -210,12 +211,11 @@ class LanProposalProjector:
                 if not self._failing:
                     logger.exception("[lan-proposal] projecting proposals failed")
                 self._failing = True
-            try:
+            # The interval elapsing is the next pass's cue, not a failure.
+            with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(
                     shutdown_event.wait(), timeout=PROJECTION_INTERVAL_S
                 )
-            except asyncio.TimeoutError:
-                pass
 
     async def project_once(self) -> None:
         """Publish what changed since the last pass on this session."""
