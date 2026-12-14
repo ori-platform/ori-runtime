@@ -102,12 +102,14 @@ def test_help_uses_the_precise_persistence_language() -> None:
     assert "logout" not in result.stdout.lower()
 
 
-def test_version_reports_the_running_release() -> None:
+def test_version_reports_the_running_release(tmp_path: Path) -> None:
+    # Run outside the checkout: with the repository root on sys.path, the
+    # version comes from an `*.egg-info` a wheel build there may be writing.
     result = subprocess.run(
         [sys.executable, "-m", "ori.cli", "--version"],
         capture_output=True,
         text=True,
-        cwd=REPO,
+        cwd=tmp_path,
     )
     with (REPO / "pyproject.toml").open("rb") as handle:
         expected = tomllib.load(handle)["project"]["version"]
