@@ -252,6 +252,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_config",
             "_loaded_skills",
             "_shutdown_event",
+            "_state_store",
         },
         {"_runtime_node_heartbeat_publisher"},
         {"_start_firmware_mqtt_operator_if_enabled"},

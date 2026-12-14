@@ -37,7 +37,7 @@ from ori.runtime._gateway_wiring import (
     read_public_pem_file,
 )
 from ori.runtime._health import HealthSnapshot
-from ori.runtime._posture import posture_key_readback
+from ori.runtime._posture import posture_key_readback, report_key_enrolment_proof
 from ori.runtime_health_socket import RuntimeHealthSocketServer
 from ori.security.approvers.wiring import prepare_registry_service
 from ori.security.evidence.first_party import RegistrationUnreadableError
@@ -213,6 +213,7 @@ class OperatorServices(HealthSnapshot):
                 else await self._prepare_approver_registry()
             ),
             device_key=lambda: posture_key_readback(self),
+            enrolment_proof=lambda nonce: report_key_enrolment_proof(self, nonce),
         )
         try:
             bound = await server.start()

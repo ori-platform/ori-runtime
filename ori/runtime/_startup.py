@@ -53,6 +53,7 @@ from ori.runtime._firmware_wiring import (
     firmware_telemetry_config,
 )
 from ori.runtime._gateway_wiring import (
+    build_alert_delivery_publisher,
     build_alert_reporter,
     build_context_enricher,
     build_gateway_heartbeat_subscriber,
@@ -781,6 +782,19 @@ class StartupStages(
             self._background_tasks.append(
                 asyncio.create_task(
                     posture.serve_until(self._shutdown_event), name="runtime-posture"
+                )
+            )
+        alert_delivery = build_alert_delivery_publisher(
+            context.config,
+            self._state_store,
+            context.gateway_envelope_state,
+            context.evidence_attestor,
+        )
+        if alert_delivery is not None:
+            self._background_tasks.append(
+                asyncio.create_task(
+                    alert_delivery.serve_until(self._shutdown_event),
+                    name="alert-delivery",
                 )
             )
 

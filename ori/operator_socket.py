@@ -41,6 +41,7 @@ from ori.runtime_health_socket import (
     _socket_has_a_listener,
     _socket_identity,
 )
+from ori.security.alert_delivery_record import NONCE
 from ori.security.approvers.requests import (
     MAX_REQUEST_BYTES,
     REGISTRY_OPERATIONS,
@@ -65,6 +66,8 @@ RECONCILE_OPERATION: Final = "reconcile_tier_c"
 COMMISSION_OPERATION: Final = "evidence_commission"
 #: runtime-posture/v1: the posture key's readback, so an installer can pin it.
 DEVICE_KEY_OPERATION: Final = "runtime_device_key"
+#: alert-delivery/v1: proof that the runtime holds its report key.
+ENROLMENT_PROOF_OPERATION: Final = "report_key_enrolment_proof"
 RECONCILE_MEMBERS: Final = frozenset(
     {"operation", "proposal_id", "device_id", "zone_id", "outcome", "reason", "note"}
 )
@@ -111,7 +114,7 @@ COMMISSION_ERRORS: Final = frozenset(
         "cancelled",
     }
 )
-#: The same, for `runtime_device_key`.
+#: The same, for `runtime_device_key` and `report_key_enrolment_proof`.
 DEVICE_KEY_ERRORS: Final = frozenset(
     {"payload_too_large", "invalid_arguments", "unauthenticated", "key_unavailable"}
 )
@@ -270,6 +273,23 @@ def _require_members(request: Mapping[str, Any], expected: frozenset[str]) -> No
         "invalid_arguments",
         f"{len(members - expected)} request member(s) this operation does not accept",
     )
+
+
+@dataclass(frozen=True)
+class EnrolmentProofRequest:
+    """A `report_key_enrolment_proof` request: the receiver's nonce, nothing else."""
+
+    nonce: str
+
+
+def validate_enrolment_proof_request(
+    request: Mapping[str, Any],
+) -> EnrolmentProofRequest:
+    _require_members(request, frozenset({"operation", "nonce"}))
+    nonce = request["nonce"]
+    if not (isinstance(nonce, str) and nonce.isascii() and NONCE.fullmatch(nonce)):
+        raise OperatorRequestError("invalid_arguments", "nonce is outside its form")
+    return EnrolmentProofRequest(nonce=nonce)
 
 
 def validate_commission_request(request: Mapping[str, Any]) -> CommissionRequest:
@@ -824,9 +844,13 @@ class OperatorSocketServer:
         account: Callable[[int], str | None] = account_name,
         registry: RegistryService | None = None,
         device_key: Callable[[], tuple[str, bytes] | None] = lambda: None,
+        enrolment_proof: Callable[[str], tuple[bytes, bytes, bytes] | None] = (
+            lambda _nonce: None
+        ),
     ) -> None:
         self._directory = directory
         self._device_key = device_key
+        self._enrolment_proof = enrolment_proof
         self._registry = registry
         self._path = directory / SOCKET_NAME
         self._reconcile = reconcile
@@ -975,6 +999,8 @@ class OperatorSocketServer:
             elif parsed["operation"] == DEVICE_KEY_OPERATION:
                 _require_members(parsed, frozenset({"operation"}))
                 request = DEVICE_KEY_OPERATION
+            elif parsed["operation"] == ENROLMENT_PROOF_OPERATION:
+                request = validate_enrolment_proof_request(parsed)
             else:
                 request = validate_request(parsed)
         except (SocketRequestError, OperatorRequestError) as exc:
@@ -993,6 +1019,8 @@ class OperatorSocketServer:
             return await self._registry_answer(request, peer, answered)
         if request == DEVICE_KEY_OPERATION:
             return self._device_key_answer()
+        if isinstance(request, EnrolmentProofRequest):
+            return self._enrolment_proof_answer(request.nonce)
 
         account = await asyncio.to_thread(self._account, peer.uid)
         # Nothing awaits between this check and the append beginning, so an
@@ -1034,6 +1062,22 @@ class OperatorSocketServer:
                 "device_id": device_id,
                 "public_key": "ed25519:" + base64.b64encode(public_key).decode("ascii"),
                 "key_identity": key_identity(public_key),
+            },
+        }
+
+    def _enrolment_proof_answer(self, nonce: str) -> dict[str, Any]:
+        """alert-delivery/v1's enrolment proof over the caller's nonce."""
+        held = self._enrolment_proof(nonce)
+        if held is None:
+            return _error("key_unavailable", "the report key is not loaded")
+        challenge, public_key, signature = held
+        return {
+            "schema_version": 1,
+            "ok": True,
+            "result": {
+                "challenge_b64": base64.b64encode(challenge).decode("ascii"),
+                "public_key": "ed25519:" + base64.b64encode(public_key).decode("ascii"),
+                "signature": base64.b64encode(signature).decode("ascii"),
             },
         }
 

@@ -35,6 +35,9 @@ from pathlib import Path
 from typing import Any
 
 from ori.security.alert_delivery_record import (
+    build_enrolment_proof,
+)
+from ori.security.alert_delivery_record import (
     build_record as build_alert_delivery_record,
 )
 from ori.security.evidence.anchor import RuntimeAnchor, derive_runtime_anchor
@@ -505,6 +508,25 @@ class FirstPartyEvidenceAttestor:
         return build_alert_delivery_record(
             members, public_key=bytes.fromhex(key.public_key_hex), sign=key.sign
         )
+
+    def sign_report_key_enrolment(
+        self, device_id: str, nonce: str
+    ) -> tuple[bytes, bytes, bytes] | None:
+        """alert-delivery/v1's enrolment proof as (challenge, public key,
+        signature), or None while the report key is not loaded.
+
+        Signs only through `build_enrolment_proof`, so the input carries the
+        `ori.report_key_enrolment.v1` prefix and no caller-chosen bytes but the
+        nonce.
+        """
+        key = self._device_key
+        if key is None:
+            return None
+        public_key = bytes.fromhex(key.public_key_hex)
+        challenge, signature = build_enrolment_proof(
+            device_id=device_id, nonce=nonce, public_key=public_key, sign=key.sign
+        )
+        return challenge, public_key, signature
 
     async def issue_checkpoint(self) -> dict[str, Any] | None:
         """Sign a checkpoint for the current high-water mark and retain it.

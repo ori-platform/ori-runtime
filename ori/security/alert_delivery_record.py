@@ -22,6 +22,8 @@ from datetime import UTC, datetime
 from ori.security.posture import key_identity
 
 SIGNING_DOMAIN = b"ori.alert_delivery.v1\x00"
+ENROLMENT_DOMAIN = b"ori.report_key_enrolment.v1\x00"
+ENROLMENT_PURPOSE = "alert_delivery_report"
 KIND_SUBMISSION = "submission"
 KIND_TALLY = "withheld_tally"
 NOTICES = frozenset({"optional", "tier_d", "protection_degraded"})
@@ -87,6 +89,7 @@ _OPAQUE_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
 _CLASS = re.compile(r"[a-z][a-z0-9_]{0,31}")
 _MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 _KEY_IDENTITY = re.compile(r"sha256:[0-9a-f]{64}")
+NONCE = re.compile(r"(?:[0-9a-f]{2}){16,32}")
 
 
 def report_month(at_ms: int) -> str:
@@ -242,3 +245,35 @@ def build_record(
         raise AlertDeliveryRecordError("an Ed25519 signature is 64 bytes")
     record["signature"] = base64.b64encode(signature).decode("ascii")
     return canonical(record)
+
+
+def build_enrolment_proof(
+    *,
+    device_id: str,
+    nonce: str,
+    public_key: bytes,
+    sign: Callable[[bytes], bytes],
+) -> tuple[bytes, bytes]:
+    """The enrolment challenge's canonical bytes and their signature.
+
+    alert-delivery/v1 *The enrolment proof*: the caller supplies only *nonce*,
+    refused outside its form before anything is signed; the device, the key's
+    identity and the purpose are the runtime's own. Every input the key signs
+    here carries the `ori.report_key_enrolment.v1` prefix.
+    """
+    if not (isinstance(nonce, str) and nonce.isascii() and NONCE.fullmatch(nonce)):
+        raise AlertDeliveryRecordError("nonce is outside v1's form")
+    identity = key_identity(public_key)
+    challenge = canonical(
+        {
+            "device_id": _text("device_id", device_id, _DEVICE_ID),
+            "key_identity": _text("key_identity", identity, _KEY_IDENTITY),
+            "nonce": nonce,
+            "purpose": ENROLMENT_PURPOSE,
+            "v": 1,
+        }
+    )
+    signature = sign(ENROLMENT_DOMAIN + challenge)
+    if len(signature) != 64:
+        raise AlertDeliveryRecordError("an Ed25519 signature is 64 bytes")
+    return challenge, signature

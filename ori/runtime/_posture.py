@@ -53,3 +53,17 @@ def posture_key_readback(runtime: Any) -> tuple[str, bytes] | None:
         return None
     key = attestor.posture_public_key()
     return None if key is None else (str(config.device.id), key)
+
+
+def report_key_enrolment_proof(
+    runtime: Any, nonce: str
+) -> tuple[bytes, bytes, bytes] | None:
+    """alert-delivery/v1's enrolment proof for operator-socket/v3."""
+    attestor = getattr(runtime, "_evidence_attestor", None)
+    config = getattr(runtime, "_config", None)
+    if attestor is None or config is None:
+        return None
+    proof: tuple[bytes, bytes, bytes] | None = attestor.sign_report_key_enrolment(
+        str(config.device.id), nonce
+    )
+    return proof
