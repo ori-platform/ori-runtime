@@ -305,7 +305,8 @@ its next checkpoint. A second signal tears down at once, because startup can
 block in an adapter connect that never answers and an operator who asked
 twice is owed a way out. Once a teardown has begun, by that second signal or
 by a direct `stop()`, no further stage runs: `start()` returns before the next
-one, and a store the teardown closed refuses every read.
+one, and a store the teardown closed refuses every read and write. A stage
+the teardown overtook ends startup with a warning rather than a failure.
 
 The four checkpoints sit after the loops, after the services, after the
 operator services, and after health and reconciliation. They are

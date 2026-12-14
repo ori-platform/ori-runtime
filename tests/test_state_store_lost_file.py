@@ -85,6 +85,13 @@ async def test_a_closed_store_refuses_a_read(store) -> None:
     assert store._read_executor is None
 
 
+async def test_a_closed_store_refuses_a_write_and_builds_no_writer(store) -> None:
+    await store.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="not open"):
+        await store._run_write(lambda: "written")
+    assert store._write_executor is None
+
+
 async def test_a_closed_in_memory_store_refuses_a_read() -> None:
     store = StateStore(db_path=":memory:")
     await store.open()

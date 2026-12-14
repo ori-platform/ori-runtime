@@ -368,10 +368,15 @@ class StoreCore(StoreMigrations):
     async def _run_write(
         self, fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs
     ) -> _T:
-        """Run a synchronous write callable in the executor under write lock."""
+        """Run a synchronous write callable in the executor under write lock.
+
+        Refused unless the store is open, decided under the lock `close()`
+        takes, so no write outlives it or rebuilds the write thread.
+        """
         if self._read_only:
             raise PermissionError("this store was opened read-only")
         async with self._write_lock:
+            self._refuse_unless_open()
             return await self._on_writer(fn, *args, **kwargs)
 
     async def _run_read(

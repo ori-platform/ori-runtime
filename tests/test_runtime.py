@@ -1338,7 +1338,8 @@ def test_signals_after_the_last_checkpoint_stop_once_and_finish(
 def test_a_stage_that_fails_after_a_second_signal_lets_the_stop_finish(
     minimal_config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`start()` raising still outlives the stop the second signal began."""
+    """A stage that fails under the stop a second signal began ends startup
+    without raising, and `start()` outlives that stop."""
     runtime = OriRuntime(config_path=str(minimal_config))
     log = _shutdown_log(runtime, monkeypatch)
 
@@ -1349,8 +1350,7 @@ def test_a_stage_that_fails_after_a_second_signal_lets_the_stop_finish(
         raise RuntimeError("stage failed under the stop")
 
     monkeypatch.setattr(runtime, "_stage_operator_services", stage)
-    with pytest.raises(RuntimeError, match="stage failed under the stop"):
-        asyncio.run(runtime.start())
+    asyncio.run(runtime.start())
     assert log == ["stop", "store_closed", "stop_done"]
 
 
@@ -3104,7 +3104,7 @@ class TestLifecycle:
         self, minimal_config, monkeypatch, stopped_by
     ):
         """A stop during startup, called directly or by a second signal, ends
-        startup: no later stage runs, and none reads the closed store."""
+        startup: no later stage runs."""
         from ori.startup_stages import STARTUP_STAGES
 
         _patch_external(monkeypatch)
@@ -3136,6 +3136,34 @@ class TestLifecycle:
 
         assert ran == []
         assert runtime._shutdown_event.is_set()
+
+    @pytest.mark.parametrize("under_shutdown", [True, False])
+    async def test_a_stage_overtaken_by_the_teardown_ends_startup_quietly(
+        self, minimal_config, monkeypatch, under_shutdown
+    ):
+        """A stage a second signal's teardown overtook ends startup without
+        raising; the same failure with no stop under way still raises."""
+        _patch_external(monkeypatch)
+        runtime = OriRuntime(config_path=str(minimal_config))
+        skills = OriRuntime._stage_skills
+
+        async def skills_then_fail(self, context):
+            await skills(self, context)
+            if under_shutdown:
+                self._request_stop()
+                self._request_stop()
+                await asyncio.shield(self._stop_task)
+            await self._state_store._run_read(lambda conn: 1)
+            raise RuntimeError("a stage failed")
+
+        monkeypatch.setattr(OriRuntime, "_stage_skills", skills_then_fail)
+        if under_shutdown:
+            await asyncio.wait_for(runtime.start(), 15)
+            assert runtime._shutdown_event.is_set()
+        else:
+            with pytest.raises(RuntimeError, match="a stage failed"):
+                await asyncio.wait_for(runtime.start(), 15)
+            await runtime.stop()
 
     async def test_runtime_starts_and_stops_cleanly(self, minimal_config, monkeypatch):
         """OriRuntime starts, stop() fires after 0.1 s, no error, all tasks cancelled."""
