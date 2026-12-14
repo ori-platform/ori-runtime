@@ -11,7 +11,6 @@ requests are bounded, device-scoped, and routed through StateStore export APIs.
 from __future__ import annotations
 
 import asyncio
-import functools
 import inspect
 import json
 import logging
@@ -19,23 +18,15 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, cast
 
 from ori.gateway import export_paging
-from ori.gateway.mqtt_retry import (
-    MqttSession,
-    serve_with_reconnect,
-    start_mqtt_client,
-)
-from ori.gateway.mqtt_security import parse_gateway_broker_url
 from ori.gateway.payload_bounds import (
     EXPORT_REQUEST,
     EXPORT_RESPONSE,
-    IN_FLIGHT_EXCEEDED,
-    IngressBound,
     bounded_error,
     fits,
     fitting_count,
     routing_id,
 )
-from ori.gateway.route_io import RouteJobs
+from ori.gateway.request_server import MqttRequestServer
 from ori.security.gateway_export_encryption import GatewayExportSealer
 from ori.security.gateway_messages import (
     GatewayMessageAuthenticator,
@@ -47,14 +38,6 @@ from ori.security.payload_members import (
     admitted_text,
 )
 from ori.utils.coalesced_log import CoalescedWarning
-
-try:
-    import paho.mqtt.client as mqtt
-
-    _PAHO_AVAILABLE = True
-except ImportError:  # pragma: no cover - exercised by monkeypatch in tests
-    mqtt = None  # type: ignore[assignment]
-    _PAHO_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +149,15 @@ class GatewayExportResponder:
         return EXPORT_RESPONSE_TOPIC_TEMPLATE.format(
             device_id=self._device_id, request_id=request_id
         )
+
+    async def answer(self, payload: bytes) -> tuple[str, bytes] | None:
+        """The response topic and published bytes for *payload*, or None."""
+        response = await self.handle_payload(payload)
+        if response is None:
+            return None
+        topic = self.response_topic(response.request_id)
+        # Off the loop: fitting a page re-encodes, encrypts and signs it.
+        return topic, await asyncio.to_thread(self.encode, response)
 
     async def handle_payload(
         self, payload: bytes | str | dict[str, Any]
@@ -443,8 +435,9 @@ class GatewayExportResponder:
         )
 
 
-class MqttGatewayExportServer:
-    """Paho-backed MQTT transport for :class:`GatewayExportResponder`."""
+class MqttGatewayExportServer(MqttRequestServer):
+    """The export request route: QoS 0 requests, at most
+    `EXPORT_IN_FLIGHT_BOUND` answered at once."""
 
     def __init__(
         self,
@@ -454,94 +447,17 @@ class MqttGatewayExportServer:
         tls_config: dict[str, Any] | None = None,
         client_factory: Callable[..., Any] | None = None,
     ) -> None:
-        if not _PAHO_AVAILABLE or mqtt is None:
-            raise RuntimeError("paho-mqtt is not installed")
-        self._broker = parse_gateway_broker_url(broker_url, tls_config=tls_config)
-        self._responder = responder
-        self._client_factory = client_factory or _default_client_factory
-        self._client: Any = None
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._ingress = IngressBound(EXPORT_REQUEST)
-        responder.refusal_recorder = self._ingress.refuse
-        # A slot is taken in the client's callback thread before anything is
-        # scheduled, and held until the response is published or has failed.
-        self._jobs = RouteJobs(EXPORT_IN_FLIGHT_BOUND, logger)
-
-    @property
-    def ingress(self) -> IngressBound:
-        """This route's size and rate bound, whose counts health reports."""
-        return self._ingress
-
-    async def serve_until(self, shutdown_event: asyncio.Event) -> None:
-        """Serve requests until shutdown; returns only once every request it
-        admitted has ended."""
-        self._loop = asyncio.get_running_loop()
-        self._jobs.open()
-        try:
-            await serve_with_reconnect(
-                shutdown_event,
-                connect=self._connect,
-                close=self.close,
-                log=logger,
-                service="gateway-export",
-            )
-        finally:
-            await self._jobs.close()
-
-    async def _connect(self, session: MqttSession) -> Any:
-        client = self._client_factory(
-            client_id=f"ori-export-{self._responder._device_id}"
+        super().__init__(
+            broker_url=broker_url,
+            responder=responder,
+            family=EXPORT_REQUEST,
+            client_id=f"ori-export-{responder._device_id}",
+            in_flight_bound=EXPORT_IN_FLIGHT_BOUND,
+            subscribe_qos=0,
+            service="gateway-export",
+            tls_config=tls_config,
+            client_factory=client_factory,
         )
-        self._client = client
-        session.bind(
-            client,
-            subscribe=(self._responder.request_topic, 0),
-            on_message=self._on_message,
-        )
-        await start_mqtt_client(client, self._broker)
-        logger.info(
-            "[gateway-export] connecting to subscribe to %s via %s:%s",
-            self._responder.request_topic,
-            self._broker.host,
-            self._broker.port,
-        )
-        return client
-
-    async def close(self) -> None:
-        client = self._client
-        self._client = None
-        if client is None:
-            return
-        try:
-            await asyncio.to_thread(client.loop_stop)
-        except Exception:
-            logger.warning("[gateway-export] failed to stop MQTT loop")
-        try:
-            await asyncio.to_thread(client.disconnect)
-        except Exception:
-            logger.warning("[gateway-export] failed to disconnect MQTT client")
-
-    def _on_message(self, client: Any, _userdata: Any, message: Any) -> None:
-        loop = self._loop
-        if loop is None:
-            logger.warning("[gateway-export] message received before event loop ready")
-            return
-        payload = getattr(message, "payload", b"")
-        if self._ingress.admit(payload) is not None:
-            return
-        if not self._jobs.submit(
-            loop, functools.partial(self._publish_response, client, payload)
-        ):
-            self._ingress.refuse(IN_FLIGHT_EXCEEDED)
-
-    async def _publish_response(self, client: Any, payload: bytes) -> None:
-        response = await self._responder.handle_payload(payload)
-        if response is None:
-            return
-        topic = self._responder.response_topic(response.request_id)
-        # Off the loop: fitting a page re-encodes, encrypts and signs it.
-        body = await asyncio.to_thread(self._responder.encode, response)
-        await asyncio.to_thread(client.publish, topic, body, qos=1)
 
 
 @dataclass(frozen=True)
@@ -592,20 +508,6 @@ def _first_items(response: ExportResponse, count: int) -> ExportResponse:
         complete=False,
         item_tokens=response.item_tokens[:count],
     )
-
-
-def _default_client_factory(*, client_id: str) -> Any:
-    if mqtt is None:
-        raise RuntimeError("paho-mqtt is not installed")
-    kwargs: dict[str, Any] = {"client_id": client_id}
-    callback_api_version = getattr(mqtt, "CallbackAPIVersion", None)
-    if callback_api_version is not None:
-        kwargs["callback_api_version"] = callback_api_version.VERSION2
-    try:
-        return mqtt.Client(**kwargs)
-    except TypeError:
-        kwargs.pop("callback_api_version", None)
-        return mqtt.Client(**kwargs)
 
 
 def _required_text(request: dict[str, Any], key: str) -> str:

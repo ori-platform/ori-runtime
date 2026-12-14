@@ -20,6 +20,7 @@ from ori.gateway.envelope_auth import (
 )
 from ori.gateway.evidence_inbound import MqttEvidenceInboundSubscriber
 from ori.gateway.heartbeat import MqttGatewayHeartbeatSubscriber
+from ori.gateway.lan_disclosure import LanDisclosureResponder, MqttLanDisclosureServer
 from ori.gateway.lan_reply_relay import LanProposalProjector, LanReplyRouter
 from ori.gateway.node_heartbeat import (
     MqttRuntimeNodeHeartbeatPublisher,
@@ -172,8 +173,12 @@ def build_lan_reply_relay(
     store: Any,
     approvers: Any,
     envelope_state: GatewayEnvelopeState | None = None,
-) -> tuple[MqttEvidenceInboundSubscriber, LanProposalProjector] | None:
-    """The LAN Tier C reply relay and its proposal projection, or None.
+) -> (
+    tuple[MqttEvidenceInboundSubscriber, LanProposalProjector, MqttLanDisclosureServer]
+    | None
+):
+    """The LAN Tier C reply relay, its proposal projection and its
+    disclosure check, or None.
 
     gateway-api/v2 requires the runtime-gateway HMAC secret on every LAN
     topic, whatever else a deployment disables, so without it there is no
@@ -218,9 +223,23 @@ def build_lan_reply_relay(
         publish=subscriber.publish,
         session=lambda: subscriber.session_token,
     )
+    try:
+        disclosure = MqttLanDisclosureServer(
+            broker_url=config.gateway.broker_url,
+            responder=LanDisclosureResponder(
+                device_id=config.device.id,
+                store=store,
+                message_auth=auth,
+                registry=registry,
+            ),
+            tls_config=getattr(config.gateway, "tls", {}),
+        )
+    except Exception:
+        logger.exception("[runtime] invalid LAN disclosure configuration")
+        return None
     approvers.lan_replies = True
     logger.info("[runtime] LAN reply relay enabled on %s", subscriber.topic)
-    return subscriber, projector
+    return subscriber, projector, disclosure
 
 
 def read_private_key_file(path: str) -> bytes:

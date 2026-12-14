@@ -21,8 +21,8 @@ from typing import Any, cast
 
 import pytest
 
-from ori.gateway import export as export_module
 from ori.gateway import firmware_telemetry as telemetry_module
+from ori.gateway import request_server as request_server_module
 from ori.gateway.evidence_inbound import MqttEvidenceInboundSubscriber
 from ori.gateway.evidence_outbound import MqttEvidenceOutboundPublisher
 from ori.gateway.export import MqttGatewayExportServer
@@ -74,7 +74,7 @@ Route = tuple[Any, Callable[[], int], Callable[[], None]]
 
 def _export(held: _Held, monkeypatch: pytest.MonkeyPatch) -> Route:
     responder = SimpleNamespace(
-        refusal_recorder=None, _device_id="dev-01", handle_payload=held
+        refusal_recorder=None, _device_id="dev-01", request_topic="t", answer=held
     )
     route = MqttGatewayExportServer(
         broker_url="mqtt://localhost",
@@ -83,7 +83,9 @@ def _export(held: _Held, monkeypatch: pytest.MonkeyPatch) -> Route:
     )
     message = SimpleNamespace(payload=b"{}")
     deliver = lambda: _from_a_thread(lambda: route._on_message(None, None, message))  # noqa: E731
-    monkeypatch.setattr(export_module, "serve_with_reconnect", _serving(deliver))
+    monkeypatch.setattr(
+        request_server_module, "serve_with_reconnect", _serving(deliver)
+    )
     return route, lambda: route._jobs.taken, deliver
 
 

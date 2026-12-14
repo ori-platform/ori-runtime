@@ -131,6 +131,10 @@ SETS=(
   # runtime verifies the reply, so the corpus is its conformance fixture. Its
   # corpus sits beside the contract, so the directory's only JSON file is it.
   "lan-app-api:tests/vectors/lan_app_api:v2"
+  # lan-app-api/v1's admission corpus, which v2 carries unchanged for
+  # disclosure: the runtime answers the check, so its request and disclosure
+  # cases are the runtime's conformance fixtures.
+  "lan-app-api/vectors:tests/vectors/lan_app_api_admission"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then

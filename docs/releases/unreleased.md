@@ -26,6 +26,15 @@ release is cut.
   proposal. Each answerable proposal is published as `lan_proposal` and
   withdrawn once decided or expired. The relay runs only with the
   runtime-gateway HMAC secret configured. Refs ori-runtime #1242.
+- **The LAN disclosure check.** Before a gateway shows a LAN app any
+  proposal, it asks the runtime on `ori/{device_id}/lan/disclosure/request`
+  which of its projected proposals that app's key may see (gateway-api/v2).
+  The runtime answers only a verified request, allowing an ID only for an
+  active LAN credential enrolled within that proposal's cutoff while the
+  proposal is open; anything unverified is dropped unanswered, so nothing is
+  disclosed. With this a LAN app can see and answer a Tier C proposal.
+  lan-app-api's admission corpus is vendored for its runtime-side cases.
+  Closes ori-runtime #1242.
 - **How long a sensor has read its noise floor.** Each runtime-health/v4
   `sensors[]` row carries `near_floor` (`unbound`, `no_reading`,
   `above_floor`, `at_or_below_floor`) and `near_floor_ms`: how long the
@@ -313,8 +322,5 @@ release is cut.
   projection, and still sends `health_socket_path`, which the current
   encoding requires. These follow the snapshot's adoption of v4's status
   triple (ori-runtime#1265).
-- The LAN disclosure check (`lan_disclosure_request`) is not answered yet,
-  so a gateway cannot show a proposal to a LAN app: `sms` remains the
-  approving channel in practice (ori-runtime #1242).
 - A published test ML-DSA-65 key is not refused as an anchor.
 - The firmware-profile verifier has no production caller.

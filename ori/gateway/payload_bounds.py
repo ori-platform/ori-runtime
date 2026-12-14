@@ -156,6 +156,8 @@ INGRESS_RATES: dict[str, Rate] = {
     EVIDENCE_INBOUND: Rate(per_second=10.0, burst=32),
     # A person taps a reply: a few a second covers every app on a site.
     LAN_REPLY: Rate(per_second=2.0, burst=16),
+    # One check per app's proposal read; past it a read discloses nothing.
+    LAN_DISCLOSURE_REQUEST: Rate(per_second=5.0, burst=20),
 }
 
 #: The fewest entries a gateway replay cache holds.

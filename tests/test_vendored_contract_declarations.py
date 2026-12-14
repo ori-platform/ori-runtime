@@ -53,6 +53,12 @@ KEPT_EARLIER: dict[str, tuple[str, int, str]] = {
         "v2 keeps v1's serialization and cites v1's float-spelling corpus as its "
         "proof, and verifies a legacy document under v1 until migration step S3.",
     ),
+    "lan_app_api_admission": (
+        "lan-app-api",
+        1,
+        "v2 carries v1's disclosure unchanged and names v1's admission corpus "
+        "as its proof; the runtime answers the disclosure check it models.",
+    ),
 }
 
 #: Vector directories that are not ori-specs corpora, and why.
