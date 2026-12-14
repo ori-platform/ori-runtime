@@ -151,6 +151,17 @@ release is cut.
 
 ## Fixed
 
+- **Health's capability posture no longer reports what the runtime has not
+  read.** runtime-health/v4's `capability_posture` block carries `state`
+  (`starting`, `unavailable` or `available`), and `available` is `true`
+  exactly when `state` is `available`. With no capability tracker the block
+  is `starting` until the startup deadline and `unavailable` after it, and
+  carries only `state` and `available`: it no longer reports
+  `gateway_reachable: false`, `sms_available: false` and `checked_at_ms: 0`
+  as if they had been observed. The posture members are present only while
+  `available`, on the socket and in the gateway export. `ori doctor`
+  reports the posture as not reported, rather than every capability off,
+  while the block is not `available`. Closes ori-runtime #1263.
 - **No report-key enrolment proof after a destructive reset.** While the
   store holds alert-delivery/v1's reset mark, the operator socket's
   `report_key_enrolment_proof` answers `key_unavailable` and signs nothing:

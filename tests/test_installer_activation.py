@@ -697,7 +697,7 @@ def test_a_real_doctor_run_satisfies_the_activation_boundary(
                 "uptime_s": 10,
                 "critical": False,
                 "degradation_reasons": [],
-                "capability_posture": {"sms_available": True},
+                "capability_posture": {"state": "available", "sms_available": True},
             }
         }
     }

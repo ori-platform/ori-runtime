@@ -339,6 +339,22 @@ def _capability_checks(health: dict[str, Any]) -> list[DoctorCheck]:
     posture = health.get("capability_posture")
     if not isinstance(posture, dict):
         return []
+    state = posture.get("state")
+    if state != "available":
+        # runtime-health/v4: members are read only while `available`, and an
+        # absent one is never a value.
+        return [
+            DoctorCheck(
+                name="capabilities.optional",
+                status=WARN,
+                message=f"Capability posture not reported (state: {state}).",
+                remedy=(
+                    "Re-run once the runtime has started; it reports nothing while "
+                    "reasoning.capability_posture.enabled is false."
+                ),
+                details={"state": state},
+            )
+        ]
     optional = {
         "sms_available": "SMS alerting",
         "whatsapp_available": "WhatsApp alerting",

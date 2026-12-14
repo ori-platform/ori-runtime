@@ -714,36 +714,35 @@ class HealthSnapshot(Commissioning):
         return health_export(await self._build_health_snapshot())
 
     def _capability_posture_health(self) -> dict[str, Any]:
-        """The capability posture block, or every member unavailable."""
-        posture = (
-            vars(self._capability_posture_tracker.get_snapshot())
-            if self._capability_posture_tracker is not None
-            else None
-        )
-        if posture is None:
-            return {
-                "available": False,
-                "sms_available": False,
-                "whatsapp_available": False,
-                "gateway_reachable": False,
-                "local_slm_loaded": False,
-                "relay_connected": False,
-                "internet_available": False,
-                "checked_at_ms": 0,
-                "expires_at_ms": 0,
-                "gateway_last_heartbeat_ms": None,
-            }
+        """runtime-health/v4 `capability_posture`: `state` and `available` always,
+        the posture members only while `available`.
+
+        No tracker is `starting` until the startup deadline, `unavailable` after.
+        It decides no severity.
+        """
+        tracker = self._capability_posture_tracker
+        if tracker is None:
+            state = (
+                "unavailable"
+                if past_startup_deadline(
+                    self._process_started_monotonic, time.monotonic()
+                )
+                else "starting"
+            )
+            return {"state": state, "available": False}
+        posture = tracker.get_snapshot()
         return {
+            "state": "available",
             "available": True,
-            "sms_available": bool(posture["sms_available"]),
-            "whatsapp_available": bool(posture["whatsapp_available"]),
-            "gateway_reachable": bool(posture["gateway_reachable"]),
-            "local_slm_loaded": bool(posture["local_slm_loaded"]),
-            "relay_connected": bool(posture["relay_connected"]),
-            "internet_available": bool(posture["internet_available"]),
-            "checked_at_ms": int(posture["checked_at_ms"]),
-            "expires_at_ms": int(posture["expires_at_ms"]),
-            "gateway_last_heartbeat_ms": posture["gateway_last_heartbeat_ms"],
+            "sms_available": bool(posture.sms_available),
+            "whatsapp_available": bool(posture.whatsapp_available),
+            "gateway_reachable": bool(posture.gateway_reachable),
+            "local_slm_loaded": bool(posture.local_slm_loaded),
+            "relay_connected": bool(posture.relay_connected),
+            "internet_available": bool(posture.internet_available),
+            "checked_at_ms": int(posture.checked_at_ms),
+            "expires_at_ms": int(posture.expires_at_ms),
+            "gateway_last_heartbeat_ms": posture.gateway_last_heartbeat_ms,
         }
 
     def _gateway_publication_health(self) -> dict[str, Any]:
