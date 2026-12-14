@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 import ori.gateway.export as gateway_export
+import ori.gateway.request_server as request_server
 from ori.gateway.export import (
     GatewayExportResponder,
     MqttGatewayExportServer,
@@ -397,8 +398,8 @@ async def test_a_replayed_export_request_is_not_answered(store):
 
 
 def test_mqtt_server_fails_lazily_when_paho_missing(store, monkeypatch):
-    monkeypatch.setattr(gateway_export, "_PAHO_AVAILABLE", False)
-    monkeypatch.setattr(gateway_export, "mqtt", None)
+    monkeypatch.setattr(request_server, "_PAHO_AVAILABLE", False)
+    monkeypatch.setattr(request_server, "mqtt", None)
 
     with pytest.raises(RuntimeError, match="paho-mqtt is not installed"):
         MqttGatewayExportServer(

@@ -499,9 +499,10 @@ async def test_the_relay_turns_its_switch_on_once_built(
     config = _Cfg(auth={"enabled": True, "shared_secret_env": "ORI_TEST_LAN_SECRET"})
     built = build_lan_reply_relay(cast(Any, config), store, service)
     assert built is not None
-    subscriber, projector = built
+    subscriber, projector, disclosure = built
     assert subscriber.topic == f"ori/{_CFG_DEVICE}/lan/reply"
     assert projector.topic == f"ori/{_CFG_DEVICE}/lan/proposal"
+    assert disclosure.ingress.family == "ori/{device_id}/lan/disclosure/request"
     assert service.lan_replies is True
     assert build_lan_reply_relay(cast(Any, config), store, None) is None
 

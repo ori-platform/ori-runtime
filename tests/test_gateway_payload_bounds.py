@@ -52,7 +52,6 @@ from ori.gateway.payload_bounds import (
     GATEWAY_HEALTH,
     IN_FLIGHT_EXCEEDED,
     INGRESS_RATES,
-    LAN_DISCLOSURE_REQUEST,
     PAYLOAD_FLOOR,
     PAYLOAD_MAXIMA,
     PAYLOAD_TOO_LARGE,
@@ -148,7 +147,6 @@ def test_every_case_is_the_bytes_its_construction_gives():
 _NOT_SUBSCRIBED = {
     ALERT_DELIVERY_ACK,
     ENRICHMENT_RESPONSE,
-    LAN_DISCLOSURE_REQUEST,
 }
 
 

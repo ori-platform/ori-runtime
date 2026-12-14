@@ -20,7 +20,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, Final
 
-from ori.security.approvers.forms import canonical
+from ori.security.approvers.forms import canonical, lan_key, spki_sha256
 from ori.security.approvers.lan_reply import (
     LAN_CHANNEL,
     LAN_REPLY_POLICY,
@@ -312,3 +312,78 @@ class LanReplyStore(StoreCore):
             )
             for pid, action, authority, created, expires in rows
         ]
+
+    async def lan_disclosure(
+        self,
+        registry: ApproverRegistry,
+        *,
+        site_id: str,
+        spki_hex: str,
+        proposal_ids: list[str],
+        at_ms: int,
+    ) -> tuple[list[str], str | None]:
+        """gateway-api/v2 *LAN Tier C Reply Relay* disclosure: the requested
+        proposals the key may see, and the identity epoch when any.
+
+        An ID is allowed only for an active `lan_ed25519` credential whose SPKI
+        digest is *spki_hex*, in a registry bound to this device and the
+        verified site *site_id*, enrolled within the proposal's cutoff, while
+        the proposal is open in the current epoch and unexpired. Raises
+        `RegistryRefusedError` when the registry is unavailable.
+        """
+        return await self._run_read(
+            self._lan_disclosure_sync, registry, site_id, spki_hex, proposal_ids, at_ms
+        )
+
+    def _lan_disclosure_sync(
+        self,
+        conn: sqlite3.Connection,
+        registry: ApproverRegistry,
+        site_id: str,
+        spki_hex: str,
+        proposal_ids: list[str],
+        at_ms: int,
+    ) -> tuple[list[str], str | None]:
+        if site_id != registry.context.verified_site_id:
+            return [], None
+        # One snapshot for the whole decision, so no allow rests on a key and
+        # a proposal read at different instants.
+        began = not conn.in_transaction
+        if began:
+            conn.execute("BEGIN")
+        try:
+            return self._disclosed(conn, registry, spki_hex, proposal_ids, at_ms)
+        finally:
+            if began:
+                conn.rollback()
+
+    @staticmethod
+    def _disclosed(
+        conn: sqlite3.Connection,
+        registry: ApproverRegistry,
+        spki_hex: str,
+        proposal_ids: list[str],
+        at_ms: int,
+    ) -> tuple[list[str], str | None]:
+        epoch = registry.current_epoch(conn)
+        sequence = next(
+            (
+                int(credential["sequence"])
+                for credential in registry.active_lan_credentials(conn)
+                if (raw := lan_key(credential["value"])) is not None
+                and spki_sha256(raw) == spki_hex
+            ),
+            None,
+        )
+        if sequence is None or not proposal_ids:
+            return [], None
+        marks = ",".join("?" * len(proposal_ids))
+        rows = conn.execute(
+            "SELECT proposal_id FROM tier_c_proposals"
+            " WHERE decision_state = 'proposed' AND cutoff_identity_epoch = ?"
+            " AND expires_at_ms > ? AND cutoff_credential_sequence >= ?"
+            f" AND proposal_id IN ({marks})",
+            (epoch, at_ms, sequence, *proposal_ids),
+        ).fetchall()
+        allowed = sorted(str(row[0]) for row in rows)
+        return allowed, (epoch if allowed else None)

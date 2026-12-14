@@ -17,11 +17,12 @@ import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from ori.config import Config
+from ori.gateway.export import GatewayExportResponder
 from ori.gateway.firmware_liveness_publisher import FirmwareLivenessScheduler
 from ori.gateway.heartbeat import MqttGatewayHeartbeatSubscriber
 from ori.gateway.payload_bounds import (
@@ -308,7 +309,8 @@ async def test_the_export_route_is_reported_once_built_and_exports_counts(
         EXPORT_REQUEST: {**ZERO, "payload_too_large": 1}
     }
 
-    response = await server._responder.handle_request(
+    responder = cast(GatewayExportResponder, server._responder)
+    response = await responder.handle_request(
         {"request_id": "r1", "export_type": "health", "device_id": "dev-01"}
     )
     assert response is not None
@@ -390,9 +392,9 @@ def test_every_route_with_a_bound_is_registered_where_the_runtime_builds_it() ->
     assert owners == {
         "MqttEvidenceInboundSubscriber",
         "MqttEvidenceOutboundPublisher",
-        "MqttGatewayExportServer",
         "MqttGatewayHeartbeatSubscriber",
         "MqttGatewayReasoner",
+        "MqttRequestServer",
     }
     registrations = [
         node
@@ -410,6 +412,7 @@ def test_every_route_with_a_bound_is_registered_where_the_runtime_builds_it() ->
         "evidence_outbound_publisher.ingress",
         "gateway_reasoner.ingress",
         "hb_subscriber.ingress",
+        "lan_disclosure.ingress",
         "lan_subscriber.ingress",
         "server.ingress",
     ]

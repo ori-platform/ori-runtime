@@ -584,6 +584,12 @@ VECTOR_CONSUMERS = {
     ("lan_app_api", "reply-vectors-v2"): (
         "test_lan_reply_vectors.py::test_every_corpus_case_is_decided_at_its_step",
     ),
+    # The runtime answers the disclosure check; the corpus's pairing, session,
+    # reply-relay and response-matching cases are the gateway's.
+    ("lan_app_api_admission", "admission"): (
+        "test_lan_disclosure.py::test_every_runtime_request_case",
+        "test_lan_disclosure.py::test_every_disclosure_case_the_runtime_decides",
+    ),
     # The runtime authors the record and serves the readback; the record,
     # sequence and config cases are the gateway's receiving side.
     ("runtime_posture", "posture-v1"): (

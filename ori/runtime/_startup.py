@@ -767,7 +767,8 @@ class StartupStages(
             )
 
     def _start_lan_reply_relay(self, context: StartupContext) -> None:
-        """Serve the LAN Tier C reply relay and its proposal projection."""
+        """Serve the LAN Tier C reply relay, its proposal projection and its
+        disclosure check."""
         lan_relay = build_lan_reply_relay(
             context.config,
             self._state_store,
@@ -776,8 +777,9 @@ class StartupStages(
         )
         if lan_relay is None:
             return
-        lan_subscriber, lan_projector = lan_relay
+        lan_subscriber, lan_projector, lan_disclosure = lan_relay
         self._gateway_ingress.add(lan_subscriber.ingress)
+        self._gateway_ingress.add(lan_disclosure.ingress)
         self._background_tasks.append(
             asyncio.create_task(
                 lan_subscriber.serve_until(self._shutdown_event), name="lan-reply"
@@ -786,6 +788,12 @@ class StartupStages(
         self._background_tasks.append(
             asyncio.create_task(
                 lan_projector.run_until(self._shutdown_event), name="lan-proposal"
+            )
+        )
+        self._background_tasks.append(
+            asyncio.create_task(
+                lan_disclosure.serve_until(self._shutdown_event),
+                name="lan-disclosure",
             )
         )
 
