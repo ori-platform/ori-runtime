@@ -17,6 +17,15 @@ release is cut.
   Every case of the vendored reply corpus is decided at its step. Nothing
   delivers a reply to it yet: the MQTT relay and its admission come next.
   Refs ori-runtime #1242.
+- **The LAN Tier C reply relay.** A LAN app's signed reply, relayed by the
+  gateway on `ori/{device_id}/lan/reply` (gateway-api/v2), is recorded only
+  when it passes that pre-admission in the recording transaction, and the
+  broker is acknowledged only once it is recorded. The proposal's waiting
+  workflow hears it beside `sms` replies; admission decides a `yes` again from
+  its recorded bytes inside its own transaction, and a `no` rejects the
+  proposal. Each answerable proposal is published as `lan_proposal` and
+  withdrawn once decided or expired. The relay runs only with the
+  runtime-gateway HMAC secret configured. Refs ori-runtime #1242.
 - **How long a sensor has read its noise floor.** Each runtime-health/v4
   `sensors[]` row carries `near_floor` (`unbound`, `no_reading`,
   `above_floor`, `at_or_below_floor`) and `near_floor_ms`: how long the
@@ -304,5 +313,8 @@ release is cut.
   projection, and still sends `health_socket_path`, which the current
   encoding requires. These follow the snapshot's adoption of v4's status
   triple (ori-runtime#1265).
+- The LAN disclosure check (`lan_disclosure_request`) is not answered yet,
+  so a gateway cannot show a proposal to a LAN app: `sms` remains the
+  approving channel in practice (ori-runtime #1242).
 - A published test ML-DSA-65 key is not refused as an anchor.
 - The firmware-profile verifier has no production caller.

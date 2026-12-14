@@ -55,13 +55,20 @@ def approver_registry(provider: Callable[[], Any] | None) -> Any:
     return getattr(service, "registry", None) if service is not None else None
 
 
-def lan_reply_registry(provider: Callable[[], Any] | None) -> Any:
-    """The run's ApproverRegistry while the LAN reply relay runs, else None:
-    with no relay, no relayed reply can arrive to be heard."""
-    service = provider() if provider is not None else None
-    if not getattr(service, "lan_replies", False):
-        return None
-    return approver_registry(provider)
+def lan_reply_source(
+    provider: Callable[[], Any] | None,
+) -> Callable[[], Any]:
+    """Reads the run's ApproverRegistry while the LAN reply relay runs, else
+    None: with no relay, no relayed reply can arrive to be heard. Read when
+    called, so a listener opened before the relay starts hears it after."""
+
+    def registry() -> Any:
+        service = provider() if provider is not None else None
+        if not getattr(service, "lan_replies", False):
+            return None
+        return approver_registry(provider)
+
+    return registry
 
 
 def channel_authenticated(provider: Callable[[], Any] | None) -> bool:
@@ -126,7 +133,7 @@ async def next_approver_reply(
     timeout_s: float,
     proposal_id: str,
     clock: Callable[[], float] = time.monotonic,
-    lan_registry: Any = None,
+    lan_registry: Callable[[], Any] | None = None,
 ) -> InboundApprovalResponse | None:
     """The earliest reply from an approver since *since_ms* that names no other
     proposal than *proposal_id*, or None once *timeout_s* has passed on *clock*,
@@ -135,9 +142,10 @@ async def next_approver_reply(
 
     The SMS webhook is the only path that stores an `sms` reply, so the
     registry's channel check is what decides whether it was authenticated.
-    With *lan_registry*, a relayed LAN reply for *proposal_id* that passes
-    pre-admission is heard too, as its scoped `YES-`/`NO-` answer; admission
-    decides a `yes` again from its recorded bytes.
+    While *lan_registry* gives a registry, read on every poll, a relayed LAN
+    reply for *proposal_id* that passes pre-admission is heard too, as its
+    scoped `YES-`/`NO-` answer; admission decides a `yes` again from its
+    recorded bytes.
     """
     reader = getattr(store, "consume_incoming_reply", None)
     if reader is None or not approvers:
@@ -145,7 +153,9 @@ async def next_approver_reply(
     lan_reader = (
         getattr(store, "consume_lan_reply", None) if lan_registry is not None else None
     )
-    if reader is None and lan_reader is None:
+    if reader is None and (
+        lan_reader is None or lan_registry is None or lan_registry() is None
+    ):
         return None
     deadline = clock() + max(0.0, timeout_s)
 
@@ -158,8 +168,9 @@ async def next_approver_reply(
             if reader is not None
             else None
         )
-        if found is None and lan_reader is not None:
-            surfaced = await lan_reader(proposal_id, lan_registry)
+        registry = lan_registry() if lan_registry is not None else None
+        if found is None and lan_reader is not None and registry is not None:
+            surfaced = await lan_reader(proposal_id, registry)
             if surfaced is not None:
                 return InboundApprovalResponse(
                     body=f"{surfaced.answer.upper()}-{proposal_id}",

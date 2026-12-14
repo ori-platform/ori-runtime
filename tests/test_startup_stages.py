@@ -241,6 +241,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_evidence_registration_loop",
             "_start_evidence_outbound",
             "_start_gateway_export_responder_if_enabled",
+            "_start_lan_reply_relay",
             "_start_sms_webhook_if_enabled",
             "_start_telemetry_export_if_enabled",
         },

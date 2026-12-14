@@ -1109,7 +1109,7 @@ class GatewayMessageAuthenticator:
         device_id = str(unsigned_payload.get("device_id", "") or "")
         if device_id != str(expected_device_id):
             raise GatewayMessageAuthError("device_mismatch")
-        request_id = str(unsigned_payload.get("request_id", "") or "")
+        request_id = _correlation(unsigned_payload, message_type)
         if expected_request_id is not None and request_id != str(expected_request_id):
             raise GatewayMessageAuthError("request_id_mismatch")
 
@@ -1268,7 +1268,7 @@ class GatewayMessageAuthenticator:
         signed_at_ms: int,
     ) -> str:
         device_id = str(payload.get("device_id", "") or "")
-        request_id = str(payload.get("request_id", "") or "")
+        request_id = _correlation(payload, message_type)
         signed = "\n".join(
             [
                 str(message_type),
@@ -1290,6 +1290,19 @@ def _wall_now_ms() -> int:
     """This module's wall clock, read when called, so a patch of `now_ms`
     here reaches a default signing clock built before it."""
     return now_ms()
+
+
+#: The member whose value is the signing input's correlation, per message type
+#: (gateway-api/v2): a LAN proposal and its reply correlate by `proposal_id`.
+_CORRELATION_MEMBER: dict[str, str] = {
+    "lan_proposal": "proposal_id",
+    "lan_customer_reply": "proposal_id",
+}
+
+
+def _correlation(payload: Mapping[str, Any], message_type: str) -> str:
+    member = _CORRELATION_MEMBER.get(str(message_type), "request_id")
+    return str(payload.get(member, "") or "")
 
 
 def _payload_without_auth(payload: Mapping[str, Any]) -> dict[str, Any]:

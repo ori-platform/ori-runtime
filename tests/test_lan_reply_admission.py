@@ -14,7 +14,7 @@ import pytest
 
 from ori.reasoning.tier_c_approvers import (
     LAN_CHANNEL,
-    lan_reply_registry,
+    lan_reply_source,
     next_approver_reply,
 )
 from ori.security.approvers.forms import SPKI_PREFIX, b64
@@ -274,7 +274,7 @@ async def test_the_listener_hears_a_lan_reply_only_while_the_relay_runs(
     await store.record_lan_reply(await _reply(site), _spki(), site.registry)
     assert await next_approver_reply(store, (), 0, 0.0, PROPOSAL) is None
     heard = await next_approver_reply(
-        store, (), 0, 1.0, PROPOSAL, lan_registry=site.registry
+        store, (), 0, 1.0, PROPOSAL, lan_registry=lambda: site.registry
     )
     assert heard is not None
     assert heard.body == f"YES-{PROPOSAL}"
@@ -288,11 +288,11 @@ async def test_the_registry_is_lent_to_the_listener_only_while_the_relay_runs(
 ) -> None:
     site, _ = await _seeded(store)
     service = RegistryService(store, site.registry)
-    assert lan_reply_registry(None) is None
-    assert lan_reply_registry(lambda: None) is None
-    assert lan_reply_registry(lambda: service) is None
+    assert lan_reply_source(None)() is None
+    assert lan_reply_source(lambda: None)() is None
+    assert lan_reply_source(lambda: service)() is None
     service.lan_replies = True
-    assert lan_reply_registry(lambda: service) is site.registry
+    assert lan_reply_source(lambda: service)() is site.registry
 
 
 async def test_a_proposal_opened_without_a_cutoff_hears_no_lan_reply(

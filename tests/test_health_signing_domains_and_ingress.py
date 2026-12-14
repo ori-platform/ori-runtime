@@ -410,6 +410,7 @@ def test_every_route_with_a_bound_is_registered_where_the_runtime_builds_it() ->
         "evidence_outbound_publisher.ingress",
         "gateway_reasoner.ingress",
         "hb_subscriber.ingress",
+        "lan_subscriber.ingress",
         "server.ingress",
     ]
 

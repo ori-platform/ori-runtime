@@ -27,7 +27,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable, cast
+from typing import Any, Callable, Protocol, cast
 
 from ori.gateway.mqtt_security import apply_tls_context, parse_gateway_broker_url
 from ori.gateway.payload_bounds import (
@@ -119,7 +119,7 @@ _Admitted = tuple[
 class Routed:
     """What happened to one message, and what to tell the courier about it."""
 
-    outcome: IngestOutcome | InboundRefusal
+    outcome: Any  # IngestOutcome | InboundRefusal, or another route's outcome
     acknowledgement: dict[str, Any] | None = None
 
 
@@ -133,6 +133,39 @@ class InboundRefusal:
     @property
     def accepted(self) -> bool:
         return False
+
+
+class InboundRoute(Protocol):
+    """What the persistent inbound subscriber routes a message through."""
+
+    @property
+    def topic(self) -> str: ...
+
+    @property
+    def ack_topic(self) -> str: ...
+
+    @property
+    def envelope_authenticated(self) -> bool: ...
+
+    async def route(self, payload: bytes) -> Routed: ...
+
+    def report(self, outcome: Any) -> None: ...
+
+
+class _RouteLog:
+    """This module's logger, every line prefixed with the route's name."""
+
+    def __init__(self, name: str) -> None:
+        self.prefix = f"[{name}] "
+
+    def warning(self, message: str, *args: Any) -> None:
+        logger.warning(self.prefix + message, *args)
+
+    def info(self, message: str, *args: Any) -> None:
+        logger.info(self.prefix + message, *args)
+
+    def exception(self, message: str, *args: Any) -> None:
+        logger.exception(self.prefix + message, *args)
 
 
 class EvidenceInboundRouter:
@@ -172,6 +205,10 @@ class EvidenceInboundRouter:
     @property
     def ack_topic(self) -> str:
         return EVIDENCE_INBOUND_ACK_TOPIC_TEMPLATE.format(device_id=self._device_id)
+
+    def report(self, outcome: Any) -> None:
+        """Log what ingest made of a message the transport admitted."""
+        _log_result(outcome)
 
     def handle_payload(self, payload: bytes | str | dict[str, Any]) -> Routed:
         """Route one message, returning what happened and what to acknowledge.
@@ -536,10 +573,14 @@ class MqttEvidenceInboundSubscriber:
         self,
         *,
         broker_url: str,
-        router: EvidenceInboundRouter,
+        router: InboundRoute,
         device_id: str,
         tls_config: dict[str, Any] | None = None,
         client_factory: Callable[..., Any] | None = None,
+        name: str = "evidence-inbound",
+        client_id_prefix: str = "ori-evidence-in",
+        family: str = EVIDENCE_INBOUND,
+        refused: str = "message refused before ingest",
     ) -> None:
         if not _PAHO_AVAILABLE or mqtt is None:
             raise RuntimeError("paho-mqtt is not installed")
@@ -549,12 +590,16 @@ class MqttEvidenceInboundSubscriber:
         self._client_factory = client_factory or _default_client_factory
         self._loop: asyncio.AbstractEventLoop | None = None
         self._session: _Session | None = None
-        self._io = RouteIO("ori-evidence-in")
+        self._log = _RouteLog(name)
+        self._refused = refused
+        self._client_id = f"{client_id_prefix}-{self._device_id}"
+        self._family = family
+        self._io = RouteIO(client_id_prefix)
         # A slot is taken in the client's callback thread, before anything is
         # scheduled on the event loop, so a flood allocates nothing past the
         # bound.
         self._jobs = RouteJobs(INBOUND_IN_FLIGHT_BOUND, logger, self._released)
-        self._ingress = IngressBound(EVIDENCE_INBOUND)
+        self._ingress = IngressBound(family)
         self._shed = 0
         self._manual_ack = False
         self._refusal_log = CoalescedWarning(logger)
@@ -588,6 +633,26 @@ class MqttEvidenceInboundSubscriber:
         session = self._session
         return session is not None and session.connected
 
+    @property
+    def session_token(self) -> object | None:
+        """The current subscribed session, or None while down; a different
+        token means the broker connection was made again."""
+        session = self._session
+        return session if session is not None and session.connected else None
+
+    async def publish(self, topic: str, payload: bytes) -> bool:
+        """Publish *payload* at QoS 1 on the current open session; False when
+        there is none or the client refuses it."""
+        session = self._session
+        if session is None or not session.open:
+            return False
+        try:
+            info = await self._io.run(session.client.publish, topic, payload, 1)
+        except Exception:
+            self._log.warning("failed to publish on %s", topic)
+            return False
+        return _rc_value(getattr(info, "rc", info)) == 0
+
     async def serve_until(self, shutdown_event: asyncio.Event) -> None:
         """Connect, subscribe, and serve until *shutdown_event* fires.
 
@@ -616,15 +681,15 @@ class MqttEvidenceInboundSubscriber:
             session: _Session | None = None
             try:
                 session = self._begin_session(
-                    self._client_factory(client_id=f"ori-evidence-in-{self._device_id}")
+                    self._client_factory(client_id=self._client_id)
                 )
                 redeliver = await self._connect_and_serve(session, shutdown_event)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 errored = True
-                logger.warning(
-                    "[evidence-inbound] route down (%s); retrying in %.0fs",
+                self._log.warning(
+                    "route down (%s); retrying in %.0fs",
                     exc,
                     delay,
                 )
@@ -643,7 +708,7 @@ class MqttEvidenceInboundSubscriber:
                     try:
                         await asyncio.wait_for(
                             shutdown_event.wait(),
-                            timeout=refill_seconds(EVIDENCE_INBOUND),
+                            timeout=refill_seconds(self._family),
                         )
                         return
                     except asyncio.TimeoutError:
@@ -652,9 +717,8 @@ class MqttEvidenceInboundSubscriber:
                 # route has room for it now.
                 continue
             if redeliver:
-                logger.warning(
-                    "[evidence-inbound] routing failed; reconnecting for "
-                    "redelivery in %.0fs",
+                self._log.warning(
+                    "routing failed; reconnecting for redelivery in %.0fs",
                     delay,
                 )
             try:
@@ -704,9 +768,8 @@ class MqttEvidenceInboundSubscriber:
         if shutdown_event.is_set():
             return False
         if session.redeliver.is_set() and not session.lost.is_set():
-            logger.info(
-                "[evidence-inbound] reconnecting so the broker redelivers the "
-                "messages left unacknowledged"
+            self._log.info(
+                "reconnecting so the broker redelivers the messages left unacknowledged"
             )
             return True
         raise ConnectionError("subscription lost")
@@ -721,11 +784,11 @@ class MqttEvidenceInboundSubscriber:
         try:
             await self._io.run(client.loop_stop)
         except Exception:
-            logger.warning("[evidence-inbound] failed to stop MQTT loop")
+            self._log.warning("failed to stop MQTT loop")
         try:
             await self._io.run(client.disconnect)
         except Exception:
-            logger.warning("[evidence-inbound] failed to disconnect cleanly")
+            self._log.warning("failed to disconnect cleanly")
 
     # ── paho callbacks, each bound to the session whose client it is ────────
 
@@ -739,7 +802,7 @@ class MqttEvidenceInboundSubscriber:
         *_: Any,
     ) -> None:
         if _rc_value(rc) != 0:
-            logger.warning("[evidence-inbound] MQTT connect failed rc=%s", rc)
+            self._log.warning("MQTT connect failed rc=%s", rc)
             self._signal_lost(session)
             return
         # QoS 1: a dropped authority artifact is not recoverable by asking
@@ -751,8 +814,8 @@ class MqttEvidenceInboundSubscriber:
         result = client.subscribe(self.topic, qos=1)
         code = result[0] if isinstance(result, tuple) else result
         if _rc_value(code) != 0:
-            logger.warning(
-                "[evidence-inbound] could not send subscribe for %s rc=%s",
+            self._log.warning(
+                "could not send subscribe for %s rc=%s",
                 self.topic,
                 code,
             )
@@ -778,8 +841,8 @@ class MqttEvidenceInboundSubscriber:
         )
         refused = [code for code in codes if _rc_value(code) >= 0x80]
         if refused or not codes:
-            logger.warning(
-                "[evidence-inbound] broker refused subscription to %s (%s)",
+            self._log.warning(
+                "broker refused subscription to %s (%s)",
                 self.topic,
                 refused or "no granted QoS",
             )
@@ -788,8 +851,8 @@ class MqttEvidenceInboundSubscriber:
             return
         if not session.set_connected(True):
             return
-        logger.info(
-            "[evidence-inbound] subscribed to %s via %s:%s (envelope auth=%s)",
+        self._log.info(
+            "subscribed to %s via %s:%s (envelope auth=%s)",
             self.topic,
             self._broker.host,
             self._broker.port,
@@ -806,7 +869,7 @@ class MqttEvidenceInboundSubscriber:
         """
         if not session.set_connected(False):
             return
-        logger.warning("[evidence-inbound] disconnected from broker")
+        self._log.warning("disconnected from broker")
         self._signal_lost(session)
 
     def _signal_lost(self, session: _Session) -> None:
@@ -820,9 +883,7 @@ class MqttEvidenceInboundSubscriber:
     ) -> None:
         loop = self._loop
         if loop is None:
-            logger.warning(
-                "[evidence-inbound] message received before event loop ready"
-            )
+            self._log.warning("message received before event loop ready")
             return
         payload = getattr(message, "payload", b"") or b""
         if session.pending or not session.open:
@@ -852,8 +913,8 @@ class MqttEvidenceInboundSubscriber:
             self._shed += 1
             self._ingress.refuse(REDELIVERY_DUE)
             if self._leave_with_broker(session, loop):
-                logger.warning(
-                    "[evidence-inbound] %d messages in flight; further messages "
+                self._log.warning(
+                    "%d messages in flight; further messages "
                     "are left with the broker until they clear",
                     INBOUND_IN_FLIGHT_BOUND,
                 )
@@ -882,10 +943,10 @@ class MqttEvidenceInboundSubscriber:
         try:
             code = client.ack(mid, getattr(message, "qos", 0))
         except Exception:
-            logger.warning("[evidence-inbound] failed to release a refused message")
+            self._log.warning("failed to release a refused message")
             return
         if _rc_value(code) != 0:
-            logger.warning("[evidence-inbound] the client refused an ack rc=%s", code)
+            self._log.warning("the client refused an ack rc=%s", code)
 
     def _released(self, remaining: int) -> None:
         """Once no slot is taken, the current session reconnects for what it
@@ -921,10 +982,10 @@ class MqttEvidenceInboundSubscriber:
         try:
             code = await self._io.run(client.ack, mid, qos)
         except Exception:
-            logger.warning("[evidence-inbound] failed to acknowledge a message")
+            self._log.warning("failed to acknowledge a message")
             return False
         if _rc_value(code) != 0:
-            logger.warning("[evidence-inbound] the client refused an ack rc=%s", code)
+            self._log.warning("the client refused an ack rc=%s", code)
             return False
         return True
 
@@ -939,21 +1000,20 @@ class MqttEvidenceInboundSubscriber:
             # A transport refusal is the sender's to repeat, so it is summed.
             self._refusal_log.warn(
                 routed.outcome.reason,
-                "[evidence-inbound] message refused before ingest: %s (%s)",
+                self._log.prefix + self._refused + ": %s (%s)",
                 routed.outcome.reason,
                 routed.outcome.detail,
             )
         else:
-            _log_result(routed.outcome)
+            self._router.report(routed.outcome)
         if routed.acknowledgement is None:
             return
         session = self._session
         if session is None or not session.open:
             # Answered only on an open session: a closed one's client may be
             # one a close failed to stop.
-            logger.warning(
-                "[evidence-inbound] no connection to acknowledge on; the courier "
-                "will redeliver"
+            self._log.warning(
+                "no connection to acknowledge on; the courier will redeliver"
             )
             return
         try:
@@ -966,7 +1026,7 @@ class MqttEvidenceInboundSubscriber:
         except Exception:
             # The courier retires an artifact only on an acknowledgement, so a
             # lost one costs a redelivery rather than the evidence.
-            logger.warning("[evidence-inbound] failed to publish acknowledgement")
+            self._log.warning("failed to publish acknowledgement")
 
 
 def _rc_value(code: Any) -> int:

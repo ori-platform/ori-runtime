@@ -259,6 +259,41 @@ EVIDENCE_INBOUND_MEMBERS: frozenset[str] = frozenset(
         "v",
     }
 )
+#: Every LAN relay family's defined members (gateway-api/v2): one set, the
+#: union of the four LAN message shapes and the envelope.
+LAN_MEMBERS: frozenset[str] = frozenset(
+    {
+        "allowed_proposal_ids",
+        "app_signatures",
+        "app_spki_b64",
+        "app_spki_sha256",
+        "auth",
+        "authority_snapshot_digest",
+        "ciphertext",
+        "client_nonce",
+        "created_at_ms",
+        "device_id",
+        "encrypted",
+        "encryption",
+        "expires_at_ms",
+        "format",
+        "identity_epoch",
+        "key_id",
+        "message_type",
+        "nonce",
+        "operation",
+        "proposal_id",
+        "proposal_ids",
+        "reply",
+        "request_id",
+        "scheme",
+        "signature",
+        "signed_at_ms",
+        "site_id",
+        "summary",
+        "v",
+    }
+)
 
 _WHITESPACE = frozenset(b" \t\n\r")
 _DIGITS = frozenset(b"0123456789")

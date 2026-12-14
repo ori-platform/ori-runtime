@@ -18,11 +18,14 @@ from ori.gateway.alert_delivery_publisher import (
 from ori.gateway.envelope_auth import (
     build_gateway_message_auth as _build_gateway_message_auth,
 )
+from ori.gateway.evidence_inbound import MqttEvidenceInboundSubscriber
 from ori.gateway.heartbeat import MqttGatewayHeartbeatSubscriber
+from ori.gateway.lan_reply_relay import LanProposalProjector, LanReplyRouter
 from ori.gateway.node_heartbeat import (
     MqttRuntimeNodeHeartbeatPublisher,
     _default_client_factory,
 )
+from ori.gateway.payload_bounds import LAN_REPLY
 from ori.gateway.posture_publisher import (
     PostureContent,
     PostureSigner,
@@ -162,6 +165,62 @@ def build_gateway_heartbeat_subscriber(
         "enabled" if auth_enabled else "disabled",
     )
     return subscriber
+
+
+def build_lan_reply_relay(
+    config: Config,
+    store: Any,
+    approvers: Any,
+    envelope_state: GatewayEnvelopeState | None = None,
+) -> tuple[MqttEvidenceInboundSubscriber, LanProposalProjector] | None:
+    """The LAN Tier C reply relay and its proposal projection, or None.
+
+    gateway-api/v2 requires the runtime-gateway HMAC secret on every LAN
+    topic, whatever else a deployment disables, so without it there is no
+    relay and no LAN reply is heard. Built only with an approver registry
+    service, whose `lan_replies` switch it turns on.
+    """
+    if not bool(config.gateway.enabled) or store is None or approvers is None:
+        return None
+    try:
+        auth = _build_gateway_message_auth(config, envelope_state)
+    except Exception:
+        logger.exception("[runtime] invalid gateway auth for the LAN reply relay")
+        return None
+    if auth is None:
+        logger.info("[runtime] LAN reply relay off: gateway.auth is not enabled")
+        return None
+    registry = lambda: getattr(approvers, "registry", None)  # noqa: E731
+    try:
+        subscriber = MqttEvidenceInboundSubscriber(
+            broker_url=config.gateway.broker_url,
+            router=LanReplyRouter(
+                device_id=config.device.id,
+                store=store,
+                message_auth=auth,
+                registry=registry,
+            ),
+            device_id=config.device.id,
+            tls_config=getattr(config.gateway, "tls", {}),
+            name="lan-reply",
+            client_id_prefix="ori-lan-reply",
+            family=LAN_REPLY,
+            refused="reply refused before recording",
+        )
+    except Exception:
+        logger.exception("[runtime] invalid LAN reply relay configuration")
+        return None
+    projector = LanProposalProjector(
+        device_id=config.device.id,
+        store=store,
+        message_auth=auth,
+        registry=registry,
+        publish=subscriber.publish,
+        session=lambda: subscriber.session_token,
+    )
+    approvers.lan_replies = True
+    logger.info("[runtime] LAN reply relay enabled on %s", subscriber.topic)
+    return subscriber, projector
 
 
 def read_private_key_file(path: str) -> bytes:

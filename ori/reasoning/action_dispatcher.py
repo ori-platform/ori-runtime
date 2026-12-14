@@ -114,7 +114,7 @@ from ori.reasoning.tier_c_admission import (
 from ori.reasoning.tier_c_approvers import (
     approval_contacts,
     approver_registry,
-    lan_reply_registry,
+    lan_reply_source,
     listen_for_reply,
     may_approve,
     next_approver_reply,
@@ -3032,7 +3032,7 @@ class ActionDispatcher:
                     self._unanswered_approval_end(listen_started, window_seconds),
                 )
             return reply, None, ""
-        lan = lan_reply_registry(self._approvers)
+        lan = lan_reply_source(self._approvers)
         listen = next_approver_reply(
             store, *approvers, window_seconds, proposal_id, self._clock, lan
         )
