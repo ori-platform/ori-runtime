@@ -140,19 +140,28 @@ def _leave_wal(path: str) -> None:
 
     A read the stopped runtime queued before closing may still hold a
     connection (`StateStore.close` waits for no read), and the busy timeout
-    does not cover leaving WAL, so retry until a bounded deadline.
+    does not cover leaving WAL. Retry until a fresh connection, as the
+    writer's will be, reads the mode as `delete`, or a bounded deadline
+    passes: a writer left in WAL leaves no `-journal` to read.
     """
     deadline = time.monotonic() + 10
     while True:
-        conn = sqlite3.connect(path, isolation_level=None, timeout=1)
+        locked: sqlite3.OperationalError | None = None
         try:
-            conn.execute("PRAGMA journal_mode=DELETE")
-            return
+            for statement in ("PRAGMA journal_mode=DELETE", "PRAGMA journal_mode"):
+                conn = sqlite3.connect(path, isolation_level=None, timeout=1)
+                try:
+                    (mode,) = conn.execute(statement).fetchone()
+                finally:
+                    conn.close()
+            if str(mode).lower() == "delete":
+                return
         except sqlite3.OperationalError as error:
-            if "locked" not in str(error) or time.monotonic() >= deadline:
+            if "locked" not in str(error):
                 raise
-        finally:
-            conn.close()
+            locked = error
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{path} did not leave WAL in time") from locked
         time.sleep(0.05)
 
 
