@@ -182,6 +182,7 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
     "hardware: requires real Raspberry Pi hardware",
+    "real_clock: the ADS1115 window keeps the real clock (tests/ads_window_clock.py)",
     "slow: builds a real virtual environment from locked dependencies",
     "disclosure_release: evidence-disclosure checks needing real release inputs",
 ]
