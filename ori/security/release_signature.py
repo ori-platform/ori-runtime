@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from ori.security.approvers.lan_reply import LAN_REPLY_POLICY
+from ori.security.approvers.lan_reply import PURPOSE as LAN_REPLY_PURPOSE
 from ori.security.commissioning.binding import BINDING_POLICY, PROFILE_POLICY
 from ori.security.ed25519_keys import key_identity, refused_public_key_clause
 from ori.security.signature_suite import (
@@ -180,6 +182,7 @@ def policy_json(policy: Policy) -> dict[str, Any]:
 OPERATING_POLICIES: Mapping[str, Mapping[str, Any]] = {
     "commissioned_safety_binding": policy_json(BINDING_POLICY),
     "commissioned_firmware_profile": policy_json(PROFILE_POLICY),
+    LAN_REPLY_PURPOSE: policy_json(LAN_REPLY_POLICY),
     PURPOSE: {
         "generation": 1,
         "accepted": ["ed25519", "ml-dsa-87"],

@@ -127,6 +127,10 @@ SETS=(
   # selection and authority verdicts. Its corpus sits beside the contract,
   # so the directory's only JSON file is the set.
   "runtime-config-signing:tests/vectors/runtime_config_signing_v2:v2"
+  # lan-app-api/v2: the relayed Tier C reply's pre-admission steps. The
+  # runtime verifies the reply, so the corpus is its conformance fixture. Its
+  # corpus sits beside the contract, so the directory's only JSON file is it.
+  "lan-app-api:tests/vectors/lan_app_api:v2"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then
