@@ -7,6 +7,7 @@ import itertools
 import math
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -28,6 +29,7 @@ from ori.hal.i2c_adapter import (
     I2CAdapter,
     _window_spec,
 )
+from tests.ads_window_clock import hold_window_clock
 from tests.waiting import latency_bounds_apply
 
 # Patches of the driver globals simulate a Pi, and must land after the drivers'
@@ -55,13 +57,19 @@ def _needs_hardware(
     a host that cannot open a bus — failing at connect, which is the outcome
     this decorator exists to prevent.
     """
-    return pytest.mark.skipif(
+    skip = pytest.mark.skipif(
         not (_HAS_I2C_BUS and available),
         reason=(
             f"needs {article} {part} at I2C address 0x{address:02X} on bus 1 and the "
             f"{package} package; install it on the bench to run this for real"
         ),
     )
+
+    # Real hardware converts in real time, so the window keeps the real clock.
+    def mark(test: Callable[..., Any]) -> Callable[..., Any]:
+        return pytest.mark.real_clock(skip(test))
+
+    return mark
 
 
 @pytest.fixture(autouse=True)
@@ -72,6 +80,13 @@ def _clear_ads1115_claims():
     yield
     i2c_module._ADS1115_CLAIMS.clear()
     i2c_module._ADS1115_QUARANTINE.clear()
+
+
+@pytest.fixture(autouse=True)
+def _window_clock(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold_window_clock(request, monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -827,6 +842,7 @@ class TestReadAds1115Current:
             with pytest.raises(AdapterReadError, match="clipped"):
                 await adapter.read("load-current")
 
+    @pytest.mark.real_clock
     async def test_a_window_the_hardware_could_not_fill_is_refused(self):
         """Too few samples cannot resolve a waveform, however plausible they look."""
         adapter = _connected_ads_adapter("ads1115_current")
@@ -862,9 +878,10 @@ class TestReadAds1115Current:
         original = channel.__class__.voltage
 
         with patch.object(adapter, "_sample_ads1115_volts", lambda: channel.voltage):
-            started = time.monotonic()
+            # The adapter's window clock, which only its sleeps advance.
+            started = i2c_module.time.monotonic()
             reading = await adapter.read("load-current")
-            elapsed = time.monotonic() - started
+            elapsed = i2c_module.time.monotonic() - started
 
         del original, reads
         rate = adapter._calibration["data_rate"]

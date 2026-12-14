@@ -17,6 +17,7 @@ import pytest
 from ori.hal import i2c_adapter as i2c_module
 from ori.runtime._near_floor import FloorRun, near_floor_members, next_run
 from ori.security.commissioning.binding import AcceptedBinding, AcceptedZone
+from tests.ads_window_clock import hold_window_clock
 from tests.test_ads1115_measurement_integrity import _coupled, _feed
 from tests.test_cached_sensor_freshness import SENSOR, _runtime
 from tests.test_i2c_adapter import _connected_ads_adapter
@@ -34,6 +35,13 @@ def _clear_ads1115_state():
     yield
     i2c_module._ADS1115_CLAIMS.clear()
     i2c_module._ADS1115_QUARANTINE.clear()
+
+
+@pytest.fixture(autouse=True)
+def _window_clock(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hold_window_clock(request, monkeypatch)
 
 
 def _binding(
