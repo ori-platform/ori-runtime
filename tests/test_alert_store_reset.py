@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -134,6 +135,27 @@ def _remove_database(config: Config) -> None:
         Path(config.database_path + suffix).unlink(missing_ok=True)
 
 
+def _leave_wal(path: str) -> None:
+    """Switch the database at *path* out of WAL mode.
+
+    A read the stopped runtime queued before closing may still hold a
+    connection (`StateStore.close` waits for no read), and the busy timeout
+    does not cover leaving WAL, so retry until a bounded deadline.
+    """
+    deadline = time.monotonic() + 10
+    while True:
+        conn = sqlite3.connect(path, isolation_level=None, timeout=1)
+        try:
+            conn.execute("PRAGMA journal_mode=DELETE")
+            return
+        except sqlite3.OperationalError as error:
+            if "locked" not in str(error) or time.monotonic() >= deadline:
+                raise
+        finally:
+            conn.close()
+        time.sleep(0.05)
+
+
 def _sidecar_holding_the_whole_database(path: str, suffix: str) -> bytes:
     """The *suffix* sidecar a writer stopped mid-transaction leaves beside
     the database at *path*, holding every one of its pages."""
@@ -141,11 +163,7 @@ def _sidecar_holding_the_whole_database(path: str, suffix: str) -> bytes:
         # A hot journal from a writer that died before committing: secure
         # delete journals every page it frees, and with synchronous off the
         # header lets the journal's whole length replay.
-        # A read the stopped runtime queued before closing may still hold
-        # the file for a moment (`StateStore.close` waits for no read).
-        conn = sqlite3.connect(path, isolation_level=None, timeout=30)
-        conn.execute("PRAGMA journal_mode=DELETE")
-        conn.close()
+        _leave_wal(path)
         writer = (
             "import os, sqlite3, sys\n"
             "c = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
