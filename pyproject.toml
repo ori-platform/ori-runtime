@@ -276,7 +276,6 @@ module = [
     "ori.hal.*",
     "ori.hardware.*",
     "ori.skills.sandbox",
-    "ori.skills.os_sandbox",
     "tests.*",
 ]
 ignore_errors = true

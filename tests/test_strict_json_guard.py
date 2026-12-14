@@ -57,9 +57,6 @@ EXEMPT: dict[tuple[str, str], tuple[int, str]] = {
         _LOCAL_TOOL,
     ),
     ("utils/termux.py", "parse_termux_usb_output"): (1, _LOCAL_TOOL),
-    ("skills/os_sandbox.py", "OSSandboxHookRunner._invoke_child"): (1, _ONE_READER),
-    ("skills/os_sandbox.py", "_child_rpc_call"): (1, _ONE_READER),
-    ("skills/os_sandbox.py", "_run_child"): (1, _ONE_READER),
     ("hal/coap_adapter.py", "CoapAdapter._decode_payload"): (1, _ONE_READER),
     ("hal/mqtt_base.py", "load_json_payload"): (1, _ONE_READER),
     ("firmware_provisioner.py", "golden_selfcheck"): (

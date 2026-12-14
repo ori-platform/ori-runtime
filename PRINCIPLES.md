@@ -44,7 +44,7 @@ Most of the world's physical infrastructure does not have reliable internet conn
 
 _The skill is the atomic unit of trust._
 
-Every autonomous capability Ori possesses is declared, versioned, signed, and auditable. A skill that is not declared cannot execute. An action that is not in the skill's capability declaration cannot be taken. The sandbox enforces this at the import level. The action tier framework enforces this at the execution level. Community skills are cryptographically signed. The trust model is explicit and machine-verifiable.
+Every autonomous capability Ori possesses is declared, versioned, auditable, and signed or shipped in the reviewed release. A skill that is not declared cannot execute. An action that is not in the skill's capability declaration cannot be taken. Community hook code does not execute. The action tier framework enforces this at the execution level. Community skills are cryptographically signed, and first-party skills are trusted because they ship in the reviewed release. The trust model is explicit and machine-verifiable.
 
 ## 7. The Lens of Explicit Authority Boundaries
 

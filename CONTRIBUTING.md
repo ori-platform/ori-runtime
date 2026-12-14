@@ -181,22 +181,22 @@ Ori has a clear separation between bundled skills and community skills. Understa
 ```text
 ┌─────────────────────────────────────────────────────────────┐
 │  BUNDLED SKILLS  /skills/ in this repo                      │
-│  Loaded via _load_hooks_direct() — sandbox bypassed         │
+│  Loaded via _load_hooks_direct()                            │
 │  Shipped with the runtime. Implicitly trusted.              │
 │  Requires core maintainer review. Ed25519 not required.     │
 ├─────────────────────────────────────────────────────────────┤
 │  COMMUNITY SKILLS  ~/.ori/skills/ on device                 │
-│  Loaded via load_hooks_restricted() — sandboxed             │
+│  A community skill carrying hooks.py is refused entirely    │
 │  Installed from the Skills Hub/CLI flow. Never in this repo.│
-│  Runtime enforces schema+tier validation and sandbox rules  │
+│  Runtime enforces signature, schema and tier validation     │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ### `/skills/` in this repo — bundled skills (maintainer review required)
 
 **These are first-party skills that ship with the runtime.** Because they use
-`_load_hooks_direct()`, their `hooks.py` bypasses the import sandbox entirely.
-A malicious or broken bundled skill can access any Python module on the system.
+`_load_hooks_direct()`, their `hooks.py` runs in the runtime's own process
+with no isolation. A malicious or broken bundled skill can access any Python module on the system.
 
 **Submitting a bundled skill PR:**
 
@@ -214,8 +214,8 @@ A malicious or broken bundled skill can access any Python module on the system.
 
 1. **Distribution pipeline checks (Hub/CLI)** — signature verification and
    malware screening are handled before publication/listing
-2. **Sandbox enforcement at runtime** — loaded via `load_hooks_restricted()` with an
-   explicit import allowlist; `hooks.py` cannot import arbitrary modules
+2. **Refusal at runtime** — a community skill that carries `hooks.py` is
+   refused entirely; community hook code does not execute
 3. **Hub review** — community maintainer review for quality and safety
 
 The operator installs only the skills they explicitly want. The runtime
@@ -443,8 +443,8 @@ hardware. Violating them creates vulnerabilities that affect the real world.
    comparisons, boolean ops, arithmetic, names, constants, and
    `history.method()` calls are permitted.
 
-4. **Never load community skill hooks with raw `importlib`.** Always use
-   the sandboxed loader in `ori/skills/sandbox.py`.
+4. **Never load community skill hooks.** A non-first-party skill with
+   `hooks.py` is refused in `ori/skills/_registration.py`; add no fallback.
 
 5. **Never call relay.py directly.** `RelayAction.trigger()` and
    `RelayAction.release()` must only be called through `ActionDispatcher`.
@@ -472,7 +472,7 @@ docs(agents): update circuit breaker instructions
 test(hooks): add HookStateAdapter isolation tests
 skill(hvac): add hvac-refrigerant-monitor skill
 refactor(elevator): extract battery throttle into method
-security(sandbox): restrict allowed imports for community hooks
+security(skills): refuse community hooks before they load
 ```
 
 Prefix with `security` for any change touching safety invariants.
