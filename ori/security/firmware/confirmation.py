@@ -18,18 +18,16 @@ attestor, which must not own reconciliation. The runtime invokes it at
 its earliest opportunity; recurring scheduling (startup, reconnect,
 periodic) is layered on later around this same coordinator.
 
-Outcomes (never overwriting the evidence store to force agreement):
+It reads and never writes the evidence side. An epoch becomes active there
+only through a signed confirmation persisted by ingest, and the evidence
+exchange carries a registration for the runtime's own anchor alone, so
+nothing here can register a firmware device's anchor. Outcomes (never
+overwriting the evidence store to force agreement):
 
 - exact epoch match                          -> ``confirmed``
-- evidence store unavailable, or no active
-  epoch after a push                         -> remain ``confirmation_pending``
-- a *different* active epoch already held    -> ``quarantined``
-
-The evidence store is read FIRST. A store that already holds a
-conflicting active epoch would reject a blind push, and pushing before
-reading would misclassify that genuine disagreement as a transient
-outage. So agreement or disagreement is decided from a readback, and a
-push happens only when the store holds nothing active to disagree with.
+- evidence store unreadable, or no confirmed
+  epoch for the device                       -> remain ``confirmation_pending``
+- a *different* confirmed epoch              -> ``quarantined``
 """
 
 from __future__ import annotations
@@ -38,7 +36,6 @@ import asyncio
 import logging
 from typing import Any
 
-from ori.security.evidence.anchor import _public_key_b64_to_hex
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
@@ -52,9 +49,9 @@ QUARANTINED = "quarantined"
 class FirmwareConfirmationCoordinator:
     """Reconciles a locally-approved anchor with the evidence store.
 
-    ``chain`` is the evidence-chain handle exposing
-    ``register_layer1_device`` and ``active_anchor_epoch_id``. ``store`` is
-    the runtime state store.
+    ``chain`` is the evidence-side view exposing ``active_anchor_epoch_id``
+    (and optionally ``active_anchor_epoch_id_async``). ``store`` is the
+    runtime state store.
     """
 
     def __init__(self, *, store: Any, chain: Any) -> None:
@@ -85,38 +82,25 @@ class FirmwareConfirmationCoordinator:
         if status == QUARANTINED:
             return QUARANTINED  # terminal until an operator resolves it.
 
-        # Attribute any push to the SAME operator decision that approved the
-        # device locally, never invented here.
+        # A grant with no recorded operator decision behind it has nothing to
+        # confirm.
         attribution = await self._store.firmware_active_promotion_attribution(device_id)
         if attribution is None:
             await self._record_attempt(device_id, epoch)
             return CONFIRMATION_PENDING
 
-        # Read BEFORE any push. A store that already holds a conflicting
-        # active epoch would reject a blind push, and pushing first would
-        # misread that genuine disagreement as a transient outage.
         try:
-            chain_epoch = await self._readback(device_id)
-        except Exception:
-            return await self._unreachable(device_id, epoch)
-
-        if chain_epoch is not None:
-            # The store already has an active epoch. Decide from it, without
-            # pushing: an exact match confirms, anything else is a real
-            # disagreement to quarantine.
-            return await self._decide(device_id, epoch, chain_epoch)
-
-        # Nothing active on the far side to disagree with, so it is safe to
-        # register-and-promote, then read back what took effect.
-        try:
-            await self._push(device, attribution)
             chain_epoch = await self._readback(device_id)
         except Exception:
             return await self._unreachable(device_id, epoch)
 
         if chain_epoch is None:
-            # Pushed, but still nothing active. Do not treat as agreement;
-            # remain pending and retry.
+            logger.info(
+                "[confirmation] no confirmed epoch for %s; epoch %s stays "
+                "confirmation_pending until a signed confirmation arrives",
+                device_id,
+                epoch,
+            )
             await self._record_attempt(device_id, epoch)
             return CONFIRMATION_PENDING
 
@@ -161,28 +145,6 @@ class FirmwareConfirmationCoordinator:
         # Recorded so a stuck grant is visibly being worked rather than idle.
         await self._store.record_firmware_confirmation_attempt(
             device_id, epoch, now_ms()
-        )
-
-    async def _push(self, device: dict, attribution: dict) -> None:
-        """Register-and-promote the anchor into the evidence store,
-        idempotently.
-
-        Mirrors the same operator decision recorded locally; the FFI's
-        register-and-promote requires that attribution.
-        """
-        public_key_hex = _public_key_b64_to_hex(device.get("public_key_b64"))
-        await asyncio.to_thread(
-            self._chain.register_layer1_device,
-            str(device["device_id"]),
-            public_key_hex,
-            str(device.get("alg", "") or ""),
-            str(device.get("posture", "") or ""),
-            str(device.get("capability_hash", "") or ""),
-            str(device.get("board_profile", "") or ""),
-            int(device.get("provisioned_at_ms", 0) or 0),
-            True,
-            str(attribution["actor"]),
-            str(attribution["reason"]),
         )
 
     async def _readback(self, device_id: str) -> str | None:

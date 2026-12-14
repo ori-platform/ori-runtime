@@ -189,6 +189,12 @@ release is cut.
 
 ## Fixed
 
+- **A firmware provisioning grant waiting for confirmation is reported as
+  waiting, not as an unreachable authority.** The confirmation coordinator no
+  longer calls a registration method the evidence backend never offered; it
+  reads the confirmed epoch and leaves the grant `confirmation_pending` until
+  a signed confirmation arrives (ori-runtime #666).
+
 - **Health's capability posture no longer reports what the runtime has not
   read.** runtime-health/v4's `capability_posture` block carries `state`
   (`starting`, `unavailable` or `available`), and `available` is `true`
