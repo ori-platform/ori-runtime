@@ -447,3 +447,52 @@ def test_a_parser_failure_is_a_refusal(
     monkeypatch.setattr("ori.reasoning.rule_engine._check_safety_ast", fail)
     with pytest.raises(RuleEngineSafetyError, match="cannot be parsed"):
         validated_history_calls("value > 1")
+
+
+def _named_action(position: str, name: str) -> dict[str, Any]:
+    doc = copy.deepcopy(VALID)
+    if position == "available":
+        doc["actions"]["available"].append({"name": name, "tier": "A"})
+        doc["actions"]["defaults"]["t1"].append(name)
+    elif position == "defaults":
+        doc["actions"]["defaults"]["t1"].append(name)
+    else:
+        doc["triggers"][0]["safe_default_action"] = name
+    return doc
+
+
+#: Where each position's refusal names the field.
+NAMED_AT = {
+    "available": "actions.available[1].name",
+    "defaults": "actions.defaults.t1[1]",
+    "safe_default": "safe_default_action",
+}
+
+
+@pytest.mark.parametrize("position", sorted(NAMED_AT))
+@pytest.mark.parametrize(
+    ("name", "described"),
+    [
+        ("\0", "a control character (U+0000)"),
+        ("my_\x1b[2Jnote", "a control character (U+001B)"),
+        ("my_‮note", "a Unicode format character (U+202E)"),
+        ("my_ note", "a line or paragraph separator (U+2028)"),
+    ],
+)
+def test_an_action_name_that_misrepresents_itself_is_refused_naming_its_field(
+    tmp_path: Path, first_party: None, position: str, name: str, described: str
+) -> None:
+    with pytest.raises(SkillValidationError) as refusal:
+        SkillLoader().load_one(_write(tmp_path, _named_action(position, name)))
+    message = str(refusal.value)
+    assert NAMED_AT[position] in message
+    assert f"contains {described}" in message
+
+
+def test_an_action_name_in_another_script_still_loads(
+    tmp_path: Path, first_party: None
+) -> None:
+    skill = SkillLoader().load_one(
+        _write(tmp_path, _named_action("available", "nóta_ọjà"))
+    )
+    assert skill.is_action_declared("nóta_ọjà")
