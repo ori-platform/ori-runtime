@@ -873,7 +873,13 @@ def test_only_mandatory_failures_block(tmp_path: Path) -> None:
 
 def test_disabled_optional_capabilities_warn_but_never_block() -> None:
     checks = doctor._capability_checks(
-        {"capability_posture": {"sms_available": True, "relay_connected": False}}
+        {
+            "capability_posture": {
+                "state": "available",
+                "sms_available": True,
+                "relay_connected": False,
+            }
+        }
     )
     assert checks[0].status == terminal.WARN
     assert checks[0].mandatory is False
