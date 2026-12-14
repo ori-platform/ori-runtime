@@ -829,6 +829,10 @@ Commissioner = Callable[
 ]
 
 
+async def _no_enrolment_proof(_nonce: str) -> tuple[bytes, bytes, bytes] | None:
+    return None
+
+
 class OperatorSocketServer:
     """Serve every operation to root and the installed operator identity."""
 
@@ -844,9 +848,9 @@ class OperatorSocketServer:
         account: Callable[[int], str | None] = account_name,
         registry: RegistryService | None = None,
         device_key: Callable[[], tuple[str, bytes] | None] = lambda: None,
-        enrolment_proof: Callable[[str], tuple[bytes, bytes, bytes] | None] = (
-            lambda _nonce: None
-        ),
+        enrolment_proof: Callable[
+            [str], Awaitable[tuple[bytes, bytes, bytes] | None]
+        ] = _no_enrolment_proof,
     ) -> None:
         self._directory = directory
         self._device_key = device_key
@@ -1020,7 +1024,7 @@ class OperatorSocketServer:
         if request == DEVICE_KEY_OPERATION:
             return self._device_key_answer()
         if isinstance(request, EnrolmentProofRequest):
-            return self._enrolment_proof_answer(request.nonce)
+            return await self._enrolment_proof_answer(request.nonce)
 
         account = await asyncio.to_thread(self._account, peer.uid)
         # Nothing awaits between this check and the append beginning, so an
@@ -1065,9 +1069,9 @@ class OperatorSocketServer:
             },
         }
 
-    def _enrolment_proof_answer(self, nonce: str) -> dict[str, Any]:
+    async def _enrolment_proof_answer(self, nonce: str) -> dict[str, Any]:
         """alert-delivery/v1's enrolment proof over the caller's nonce."""
-        held = self._enrolment_proof(nonce)
+        held = await self._enrolment_proof(nonce)
         if held is None:
             return _error("key_unavailable", "the report key is not loaded")
         challenge, public_key, signature = held

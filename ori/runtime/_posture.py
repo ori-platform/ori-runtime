@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import functools
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ from typing import Any
 from ori.gateway.posture_publisher import PostureContent
 from ori.policy.alert_classes import supported_alert_classes
 from ori.security.release_bundles import installed_release_version
+
+logger = logging.getLogger(__name__)
 
 
 @functools.cache
@@ -55,13 +58,29 @@ def posture_key_readback(runtime: Any) -> tuple[str, bytes] | None:
     return None if key is None else (str(config.device.id), key)
 
 
-def report_key_enrolment_proof(
+async def report_key_enrolment_proof(
     runtime: Any, nonce: str
 ) -> tuple[bytes, bytes, bytes] | None:
-    """alert-delivery/v1's enrolment proof for operator-socket/v3."""
+    """alert-delivery/v1's enrolment proof for operator-socket/v3.
+
+    None, so nothing is signed, while the store holds the reset mark or
+    cannot say whether it does: after a detected reset the old key is no
+    longer the report key (alert-delivery/v1 *Destructive reset*).
+    """
     attestor = getattr(runtime, "_evidence_attestor", None)
     config = getattr(runtime, "_config", None)
     if attestor is None or config is None:
+        return None
+    try:
+        reset = await runtime._state_store.alert_report_reset()
+    except Exception as exc:
+        logger.warning(
+            "[operator-socket] refused the enrolment proof: the reset mark could "
+            "not be read (%s)",
+            type(exc).__name__,
+        )
+        return None
+    if reset is not False:
         return None
     proof: tuple[bytes, bytes, bytes] | None = attestor.sign_report_key_enrolment(
         str(config.device.id), nonce

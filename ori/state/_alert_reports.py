@@ -61,6 +61,10 @@ HEALTH_COUNT_MEMBERS: dict[str, str] = {
 }
 
 
+def _reset_held(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM alert_report_reset").fetchone() is not None
+
+
 def _bump(conn: sqlite3.Connection, name: str, by: int = 1) -> None:
     if by <= 0:
         return
@@ -433,12 +437,13 @@ class AlertReportStore(StoreCore):
         unreported."""
         return await self._run_write(self._refuse_after_reset_sync)
 
+    async def alert_report_reset(self) -> bool:
+        """Whether this store holds alert-delivery/v1's reset mark."""
+        return await self._run_read(_reset_held)
+
     def _reset_sync(self) -> bool:
         assert self._conn is not None
-        return (
-            self._conn.execute("SELECT 1 FROM alert_report_reset").fetchone()
-            is not None
-        )
+        return _reset_held(self._conn)
 
     def _refuse_after_reset_sync(self) -> bool:
         assert self._conn is not None
