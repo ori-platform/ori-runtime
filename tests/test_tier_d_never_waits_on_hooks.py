@@ -73,9 +73,6 @@ def _register(site: _Site, names: list[str]) -> tuple[EventBus, list[Any]]:
         "alert_whatsapp", site.acts.executor("alert_whatsapp")
     )
     loader = SkillLoader(
-        elevator=site.coordinator._elevator,
-        state_store=site.store,
-        dispatcher=site.dispatcher,
         coordinator=site.coordinator,
     )
     bus = EventBus()

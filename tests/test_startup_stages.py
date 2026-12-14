@@ -158,9 +158,9 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"_binding_view", "reload_skills"},
     ),
     "signals": (
-        {"_request_stop"},
+        {"_request_reload", "_request_stop"},
         set(),
-        {"reload_skills"},
+        set(),
     ),
     "sensor_state": (
         set(),

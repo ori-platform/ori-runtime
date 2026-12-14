@@ -437,9 +437,6 @@ async def _prove(data: Path, readings: int, notice_readings: int = 3) -> dict[st
     )
     coordinator.set_binding(_ZONE)
     loader = SkillLoader(
-        elevator=coordinator._elevator,
-        state_store=store,
-        dispatcher=dispatcher,
         coordinator=coordinator,
     )
     bus = EventBus()

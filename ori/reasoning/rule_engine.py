@@ -429,7 +429,7 @@ class RuleEngine:
         return self.in_cooldown(rule_name, cooldown_seconds, scope)
 
     def record_fire(self, rule_name: str, scope: str = "") -> None:
-        """Charge the cooldown. The plan builder is the only caller."""
+        """Charge the cooldown: called where a plan settles, and by the rule-evaluation API."""
         self._cooldowns[self._cooldown_key(rule_name, scope)] = _CooldownRecord(
             last_fired_ms=now_ms()
         )

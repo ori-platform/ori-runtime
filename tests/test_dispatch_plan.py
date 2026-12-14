@@ -903,9 +903,7 @@ class TestShippedSkillReproduction:
         coordinator.add_skill(skill)
 
         bus = EventBus()
-        SkillLoader(
-            elevator=elevator, dispatcher=dispatcher, coordinator=coordinator
-        ).register(skill, bus)
+        SkillLoader(coordinator=coordinator).register(skill, bus)
 
         reading = SensorReading(
             sensor_id="sleep-blockers",
@@ -963,9 +961,7 @@ class TestShippedSkillReproduction:
         coordinator.add_skill(skill)
 
         bus = EventBus()
-        wired = SkillLoader(
-            elevator=elevator, dispatcher=dispatcher, coordinator=coordinator
-        )
+        wired = SkillLoader(coordinator=coordinator)
         wired.register(skill, bus)
 
         reading = SensorReading(
@@ -1571,9 +1567,7 @@ class TestPublishIsNotHeldByTheEvent:
         coordinator = _coordinator(skill, dispatcher, elevator=elevator)
 
         bus = EventBus()
-        SkillLoader(
-            elevator=elevator, dispatcher=dispatcher, coordinator=coordinator
-        ).register(skill, bus)
+        SkillLoader(coordinator=coordinator).register(skill, bus)
 
         leak = SensorReading(
             sensor_id="gas",

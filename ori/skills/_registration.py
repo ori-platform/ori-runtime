@@ -1,16 +1,13 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""Handler registration, hook loading and the cooldown tracker."""
+"""Handler registration and hook loading."""
 
-import asyncio
 import importlib.metadata
 import importlib.util
 import inspect
 import logging
-import time
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -51,28 +48,6 @@ def refuse_asynchronous_hooks(skill_name: str, hooks: Any) -> None:
             )
 
 
-# ── Cooldown tracker ─────────────────────────────────────────────────────────
-
-
-class _CooldownTracker:
-    """Tracks the last fire time for each trigger by name."""
-
-    def __init__(self) -> None:
-        self._last_fired: dict[str, float] = {}
-
-    def can_fire(self, trigger_name: str, cooldown_seconds: int) -> bool:
-        """Return ``True`` if *trigger_name* is not in its cooldown window."""
-        now = time.monotonic()
-        last = self._last_fired.get(trigger_name)
-        if last is None or (now - last) >= cooldown_seconds:
-            return True
-        return False
-
-    def record_fire(self, trigger_name: str) -> None:
-        """Record that *trigger_name* just fired."""
-        self._last_fired[trigger_name] = time.monotonic()
-
-
 class SkillRegistration(LoaderCore):
     """Handler registration and hook loading."""
 
@@ -80,11 +55,10 @@ class SkillRegistration(LoaderCore):
         """Wire EventBus handlers for every trigger in *skill*.
 
         One handler is registered per (trigger, sensor_type) pair, and the skill
-        is added to the coordinator's discovery set when one is configured.
-        Every handler returns immediately, adding no latency to EventBus
-        delivery for subsequent subscribers: with a coordinator it funnels the
-        event into the barrier, which decides once for the whole event; without
-        one it checks its trigger's cooldown and schedules reasoning itself.
+        is added to the coordinator's discovery set. Every handler funnels the
+        event into the coordinator's barrier, which decides once for the whole
+        event. A loader without a coordinator registers nothing: a trigger
+        dispatched alone would bypass the discovery barrier and Tier D first.
 
         Args:
             skill: A loaded and validated :class:`Skill`.
@@ -93,7 +67,17 @@ class SkillRegistration(LoaderCore):
         Returns:
             List of ``(sensor_type, handler)`` tuples that were subscribed.
             Callers can reuse this list to unsubscribe the exact handlers later.
+
+        Raises:
+            RuntimeError: the loader was built without a coordinator.
+            SkillValidationError: the skill exceeds a subscription budget.
         """
+        coordinator = self._coordinator
+        if coordinator is None:
+            raise RuntimeError(
+                f"Skill {skill.name!r}: a loader without a dispatch coordinator "
+                "cannot register handlers."
+            )
         # Enforced here as well as at load, because this is the method that
         # actually creates handlers. `register()` is public and reachable
         # without `load_all()`, so relying on load-time validation would leave
@@ -112,10 +96,8 @@ class SkillRegistration(LoaderCore):
                 f"({self._registered_subscriptions} already registered)."
             )
 
-        if self._coordinator is not None:
-            self._coordinator.add_skill(skill)
+        coordinator.add_skill(skill)
 
-        tracker = _CooldownTracker()
         subscriptions: list[tuple[str, Callable[[OriEvent], Awaitable[None]]]] = []
 
         # Deduplicated so registration matches _subscription_cost() exactly.
@@ -129,7 +111,7 @@ class SkillRegistration(LoaderCore):
 
         for trigger in skill.triggers:
             for sensor_type in sensor_types:
-                handler = self._make_handler(skill, trigger, tracker)
+                handler = self._make_handler(coordinator, skill, trigger)
                 event_bus.subscribe(sensor_type, handler)
                 subscriptions.append((sensor_type, handler))
                 logger.debug(
@@ -192,91 +174,22 @@ class SkillRegistration(LoaderCore):
         """
         return len(skill.triggers) * len(unique_sensor_types(skill.sensors_required))
 
+    @staticmethod
     def _make_handler(
-        self,
+        coordinator: Any,
         skill: Skill,
         trigger: Trigger,
-        tracker: _CooldownTracker,
     ) -> Callable[[OriEvent], Awaitable[None]]:
-        """Return a coroutine function suitable for EventBus subscription.
+        """Return an EventBus handler that hands each event to *coordinator*.
 
-        With a coordinator configured the handler hands the event to the
-        event-wide barrier and returns; the barrier owns evaluation, ordering
-        and cooldown, so this handler decides nothing about its own trigger.
-
-        Without one it keeps the standalone behaviour:
-
-        - Checks cooldown **synchronously** and returns in microseconds if in
-          cooldown.
-        - Records the fire timestamp before dispatching so back-to-back events
-          during inference do not double-fire.
-        - Wraps the full reasoning pipeline in ``asyncio.create_task()`` so that
-          EventBus delivery to subsequent subscribers is never blocked by LLM
-          inference (which takes 3–8 seconds for a local model).
-
-        Args:
-            skill: The owning skill.
-            trigger: The trigger this handler fires for.
-            tracker: Shared cooldown state for the skill.
-
-        Returns:
-            An ``async def`` function that accepts a single :class:`OriEvent`.
+        The barrier owns evaluation, ordering and cooldown, deciding once for
+        the whole event across every registered skill, so the handler decides
+        nothing about its own trigger.
         """
-        elevator = self._elevator
-        state_store = self._state_store
-        dispatcher = self._dispatcher
-
-        coordinator = self._coordinator
 
         async def handler(event: OriEvent) -> None:
-            if coordinator is not None:
-                # The barrier decides once, for the whole event, across every
-                # registered skill. The first handler to arrive performs that
-                # evaluation and the rest return; cooldown is charged there,
-                # against the outcome each trigger actually reached, rather
-                # than here before the condition is known to match.
-                await coordinator.handle_event(event)
-                return
+            await coordinator.handle_event(event)
 
-            if not tracker.can_fire(trigger.name, trigger.cooldown_seconds):
-                logger.debug(
-                    "SkillLoader: trigger=%r in cooldown — skipping event_id=%s",
-                    trigger.name,
-                    event.event_id,
-                )
-                return
-
-            # Record fire time before dispatching — prevents double-fire during inference
-            tracker.record_fire(trigger.name)
-
-            if elevator is None:
-                logger.warning(
-                    "SkillLoader: no elevator configured — cannot reason for trigger=%r",
-                    trigger.name,
-                )
-                return
-
-            # CRITICAL: create_task returns immediately. LLM inference, network I/O,
-            # and GPIO all happen inside the background task. This handler must not
-            # block EventBus delivery to subsequent subscribers.
-            dispatch_event = replace(
-                event,
-                context={
-                    **(event.context or {}),
-                    "__handler_trigger_name": trigger.name,
-                },
-            )
-            asyncio.create_task(
-                elevator.reason_and_dispatch(
-                    event=dispatch_event,
-                    skill=skill,
-                    state_store=state_store,
-                    dispatcher=dispatcher,
-                ),
-                name=f"reason:{skill.name}:{trigger.name}",
-            )
-
-        # Give the handler a useful name for logging
         handler.__name__ = f"{skill.name}:{trigger.name}"
         return handler
 

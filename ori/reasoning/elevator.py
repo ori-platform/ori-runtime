@@ -11,8 +11,8 @@ and returns a :class:`~ori.network.events.ReasoningResult`.
    Callers MUST use ``asyncio.create_task(elevator.reason_and_dispatch(...))``
    not direct ``await``.  Direct ``await`` blocks EventBus delivery to all
    other subscribers for the full LLM inference duration (3–8 seconds).
-   The ``create_task()`` call at the EventBus-handler boundary is the single
-   point where control is yielded back to the event loop immediately.
+   The dispatch coordinator's ``create_task()`` is the single point where
+   control is yielded back to the event loop immediately.
 """
 
 import ast
@@ -1272,8 +1272,8 @@ class IntelligenceElevator:
     ) -> None:
         """Full reasoning + action pipeline.
 
-        This is the coroutine that ``asyncio.create_task()`` wraps at the
-        EventBus handler boundary.  All exceptions are caught — a reasoning
+        This is the coroutine the dispatch coordinator wraps in
+        ``asyncio.create_task()``.  All exceptions are caught — a reasoning
         failure must never crash the runtime or go unlogged.
 
         1. Run :meth:`reason` to get a :class:`~ori.network.events.ReasoningResult`.

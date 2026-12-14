@@ -614,15 +614,14 @@ is the trip never charges one. A Tier D trigger whose plan grants no Tier D act
 — one that only notifies — has nothing of that kind to protect, and is held
 like any other trigger. A per-trigger number in `skill.yaml` can therefore
 never delay a Tier D attempt. The rule-evaluation API reports a Tier D match on
-every evaluation and charges it no cooldown. The loader's own handler, used
-only without a coordinator, keeps its cooldown, because that path builds no
-plan and attempts no Tier D act: every action it dispatches is capped at Tier
-C.
+every evaluation and charges it no cooldown. The loader's handler records no
+fire: it hands every event to the coordinator, and a loader without one
+registers no handler.
 
-This requires the rule engine to stop recording a fire while evaluating, and the
-loader to stop recording one before the condition is known to match. Accounting
-it in two places, on events that are not the trigger firing, is why a trigger
-that lost — or never matched — currently spends its cooldown.
+This requires the rule engine to record no fire while evaluating. A fire
+accounted anywhere but where the plan settles, or per evaluation in the
+rule-evaluation API, is charged on events that are not the trigger firing, so a
+trigger that lost, or never matched, would spend its cooldown.
 
 ## The evidence record
 

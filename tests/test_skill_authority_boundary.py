@@ -32,6 +32,7 @@ from ori.reasoning.action_registry import (
     enforce_minimum_tier,
     is_safe_default_eligible,
 )
+from ori.reasoning.dispatch_coordinator import DispatchCoordinator
 from ori.reasoning.elevator import SkillContext, _without_reserved_names
 from ori.reasoning.rule_engine import RESERVED_CONTEXT_NAMES, RuleEngine
 from ori.skills.loader import SkillLoader, SkillValidationError
@@ -144,7 +145,7 @@ def _loader() -> SkillLoader:
     keeps these tests about action authority: the skill under test is the most
     trusted kind there is, and the authority boundary must still hold.
     """
-    loader = SkillLoader()
+    loader = SkillLoader(coordinator=DispatchCoordinator())
     loader._is_core_bundled_skill = lambda skill_dir: True  # type: ignore[method-assign]
     return loader
 
