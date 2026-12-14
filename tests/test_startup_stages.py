@@ -19,6 +19,7 @@ Three guards, as `docs/STARTUP_STAGES.md` designs them:
 from __future__ import annotations
 
 import ast
+import asyncio
 from collections.abc import Awaitable, Callable
 
 from ori.runtime import OriRuntime
@@ -540,6 +541,7 @@ async def test_start_runs_the_stages_in_order_and_stops_at_a_checkpoint() -> Non
     """Driven through `start()` with each stage replaced by a recorder."""
     runtime = object.__new__(OriRuntime)
     runtime._stop_task = None
+    runtime._shutdown_event = asyncio.Event()
     ran: list[str] = []
     contexts: set[int] = set()
 

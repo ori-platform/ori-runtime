@@ -92,12 +92,30 @@ class StartupStages(
 
         Runs the stages of `STARTUP_STAGES` in order, and stops at a
         checkpoint after any stage in `STARTUP_CHECKPOINTS` if a signal asked
-        for it; see docs/STARTUP_STAGES.md.
+        for it; see docs/STARTUP_STAGES.md. Once shutdown has begun, by a
+        direct `stop()` or a second signal, no further stage runs.
         """
         context = StartupContext()
         try:
             for stage in STARTUP_STAGES:
-                await getattr(self, f"_stage_{stage.name}")(context)
+                if self._stop_task is not None or self._shutdown_event.is_set():
+                    # The teardown has begun or ended under this startup; a
+                    # further stage would bring up what it has released.
+                    logger.info("[runtime] startup ended by shutdown")
+                    return
+                try:
+                    await getattr(self, f"_stage_{stage.name}")(context)
+                except Exception:
+                    if self._stop_task is None and not self._shutdown_event.is_set():
+                        raise
+                    # A stage the teardown overtook: the stop asked for is
+                    # already under way, and this failure is its consequence.
+                    logger.warning(
+                        "[runtime] startup stage %s failed under shutdown",
+                        stage.name,
+                        exc_info=True,
+                    )
+                    return
                 if (
                     stage.name in STARTUP_CHECKPOINTS
                     and await self._stop_if_requested_during_startup()

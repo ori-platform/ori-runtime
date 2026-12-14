@@ -59,7 +59,7 @@ async def test_a_hook_read_after_the_file_is_lost_creates_nothing(store) -> None
     assert not path.exists()
 
 
-async def test_a_read_admitted_after_a_close_runs_on_the_store_s_own_thread(
+async def test_a_read_admitted_after_a_close_is_refused_and_builds_no_pool(
     store,
 ) -> None:
     assert await store._run_read(_select_one) == 1
@@ -73,7 +73,32 @@ async def test_a_read_admitted_after_a_close_runs_on_the_store_s_own_thread(
     await store.close()
     for _ in range(_READ_WORKERS):
         admission.release()
-    assert (await waiting).startswith("ori-store-read")
+    with pytest.raises(sqlite3.ProgrammingError, match="not open"):
+        await waiting
+    assert store._read_executor is None
+
+
+async def test_a_closed_store_refuses_a_read(store) -> None:
+    await store.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="not open"):
+        await store._run_read(_select_one)
+    assert store._read_executor is None
+
+
+async def test_a_closed_store_refuses_a_write_and_builds_no_writer(store) -> None:
+    await store.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="not open"):
+        await store._run_write(lambda: "written")
+    assert store._write_executor is None
+
+
+async def test_a_closed_in_memory_store_refuses_a_read() -> None:
+    store = StateStore(db_path=":memory:")
+    await store.open()
+    assert await store._run_read(_select_one) == 1
+    await store.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="not open"):
+        await store._run_read(_select_one)
 
 
 async def test_a_store_that_must_not_create_refuses_an_absent_file(
