@@ -37,7 +37,7 @@ from ori.gateway.payload_bounds import (
     IngressBound,
     refill_seconds,
 )
-from ori.gateway.route_io import RouteIO, Slots
+from ori.gateway.route_io import RouteIO, RouteJobs
 from ori.security.evidence.bound import BoundIngestService
 from ori.security.evidence.canonical import canonical_json
 from ori.security.evidence.executor import EvidenceExecutorSaturatedError
@@ -550,9 +550,10 @@ class MqttEvidenceInboundSubscriber:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._session: _Session | None = None
         self._io = RouteIO("ori-evidence-in")
-        # Taken in the client's callback thread, before anything is scheduled
-        # on the event loop, so a flood allocates nothing past the bound.
-        self._slots = Slots(INBOUND_IN_FLIGHT_BOUND)
+        # A slot is taken in the client's callback thread, before anything is
+        # scheduled on the event loop, so a flood allocates nothing past the
+        # bound.
+        self._jobs = RouteJobs(INBOUND_IN_FLIGHT_BOUND, logger, self._released)
         self._ingress = IngressBound(EVIDENCE_INBOUND)
         self._shed = 0
         self._manual_ack = False
@@ -574,7 +575,7 @@ class MqttEvidenceInboundSubscriber:
 
     @property
     def _in_flight(self) -> int:
-        return self._slots.taken
+        return self._jobs.taken
 
     @property
     def connected(self) -> bool:
@@ -598,10 +599,15 @@ class MqttEvidenceInboundSubscriber:
         self._loop = asyncio.get_running_loop()
         delay = _RECONNECT_MIN_S
         self._io.open()
+        self._jobs.open()
         try:
             await self._serve(shutdown_event, delay)
         finally:
-            self._io.shutdown()
+            # Every route ends before the I/O it may still be using.
+            try:
+                await self._jobs.close()
+            finally:
+                self._io.shutdown()
 
     async def _serve(self, shutdown_event: asyncio.Event, delay: float) -> None:
         while not shutdown_event.is_set():
@@ -837,7 +843,10 @@ class MqttEvidenceInboundSubscriber:
             # Left with the broker, which redelivers it once the rate has room.
             self._leave_with_broker(session, loop, rate=True)
             return
-        if not self._slots.try_take():
+        mid, qos = getattr(message, "mid", None), getattr(message, "qos", 0)
+        if not self._jobs.submit(
+            loop, functools.partial(self._route, session, client, payload, mid, qos)
+        ):
             # Nothing is scheduled for it: the message stays with the broker
             # and comes back after the reconnect that follows the backlog.
             self._shed += 1
@@ -849,24 +858,6 @@ class MqttEvidenceInboundSubscriber:
                     INBOUND_IN_FLIGHT_BOUND,
                 )
             return
-        ticket = _Ticket(session)
-        try:
-            future = asyncio.run_coroutine_threadsafe(
-                self._routed(
-                    ticket,
-                    client,
-                    payload,
-                    getattr(message, "mid", None),
-                    getattr(message, "qos", 0),
-                ),
-                loop,
-            )
-        except Exception:
-            logger.warning("[evidence-inbound] could not schedule a message")
-            session.owe(failed=True)
-            self._give_back()
-            return
-        future.add_done_callback(functools.partial(self._settled, ticket))
 
     def _leave_with_broker(
         self, session: _Session, loop: asyncio.AbstractEventLoop, *, rate: bool = False
@@ -879,7 +870,7 @@ class MqttEvidenceInboundSubscriber:
         episode.
         """
         first = session.owe(rate=rate)
-        if self._slots.taken == 0:
+        if self._jobs.taken == 0:
             session.redeliver_owed(loop)
         return first
 
@@ -896,34 +887,18 @@ class MqttEvidenceInboundSubscriber:
         if _rc_value(code) != 0:
             logger.warning("[evidence-inbound] the client refused an ack rc=%s", code)
 
-    def _give_back(self) -> None:
-        """Release a slot; once none is taken, the current session reconnects
-        for what it owes. The slots are every session's; what is owed is the
-        session's own."""
-        if self._slots.give_back() > 0:
+    def _released(self, remaining: int) -> None:
+        """Once no slot is taken, the current session reconnects for what it
+        owes. The slots are every session's; what is owed is the session's
+        own."""
+        if remaining > 0:
             return
         session, loop = self._session, self._loop
         if session is not None and loop is not None:
             session.redeliver_owed(loop)
 
-    def _settled(self, ticket: _Ticket, future: Any) -> None:
-        # A route cancelled before it started never reached its own release.
-        if not ticket.started:
-            ticket.session.owe(failed=True)
-            self._give_back()
-        _log_future_failure(future)
-
-    async def _routed(
-        self, ticket: _Ticket, client: Any, payload: bytes, mid: Any, qos: Any
-    ) -> None:
-        ticket.started = True
-        try:
-            await self._route(ticket, client, payload, mid, qos)
-        finally:
-            self._give_back()
-
     async def _route(
-        self, ticket: _Ticket, client: Any, payload: bytes, mid: Any, qos: Any
+        self, session: _Session, client: Any, payload: bytes, mid: Any, qos: Any
     ) -> None:
         # Owed to the session that admitted the message, even once it is over:
         # its reconnect redelivered the message, and nothing reads a closed
@@ -937,7 +912,7 @@ class MqttEvidenceInboundSubscriber:
                 # Routing failed or was cancelled before the broker released
                 # the message: it is still the broker's, and comes back after
                 # the reconnect.
-                ticket.session.owe(failed=True)
+                session.owe(failed=True)
 
     async def _acknowledge(self, client: Any, mid: Any, qos: Any) -> bool:
         """Release the message at the broker once it has been routed."""
@@ -994,16 +969,6 @@ class MqttEvidenceInboundSubscriber:
             logger.warning("[evidence-inbound] failed to publish acknowledgement")
 
 
-class _Ticket:
-    """Whether one admitted message's route has started, and its session."""
-
-    __slots__ = ("session", "started")
-
-    def __init__(self, session: _Session) -> None:
-        self.session = session
-        self.started = False
-
-
 def _rc_value(code: Any) -> int:
     """Numeric value of a paho reason code, whichever API version produced it."""
     value = getattr(code, "value", code)
@@ -1021,16 +986,6 @@ async def _wait_first(*events: asyncio.Event) -> None:
     finally:
         for waiter in waiters:
             waiter.cancel()
-
-
-def _log_future_failure(future: Any) -> None:
-    if future.cancelled():
-        # Cancelled at shutdown; its message stays the broker's.
-        return
-    try:
-        future.result()
-    except Exception:
-        logger.exception("[evidence-inbound] routing an inbound artifact failed")
 
 
 def _default_client_factory(*, client_id: str) -> Any:

@@ -182,6 +182,33 @@ async def test_route_jobs_bound_admission_and_log_failures(
     assert jobs.taken == 0
 
 
+async def test_route_jobs_without_a_limit_report_every_release() -> None:
+    loop = asyncio.get_running_loop()
+    remaining: list[int] = []
+    jobs = RouteJobs(None, logging.getLogger("test.route_jobs"), remaining.append)
+    gate = asyncio.Event()
+
+    async def wait() -> None:
+        await gate.wait()
+
+    for _ in range(100):
+        assert jobs.submit(loop, wait)
+    await asyncio.sleep(0)
+    assert jobs.taken == 100
+    gate.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert jobs.taken == 0
+    assert sorted(remaining, reverse=True) == list(range(99, -1, -1))
+    gate.clear()
+    remaining.clear()
+    assert jobs.submit(loop, wait)
+    await asyncio.sleep(0)
+    await jobs.close()  # a running job, cancelled
+    assert jobs.submit(loop, wait) is False
+    assert remaining == [0]
+
+
 # --- the class guard ---------------------------------------------------------
 
 _SCHEDULING = frozenset(
@@ -193,8 +220,8 @@ _GATEWAY = Path(__file__).resolve().parents[1] / "ori" / "gateway"
 #: function, the name, the callback a call_soon_threadsafe call passes). Outside
 #: RouteJobs, a call_soon_threadsafe only sets an event, settles a future or
 #: wakes a waiter; the created tasks are event waiters their creator cancels.
-#: The four run_coroutine_threadsafe sites start jobs nothing owns; each moves
-#: onto RouteJobs under ori-platform/ori-runtime#1279 and leaves this list.
+#: No run_coroutine_threadsafe site remains: every job a route starts is
+#: RouteJobs'.
 _REVIEWED = Counter(
     {
         (
@@ -209,20 +236,16 @@ _REVIEWED = Counter(
             "call_soon_threadsafe",
             "session.lost.set",
         ): 1,
-        ("evidence_inbound.py", "_on_message", "run_coroutine_threadsafe", ""): 1,
         ("evidence_inbound.py", "_wait_first", "ensure_future", ""): 1,
         ("evidence_outbound.py", "nudge", "call_soon_threadsafe", "wake.set"): 1,
         ("evidence_outbound.py", "_signal", "call_soon_threadsafe", "event.set"): 1,
-        ("evidence_outbound.py", "_on_message", "run_coroutine_threadsafe", ""): 1,
         ("evidence_outbound.py", "_wait_first", "ensure_future", ""): 1,
-        ("export.py", "_on_message", "run_coroutine_threadsafe", ""): 1,
         (
             "firmware_telemetry.py",
             "_on_subscribed",
             "call_soon_threadsafe",
             "callback",
         ): 1,
-        ("firmware_telemetry.py", "_on_message", "run_coroutine_threadsafe", ""): 1,
         (
             "heartbeat.py",
             "_on_message",
@@ -372,6 +395,10 @@ import asyncio
 def _on_message(coro, loop):
     asyncio.run_coroutine_threadsafe(coro, loop)
 """
+_REVIEWED_NUDGE = """
+def nudge(loop, wake):
+    loop.call_soon_threadsafe(wake.set)
+"""
 _BOUND = """
 def schedule(loop, callback):
     later = loop.call_soon_threadsafe
@@ -459,9 +486,13 @@ def test_scheduling_inside_a_reviewed_call_is_found() -> None:
 
 
 def test_a_second_reviewed_call_in_the_same_place_fails_the_guard() -> None:
-    once = _scheduling_sites("export.py", _SAME_NAME)
+    once = _scheduling_sites("evidence_outbound.py", _REVIEWED_NUDGE)
     assert once.keys() <= _REVIEWED.keys()
     assert not _reviewed(_gateway_sites() + once)
+
+
+def test_a_job_no_route_owns_fails_the_guard() -> None:
+    assert not _reviewed(_gateway_sites() + _scheduling_sites("export.py", _SAME_NAME))
 
 
 def test_a_route_is_known_by_its_path_not_its_name(tmp_path: Path) -> None:

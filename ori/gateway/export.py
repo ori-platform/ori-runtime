@@ -11,6 +11,7 @@ requests are bounded, device-scoped, and routed through StateStore export APIs.
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import json
 import logging
@@ -34,7 +35,7 @@ from ori.gateway.payload_bounds import (
     fitting_count,
     routing_id,
 )
-from ori.gateway.route_io import Slots
+from ori.gateway.route_io import RouteJobs
 from ori.security.gateway_export_encryption import GatewayExportSealer
 from ori.security.gateway_messages import (
     GatewayMessageAuthenticator,
@@ -462,9 +463,9 @@ class MqttGatewayExportServer:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._ingress = IngressBound(EXPORT_REQUEST)
         responder.refusal_recorder = self._ingress.refuse
-        # Taken in the client's callback thread before anything is scheduled,
-        # and held until the response is published or has failed.
-        self._slots = Slots(EXPORT_IN_FLIGHT_BOUND)
+        # A slot is taken in the client's callback thread before anything is
+        # scheduled, and held until the response is published or has failed.
+        self._jobs = RouteJobs(EXPORT_IN_FLIGHT_BOUND, logger)
 
     @property
     def ingress(self) -> IngressBound:
@@ -472,14 +473,20 @@ class MqttGatewayExportServer:
         return self._ingress
 
     async def serve_until(self, shutdown_event: asyncio.Event) -> None:
+        """Serve requests until shutdown; returns only once every request it
+        admitted has ended."""
         self._loop = asyncio.get_running_loop()
-        await serve_with_reconnect(
-            shutdown_event,
-            connect=self._connect,
-            close=self.close,
-            log=logger,
-            service="gateway-export",
-        )
+        self._jobs.open()
+        try:
+            await serve_with_reconnect(
+                shutdown_event,
+                connect=self._connect,
+                close=self.close,
+                log=logger,
+                service="gateway-export",
+            )
+        finally:
+            await self._jobs.close()
 
     async def _connect(self, session: MqttSession) -> Any:
         client = self._client_factory(
@@ -522,21 +529,10 @@ class MqttGatewayExportServer:
         payload = getattr(message, "payload", b"")
         if self._ingress.admit(payload) is not None:
             return
-        if not self._slots.try_take():
+        if not self._jobs.submit(
+            loop, functools.partial(self._publish_response, client, payload)
+        ):
             self._ingress.refuse(IN_FLIGHT_EXCEEDED)
-            return
-        try:
-            future = asyncio.run_coroutine_threadsafe(
-                self._publish_response(client, payload), loop
-            )
-        except Exception:
-            self._slots.give_back()
-            raise
-        future.add_done_callback(self._settled)
-
-    def _settled(self, future: Any) -> None:
-        self._slots.give_back()
-        _log_future_failure(future)
 
     async def _publish_response(self, client: Any, payload: bytes) -> None:
         response = await self._responder.handle_payload(payload)
@@ -651,13 +647,3 @@ def _bounded_limit(value: Any) -> int:
     if parsed < 1:
         raise _ExportRequestError("limit must be >= 1")
     return min(parsed, MAX_EXPORT_LIMIT)
-
-
-def _log_future_failure(future: Any) -> None:
-    if future.cancelled():
-        # Cancelled at shutdown: nothing failed.
-        return
-    try:
-        future.result()
-    except Exception:
-        logger.exception("[gateway-export] failed to publish MQTT export response")

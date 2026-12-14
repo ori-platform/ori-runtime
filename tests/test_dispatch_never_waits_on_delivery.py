@@ -1590,7 +1590,7 @@ class TestTheInFlightSlots:
             (task,) = [
                 t
                 for t in asyncio.all_tasks()
-                if getattr(t.get_coro(), "__qualname__", "").endswith("._routed")
+                if getattr(t.get_coro(), "__qualname__", "").endswith("._route")
             ]
             task.cancel()
             await wait_until(
@@ -1602,32 +1602,6 @@ class TestTheInFlightSlots:
             await wait_until(lambda: client.sessions >= 2, what="client.sessions >= 2")
             assert client.sessions >= 2
             site.release()
-
-    async def test_a_slot_is_released_when_routing_is_cancelled_before_it_starts(
-        self, tmp_path: Path
-    ) -> None:
-        async with _site(tmp_path) as site:
-            subscriber, client = await _serving(site)
-            scheduled: list[Any] = []
-            real = asyncio.run_coroutine_threadsafe
-
-            def capture(coro: Any, loop: Any) -> Any:
-                future = real(coro, loop)
-                scheduled.append(future)
-                return future
-
-            with patch.object(asyncio, "run_coroutine_threadsafe", capture):
-                _deliver(client, range(11, 12))
-            # Still on the loop thread: the route has not started yet.
-            assert subscriber._in_flight == 1
-            (future,) = scheduled
-            future.cancel()
-            await wait_until(
-                lambda: subscriber._in_flight == 0,
-                what="subscriber._in_flight == 0",
-            )
-            assert subscriber._in_flight == 0
-            assert client.acked == []
 
     async def test_a_burst_schedules_nothing_past_the_bound(
         self, tmp_path: Path
@@ -1642,25 +1616,18 @@ class TestTheInFlightSlots:
         async with _site(tmp_path) as site:
             subscriber, client = await _serving(site)
             site.lock("evidence.db")
-            outstanding = 0
             peak = 0
             count_lock = threading.Lock()
-            real = asyncio.run_coroutine_threadsafe
+            jobs = subscriber._jobs
+            real = jobs.submit
 
-            def counted(coro: Any, loop: Any) -> Any:
-                nonlocal outstanding, peak
+            def counted(loop: Any, job: Any) -> bool:
+                # Admitted and not yet ended, those not yet started included.
+                nonlocal peak
+                admitted = real(loop, job)
                 with count_lock:
-                    outstanding += 1
-                    peak = max(peak, outstanding)
-                future = real(coro, loop)
-
-                def done(_f: Any) -> None:
-                    nonlocal outstanding
-                    with count_lock:
-                        outstanding -= 1
-
-                future.add_done_callback(done)
-                return future
+                    peak = max(peak, jobs.taken)
+                return admitted
 
             stop = threading.Event()
 
@@ -1678,7 +1645,7 @@ class TestTheInFlightSlots:
                     # measure GIL contention instead of admission.
                     time.sleep(0)
 
-            with patch.object(asyncio, "run_coroutine_threadsafe", counted):
+            with patch.object(jobs, "submit", counted):
                 ran = site.acts.ran["trip_relay"]
                 site._dispatch("current_clamp")
                 sender = threading.Thread(target=burst)
@@ -1707,7 +1674,7 @@ class TestTheInFlightSlots:
             # The slots still shed what the rate admits past them.
             admitted = INGRESS_RATES[EVIDENCE_INBOUND].burst
             assert subscriber.shed_count >= admitted - INBOUND_IN_FLIGHT_BOUND
-            assert peak <= INBOUND_IN_FLIGHT_BOUND, peak
+            assert 0 < peak <= INBOUND_IN_FLIGHT_BOUND, peak
             site.release()
             await wait_until(
                 lambda: subscriber._in_flight == 0,
@@ -1720,25 +1687,18 @@ class TestTheInFlightSlots:
         async with _site(tmp_path, courier=_Courier("silent")) as site:
             await site.start_routes()
             site.lock("evidence.db")
-            outstanding = 0
             peak = 0
             count_lock = threading.Lock()
-            real = asyncio.run_coroutine_threadsafe
+            jobs = site.publisher._acks
+            real = jobs.submit
 
-            def counted(coro: Any, loop: Any) -> Any:
-                nonlocal outstanding, peak
+            def counted(loop: Any, job: Any) -> bool:
+                # Admitted and not yet ended, those not yet started included.
+                nonlocal peak
+                admitted = real(loop, job)
                 with count_lock:
-                    outstanding += 1
-                    peak = max(peak, outstanding)
-                future = real(coro, loop)
-
-                def done(_f: Any) -> None:
-                    nonlocal outstanding
-                    with count_lock:
-                        outstanding -= 1
-
-                future.add_done_callback(done)
-                return future
+                    peak = max(peak, jobs.taken)
+                return admitted
 
             answer = json.dumps(
                 {
@@ -1756,7 +1716,7 @@ class TestTheInFlightSlots:
                         site.courier, None, SimpleNamespace(payload=answer)
                     )
 
-            with patch.object(asyncio, "run_coroutine_threadsafe", counted):
+            with patch.object(jobs, "submit", counted):
                 sender = threading.Thread(target=burst)
                 sender.start()
                 time.sleep(0.3)
@@ -1770,7 +1730,7 @@ class TestTheInFlightSlots:
             admitted = INGRESS_RATES[EVIDENCE_OUTBOUND_ACK].burst
             bound = evidence_outbound.ACK_IN_FLIGHT_BOUND
             assert site.publisher.acks_shed >= admitted - bound
-            assert peak <= bound, peak
+            assert 0 < peak <= bound, peak
             site.release()
             await wait_until(
                 lambda: site.publisher._acks_in_flight == 0,

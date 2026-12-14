@@ -25,7 +25,6 @@ from ori.gateway.evidence_inbound import (
     ARTIFACT_CUSTODY,
     EvidenceInboundRouter,
     MqttEvidenceInboundSubscriber,
-    _Ticket,
 )
 from ori.gateway.evidence_outbound import (
     EvidenceOutboundAckRouter,
@@ -71,7 +70,7 @@ from ori.gateway.payload_bounds import (
     size_class,
 )
 from ori.gateway.reasoning import GatewayReasoningError, MqttGatewayReasoner
-from ori.gateway.route_io import Slots
+from ori.gateway.route_io import RouteJobs
 from ori.security.evidence.ingest import REJECT_REASONS
 from ori.security.evidence.ingest_service import REJECTED, IngestOutcome
 from ori.security.gateway_export_encryption import GatewayExportSealer
@@ -465,7 +464,7 @@ async def test_a_burst_of_signed_export_requests_is_served_at_the_runtime_rate(
             await asyncio.to_thread(server._on_message, _Client(), None, message)
             # Each answered before the next, so only the rate refuses here;
             # the in-flight bound has its own test.
-            await wait_until(lambda: server._slots.taken == 0, what="the answer")
+            await wait_until(lambda: server._jobs.taken == 0, what="the answer")
         burst = INGRESS_RATES[EXPORT_REQUEST].burst
         await wait_until(lambda: len(published) == burst, what="the burst's answers")
         await quiesce(what="the work the message scheduled")
@@ -1138,39 +1137,33 @@ def test_a_refusal_is_logged_at_once_when_no_flush_thread_can_start(
     assert caplog.text.count("refused 1 message(s)") == 3
 
 
-@pytest.mark.parametrize(
-    "module, helper",
-    [
-        ("ori.gateway.evidence_inbound", "_log_future_failure"),
-        ("ori.gateway.evidence_outbound", "_log_future_failure"),
-        ("ori.gateway.export", "_log_future_failure"),
-        ("ori.gateway.firmware_telemetry", "_log_background_failure"),
-    ],
-)
-def test_a_cancelled_background_future_is_not_logged_as_a_failure(
-    module, helper, caplog
-):
-    """`concurrent.futures.CancelledError` is an `Exception`; cancelling at
-    shutdown is not a failure, but a failure still is."""
-    import concurrent.futures
-    import importlib
+async def test_a_cancelled_job_is_not_logged_as_a_failure(caplog):
+    """Cancelling at shutdown is not a failure, but a failure still is, under
+    the logger of the route that owns the job."""
+    loop = asyncio.get_running_loop()
+    name = "ori.gateway.export"
+    jobs = RouteJobs(None, logging.getLogger(name))
+    held = asyncio.Event()
 
-    log = getattr(importlib.import_module(module), helper)
-    cancelled: concurrent.futures.Future[None] = concurrent.futures.Future()
-    cancelled.cancel()
-    failed: concurrent.futures.Future[None] = concurrent.futures.Future()
-    failed.set_exception(RuntimeError("a defect"))
+    async def wait() -> None:
+        await held.wait()
 
-    # Only this module's records: another test's background thread may log on
-    # the same worker while this one runs.
+    async def fail() -> None:
+        raise RuntimeError("a defect")
+
     def logged() -> list[int]:
-        return [r.levelno for r in caplog.records if r.name == module]
+        return [r.levelno for r in caplog.records if r.name == name]
 
-    with caplog.at_level(logging.ERROR, logger=module):
-        log(cancelled)
-        assert [level for level in logged() if level >= logging.ERROR] == []
-        log(failed)
+    with caplog.at_level(logging.ERROR, logger=name):
+        assert jobs.submit(loop, wait)
+        await asyncio.sleep(0)
+        await jobs.close()
+        assert logged() == []
+        jobs.open()
+        assert jobs.submit(loop, fail)
+        await wait_until(lambda: jobs.taken == 0, what="the failed job")
     assert logged() == [logging.ERROR]
+    await jobs.close()
 
 
 async def test_a_stalled_store_bounds_the_export_work_in_flight(tmp_path):
@@ -1223,7 +1216,7 @@ async def test_a_stalled_store_bounds_the_export_work_in_flight(tmp_path):
         await wait_until(
             lambda: waiting == EXPORT_IN_FLIGHT_BOUND, what="the store to be waited on"
         )
-        assert server._slots.taken == EXPORT_IN_FLIGHT_BOUND
+        assert server._jobs.taken == EXPORT_IN_FLIGHT_BOUND
         assert server._ingress.refusals()[RATE_EXCEEDED] == 0
         assert (
             server._ingress.refusals()[IN_FLIGHT_EXCEEDED]
@@ -1232,7 +1225,7 @@ async def test_a_stalled_store_bounds_the_export_work_in_flight(tmp_path):
         held.set()
         await wait_until(
             lambda: (
-                server._slots.taken == 0 and len(published) == EXPORT_IN_FLIGHT_BOUND
+                server._jobs.taken == 0 and len(published) == EXPORT_IN_FLIGHT_BOUND
             ),
             what="the held requests to be answered and their slots released",
         )
@@ -1521,40 +1514,19 @@ async def test_a_session_freed_of_its_slots_by_an_older_sessions_route_reconnect
     last slot released, by any route, fires the current session's debt."""
     subscriber, _ = _inbound()
     subscriber._loop = asyncio.get_running_loop()
-    subscriber._slots = Slots(1)
+    subscriber._jobs = RouteJobs(1, logging.getLogger(), subscriber._released)
     old_session = subscriber._begin_session(_AckingClient())
-    assert subscriber._slots.try_take()  # an old session's route in flight
-    ticket = _Ticket(old_session)
-    ticket.started = True
+    assert subscriber._jobs._slots.try_take()  # an old session's route in flight
     await subscriber.close()
     client = _AckingClient()
     current = subscriber._begin_session(client)
 
     client.on_message(client, None, _message(b"{}", 1))  # no slot: shed and owed
     assert current.owed and subscriber.shed_count == 1
-    subscriber._give_back()  # the old route finishes
+    subscriber._jobs._give_back()  # the old route finishes
 
     await wait_until(current.redeliver.is_set, what="the current session to reconnect")
     assert not old_session.redeliver.is_set()
-
-
-async def test_a_route_cancelled_before_it_starts_owes_only_its_own_session():
-    import concurrent.futures
-
-    subscriber, _ = _inbound()
-    subscriber._loop = asyncio.get_running_loop()
-    older = subscriber._begin_session(_AckingClient())
-    assert subscriber._slots.try_take()
-    ticket = _Ticket(older)
-    await subscriber.close()
-    current = subscriber._begin_session(_AckingClient())
-
-    cancelled: concurrent.futures.Future[None] = concurrent.futures.Future()
-    cancelled.cancel()
-    subscriber._settled(ticket, cancelled)
-
-    assert older.owed and not current.owed
-    assert subscriber._in_flight == 0
 
 
 @pytest.mark.parametrize("late", ["ack_fails", "saturated"])
@@ -1722,8 +1694,8 @@ async def test_both_evidence_routes_count_their_in_flight_refusals():
     subscriber._loop = asyncio.get_running_loop()
     client = _AckingClient()
     subscriber._begin_session(client)
-    subscriber._slots = SimpleNamespace(  # type: ignore[assignment]
-        try_take=lambda: False, taken=INBOUND_IN_FLIGHT_BOUND
+    subscriber._jobs = SimpleNamespace(  # type: ignore[assignment]
+        submit=lambda *_: False, taken=INBOUND_IN_FLIGHT_BOUND
     )
     client.on_message(client, None, _message(b"{}", 1))
     assert client.acked == []
@@ -1738,8 +1710,8 @@ async def test_both_evidence_routes_count_their_in_flight_refusals():
         client_factory=lambda **_: None,
     )
     publisher._loop = asyncio.get_running_loop()
-    publisher._ack_slots = SimpleNamespace(  # type: ignore[assignment]
-        try_take=lambda: False, taken=ACK_IN_FLIGHT_BOUND
+    publisher._acks = SimpleNamespace(  # type: ignore[assignment]
+        submit=lambda *_: False, taken=ACK_IN_FLIGHT_BOUND
     )
     publisher._on_message(None, None, SimpleNamespace(payload=b"{}"))
     assert publisher._ingress.refusals()[IN_FLIGHT_EXCEEDED] == 1
@@ -1769,18 +1741,18 @@ async def test_a_shed_message_is_never_stranded_by_a_slot_freed_meanwhile():
     that release found nothing owed, so the owe itself settles the reconnect."""
     subscriber, _ = _inbound()
     subscriber._loop = asyncio.get_running_loop()
-    subscriber._slots = Slots(1)
-    assert subscriber._slots.try_take()
+    subscriber._jobs = RouteJobs(1, logging.getLogger(), subscriber._released)
+    assert subscriber._jobs._slots.try_take()
     client = _AckingClient()
     session = subscriber._begin_session(client)
-    take = subscriber._slots.try_take
+    take = subscriber._jobs._slots.try_take
 
     def full_then_freed() -> bool:
         taken = take()
-        subscriber._give_back()  # the last route finishes, owing nothing yet
+        subscriber._jobs._give_back()  # the last route finishes, owing nothing yet
         return taken
 
-    subscriber._slots.try_take = full_then_freed  # type: ignore[method-assign]
+    subscriber._jobs._slots.try_take = full_then_freed  # type: ignore[method-assign]
     client.on_message(client, None, _message(b"{}", 1))
 
     await wait_until(
@@ -2414,7 +2386,7 @@ async def test_a_refused_export_request_is_recorded_with_its_reason():
 
     message = SimpleNamespace(payload=_REPEATED)
     await asyncio.to_thread(server._on_message, _Client(), None, message)
-    await wait_until(lambda: server._slots.taken == 0, what="the request to settle")
+    await wait_until(lambda: server._jobs.taken == 0, what="the request to settle")
     assert published == []
     assert server._ingress.refusals()[DUPLICATE_MEMBER] == 1
 
