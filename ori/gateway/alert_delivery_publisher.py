@@ -15,6 +15,7 @@ publisher waits one such window, so a restart cannot double it.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
 import re
@@ -37,7 +38,7 @@ from ori.gateway.payload_bounds import (
     ALERT_DELIVERY_ACK,
     PAYLOAD_MAXIMA,
 )
-from ori.gateway.route_io import Slots
+from ori.gateway.route_io import RouteJobs
 from ori.security.alert_delivery_record import (
     KIND_SUBMISSION,
     KIND_TALLY,
@@ -289,7 +290,7 @@ class AlertDeliveryPublisher:
         self._client: Any = None
         self._session: MqttSession | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._ack_slots = Slots(ACK_IN_FLIGHT)
+        self._acks = RouteJobs(ACK_IN_FLIGHT, logger)
         self._ack_bucket = _Bucket(ACK_RATE, monotonic)
         self._log = CoalescedWarning(logger)
 
@@ -302,16 +303,24 @@ class AlertDeliveryPublisher:
         return ALERT_DELIVERY_ACK.format(device_id=self._device_id)
 
     async def serve_until(self, shutdown_event: asyncio.Event) -> None:
-        """Connect, subscribe to acknowledgements, and publish until shutdown."""
+        """Connect, subscribe to acknowledgements, and publish until shutdown.
+
+        Returns only once every acknowledgement it admitted has ended, so none
+        reaches the store after the runtime closes it.
+        """
         self._loop = asyncio.get_running_loop()
-        await serve_with_reconnect(
-            shutdown_event,
-            connect=self._connect,
-            close=self.close,
-            log=logger,
-            service="alert-delivery",
-            run=self._publish_until_ended,
-        )
+        self._acks.open()
+        try:
+            await serve_with_reconnect(
+                shutdown_event,
+                connect=self._connect,
+                close=self.close,
+                log=logger,
+                service="alert-delivery",
+                run=self._publish_until_ended,
+            )
+        finally:
+            await self._acks.close()
 
     async def _connect(self, session: MqttSession) -> Any:
         client = self._client_factory(client_id=f"ori-alert-delivery-{self._device_id}")
@@ -383,14 +392,9 @@ class AlertDeliveryPublisher:
         payload = bytes(getattr(message, "payload", b"") or b"")
         if loop is None or len(payload) > PAYLOAD_MAXIMA[ALERT_DELIVERY_ACK]:
             return
-        if not self._ack_bucket.take() or not self._ack_slots.try_take():
+        if not self._ack_bucket.take():
             return
-        try:
-            future = asyncio.run_coroutine_threadsafe(self._apply(payload), loop)
-        except Exception:
-            self._ack_slots.give_back()
-            return
-        future.add_done_callback(lambda _done: self._ack_slots.give_back())
+        self._acks.submit(loop, functools.partial(self._apply, payload))
 
     async def _apply(self, payload: bytes) -> None:
         outcome = await self.handle_ack(payload)

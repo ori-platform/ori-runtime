@@ -28,8 +28,18 @@ release is cut.
   runtime-health/v4's `alert_reports` block: `report_key_loaded` and the
   counts of what could not be reported (unreported attempts, observations and
   withholdings, full-queue drops by notice kind, class-name overflow, terminal
-  gateway refusals). No count changes `status`. The alert-delivery/v1
-  publisher is still not started: its rollout waits for a receiver to take v1.
+  gateway refusals). No count changes `status`.
+- **Alert-delivery reports reach the gateway, and a receiver can enrol the
+  report key.** The runtime starts the alert-delivery/v1 publisher whenever
+  gateway authentication, evidence and the durable signing clock are on: each
+  signed report goes out on `ori/{device_id}/runtime/alert-delivery` until the
+  gateway's authenticated `queued` acknowledgement retires it. The operator
+  socket serves operator-socket/v3's `report_key_enrolment_proof` to root and
+  the installed operator: given only the receiver's nonce, it returns the
+  challenge, the report key and the signature a receiver checks before it
+  enrols the key. A nonce outside its form is refused before anything is
+  signed. There is no CLI command for it yet. Closes ori-runtime #1241,
+  #1245.
 - **firmware-commands/v3 at step S1.** A device whose accepted manifest
   declares `runtime_key_domains: "firmware-commands/v3"` is signed commands
   and liveness as signature sets, and its provisioning approval at `"v":2`

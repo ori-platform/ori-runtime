@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import threading
+from collections.abc import Awaitable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, TypeVar
 
@@ -109,3 +111,74 @@ class Slots:
         with self._lock:
             self._taken -= 1
             return self._taken
+
+
+class RouteJobs:
+    """Coroutines a network callback starts on the loop, owned until they end.
+
+    At most *limit* run at once, and none is admitted once closed. `close()`
+    cancels every job still running and returns only when each has ended, so
+    no job reaches a dependency, such as the store, its owner then releases.
+    """
+
+    def __init__(self, limit: int, log: logging.Logger) -> None:
+        self._slots = Slots(limit)
+        self._lock = threading.Lock()
+        self._closed = False
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self._log = log
+
+    @property
+    def taken(self) -> int:
+        """Jobs admitted and not yet ended, those not yet started included."""
+        return self._slots.taken
+
+    def submit(
+        self, loop: asyncio.AbstractEventLoop, job: Callable[[], Awaitable[Any]]
+    ) -> bool:
+        """From any thread: start *job* on *loop*; False when full or closed."""
+        with self._lock:
+            if self._closed or not self._slots.try_take():
+                return False
+        try:
+            loop.call_soon_threadsafe(self._start, job)
+        except RuntimeError:
+            self._slots.give_back()
+            return False
+        return True
+
+    def _start(self, job: Callable[[], Awaitable[Any]]) -> None:
+        # On the loop. A job admitted before close() but not yet started never
+        # starts after it.
+        if self._closed:
+            self._slots.give_back()
+            return
+        try:
+            task = asyncio.ensure_future(job())
+        except Exception:
+            self._slots.give_back()
+            self._log.exception("[route-jobs] a job could not start")
+            return
+        self._tasks.add(task)
+        task.add_done_callback(self._finished)
+
+    def _finished(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.discard(task)
+        self._slots.give_back()
+        if not task.cancelled() and task.exception() is not None:
+            self._log.error("[route-jobs] a job failed", exc_info=task.exception())
+
+    def open(self) -> None:
+        """Admit jobs again, for a route that is serving."""
+        with self._lock:
+            self._closed = False
+
+    async def close(self) -> None:
+        """Admit nothing more; cancel every running job and wait for each."""
+        with self._lock:
+            self._closed = True
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)

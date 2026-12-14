@@ -38,6 +38,7 @@ SOCKET_OPERATIONS: Final = REGISTRY_OPERATIONS | {
     "reconcile_tier_c",
     "evidence_commission",
     "runtime_device_key",
+    "report_key_enrolment_proof",
 }
 
 
@@ -146,7 +147,7 @@ def _require_utf8(text: str) -> None:
 
 
 def parse(head: bytes) -> dict[str, Any]:
-    """One JSON object whose `operation` is one of the socket's nine.
+    """One JSON object whose `operation` is one of the socket's ten.
 
     The parse rules of Approver Registry Operations apply to the registry
     operations; `reconcile_tier_c` and `evidence_commission` keep v2's, under

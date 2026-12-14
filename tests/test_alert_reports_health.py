@@ -208,16 +208,3 @@ async def test_a_store_never_set_past_the_startup_deadline_is_unavailable() -> N
     runtime: Any = OriRuntime(config_path="ori.yaml")
     runtime._process_started_monotonic = time.monotonic() - 86_400
     assert await _block(runtime) == {"state": "unavailable", "report_key_loaded": False}
-
-
-def test_the_publisher_is_not_started_before_a_receiver_takes_v1() -> None:
-    """alert-delivery/v1 Rollout: a gateway, then a receiver, before any runtime
-    publishes. Health's half is met; no receiver has adopted v1."""
-    source = pathlib.Path(__file__).resolve().parents[1] / "ori" / "runtime"
-    callers = [
-        path.name
-        for path in source.glob("*.py")
-        if "build_alert_delivery_publisher(" in path.read_text()
-        and path.name != "_gateway_wiring.py"
-    ]
-    assert callers == []

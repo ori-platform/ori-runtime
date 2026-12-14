@@ -1471,3 +1471,74 @@ async def test_the_ack_route_applies_the_payload_member_rule(rig, case):
         assert not verdict.startswith("refused: ") or "unauthenticated" in verdict
     else:
         assert verdict == f"refused: {case['expected']}"
+
+
+async def test_the_runtime_serves_the_publisher_until_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """alert-delivery/v1 Rollout is met (a gateway and a receiver take v1), so
+    the runtime starts the publisher it builds, under its shutdown event."""
+    from types import SimpleNamespace
+
+    from tests.package_layout import patch_runtime
+
+    built: list[tuple[Any, ...]] = []
+    served: list[asyncio.Event] = []
+
+    class _Publisher:
+        async def serve_until(self, event: asyncio.Event) -> None:
+            served.append(event)
+
+    def build(*args: Any) -> _Publisher:
+        built.append(args)
+        return _Publisher()
+
+    patch_runtime(
+        monkeypatch, "build_runtime_node_heartbeat_publisher", lambda *_a: None
+    )
+    patch_runtime(monkeypatch, "build_runtime_posture_publisher", lambda *_a: None)
+    patch_runtime(monkeypatch, "build_alert_delivery_publisher", build)
+    runtime: Any = OriRuntime(config_path="ori.yaml")
+
+    async def no_operator(*_a: Any) -> None:
+        return None
+
+    runtime._start_firmware_mqtt_operator_if_enabled = no_operator
+    runtime._state_store = store = object()
+    config, envelope, attestor = object(), object(), object()
+    context = SimpleNamespace(
+        config=config, gateway_envelope_state=envelope, evidence_attestor=attestor
+    )
+    await runtime._stage_operator_services(context)
+    tasks = [t for t in runtime._background_tasks if t.get_name() == "alert-delivery"]
+    assert len(tasks) == 1
+    await tasks[0]
+    assert built == [(config, store, envelope, attestor)]
+    assert served == [runtime._shutdown_event]
+
+
+async def test_no_publisher_is_started_while_reports_are_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from tests.package_layout import patch_runtime
+
+    patch_runtime(
+        monkeypatch, "build_runtime_node_heartbeat_publisher", lambda *_a: None
+    )
+    patch_runtime(monkeypatch, "build_runtime_posture_publisher", lambda *_a: None)
+    patch_runtime(monkeypatch, "build_alert_delivery_publisher", lambda *_a: None)
+    runtime: Any = OriRuntime(config_path="ori.yaml")
+
+    async def no_operator(*_a: Any) -> None:
+        return None
+
+    runtime._start_firmware_mqtt_operator_if_enabled = no_operator
+    context = SimpleNamespace(
+        config=object(), gateway_envelope_state=None, evidence_attestor=None
+    )
+    await runtime._stage_operator_services(context)
+    assert not [
+        t for t in runtime._background_tasks if t.get_name() == "alert-delivery"
+    ]
