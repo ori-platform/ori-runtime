@@ -317,11 +317,8 @@ async def test_a_message_on_the_wire_is_recorded_then_acknowledged(
                 surfaced.append(found)
             return bool(surfaced)
 
-        for _ in range(100):
-            if await heard():
-                break
-            await asyncio.sleep(0.02)
-        assert surfaced and surfaced[0].answer == "yes"
+        await wait_until(heard, what="the relayed reply to be recorded")
+        assert surfaced[0].answer == "yes"
         # Released at the broker only once the reply is recorded.
         await wait_until(lambda: acked == [7], what="the broker acknowledgement")
     finally:
