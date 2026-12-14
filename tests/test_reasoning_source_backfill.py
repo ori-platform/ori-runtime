@@ -72,7 +72,7 @@ async def test_rows_without_a_source_are_given_one_and_export_none_of_the_rest(
             trigger_name="current",
             device_id="dev-01",
         )
-        rows = await store.export_reasoning_log(device_id="dev-01", limit=100)
+        rows = await store.export_reasoning_log(limit=100)
     finally:
         await store.close()
 
@@ -111,7 +111,7 @@ async def test_a_recorded_source_is_never_rederived(
     store = StateStore(db_path=str(tmp_path / "store.db"))
     await store.open()
     try:
-        (row,) = await store.export_reasoning_log(device_id="dev-01", limit=10)
+        (row,) = await store.export_reasoning_log(limit=10)
     finally:
         await store.close()
     assert row["reasoning_source"] == source
