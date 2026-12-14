@@ -653,7 +653,7 @@ VECTOR_CONSUMERS = {
         "test_ed25519_verification_vectors.py::test_the_runtime_reaches_the_contract_verdict",
         "test_ed25519_verification_vectors.py::test_admission_is_what_refuses_the_refused_keys",
     ),
-    ("firmware_telemetry", "fault-vectors-v2"): (
+    ("firmware_telemetry", "fault-vectors-v3"): (
         "firmware/test_fault_v2.py::test_every_case_is_accepted_and_recorded",
         "firmware/test_fault_v2.py"
         "::test_every_refusal_is_refused_for_its_reason_and_consumes_nothing",
@@ -672,7 +672,7 @@ VECTOR_CONSUMERS = {
         "::test_every_agreement_case_through_the_gate",
         "firmware/test_controller_profiles.py::test_every_state_case_through_the_gate",
     ),
-    ("firmware_telemetry", "manifest-vectors-v2"): (
+    ("firmware_telemetry", "manifest-vectors-v3"): (
         "firmware/test_manifest_vectors_v2.py::test_every_accepted_case_registers",
         "firmware/test_manifest_vectors_v2.py"
         "::test_every_refusal_is_refused_for_its_reason_and_stores_nothing",

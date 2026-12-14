@@ -31,7 +31,7 @@ _SEED = bytes.fromhex(
             Path(__file__).parent.parent
             / "vectors"
             / "firmware_telemetry"
-            / "manifest-vectors-v2.json"
+            / "manifest-vectors-v3.json"
         ).read_text()
     )["test_seed_hex"]
 )

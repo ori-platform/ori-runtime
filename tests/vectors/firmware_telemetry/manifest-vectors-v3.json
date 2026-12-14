@@ -1,7 +1,7 @@
 {
-  "contract": "ori-specs/firmware-telemetry/v2.md",
-  "version": 2,
-  "comment": "Golden vectors for firmware-telemetry/v2 Device Mode, Controller Profiles, Runtime Key Domains and Command Results. Each case is a signed capability manifest message whose manifest is otherwise valid under v1. A consumer of this version must accept every case in 'cases' and refuse every case in 'reject_cases' with the declared reason. Each case is judged on its own against verifier_context, as the first manifest registered for that provisioning anchor. Signed with a disclosed TEST-ONLY seed, the same one the fault corpus discloses: never provision it.",
+  "contract": "ori-specs/firmware-telemetry/v3.md",
+  "version": 3,
+  "comment": "Golden vectors for firmware-telemetry/v3 Device Mode, Controller Profiles, Runtime Key Domains and Command Results. Each case is a signed capability manifest message whose manifest is otherwise valid under v1. A consumer of this version must accept every case in 'cases' and refuse every case in 'reject_cases' with the declared reason. Each case is judged on its own against verifier_context, as the first manifest registered for that provisioning anchor. Signed with a disclosed TEST-ONLY seed, the same one the fault corpus discloses: never provision it.",
   "test_seed_hex": "4242424242424242424242424242424242424242424242424242424242424242",
   "public_key_hex": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
   "public_key_b64": "IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=",
