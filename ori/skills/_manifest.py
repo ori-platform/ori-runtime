@@ -224,6 +224,16 @@ def _refuse_unsafe_action_name(skill: str, where: str, value: Any) -> None:
         )
 
 
+def _refuse_unsafe_key(skill: str, mapping: str, key: Any) -> None:
+    """Refuse a key a refusal would echo, before any refusal echoes it."""
+    offending = display_unsafe_character(key) if isinstance(key, str) else None
+    if offending is not None:
+        raise SkillValidationError(
+            f"Skill {skill!r}: the {mapping} key {_shown(key)} contains "
+            f"{offending}. Trigger names must be plain text."
+        )
+
+
 def check_manifest_field_types(raw: dict[Any, Any], skill_dir_name: str) -> None:
     """Refuse a manifest value of any type but the one its field admits, and
     an action name carrying a character that misrepresents it.
@@ -261,12 +271,14 @@ def check_manifest_field_types(raw: dict[Any, Any], skill_dir_name: str) -> None
             skill, f"actions.available[{index}].name", entry.get("name")
         )
     for trigger_name, listed in actions.get("defaults", {}).items():
+        _refuse_unsafe_key(skill, "actions.defaults", trigger_name)
         where = f"actions.defaults.{trigger_name}"
         if not isinstance(listed, list):
             _refuse(skill, "", where, list, listed)
         for position, action_name in enumerate(_check_items(listed, str, skill, where)):
             _refuse_unsafe_action_name(skill, f"{where}[{position}]", action_name)
     for prompt_name, template in raw.get("prompts", {}).items():
+        _refuse_unsafe_key(skill, "prompts", prompt_name)
         if not isinstance(template, str):
             _refuse(skill, "", f"prompts.{prompt_name}", str, template)
 

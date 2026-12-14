@@ -496,3 +496,20 @@ def test_an_action_name_in_another_script_still_loads(
         _write(tmp_path, _named_action("available", "nóta_ọjà"))
     )
     assert skill.is_action_declared("nóta_ọjà")
+
+
+@pytest.mark.parametrize("mapping", ["actions.defaults", "prompts"])
+@pytest.mark.parametrize("key", ["t\x1b[2J1", "t\u202e1", "t\u20281"])
+def test_a_refusal_never_echoes_an_unsafe_key_raw(
+    tmp_path: Path, first_party: None, mapping: str, key: str
+) -> None:
+    doc = copy.deepcopy(VALID)
+    if mapping == "prompts":
+        doc["prompts"][key] = ["not text"]
+    else:
+        doc["actions"]["defaults"][key] = ["log_\u202edashboard"]
+    with pytest.raises(SkillValidationError) as refusal:
+        SkillLoader().load_one(_write(tmp_path, doc))
+    message = str(refusal.value)
+    assert f"the {mapping} key {key!r} contains" in message
+    assert key not in message
