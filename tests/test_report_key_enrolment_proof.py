@@ -6,7 +6,9 @@
 Every proof the corpus's receiver enrols under a seeded key is produced byte for
 byte by the runtime's socket answer, through the real evidence attestor. The
 caller supplies the nonce and nothing else, and every refusal comes in the
-contract's order, before anything is signed.
+contract's order, before anything is signed. While the store holds
+alert-delivery/v1's reset mark, or cannot say whether it does, the proof is
+`key_unavailable` and nothing is signed.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -37,9 +40,10 @@ from ori.security.alert_delivery_record import (
 from ori.security.alert_delivery_record import (
     NONCE as NONCE_FORM,
 )
-from ori.security.approvers.requests import SOCKET_OPERATIONS
+from ori.security.approvers.requests import MAX_REQUEST_BYTES, SOCKET_OPERATIONS
 from ori.security.evidence.device_key import EvidenceDeviceKey
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
+from ori.state.store import StateStore
 
 CORPUS = json.loads(
     (
@@ -125,12 +129,31 @@ class _Attestor:
         )
 
 
+class _Store:
+    """The reset mark's read, answered or failing."""
+
+    def __init__(self, reset: bool | Exception | None = False) -> None:
+        self._reset = reset
+
+    async def alert_report_reset(self) -> Any:
+        if isinstance(self._reset, Exception):
+            raise self._reset
+        return self._reset
+
+
+_UNMARKED = _Store()
+
+
 def _server(
-    tmp_path: Path, attestor: _Attestor, device_id: str = "site-a-edge-01"
+    tmp_path: Path,
+    attestor: _Attestor,
+    device_id: str = "site-a-edge-01",
+    store: Any = _UNMARKED,
 ) -> OperatorSocketServer:
     runtime = SimpleNamespace(
         _config=SimpleNamespace(device=SimpleNamespace(id=device_id)),
         _evidence_attestor=attestor,
+        _state_store=store,
     )
 
     async def unused(*_args: Any) -> Any:
@@ -284,8 +307,101 @@ async def test_no_evidence_attestor_is_unavailable(tmp_path: Path) -> None:
     runtime = SimpleNamespace(
         _config=SimpleNamespace(device=SimpleNamespace(id="site-a-edge-01")),
         _evidence_attestor=None,
+        _state_store=_Store(),
     )
-    assert report_key_enrolment_proof(runtime, NONCE) is None
+    assert await report_key_enrolment_proof(runtime, NONCE) is None
+
+
+async def _marked_store(tmp_path: Path, *, reset: bool) -> StateStore:
+    store = StateStore(str(tmp_path / "ori.db"))
+    await store.open()
+    if reset:
+
+        def mark() -> None:
+            assert store._conn is not None
+            store._conn.execute("INSERT INTO alert_report_reset (id) VALUES (1)")
+            store._conn.commit()
+
+        await store._run_write(mark)
+    return store
+
+
+@pytest.mark.parametrize("reset", [False, True])
+async def test_the_proof_is_refused_while_the_reset_mark_stands(
+    reset: bool, tmp_path: Path
+) -> None:
+    """alert-delivery/v1 *Destructive reset*: the old key signs nothing, so
+    the proof is step 4's `key_unavailable`, read from the real store."""
+    attestor = _Attestor(KEYS[PROOFS[0]["enrolling_public_key"]])
+    store = await _marked_store(tmp_path, reset=reset)
+    try:
+        answer = await _server(tmp_path, attestor, store=store).answer(
+            _request(operation="report_key_enrolment_proof", nonce=NONCE),
+            _caller(OPERATOR_UID),
+        )
+    finally:
+        await store.close()
+    if reset:
+        assert answer["error"]["code"] == "key_unavailable"
+        assert "result" not in answer
+        assert attestor.signed == []
+    else:
+        assert answer["ok"] is True
+        assert attestor.signed == [NONCE]
+
+
+async def test_a_closed_store_refuses_the_proof(tmp_path: Path) -> None:
+    attestor = _Attestor(KEYS[PROOFS[0]["enrolling_public_key"]])
+    store = await _marked_store(tmp_path, reset=False)
+    await store.close()
+    answer = await _server(tmp_path, attestor, store=store).answer(
+        _request(operation="report_key_enrolment_proof", nonce=NONCE),
+        _caller(OPERATOR_UID),
+    )
+    assert answer["error"]["code"] == "key_unavailable"
+    assert attestor.signed == []
+
+
+@pytest.mark.parametrize(
+    ("request_bytes", "uid", "code"),
+    [
+        (b"x" * (MAX_REQUEST_BYTES + 1), OPERATOR_UID, "payload_too_large"),
+        (_request(**BAD_REQUESTS["nonce_upper"]), OPERATOR_UID, "invalid_arguments"),
+        (_request(operation="report_key_enrolment_proof", nonce=NONCE), 2000, None),
+    ],
+    ids=["size", "form", "caller"],
+)
+async def test_under_a_reset_the_earlier_refusals_keep_their_order(
+    request_bytes: bytes, uid: int, code: str | None, tmp_path: Path
+) -> None:
+    attestor = _Attestor(KEYS[PROOFS[0]["enrolling_public_key"]])
+    answer = await _server(tmp_path, attestor, store=_Store(True)).answer(
+        request_bytes, _caller(uid)
+    )
+    assert answer["error"]["code"] == (code or "unauthenticated")
+    assert attestor.signed == []
+
+
+@pytest.mark.parametrize(
+    "store",
+    [
+        _Store(sqlite3.ProgrammingError("the state store is not open")),
+        _Store(sqlite3.OperationalError("disk I/O error")),
+        None,
+        _Store(None),
+    ],
+    ids=["closed", "error", "absent", "no-answer"],
+)
+async def test_an_unreadable_reset_mark_refuses_the_proof(
+    store: Any, tmp_path: Path
+) -> None:
+    attestor = _Attestor(KEYS[PROOFS[0]["enrolling_public_key"]])
+    answer = await _server(tmp_path, attestor, store=store).answer(
+        _request(operation="report_key_enrolment_proof", nonce=NONCE),
+        _caller(OPERATOR_UID),
+    )
+    assert answer["error"]["code"] == "key_unavailable"
+    assert attestor.signed == []
 
 
 async def test_the_default_server_proves_nothing(tmp_path: Path) -> None:

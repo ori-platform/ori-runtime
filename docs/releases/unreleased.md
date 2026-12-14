@@ -146,6 +146,13 @@ release is cut.
 
 ## Fixed
 
+- **No report-key enrolment proof after a destructive reset.** While the
+  store holds alert-delivery/v1's reset mark, the operator socket's
+  `report_key_enrolment_proof` answers `key_unavailable` and signs nothing:
+  after a detected reset the old key is no longer the report key. It does the
+  same when the mark cannot be read. The earlier refusals (`payload_too_large`,
+  `invalid_arguments`, `unauthenticated`) keep their order. Closes
+  ori-runtime #1300.
 - **A skill reload no longer outlives the runtime.** The reload a `SIGHUP`
   requests is a tracked task: `stop()` cancels it and waits for it to end
   before the state store closes, and a `SIGHUP` received once shutdown has
