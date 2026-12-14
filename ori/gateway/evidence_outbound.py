@@ -514,8 +514,10 @@ class MqttEvidenceOutboundPublisher:
             await self._serve(shutdown_event)
         finally:
             # Every acknowledgement ends before the I/O it may still be using.
-            await self._acks.close()
-            self._io.shutdown()
+            try:
+                await self._acks.close()
+            finally:
+                self._io.shutdown()
 
     async def _serve(self, shutdown_event: asyncio.Event) -> None:
         delay = _RECONNECT_MIN_S

@@ -604,8 +604,10 @@ class MqttEvidenceInboundSubscriber:
             await self._serve(shutdown_event, delay)
         finally:
             # Every route ends before the I/O it may still be using.
-            await self._jobs.close()
-            self._io.shutdown()
+            try:
+                await self._jobs.close()
+            finally:
+                self._io.shutdown()
 
     async def _serve(self, shutdown_event: asyncio.Event, delay: float) -> None:
         while not shutdown_event.is_set():

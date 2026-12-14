@@ -181,3 +181,39 @@ async def test_a_held_job_ends_with_its_route(
     for _ in range(5):
         await asyncio.sleep(0)
     assert held.after_release == []
+
+
+class _Stubborn(_Held):
+    """A dependency that, once cancelled, still waits before it ends."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.cancelled = asyncio.Event()
+
+    async def __call__(self, *_args: Any) -> Any:
+        self.entered.set()
+        try:
+            await self.release.wait()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            await self.release.wait()
+            raise
+        return SimpleNamespace(outcome=None, acknowledgement=None)
+
+
+@pytest.mark.parametrize("name", ["evidence_inbound", "evidence_outbound"])
+async def test_a_second_cancel_still_shuts_the_route_s_io(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = _Stubborn()
+    route, _taken, _deliver = ROUTES[name](held, monkeypatch)
+    task = asyncio.create_task(route.serve_until(asyncio.Event()))
+    await asyncio.wait_for(held.entered.wait(), 2)
+    task.cancel()
+    await asyncio.wait_for(held.cancelled.wait(), 2)  # close() now waits on it
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, 2)
+    assert route._io._closed
+    held.release.set()
+    await asyncio.sleep(0)
