@@ -380,7 +380,11 @@ class StoreCore(StoreMigrations):
         *args: _P.args,
         **kwargs: _P.kwargs,
     ) -> _T:
-        """Run a synchronous read callable in the executor without write lock."""
+        """Run a synchronous read callable in the executor without write lock.
+
+        Refused unless the store is open: a read never outlives `close()`.
+        """
+        self._refuse_unless_open()
         if self._db_path == ":memory:":
             # In-memory SQLite cannot be shared with short-lived read
             # connections, so route reads through the primary connection
@@ -398,7 +402,9 @@ class StoreCore(StoreMigrations):
         if self._read_admission is None:
             self._read_admission = asyncio.Semaphore(_READ_WORKERS)
         async with self._read_admission:
-            # Never the loop's default pool, even for a read admitted after a close.
+            # A close may have come while this read waited for admission.
+            self._refuse_unless_open()
+            # Never the loop's default pool.
             executor = self._read_executor
             if executor is None:
                 executor = self._read_executor = ThreadPoolExecutor(
@@ -407,6 +413,10 @@ class StoreCore(StoreMigrations):
             return await asyncio.get_running_loop().run_in_executor(
                 executor, call_with_conn
             )
+
+    def _refuse_unless_open(self) -> None:
+        if self._conn is None:
+            raise sqlite3.ProgrammingError("the state store is not open")
 
     async def _on_writer(
         self, fn: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs

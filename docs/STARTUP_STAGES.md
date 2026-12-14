@@ -303,7 +303,9 @@ closes what startup is still building, and running the two concurrently is
 how a resource is closed under a step that is using it. Startup unwinds at
 its next checkpoint. A second signal tears down at once, because startup can
 block in an adapter connect that never answers and an operator who asked
-twice is owed a way out.
+twice is owed a way out. Once a teardown has begun, by that second signal or
+by a direct `stop()`, no further stage runs: `start()` returns before the next
+one, and a store the teardown closed refuses every read.
 
 The four checkpoints sit after the loops, after the services, after the
 operator services, and after health and reconciliation. They are

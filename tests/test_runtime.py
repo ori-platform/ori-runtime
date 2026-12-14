@@ -3099,6 +3099,44 @@ class TestAdapterProtocol:
 
 
 class TestLifecycle:
+    @pytest.mark.parametrize("stopped_by", ["stop", "second_signal"])
+    async def test_no_stage_runs_once_shutdown_has_begun(
+        self, minimal_config, monkeypatch, stopped_by
+    ):
+        """A stop during startup, called directly or by a second signal, ends
+        startup: no later stage runs, and none reads the closed store."""
+        from ori.startup_stages import STARTUP_STAGES
+
+        _patch_external(monkeypatch)
+        runtime = OriRuntime(config_path=str(minimal_config))
+        names = [stage.name for stage in STARTUP_STAGES]
+        later = names[names.index("skills") + 1 :]
+        ran: list[str] = []
+        skills = OriRuntime._stage_skills
+
+        async def skills_then_stop(self, context):
+            await skills(self, context)
+            if stopped_by == "stop":
+                await self.stop()
+            else:
+                self._request_stop()
+                self._request_stop()
+
+        def recorder(name):
+            async def stage(self, context):
+                ran.append(name)
+
+            return stage
+
+        monkeypatch.setattr(OriRuntime, "_stage_skills", skills_then_stop)
+        for name in later:
+            monkeypatch.setattr(OriRuntime, f"_stage_{name}", recorder(name))
+
+        await asyncio.wait_for(runtime.start(), 15)
+
+        assert ran == []
+        assert runtime._shutdown_event.is_set()
+
     async def test_runtime_starts_and_stops_cleanly(self, minimal_config, monkeypatch):
         """OriRuntime starts, stop() fires after 0.1 s, no error, all tasks cancelled."""
         _patch_external(monkeypatch)
