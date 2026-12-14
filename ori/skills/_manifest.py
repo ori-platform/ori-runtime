@@ -214,8 +214,29 @@ def _named(entry: dict[Any, Any], kind: str, where: str) -> str:
     )
 
 
+def _refuse_unsafe_action_name(skill: str, where: str, value: Any) -> None:
+    """Refuse an action name an operator would read as something it is not."""
+    offending = display_unsafe_character(value) if isinstance(value, str) else None
+    if offending is not None:
+        raise SkillValidationError(
+            f"Skill {skill!r}: {where} contains {offending}. Action names appear "
+            "in logs, alerts and approval prompts and must be plain text."
+        )
+
+
+def _refuse_unsafe_key(skill: str, mapping: str, key: Any) -> None:
+    """Refuse a key a refusal would echo, before any refusal echoes it."""
+    offending = display_unsafe_character(key) if isinstance(key, str) else None
+    if offending is not None:
+        raise SkillValidationError(
+            f"Skill {skill!r}: the {mapping} key {_shown(key)} contains "
+            f"{offending}. Trigger names must be plain text."
+        )
+
+
 def check_manifest_field_types(raw: dict[Any, Any], skill_dir_name: str) -> None:
-    """Refuse a manifest value of any type but the one its field admits.
+    """Refuse a manifest value of any type but the one its field admits, and
+    an action name carrying a character that misrepresents it.
 
     Walks every field the loader reads (the tables above) before anything reads
     one, so a wrong type is a refusal naming the skill, the trigger or action,
@@ -230,6 +251,11 @@ def check_manifest_field_types(raw: dict[Any, Any], skill_dir_name: str) -> None
     ):
         label = _named(trigger, "trigger", f"triggers[{index}]")
         _check_fields(trigger, TRIGGER_FIELD_TYPES, skill, label)
+        _refuse_unsafe_action_name(
+            skill,
+            f"{label}safe_default_action",
+            trigger.get("safe_default_action"),
+        )
     for index, sensor in enumerate(
         _check_items(raw.get("sensors_required", []), dict, skill, "sensors_required")
     ):
@@ -241,12 +267,18 @@ def check_manifest_field_types(raw: dict[Any, Any], skill_dir_name: str) -> None
     ):
         label = _named(entry, "action", f"actions.available[{index}]")
         _check_fields(entry, ACTION_FIELD_TYPES, skill, label)
+        _refuse_unsafe_action_name(
+            skill, f"actions.available[{index}].name", entry.get("name")
+        )
     for trigger_name, listed in actions.get("defaults", {}).items():
+        _refuse_unsafe_key(skill, "actions.defaults", trigger_name)
         where = f"actions.defaults.{trigger_name}"
         if not isinstance(listed, list):
             _refuse(skill, "", where, list, listed)
-        _check_items(listed, str, skill, where)
+        for position, action_name in enumerate(_check_items(listed, str, skill, where)):
+            _refuse_unsafe_action_name(skill, f"{where}[{position}]", action_name)
     for prompt_name, template in raw.get("prompts", {}).items():
+        _refuse_unsafe_key(skill, "prompts", prompt_name)
         if not isinstance(template, str):
             _refuse(skill, "", f"prompts.{prompt_name}", str, template)
 
