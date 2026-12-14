@@ -108,6 +108,8 @@ class RegistryService:
         self._registry = registry
         self._send_possession = send_possession
         self._in_flight = False
+        # Set while the LAN reply relay runs; then a relayed reply is heard.
+        self.lan_replies = False
 
     @property
     def registry(self) -> ApproverRegistry:

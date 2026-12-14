@@ -114,6 +114,7 @@ from ori.reasoning.tier_c_admission import (
 from ori.reasoning.tier_c_approvers import (
     approval_contacts,
     approver_registry,
+    lan_reply_registry,
     listen_for_reply,
     may_approve,
     next_approver_reply,
@@ -3031,12 +3032,11 @@ class ActionDispatcher:
                     self._unanswered_approval_end(listen_started, window_seconds),
                 )
             return reply, None, ""
-        listen_task = asyncio.create_task(
-            next_approver_reply(
-                store, *approvers, window_seconds, proposal_id, self._clock
-            ),
-            name=f"approval:{proposal_id}",
+        lan = lan_reply_registry(self._approvers)
+        listen = next_approver_reply(
+            store, *approvers, window_seconds, proposal_id, self._clock, lan
         )
+        listen_task = asyncio.create_task(listen, name=f"approval:{proposal_id}")
         try:
             raw = await asyncio.wait_for(
                 listen_task, timeout=float(window_seconds) + 1.0

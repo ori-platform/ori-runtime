@@ -27,6 +27,7 @@ from ori.state._history import (
     RECEIPT_READ_TOLERANCE_MS,
     HistoryStore,
 )
+from ori.state._lan_replies import LanReplyStore
 from ori.state._measurement import MeasurementStore
 from ori.state._migrations import (
     EVIDENCE_REFERENCE_DDL,
@@ -76,6 +77,7 @@ class StateStore(
     MeasurementStore,
     SkillStateStore,
     ApproverStore,
+    LanReplyStore,
 ):
     """Async-safe SQLite state store.
 

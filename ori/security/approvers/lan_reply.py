@@ -35,6 +35,8 @@ from ori.security.signature_suite import (
     signing_input,
 )
 
+#: The channel a relayed LAN reply is admitted on, as tier-c-approvers names it.
+LAN_CHANNEL: Final = "lan_ed25519"
 PURPOSE: Final = "lan_tier_c_reply"
 DOMAIN: Final = b"ori.lan.reply.v2"
 
