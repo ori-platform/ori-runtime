@@ -30,7 +30,6 @@ class LoaderCore:
     def __init__(
         self,
         *,
-        os_sandbox_config: dict[str, Any] | None = None,
         community_trust_anchor_public_key_b64: str | None = None,
         require_signed: bool = False,
         coordinator: Any = None,
@@ -38,9 +37,6 @@ class LoaderCore:
         # Every handler funnels one event into a single evaluation of every
         # registered skill; without a coordinator the loader registers nothing.
         self._coordinator = coordinator
-        self._os_sandbox_config = (
-            dict(os_sandbox_config) if isinstance(os_sandbox_config, dict) else {}
-        )
         self._community_trust_anchor_public_key_b64 = (
             str(community_trust_anchor_public_key_b64).strip()
             if isinstance(community_trust_anchor_public_key_b64, str)

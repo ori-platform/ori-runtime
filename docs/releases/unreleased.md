@@ -112,6 +112,14 @@ release is cut.
 
 ## Changed
 
+- **The unreachable OS sandbox scaffolding is deleted.** `ori/skills/os_sandbox.py`
+  (seccomp and Landlock) had no execution path: a community skill carrying
+  `hooks.py` is refused entirely, and still is. The `os_sandbox` configuration
+  section is still accepted and has no effect, so no deployed `ori.yaml` is
+  refused. Community hook code does not execute. Closes ori-runtime #1312.
+- **PRINCIPLES.md no longer describes an import sandbox.** Lens 6 says community
+  hook code does not execute, and that first-party skills are trusted because
+  they ship in the reviewed release. Closes ori-runtime #1314.
 - **firmware-telemetry vectors are re-vendored at v3.** The vendored corpora
   are `firmware-telemetry/v3`'s fault and manifest vectors beside the v2
   controller-profile, envelope and reading-age corpora v3 reuses, pinned at

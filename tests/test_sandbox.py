@@ -21,7 +21,6 @@ from pathlib import Path
 import pytest
 
 from ori.skills.loader import SkillLoader
-from ori.skills.os_sandbox import load_community_hooks
 from ori.skills.sandbox import SkillSecurityError, load_hooks_restricted
 
 _MINIMAL_SKILL = """\
@@ -69,43 +68,6 @@ def test_in_process_loader_refuses_before_reading_the_file(tmp_path):
     """
     with pytest.raises(SkillSecurityError):
         load_hooks_restricted(str(tmp_path / "absent.py"))
-
-
-def test_community_hooks_never_fall_back_in_process(tmp_path):
-    """With the OS sandbox disabled there is no fallback, only refusal."""
-    hooks_file = _write_skill(tmp_path / "community", hooks="x = 1\n") / "hooks.py"
-    with pytest.raises(SkillSecurityError, match="no in-process fallback"):
-        load_community_hooks(
-            hooks_path=hooks_file,
-            state_store=None,
-            skill_name="community",
-            os_sandbox_config={"enabled": False},
-        )
-
-
-def test_community_hooks_refuse_on_a_fully_supported_host(tmp_path, monkeypatch):
-    """Even where kernel isolation is available, no runner is produced.
-
-    Exhaustive configuration coverage lives in ``test_os_sandbox.py``; this
-    pins the case that would otherwise be the quiet exception — a supported
-    Linux host, isolation enabled, which is the normal production shape.
-    """
-
-    class _Supported:
-        supported = True
-        reason = "ok"
-
-    monkeypatch.setattr(
-        "ori.skills.os_sandbox.probe_os_sandbox_support", lambda: _Supported()
-    )
-    hooks_file = _write_skill(tmp_path / "community", hooks="x = 1\n") / "hooks.py"
-    with pytest.raises(SkillSecurityError, match="disabled in this release"):
-        load_community_hooks(
-            hooks_path=hooks_file,
-            state_store=None,
-            skill_name="community",
-            os_sandbox_config={"enabled": True, "require_for_community": False},
-        )
 
 
 def _loader_without_signature_check() -> SkillLoader:

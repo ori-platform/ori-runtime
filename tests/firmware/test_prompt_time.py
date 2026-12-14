@@ -36,7 +36,6 @@ from ori.security.firmware.reading_age import (
     liveness_bound,
 )
 from ori.skills.hooks_api import HookHistoryAdapter
-from ori.skills.os_sandbox import OSSandboxHookRunner
 from ori.startup_stages import STARTUP_STAGES, StartupContext
 from ori.state.store import StateStore
 from tests.firmware.test_reading_age_presentation import DEVICE, SECOND, _envelope
@@ -297,28 +296,12 @@ async def test_the_prompt_never_calls_the_value_current() -> None:
     assert "current" not in prompt.lower()
 
 
-async def test_both_hook_history_surfaces_return_the_same_rows(
-    store, tmp_path: Path
-) -> None:
+async def test_hook_history_rows_carry_their_time_basis(store) -> None:
     for basis, value in (("reported", 1.0), ("not_reported", 2.0), ("unknown", 3.0)):
         await store.append_history(
             OriEvent.from_reading(_stored(basis, value), device_id=DEVICE)
         )
     in_process = HookHistoryAdapter(store).fetch_history("s1", limit=3)
-    runner = OSSandboxHookRunner(
-        hooks_path=tmp_path / "hooks.py",
-        state_store=store,
-        skill_name="probe",
-        os_sandbox_config={},
-    )
-    isolated = runner._handle_rpc_request(
-        {
-            "method": "history.fetch_history",
-            "params": {"sensor_id": "s1", "limit": 3},
-        },
-        None,
-    )["result"]
-    assert isolated == in_process
     assert [row["producer_time"] for row in in_process] == [
         "unknown",
         "not_reported",

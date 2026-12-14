@@ -684,50 +684,6 @@ async def test_a_hook_is_handed_the_receipt_beside_the_reading_time(store, monke
 
 
 @pytest.mark.asyncio
-async def test_the_sandbox_twin_of_the_hook_context_carries_every_public_field(
-    store, monkeypatch
-):
-    """A field added to the in-process context must cross the wire, or the twin diverges."""
-    from ori.skills.hooks_api import HookContext
-    from ori.skills.os_sandbox import _ChildHookContext, _serialize_hook_context
-
-    await _append_at(
-        store, monkeypatch, NOW - HOUR, _reading(1.0, timestamp=FAR_FUTURE)
-    )
-    event = _event(_reading(2.0, timestamp=FAR_FUTURE))
-    event.received_at_ms = NOW
-    context = HookContext.build(event, store, "skill")
-    payload = _serialize_hook_context(context, include_result=False)["hook_ctx"]
-
-    def _rpc(method: str, params: dict) -> object:
-        if method == "history.fetch_history":
-            return context.history.fetch_history(
-                params["sensor_id"], params.get("limit", 1)
-            )
-        raise AssertionError(method)
-
-    twin = _ChildHookContext(payload, _rpc)
-    for name in (
-        "trigger_name",
-        "readings",
-        "timestamp",
-        "received_at_ms",
-        "config",
-        "derived",
-    ):
-        assert getattr(twin, name) == getattr(context, name), name
-    assert twin.event is not None and context.event is not None
-    for name in ("event_id", "device_id", "sensor_id", "timestamp", "received_at_ms"):
-        assert getattr(twin.event, name) == getattr(context.event, name), name
-    public = {
-        name
-        for name in vars(context)
-        if not name.startswith("_") and name not in {"history", "state", "event"}
-    }
-    assert public <= set(vars(twin)), public - set(vars(twin))
-
-
-@pytest.mark.asyncio
 async def test_a_legacy_outbox_row_is_resent_with_the_queue_receipt_in_its_slot(
     tmp_path, monkeypatch
 ):

@@ -261,7 +261,6 @@ class StartupStages(
         self._dispatch_coordinator = dispatch_coordinator
 
         loader = SkillLoader(
-            os_sandbox_config=context.config.os_sandbox,
             require_signed=skills_require_signed,
             coordinator=dispatch_coordinator,
         )

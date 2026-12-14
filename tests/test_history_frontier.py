@@ -438,12 +438,11 @@ class _Recording:
         return recorded
 
 
-async def test_tier_selection_prompts_and_the_sandbox_read_to_the_frontier(
-    store: StateStore, tmp_path: Path
+async def test_tier_selection_and_prompts_read_to_the_frontier(
+    store: StateStore,
 ) -> None:
     from ori.reasoning.context_enricher import ContextEnricher, ContextEnricherConfig
     from ori.reasoning.rule_engine import RuleResult
-    from ori.skills.os_sandbox import OSSandboxHookRunner
 
     battery = _reading(
         90.0,
@@ -480,25 +479,9 @@ async def test_tier_selection_prompts_and_the_sandbox_read_to_the_frontier(
     )
     enricher = ContextEnricher(ContextEnricherConfig(enabled=True))
     await enricher.enrich("prompt", event, recording)
-    runner = OSSandboxHookRunner(
-        hooks_path=tmp_path / "hooks.py",
-        state_store=recording,
-        skill_name="probe",
-        os_sandbox_config={},
-    )
-    for method, params in (
-        ("history.avg_hours", {"sensor_id": SENSOR, "hours": 24}),
-        ("history.avg_last_n", {"sensor_id": SENSOR, "n": 5}),
-        ("history.last_value", {"sensor_id": SENSOR, "limit": 1}),
-    ):
-        runner._handle_rpc_request(
-            {"method": method, "params": params}, history_as_of(event)
-        )
-
     reads = {name for name, _ in recording.calls}
     # Tier selection reads only the battery's history; it scores nothing.
     assert {"get_history", "hooks_get_history"} <= reads
-    assert {"hooks_avg_last_hours", "hooks_avg_last_n"} <= reads
     assert "get_latest_readings_snapshot" in reads
     unbounded = [name for name, frontier in recording.calls if frontier != 2]
     assert unbounded == [], f"history read past the frontier: {unbounded}"

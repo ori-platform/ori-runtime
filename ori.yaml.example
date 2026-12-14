@@ -458,11 +458,9 @@ firmware_mqtt_provisioning:
   time_server: time.example.com
   certificate_validity_days: 90
 
-# Community hook execution is disabled in this release. A skill that does not
-# ship with the runtime and carries hooks.py is refused entirely; there is no
-# in-process fallback, and these settings no longer decide whether untrusted
-# hook code runs. They are retained for the isolated-worker contract being
-# specified in ori-specs. See DECISIONS.md (2026-08-15).
+# Accepted and has no effect: community hook code does not execute. A skill
+# that does not ship with the runtime and carries hooks.py is refused entirely,
+# with no in-process fallback. The section stays so existing files still load.
 os_sandbox:
   enabled: true
   require_for_community: false                   # no longer a hook-execution control
