@@ -189,6 +189,17 @@ release is cut.
 
 ## Fixed
 
+- **A Tier C approval request no provider accepted is resent while its
+  proposal is open.** It used to be sent once: with SMS and WhatsApp both
+  refusing, the operator never heard of the proposal, even if a provider
+  recovered seconds later. The ask is now resent, bounded and backing off,
+  under the same proposal and expiry, stating the time left, to recipients
+  first asked who are still enrolled. A Tier B ask awaiting approval is
+  resent the same way. Resending stops before an admitted approval is
+  dispatched, before the workflow, a graceful stop or recovery at start
+  closes the proposal, and at the deadline. Nothing durable is queued, so a restart resends nothing.
+  tier-c-approval/v1 permits this without a contract change (ori-specs #403).
+  Closes ori-runtime #975.
 - **A firmware provisioning grant waiting for confirmation is reported as
   waiting, not as an unreachable authority.** The confirmation coordinator no
   longer calls a registration method the evidence backend never offered; it
