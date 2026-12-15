@@ -19,6 +19,10 @@ TESTS = Path(__file__).resolve().parent
 #: (path relative to tests/, enclosing function) -> why the default is sound.
 EXEMPT = {
     (
+        "test_tier_d_gateway_independence.py",
+        "_refused_start",
+    ): "another runtime's cache, held open so the start must refuse; verifies no envelope",
+    (
         "test_state_store_lost_file.py",
         "test_a_replay_cache_never_creates_the_state_database",
     ): "checks only that building the cache creates no file; verifies no envelope",

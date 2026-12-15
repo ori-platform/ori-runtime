@@ -471,7 +471,7 @@ async def test_while_command_egress_connects_the_loop_is_starting(
     assert seen == [("starting", "degraded")]
 
 
-async def test_a_failed_connect_then_stop_releases_the_scheduler(
+async def test_a_refused_connect_does_not_refuse_the_start_and_stop_releases_the_scheduler(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from ori.gateway.firmware_commands import MqttFirmwareCommandPublisher
@@ -482,10 +482,18 @@ async def test_a_failed_connect_then_stop_releases_the_scheduler(
         raise ConnectionRefusedError("broker down")
 
     monkeypatch.setattr(MqttFirmwareCommandPublisher, "connect", refused)
-    with pytest.raises(ConnectionRefusedError):
-        await runtime.start()
-    assert runtime._firmware_liveness_scheduler is not None
-    await runtime.stop()
+    task = asyncio.ensure_future(runtime.start())
+    try:
+        await wait_until(
+            lambda: any(
+                t.get_name() == "firmware-liveness" for t in runtime._background_tasks
+            ),
+            what="the liveness loop to start after the refused connect",
+        )
+        assert runtime._firmware_liveness_scheduler is not None
+    finally:
+        await runtime.stop()
+        await asyncio.wait_for(task, timeout=30.0)
     assert runtime._firmware_liveness_scheduler is None
 
 

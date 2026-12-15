@@ -560,6 +560,18 @@ RUNTIME_TOUCHES: dict[str, str] = {
     "_startup.py::StartupStages._stage_services|store|_firmware_liveness_scheduler": (
         "lifecycle: holds the liveness scheduler, which signs liveness only"
     ),
+    "_startup.py::StartupStages._stage_services|load|_start_firmware_command_egress": (
+        "lifecycle: starts the egress connect as a background task"
+    ),
+    "_startup.py::StartupStages._start_firmware_command_egress|load|_firmware_command_publisher": (
+        "lifecycle: connects the transport off the start path"
+    ),
+    "_startup.py::StartupStages._start_firmware_command_egress|load|_firmware_command_service": (
+        "lifecycle: reports undeclared devices and starts the provisioning clear"
+    ),
+    "_startup.py::StartupStages._start_firmware_command_egress|load|_firmware_liveness_scheduler": (
+        "lifecycle: starts the liveness scheduler, which signs liveness only"
+    ),
     "_shutdown.py::Shutdown.stop|load|_firmware_command_publisher": (
         "lifecycle: closes the transport at shutdown"
     ),
