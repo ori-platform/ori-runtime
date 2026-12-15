@@ -61,8 +61,8 @@ from ori.runtime._gateway_wiring import (
     build_lan_reply_relay,
     build_runtime_node_heartbeat_publisher,
     build_runtime_posture_publisher,
-    refuse_missing_gateway_signing_secret,
     refuse_unusable_export_secrets,
+    refuse_unusable_gateway_signing_secrets,
     warn_gateway_security_posture,
 )
 from ori.runtime._loops import BackgroundLoops
@@ -171,7 +171,7 @@ class StartupStages(
                 and local_llm_requested(context.config.reasoning)
             ),
         )
-        refuse_missing_gateway_signing_secret(context.config)
+        refuse_unusable_gateway_signing_secrets(context.config)
         refuse_unusable_export_secrets(context.config)
         # One envelope state for every gateway route; see
         # _build_gateway_envelope_state. It raises only when another runtime
@@ -740,10 +740,10 @@ class StartupStages(
         # domains is reported at its first start, not when it is next
         # republished or first needed.
         await service.report_undeclared_devices()
-        # Started after the connect attempt: the first tick would otherwise
-        # sign a message, spend a sequence number, and fail to publish it.
-        # Sequence gaps are legal, but burning them on a race is not a cost
-        # to accept when ordering is free.
+        # Started after the connect attempt, so a successful connect is never
+        # raced by a first tick that signs, spends a sequence number and
+        # fails to publish. After a failed connect each tick still spends
+        # one; sequence gaps are legal.
         if liveness is not None:
             self._background_tasks.append(
                 asyncio.create_task(

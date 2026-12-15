@@ -96,6 +96,7 @@ _LIMIT = (
 )
 
 AUTH_ENV = "ORI_TEST_TDGI_GATEWAY_SECRET"
+PREVIOUS_AUTH_ENV = "ORI_TEST_TDGI_GATEWAY_PREVIOUS_SECRET"
 _FIRMWARE_DEVICE = "ori-fw-7c9f2b3a"
 _SECRET = "a-gateway-shared-secret-of-at-least-thirty-two-bytes"
 
@@ -185,7 +186,12 @@ def _broker(mode: str) -> Generator[_Broker, None, None]:
 
 
 def _write_runtime(
-    tmp_path: Path, broker_url: str, *, firmware: bool, encryption: bool = True
+    tmp_path: Path,
+    broker_url: str,
+    *,
+    firmware: bool,
+    encryption: bool = True,
+    gateway: bool = True,
 ) -> Path:
     """A runtime with every gateway-facing service on, aimed at *broker_url*."""
     commands = (
@@ -212,11 +218,12 @@ def _write_runtime(
         reasoning:
           default_tier: rule
         gateway:
-          enabled: true
+          enabled: {str(gateway).lower()}
           broker_url: {broker_url}
           auth:
             enabled: true
             shared_secret_env: {AUTH_ENV}
+            previous_shared_secret_env: {PREVIOUS_AUTH_ENV}
           encryption:
             enabled: {str(encryption).lower()}
           node_heartbeat:
@@ -558,13 +565,19 @@ class TestClaimOneGatewayIndependence:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The connect is off the start path: startup completes, and a trip
-        runs, while the connect has not returned."""
+        runs, while the connect has not returned. A stop during it cancels the
+        connect, so nothing it would start outlives the runtime."""
         from ori.gateway.firmware_commands import MqttFirmwareCommandPublisher
 
         held = _Stall()
+        cancelled = asyncio.Event()
 
         async def connect(_self: Any) -> None:
-            await held.hold()
+            try:
+                await held.hold()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
 
         monkeypatch.setattr(MqttFirmwareCommandPublisher, "connect", connect)
         with _broker("stalled") as broker:
@@ -577,6 +590,10 @@ class TestClaimOneGatewayIndependence:
                     )
                     assert not held.release.is_set()
                     await _assert_trip_runs(runtime, "firmware connect held")
+                assert cancelled.is_set(), (
+                    "stop() left the held firmware connect running, so the loops "
+                    f"it starts would outlive the runtime.{_LIMIT}"
+                )
             finally:
                 held.release.set()
 
@@ -727,15 +744,24 @@ async def _refused_start(
     broker: _Broker,
     *,
     secret: str | None,
+    previous: str | None = None,
     hold_replay_store: bool = False,
     encryption: bool = True,
 ) -> BaseException:
-    """Start a runtime that must refuse; return what it refused with."""
+    """Start a runtime that must refuse; return what it refused with.
+
+    A refusal this test calls local comes before the reasoning stage builds the
+    gateway envelope state, so before any sensor, route or loop starts.
+    """
     from ori.security.gateway_messages import GatewayReplayCache
 
     _environment(monkeypatch, tmp_path)
     if secret is None:
         monkeypatch.delenv(AUTH_ENV)
+    else:
+        monkeypatch.setenv(AUTH_ENV, secret)
+    if previous is not None:
+        monkeypatch.setenv(PREVIOUS_AUTH_ENV, previous)
     owner = None
     if hold_replay_store:
         # Another runtime's cache, open on this runtime's state database.
@@ -762,6 +788,13 @@ async def _refused_start(
         )
         failure = task.exception()
         assert failure is not None, "start() returned without being refused"
+        assert runtime._gateway_envelope_state is None, (
+            f"the start was refused only after the reasoning stage: {failure!r}.{_LIMIT}"
+        )
+        assert not runtime._background_tasks, (
+            "the start was refused after background work began: "
+            f"{[t.get_name() for t in runtime._background_tasks]}.{_LIMIT}"
+        )
         return failure
     finally:
         waiter.cancel()
@@ -794,16 +827,60 @@ class TestTheStartRefusalsThatAreLocal:
                 f"depends on the gateway.{_LIMIT}"
             )
 
-    async def test_gateway_signing_without_its_secret_refuses_the_start(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        ("secret", "previous", "reason"),
+        [
+            (None, None, "shared-secret"),
+            ("   ", None, "shared-secret"),
+            ("\t", None, "shared-secret"),
+            (_SECRET, _SECRET, "must differ"),
+        ],
+        ids=["missing", "blank", "tab", "previous_equals_current"],
+    )
+    async def test_gateway_signing_with_an_unusable_secret_refuses_the_start(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        secret: str | None,
+        previous: str | None,
+        reason: str,
     ) -> None:
         with _broker("stalled") as broker:
             failure = await _refused_start(
-                tmp_path, monkeypatch, broker, secret=None, encryption=False
+                tmp_path,
+                monkeypatch,
+                broker,
+                secret=secret,
+                previous=previous,
+                encryption=False,
             )
             assert isinstance(failure, ConfigValidationError), repr(failure)
-            assert "shared-secret" in str(failure)
+            assert reason in str(failure)
             assert broker.accepted == 0
+
+    async def test_a_disabled_gateway_refuses_nothing_over_its_secret(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No route reads the secret when the gateway is off, so Tier D starts."""
+        _environment(monkeypatch, tmp_path)
+        monkeypatch.delenv(AUTH_ENV)
+        with _broker("stalled") as broker:
+            runtime = OriRuntime(
+                config_path=str(
+                    _write_runtime(
+                        tmp_path,
+                        broker.url,
+                        firmware=False,
+                        encryption=False,
+                        gateway=False,
+                    )
+                )
+            )
+            task = await _start(runtime)
+            try:
+                await _assert_trip_runs(runtime, "gateway disabled, no secret")
+            finally:
+                await _stop(runtime, task)
 
 
 _BROKER_FAULTS = ["stalled", "connack_only"]

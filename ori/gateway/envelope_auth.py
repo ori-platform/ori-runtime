@@ -87,10 +87,20 @@ MISSING_SHARED_SECRET = (
 )
 
 
-def gateway_shared_secret(auth_cfg: dict[str, Any]) -> str:
-    """The secret ``gateway.auth.shared_secret_env`` names; empty when unset."""
-    env_name = str(auth_cfg.get("shared_secret_env", "") or "").strip()
+def _named_secret(auth_cfg: dict[str, Any], key: str) -> str:
+    env_name = str(auth_cfg.get(key, "") or "").strip()
     return os.environ.get(env_name, "") if env_name else ""
+
+
+def gateway_auth_secrets(auth_cfg: dict[str, Any]) -> tuple[str, str]:
+    """The current and previous secrets ``gateway.auth`` names, as read.
+
+    Each is empty when its variable is unset; neither is checked here.
+    """
+    return (
+        _named_secret(auth_cfg, "shared_secret_env"),
+        _named_secret(auth_cfg, "previous_shared_secret_env"),
+    )
 
 
 def build_gateway_message_auth(
@@ -104,13 +114,12 @@ def build_gateway_message_auth(
     auth_cfg = raw_auth if isinstance(raw_auth, dict) else {}
     if not bool(auth_cfg.get("enabled", False)):
         return None
-    secret = gateway_shared_secret(auth_cfg)
-    if not secret:
+    secret, previous_secret = gateway_auth_secrets(auth_cfg)
+    if not secret.strip():
         raise ValueError(MISSING_SHARED_SECRET)
     previous_env_name = str(
         auth_cfg.get("previous_shared_secret_env", "") or ""
     ).strip()
-    previous_secret = os.environ.get(previous_env_name, "") if previous_env_name else ""
     if previous_env_name and not previous_secret:
         logger.warning(
             "[runtime] gateway auth previous shared-secret environment variable "

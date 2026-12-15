@@ -113,6 +113,9 @@ class MqttFirmwareCommandPublisher:
         if self._broker.username:
             client.username_pw_set(self._broker.username, self._broker.password)
         apply_tls_context(client, self._broker)
+        # Recorded before any thread hop: a cancelled connect leaves a client
+        # that close() stops and the next send retires, never an orphan.
+        self._client = client
         await asyncio.to_thread(
             client.connect,
             self._broker.host,
@@ -120,7 +123,6 @@ class MqttFirmwareCommandPublisher:
             60,
         )
         await asyncio.to_thread(client.loop_start)
-        self._client = client
         # Publishing waits for the session: a publish before the broker's
         # acknowledgement would be refused as disconnected.
         deadline = time.monotonic() + self._publish_timeout_s

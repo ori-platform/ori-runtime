@@ -17,7 +17,7 @@ from ori.gateway.alert_delivery_publisher import (
 )
 from ori.gateway.envelope_auth import (
     MISSING_SHARED_SECRET,
-    gateway_shared_secret,
+    gateway_auth_secrets,
 )
 from ori.gateway.envelope_auth import (
     build_gateway_message_auth as _build_gateway_message_auth,
@@ -46,7 +46,7 @@ from ori.security.gateway_export_encryption import (
     check_export_secret,
     export_secret_bytes,
 )
-from ori.security.gateway_messages import GatewayEnvelopeState
+from ori.security.gateway_messages import GatewayEnvelopeState, checked_auth_secrets
 from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 logger = logging.getLogger("ori.runtime")
@@ -100,11 +100,8 @@ def _export_encryption_secrets(config: Config) -> list[tuple[str, str]]:
         return []
     raw_auth = getattr(config.gateway, "auth", {})
     auth_cfg = raw_auth if isinstance(raw_auth, dict) else {}
-    current_env = str(auth_cfg.get("shared_secret_env", "") or "").strip()
-    current = os.environ.get(current_env, "") if current_env else ""
+    current, previous = gateway_auth_secrets(auth_cfg)
     secrets = [("gateway.auth.shared_secret_env", current)]
-    previous_env = str(auth_cfg.get("previous_shared_secret_env", "") or "").strip()
-    previous = os.environ.get(previous_env, "") if previous_env else ""
     if export_secret_bytes(previous):
         secrets.append(("gateway.auth.previous_shared_secret_env", previous))
     return secrets
@@ -123,16 +120,25 @@ def refuse_unusable_export_secrets(config: Config) -> None:
             raise ConfigValidationError(str(exc)) from exc
 
 
-def refuse_missing_gateway_signing_secret(config: Config) -> None:
-    """Refuse the start when gateway signing is enabled and its secret is empty.
+def refuse_unusable_gateway_signing_secrets(config: Config) -> None:
+    """Refuse the start when gateway signing is on and its secrets are unusable.
 
-    A configuration fault on this host, not a gateway condition: without it
-    every gateway route would start unsigned or not at all.
+    Unusable is whatever the authenticator refuses to hold: a current secret
+    empty or blank, or a previous one equal to it. A configuration fault on
+    this host, not a gateway condition: every gateway route would otherwise
+    stay off. A disabled gateway reads no secret and refuses nothing.
     """
     raw_auth = getattr(config.gateway, "auth", {})
     auth_cfg = raw_auth if isinstance(raw_auth, dict) else {}
-    if bool(auth_cfg.get("enabled", False)) and not gateway_shared_secret(auth_cfg):
+    if not bool(config.gateway.enabled) or not bool(auth_cfg.get("enabled", False)):
+        return
+    current, previous = gateway_auth_secrets(auth_cfg)
+    if not current.strip():
         raise ConfigValidationError(MISSING_SHARED_SECRET)
+    try:
+        checked_auth_secrets(current, previous)
+    except ValueError as exc:
+        raise ConfigValidationError(f"gateway.auth: {exc}") from exc
 
 
 def build_gateway_export_sealer(config: Config) -> GatewayExportSealer | None:

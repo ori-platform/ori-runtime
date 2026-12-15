@@ -837,6 +837,25 @@ class GatewayEnvelopeState:
                 logger.exception("[gateway-auth] error %s", what)
 
 
+def checked_auth_secrets(
+    shared_secret: str | None, previous_shared_secret: str | None
+) -> tuple[str, str]:
+    """The current and previous secrets an authenticator holds.
+
+    Raises ValueError when they are unusable: an empty current secret, or a
+    previous one equal to it.
+    """
+    secret = str(shared_secret or "").strip()
+    if not secret:
+        raise ValueError("gateway message shared_secret must not be empty")
+    previous_secret = str(previous_shared_secret or "").strip()
+    if previous_secret and hmac.compare_digest(previous_secret, secret):
+        raise ValueError(
+            "gateway message previous_shared_secret must differ from shared_secret"
+        )
+    return secret, previous_secret
+
+
 class GatewayMessageAuthenticator:
     """Sign and verify runtime-gateway MQTT JSON payloads."""
 
@@ -847,16 +866,9 @@ class GatewayMessageAuthenticator:
         replay_cache: GatewayReplayCache | None = None,
         signing_clock: SigningClock | None = None,
     ) -> None:
-        secret = str(config.shared_secret or "").strip()
-        if not secret:
-            raise ValueError("gateway message shared_secret must not be empty")
-        self._secret = secret
-        previous_secret = str(config.previous_shared_secret or "").strip()
-        if previous_secret and hmac.compare_digest(previous_secret, secret):
-            raise ValueError(
-                "gateway message previous_shared_secret must differ from shared_secret"
-            )
-        self._previous_secret = previous_secret
+        self._secret, self._previous_secret = checked_auth_secrets(
+            config.shared_secret, config.previous_shared_secret
+        )
         self._max_skew_ms = min(max(0, int(config.max_skew_ms)), _LONGEST_MEANINGFUL_MS)
         self._replay_cache = replay_cache or GatewayReplayCache(
             ttl_ms=config.replay_ttl_ms,

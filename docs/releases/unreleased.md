@@ -194,10 +194,12 @@ release is cut.
   longer calls a registration method the evidence backend never offered; it
   reads the confirmed epoch and leaves the grant `confirmation_pending`
   (ori-runtime #666).
-- **Gateway signing enabled with its secret empty refuses the start.** Each
-  gateway route used to log the missing secret and stay off, while the
-  install guide said the start was refused. The runtime now refuses it in the
-  reasoning stage, as it does an unusable export-encryption secret
+- **Gateway signing with unusable secrets refuses the start.** With the
+  gateway and its signing enabled, a current secret that is empty or blank,
+  or a previous secret equal to it, used to leave every gateway route off
+  after a log line, while the install guide said the start was refused. The
+  runtime now refuses it in the reasoning stage, as it does an unusable
+  export-encryption secret; a disabled gateway refuses nothing over it
   (ori-runtime #1313).
 - **An absent or stalled gateway broker no longer refuses or holds the start
   when firmware command egress is on.** The publisher connects in a

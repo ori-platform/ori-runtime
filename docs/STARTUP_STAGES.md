@@ -136,7 +136,7 @@ runtime surface is the table above.
 | 5 | alerting | Resolves the operator numbers, records the Tier C deployment inputs, configures the outbox, builds the failover sender over the SMS and WhatsApp actions, hands the sender to the safety alert sink, reads the rejection expiry | config, relay_enabled, sms_action, whatsapp_action | |
 | 6 | evidence | Builds and starts the attestor, computes the evidence posture, builds the firmware confirmation coordinator and reconciler over the store | config | |
 | 7 | dispatcher | Builds the firmware reading-age table, builds the dispatcher, loads the cached device policy (`device-policy/v3`) and refreshes it once, sets every executor and resource resolver, the relay-backed ones only when an actuator is in force | config, status_indicator, sms_action, coap_action, logger_action, process_manager_action, system_control_action, relay_action, relay_enabled, operator_contact, secondary_contact, primary_alert_channel, rejection_expiry_days, alert_sender, evidence_attestor | |
-| 8 | reasoning | Builds the posture tracker, the local model (required under hardened posture when requested), the one gateway envelope state, the gateway reasoner and the elevator; refuses the start when gateway signing is enabled and its secret is empty | config | |
+| 8 | reasoning | Builds the posture tracker, the local model (required under hardened posture when requested), the one gateway envelope state, the gateway reasoner and the elevator; refuses the start when the gateway and its signing are enabled and the signing secrets are unusable | config | |
 | 9 | event path | Builds the event bus, attaches the elevator, pushes the first posture snapshot to the elevator, the dispatcher, the sender and the indicator, creates the reload lock and the deduplicator | config, status_indicator, relay_action, alert_sender, dispatcher, elevator, local_llm, posture_tracker | |
 | 10 | skills | Resolves the skills directory and the skill selection, binds the resource gate and the binding view to the dispatcher, builds the dispatch coordinator and the loader, loads the selected skills refusing any it cannot resolve, logs the tier configuration | config, dispatcher, elevator | |
 | 11 | signals | Installs the SIGTERM, SIGINT and SIGHUP handlers | - | |
@@ -252,9 +252,10 @@ the order test.
   the services and operator services stages build, so the replay cache and
   signing clock are held once per process. Building it refuses the start
   when another runtime owns the state database's replay store. Gateway
-  signing enabled with its secret empty refuses the start before it, as an
-  unusable export-encryption secret does: each is a fault on this host, and
-  none waits on the gateway.
+  signing enabled on an enabled gateway with unusable secrets (the current
+  one empty or blank, or the previous one equal to it) refuses the start
+  before it, as an unusable export-encryption secret does: each is a fault on
+  this host, and none waits on the gateway.
 - **The reading-age table before the dispatcher and the liveness stack.** The
   dispatcher reads reading-age bounds when it composes an operator message,
   and the firmware liveness stack in the services stage is handed the same
