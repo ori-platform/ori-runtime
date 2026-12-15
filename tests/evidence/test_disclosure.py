@@ -32,6 +32,7 @@ against them without this repo carrying them.
 from __future__ import annotations
 
 import ast
+import base64
 import hashlib
 import io
 import json
@@ -43,7 +44,7 @@ import shutil
 import subprocess
 import tomllib
 import zipfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 
 import pytest
 
@@ -1111,6 +1112,272 @@ def test_every_text_scan_exemption_still_exists_and_is_justified():
         assert len(reason) > 40, f"{relative} is exempted without a real reason"
     for tree in TEXT_SCAN_EXCLUDED_TREES:
         assert (REPO_ROOT / tree).is_dir(), f"{tree} is excluded but does not exist"
+
+
+# --------------------------------------------------------------------------
+# 6b. Identifiers that are encoded rather than written
+# --------------------------------------------------------------------------
+#
+# Every text check above compares a term against text as written, so a term
+# held as a hex UUID, a base64 blob, an escape run or a list of character codes
+# passes all of them. This pass decodes the candidates, keeps only what decodes
+# to printable ASCII, and applies the same denylist to the result. A hash, a
+# key or a test vector decodes to noise and is ignored; the finding is a hidden
+# word, never an encoded value.
+#
+# The decoded text is never returned from `_encoded_hits`, so no report built
+# from it can print it.
+
+ENCODED_IDENTIFIER = "prohibited private identifier, encoded"
+
+_HEX_RUN = re.compile(
+    r"(?<![0-9A-Za-z_-])[0-9a-fA-F]{2}(?:-?[0-9a-fA-F]{2}){7,}(?![0-9A-Za-z_-])"
+)
+_BASE64_RUN = re.compile(
+    r"(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{16,}={0,2}(?![A-Za-z0-9+/_=-])"
+)
+_BASE32_RUN = re.compile(r"(?<![A-Za-z0-9_=])[A-Za-z2-7]{16,}={0,6}(?![A-Za-z0-9_=])")
+_HEX_ESCAPES = re.compile(r"(?:\\x[0-9a-fA-F]{2}){4,}")
+_UNICODE_ESCAPES = re.compile(r"(?:\\u[0-9a-fA-F]{4}){4,}")
+_MIN_CODE_LIST = 4
+
+
+def _printable(raw: bytes) -> str | None:
+    if raw and all(0x20 <= byte <= 0x7E for byte in raw):
+        return raw.decode("ascii")
+    return None
+
+
+def _decode_base64(token: str) -> bytes | None:
+    body = token.rstrip("=").replace("-", "+").replace("_", "/")
+    if len(body) % 4 == 1:
+        return None
+    try:
+        return base64.b64decode(body + "=" * (-len(body) % 4), validate=True)
+    except ValueError:
+        return None
+
+
+def _decode_base32(token: str) -> bytes | None:
+    body = token.rstrip("=").upper()
+    try:
+        return base64.b32decode(body + "=" * (-len(body) % 8))
+    except ValueError:
+        return None
+
+
+def _decode_hex(token: str) -> bytes | None:
+    try:
+        return bytes.fromhex(token.replace("-", ""))
+    except ValueError:
+        return None
+
+
+def _decode_escapes(token: str) -> bytes | None:
+    separator = token[:2]
+    codes = [int(part, 16) for part in token.split(separator)[1:]]
+    return bytes(codes) if all(code < 0x100 for code in codes) else None
+
+
+_TEXT_DECODERS = (
+    ("hex", _HEX_RUN, _decode_hex),
+    ("base64", _BASE64_RUN, _decode_base64),
+    ("base32", _BASE32_RUN, _decode_base32),
+    ("escape run", _HEX_ESCAPES, _decode_escapes),
+    ("escape run", _UNICODE_ESCAPES, _decode_escapes),
+)
+
+
+def _code_lists(source: str) -> Iterator[tuple[int, bytes]]:
+    """Integer lists and tuples of printable character codes, with their line."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.List, ast.Tuple)):
+            continue
+        if len(node.elts) < _MIN_CODE_LIST:
+            continue
+        values = [
+            element.value
+            for element in node.elts
+            if isinstance(element, ast.Constant)
+            and type(element.value) is int
+            and 0x20 <= element.value <= 0x7E
+        ]
+        if len(values) == len(node.elts):
+            yield node.lineno, bytes(values)
+
+
+def _encoded_hits(text: str, terms: Sequence[str]) -> list[tuple[int, str]]:
+    """Where *text* holds a denylisted term in encoded form: line and category.
+
+    Never returns the decoded text.
+    """
+    hits: list[tuple[int, str]] = []
+    for category, pattern, decode in _TEXT_DECODERS:
+        for match in pattern.finditer(text):
+            raw = decode(match.group(0))
+            decoded = _printable(raw) if raw is not None else None
+            if decoded is not None and _mentions(decoded, terms):
+                hits.append((text.count("\n", 0, match.start()) + 1, category))
+    for line, raw in _code_lists(text):
+        decoded = _printable(raw)
+        if decoded is not None and _mentions(decoded, terms):
+            hits.append((line, "integer list"))
+    return hits
+
+
+def _encoded_findings(
+    paths: Iterable[pathlib.Path], root: pathlib.Path, terms: Sequence[str]
+) -> list[tuple[str, str]]:
+    """Location and category of every encoded hit; never the decoded text."""
+    findings = []
+    for path in paths:
+        try:
+            body = path.read_text(errors="ignore")
+        except OSError:
+            continue
+        for line, category in _encoded_hits(body, terms):
+            location = f"{path.relative_to(root).as_posix()}:{line}"
+            findings.append((location, f"{ENCODED_IDENTIFIER} ({category})"))
+    return sorted(findings)
+
+
+@pytest.mark.disclosure_release
+def test_no_denylisted_term_is_hidden_in_an_encoded_constant():
+    """The decode pass over the repository's own tree, with the release denylist."""
+    terms = _supplied_denylist()
+    if not terms:
+        if os.environ.get("ORI_REQUIRE_WHEELHOUSE_AUDIT") == "1":
+            pytest.fail("ORI_REQUIRE_WHEELHOUSE_AUDIT=1 but no denylist is set")
+        pytest.skip("ORI_DISCLOSURE_DENYLIST is not set")
+
+    findings = [
+        _opaque(location, category)
+        for location, category in _encoded_findings(
+            _text_scan_paths(), REPO_ROOT, terms
+        )
+    ]
+    assert not findings, "encoded private identifiers in tracked files: " + "; ".join(
+        findings
+    )
+
+
+# The historical namespace constant, held as parts so that this file's own
+# source holds no decodable run. Its decoded bytes name the private component,
+# so the term to find is cut out of those bytes at run time and never written.
+_FIXTURE_UUID = "-".join(["6f726920", "7665", "5269", "7479", "2065766e7431"])
+_FIXTURE_BYTES = bytes.fromhex(_FIXTURE_UUID.replace("-", ""))
+_FIXTURE_TERM = _FIXTURE_BYTES[4:10].decode("ascii")
+
+
+def _encodings_of(term: str) -> dict[str, str]:
+    raw = f"namespace {term} marker".encode("ascii")
+    hex_text = raw.hex()
+    return {
+        "hex": f'KEY = "{hex_text}"\n',
+        "base64": f'KEY = "{base64.b64encode(raw).decode()}"\n',
+        "base32": f'KEY = "{base64.b32encode(raw).decode()}"\n',
+        "escape run": 'KEY = "' + "".join(f"\\x{b:02x}" for b in raw) + '"\n',
+        "integer list": f"KEY = {list(raw)!r}\n",
+    }
+
+
+@pytest.fixture
+def _encoded_tree(tmp_path: pathlib.Path):
+    def build(files: dict[str, str]) -> list[pathlib.Path]:
+        paths = []
+        for name, body in files.items():
+            path = tmp_path / name
+            path.write_text(body)
+            paths.append(path)
+        return paths
+
+    return build
+
+
+@pytest.mark.disclosure_release
+def test_the_historical_namespace_constant_is_caught(tmp_path, _encoded_tree):
+    paths = _encoded_tree(
+        {"namespace.py": f'NAMESPACE = uuid.UUID("{_FIXTURE_UUID}")\n'}
+    )
+    findings = _encoded_findings(paths, tmp_path, [_FIXTURE_TERM.lower()])
+    assert findings == [("namespace.py:1", f"{ENCODED_IDENTIFIER} (hex)")]
+
+
+@pytest.mark.disclosure_release
+@pytest.mark.parametrize(
+    "category", ["hex", "base64", "base32", "escape run", "integer list"]
+)
+def test_every_encoding_class_is_caught(category, tmp_path, _encoded_tree):
+    body = _encodings_of(_FIXTURE_TERM)[category]
+    paths = _encoded_tree({"constant.py": body})
+    findings = _encoded_findings(paths, tmp_path, [_FIXTURE_TERM.lower()])
+    assert findings == [("constant.py:1", f"{ENCODED_IDENTIFIER} ({category})")]
+
+
+@pytest.mark.disclosure_release
+def test_unicode_escape_runs_and_tuples_are_caught(tmp_path, _encoded_tree):
+    raw = f"namespace {_FIXTURE_TERM} marker".encode("ascii")
+    escaped = "".join(f"\\u{b:04x}" for b in raw)
+    paths = _encoded_tree(
+        {
+            "escapes.py": f'KEY = "{escaped}"\n',
+            "codes.py": f"KEY = {tuple(raw)!r}\n",
+        }
+    )
+    findings = _encoded_findings(paths, tmp_path, [_FIXTURE_TERM.lower()])
+    assert len(findings) == 2
+
+
+@pytest.mark.disclosure_release
+def test_legitimate_encoded_values_are_not_findings(tmp_path, _encoded_tree):
+    digest = hashlib.sha256(b"fixture").digest()
+    public_key = hashlib.sha256(b"ed25519 public key").digest()
+    paths = _encoded_tree(
+        {
+            "values.py": (
+                f'DIGEST = "{digest.hex()}"\n'
+                f'FINGERPRINT = "sha256:{digest.hex()}"\n'
+                f'PUBLIC_KEY = "{base64.b64encode(public_key).decode()}"\n'
+                f'VECTOR = "{bytes(range(32)).hex()}"\n'
+                f'UUID = "{"-".join(["12345678", "1234", "5678", "9abc", "def012345678"])}"\n'
+                f"BYTES = {list(range(200, 216))!r}\n"
+                'NAME = "a perfectly ordinary sentence of text"\n'
+                # Printable once decoded, and still no term in them.
+                f'HEX_TEXT = "{b"namespace marker text".hex()}"\n'
+                f'B64_TEXT = "{base64.b64encode(b"ordinary printable words").decode()}"\n'
+                f"CODES = {list(b'harmless words')!r}\n"
+                # Below the issue's eight-byte floor for a hex run.
+                f'SHORT_HEX = "{(_FIXTURE_TERM + "!").encode().hex()}"\n'
+            ),
+        }
+    )
+    assert _encoded_findings(paths, tmp_path, [_FIXTURE_TERM.lower()]) == []
+
+
+@pytest.mark.disclosure_release
+def test_an_encoded_finding_never_prints_what_it_decoded(tmp_path, _encoded_tree):
+    files = {
+        f"{category.replace(' ', '_')}.py": body
+        for category, body in _encodings_of(_FIXTURE_TERM).items()
+    }
+    files["namespace.py"] = f'NAMESPACE = "{_FIXTURE_UUID}"\n'
+    findings = _encoded_findings(
+        _encoded_tree(files), tmp_path, [_FIXTURE_TERM.lower()]
+    )
+    assert len(findings) == len(files)
+    report = "; ".join(_opaque(*finding) for finding in findings).lower()
+    # Booleans only: a failing `assert term not in report` would print the
+    # term into a public log through assertion rewriting.
+    leaked = (
+        _FIXTURE_TERM.lower() in report
+        or _FIXTURE_BYTES.decode("ascii").lower() in report
+    )
+    assert not leaked, "a finding carried the text it decoded"
+    assert all(ENCODED_IDENTIFIER in category for _, category in findings)
 
 
 @pytest.mark.disclosure_release
