@@ -1346,6 +1346,12 @@ def test_legitimate_encoded_values_are_not_findings(tmp_path, _encoded_tree):
                 f'UUID = "{"-".join(["12345678", "1234", "5678", "9abc", "def012345678"])}"\n'
                 f"BYTES = {list(range(200, 216))!r}\n"
                 'NAME = "a perfectly ordinary sentence of text"\n'
+                # Printable once decoded, and still no term in them.
+                f'HEX_TEXT = "{b"namespace marker text".hex()}"\n'
+                f'B64_TEXT = "{base64.b64encode(b"ordinary printable words").decode()}"\n'
+                f"CODES = {list(b'harmless words')!r}\n"
+                # Below the issue's eight-byte floor for a hex run.
+                f'SHORT_HEX = "{(_FIXTURE_TERM + "!").encode().hex()}"\n'
             ),
         }
     )
@@ -1364,8 +1370,13 @@ def test_an_encoded_finding_never_prints_what_it_decoded(tmp_path, _encoded_tree
     )
     assert len(findings) == len(files)
     report = "; ".join(_opaque(*finding) for finding in findings).lower()
-    assert _FIXTURE_TERM.lower() not in report
-    assert _FIXTURE_BYTES.decode("ascii").lower() not in report
+    # Booleans only: a failing `assert term not in report` would print the
+    # term into a public log through assertion rewriting.
+    leaked = (
+        _FIXTURE_TERM.lower() in report
+        or _FIXTURE_BYTES.decode("ascii").lower() in report
+    )
+    assert not leaked, "a finding carried the text it decoded"
     assert all(ENCODED_IDENTIFIER in category for _, category in findings)
 
 
