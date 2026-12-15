@@ -2030,7 +2030,7 @@
       }
     },
     {
-      "expect": "malformed",
+      "expect": "no_trusted_time",
       "name": "malformed_time_assertion",
       "time_assertion": {
         "gateway_id": "gateway-a",
