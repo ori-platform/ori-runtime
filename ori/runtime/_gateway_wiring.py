@@ -16,6 +16,10 @@ from ori.gateway.alert_delivery_publisher import (
     AlertReportSigning,
 )
 from ori.gateway.envelope_auth import (
+    MISSING_SHARED_SECRET,
+    gateway_shared_secret,
+)
+from ori.gateway.envelope_auth import (
     build_gateway_message_auth as _build_gateway_message_auth,
 )
 from ori.gateway.evidence_inbound import MqttEvidenceInboundSubscriber
@@ -117,6 +121,18 @@ def refuse_unusable_export_secrets(config: Config) -> None:
             check_export_secret(secret, name=f"the secret {key} names")
         except ExportSecretError as exc:
             raise ConfigValidationError(str(exc)) from exc
+
+
+def refuse_missing_gateway_signing_secret(config: Config) -> None:
+    """Refuse the start when gateway signing is enabled and its secret is empty.
+
+    A configuration fault on this host, not a gateway condition: without it
+    every gateway route would start unsigned or not at all.
+    """
+    raw_auth = getattr(config.gateway, "auth", {})
+    auth_cfg = raw_auth if isinstance(raw_auth, dict) else {}
+    if bool(auth_cfg.get("enabled", False)) and not gateway_shared_secret(auth_cfg):
+        raise ConfigValidationError(MISSING_SHARED_SECRET)
 
 
 def build_gateway_export_sealer(config: Config) -> GatewayExportSealer | None:

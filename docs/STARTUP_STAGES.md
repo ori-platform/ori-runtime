@@ -117,7 +117,7 @@ it after each checkpoint stage.
 | tier C recovery | `_state_store` | - | - |
 | sensors | `_adapters`, `_background_tasks`, `_connected_sensor_ids`, `_deduplicator`, `_retrying_sensors_announced`, `_safety_registry`, `_unconnected_sensors` | `_sensor_heard_at_monotonic_ms`, `_sensor_poll_interval_ms` | `_poll_sensor`, `_safety_notice_sender` |
 | loops | `_background_tasks`, `_deduplicator`, `_sensor_poll_interval_ms` | - | `_alert_delivery_loop`, `_capability_posture_loop`, `_compaction_loop`, `_device_policy_refresh_loop`, `_external_watchdog_loop`, `_heartbeat_loop`, `_sensor_staleness_loop`, `_status_signaling_loop`, `_watchdog_loop` |
-| services | `_background_tasks`, `_deduplicator`, `_firmware_alarm_tracker`, `_firmware_profile_library`, `_firmware_reading_age`, `_nudge_firmware_confirmations`, `_shutdown_event`, `_state_store` | `_evidence_inbound_subscriber`, `_evidence_outbound_publisher`, `_firmware_alarm_tracker`, `_firmware_command_publisher`, `_firmware_command_service`, `_firmware_liveness_scheduler`, `_firmware_liveness_supervisor`, `_firmware_profile_library` | `_evidence_checkpoint_loop`, `_evidence_registration_loop`, `_start_gateway_export_responder_if_enabled`, `_start_sms_webhook_if_enabled`, `_start_telemetry_export_if_enabled` |
+| services | `_background_tasks`, `_deduplicator`, `_firmware_alarm_tracker`, `_firmware_profile_library`, `_firmware_reading_age`, `_nudge_firmware_confirmations`, `_shutdown_event`, `_state_store` | `_evidence_inbound_subscriber`, `_evidence_outbound_publisher`, `_firmware_alarm_tracker`, `_firmware_command_publisher`, `_firmware_command_service`, `_firmware_liveness_scheduler`, `_firmware_liveness_supervisor`, `_firmware_profile_library` | `_evidence_checkpoint_loop`, `_evidence_registration_loop`, `_start_firmware_command_egress`, `_start_gateway_export_responder_if_enabled`, `_start_sms_webhook_if_enabled`, `_start_telemetry_export_if_enabled` |
 | operator services | `_background_tasks`, `_build_health_snapshot`, `_shutdown_event` | `_runtime_node_heartbeat_publisher` | `_start_firmware_mqtt_operator_if_enabled` |
 | health and reconciliation | `_background_tasks`, `_firmware_confirmation_reconciler`, `_shutdown_event` | - | `_drain_pending_firmware_confirmations`, `_reconcile_pending_attestations`, `_start_health_socket_if_enabled`, `_start_operator_socket` |
 | announce | `_background_tasks`, `_safety_registry`, `_shutdown_event` | - | `_complete_startup`, `_send_setup_success_notifications`, `stop` |
@@ -136,7 +136,7 @@ runtime surface is the table above.
 | 5 | alerting | Resolves the operator numbers, records the Tier C deployment inputs, configures the outbox, builds the failover sender over the SMS and WhatsApp actions, hands the sender to the safety alert sink, reads the rejection expiry | config, relay_enabled, sms_action, whatsapp_action | |
 | 6 | evidence | Builds and starts the attestor, computes the evidence posture, builds the firmware confirmation coordinator and reconciler over the store | config | |
 | 7 | dispatcher | Builds the firmware reading-age table, builds the dispatcher, loads the cached device policy (`device-policy/v3`) and refreshes it once, sets every executor and resource resolver, the relay-backed ones only when an actuator is in force | config, status_indicator, sms_action, coap_action, logger_action, process_manager_action, system_control_action, relay_action, relay_enabled, operator_contact, secondary_contact, primary_alert_channel, rejection_expiry_days, alert_sender, evidence_attestor | |
-| 8 | reasoning | Builds the posture tracker, the local model (required under hardened posture when requested), the one gateway envelope state, the gateway reasoner and the elevator | config | |
+| 8 | reasoning | Builds the posture tracker, the local model (required under hardened posture when requested), the one gateway envelope state, the gateway reasoner and the elevator; refuses the start when gateway signing is enabled and its secret is empty | config | |
 | 9 | event path | Builds the event bus, attaches the elevator, pushes the first posture snapshot to the elevator, the dispatcher, the sender and the indicator, creates the reload lock and the deduplicator | config, status_indicator, relay_action, alert_sender, dispatcher, elevator, local_llm, posture_tracker | |
 | 10 | skills | Resolves the skills directory and the skill selection, binds the resource gate and the binding view to the dispatcher, builds the dispatch coordinator and the loader, loads the selected skills refusing any it cannot resolve, logs the tier configuration | config, dispatcher, elevator | |
 | 11 | signals | Installs the SIGTERM, SIGINT and SIGHUP handlers | - | |
@@ -251,7 +251,10 @@ the order test.
   the reasoning stage, with the gateway reasoner, and handed to every route
   the services and operator services stages build, so the replay cache and
   signing clock are held once per process. Building it refuses the start
-  when another runtime owns the state database's replay store.
+  when another runtime owns the state database's replay store. Gateway
+  signing enabled with its secret empty refuses the start before it, as an
+  unusable export-encryption secret does: each is a fault on this host, and
+  none waits on the gateway.
 - **The reading-age table before the dispatcher and the liveness stack.** The
   dispatcher reads reading-age bounds when it composes an operator message,
   and the firmware liveness stack in the services stage is handed the same
@@ -262,7 +265,9 @@ the order test.
 - **An adapter is recorded before its notice is awaited**, so a stop during
   the notice still closes it.
 - **The firmware command publisher connects before the liveness scheduler
-  starts.** The first tick would otherwise sign a message, spend a sequence
+  starts,** in a background task: the broker is the gateway's, so the start
+  never waits on it and an absent one refuses nothing; each publish connects
+  again. The first tick would otherwise sign a message, spend a sequence
   number and fail to publish it.
 - **The firmware telemetry subscriber's reconnect callback is late-bound.**
   The reconciler is built in the evidence stage and the subscriber in the

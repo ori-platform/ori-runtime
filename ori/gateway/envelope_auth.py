@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ori.gateway.payload_bounds import replay_capacity
 from ori.security.gateway_messages import (
@@ -82,6 +82,17 @@ def build_gateway_envelope_state(config: Config) -> GatewayEnvelopeState | None:
     )
 
 
+MISSING_SHARED_SECRET = (
+    "gateway auth is enabled but configured shared-secret environment variable is empty"
+)
+
+
+def gateway_shared_secret(auth_cfg: dict[str, Any]) -> str:
+    """The secret ``gateway.auth.shared_secret_env`` names; empty when unset."""
+    env_name = str(auth_cfg.get("shared_secret_env", "") or "").strip()
+    return os.environ.get(env_name, "") if env_name else ""
+
+
 def build_gateway_message_auth(
     config: Config, envelope_state: GatewayEnvelopeState | None = None
 ) -> GatewayMessageAuthenticator | None:
@@ -93,13 +104,9 @@ def build_gateway_message_auth(
     auth_cfg = raw_auth if isinstance(raw_auth, dict) else {}
     if not bool(auth_cfg.get("enabled", False)):
         return None
-    env_name = str(auth_cfg.get("shared_secret_env", "") or "").strip()
-    secret = os.environ.get(env_name, "") if env_name else ""
+    secret = gateway_shared_secret(auth_cfg)
     if not secret:
-        raise ValueError(
-            "gateway auth is enabled but configured shared-secret environment "
-            "variable is empty"
-        )
+        raise ValueError(MISSING_SHARED_SECRET)
     previous_env_name = str(
         auth_cfg.get("previous_shared_secret_env", "") or ""
     ).strip()

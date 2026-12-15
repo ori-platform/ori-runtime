@@ -194,6 +194,15 @@ release is cut.
   longer calls a registration method the evidence backend never offered; it
   reads the confirmed epoch and leaves the grant `confirmation_pending`
   (ori-runtime #666).
+- **Gateway signing enabled with its secret empty refuses the start.** Each
+  gateway route used to log the missing secret and stay off, while the
+  install guide said the start was refused. The runtime now refuses it in the
+  reasoning stage, as it does an unusable export-encryption secret
+  (ori-runtime #1313).
+- **An absent or stalled gateway broker no longer refuses or holds the start
+  when firmware command egress is on.** The publisher connects in a
+  background task and each publish connects again, so Tier D starts without
+  the gateway (ori-runtime #1313).
 
 - **Health's capability posture no longer reports what the runtime has not
   read.** runtime-health/v4's `capability_posture` block carries `state`

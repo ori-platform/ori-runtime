@@ -61,6 +61,7 @@ from ori.runtime._gateway_wiring import (
     build_lan_reply_relay,
     build_runtime_node_heartbeat_publisher,
     build_runtime_posture_publisher,
+    refuse_missing_gateway_signing_secret,
     refuse_unusable_export_secrets,
     warn_gateway_security_posture,
 )
@@ -170,6 +171,7 @@ class StartupStages(
                 and local_llm_requested(context.config.reasoning)
             ),
         )
+        refuse_missing_gateway_signing_secret(context.config)
         refuse_unusable_export_secrets(context.config)
         # One envelope state for every gateway route; see
         # _build_gateway_envelope_state. It raises only when another runtime
@@ -706,38 +708,57 @@ class StartupStages(
             # Held before connect() so health reports the loop `starting`, under
             # the startup deadline, rather than disabled while egress connects.
             self._firmware_liveness_scheduler = firmware_liveness_scheduler
-            try:
-                await publisher.connect()
-            except Exception:
-                logger.exception("[runtime] failed to connect firmware command MQTT")
-                raise
             self._firmware_command_publisher = publisher
             self._firmware_command_service = service
-            logger.info("[runtime] MQTT firmware command egress enabled")
-            # A manifest stored before this runtime adopted the signing
-            # domains is reported at its first start, not when it is next
-            # republished or first needed.
-            await service.report_undeclared_devices()
-
-            # Started only after connect(): the first tick would otherwise
-            # sign a message, spend a sequence number, and fail to publish
-            # it. Sequence gaps are legal, but burning them on a race is
-            # not a cost to accept when ordering is free.
-            if firmware_liveness_scheduler is not None:
-                self._background_tasks.append(
-                    asyncio.create_task(
-                        firmware_liveness_scheduler.serve_until(self._shutdown_event),
-                        name="firmware-liveness",
-                    )
-                )
-            # Its first pass runs now, so a revocation committed while this
-            # runtime was down is cleared at start.
+            # The broker is the gateway's: the start never waits on it, and an
+            # absent one refuses nothing. Each publish connects again.
             self._background_tasks.append(
                 asyncio.create_task(
-                    service.clear_provisioning_until(self._shutdown_event),
-                    name="firmware-provision-clear",
+                    self._start_firmware_command_egress(),
+                    name="firmware-command-egress",
                 )
             )
+
+    async def _start_firmware_command_egress(self) -> None:
+        """Connect firmware command egress, then start the loops that publish."""
+        publisher = self._firmware_command_publisher
+        service = self._firmware_command_service
+        liveness = self._firmware_liveness_scheduler
+        if publisher is None or service is None:
+            return
+        try:
+            await publisher.connect()
+        except Exception:
+            logger.warning(
+                "[runtime] firmware command MQTT did not connect at start; each "
+                "publish connects again",
+                exc_info=True,
+            )
+        else:
+            logger.info("[runtime] MQTT firmware command egress enabled")
+        # A manifest stored before this runtime adopted the signing
+        # domains is reported at its first start, not when it is next
+        # republished or first needed.
+        await service.report_undeclared_devices()
+        # Started after the connect attempt: the first tick would otherwise
+        # sign a message, spend a sequence number, and fail to publish it.
+        # Sequence gaps are legal, but burning them on a race is not a cost
+        # to accept when ordering is free.
+        if liveness is not None:
+            self._background_tasks.append(
+                asyncio.create_task(
+                    liveness.serve_until(self._shutdown_event),
+                    name="firmware-liveness",
+                )
+            )
+        # Its first pass runs now, so a revocation committed while this
+        # runtime was down is cleared at start.
+        self._background_tasks.append(
+            asyncio.create_task(
+                service.clear_provisioning_until(self._shutdown_event),
+                name="firmware-provision-clear",
+            )
+        )
 
     def _start_evidence_outbound(self, context: StartupContext) -> None:
         """Build the outbound evidence route, and serve it when evidence is on."""
