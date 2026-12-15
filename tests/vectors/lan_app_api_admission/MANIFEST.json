@@ -1,9 +1,9 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "lan-app-api/vectors",
-  "source_commit": "287007a963d1f65584678f54cf2baebb68551df5",
+  "source_commit": "d124a8f73ab72e2124c7959b0e10b90e1b4c0677",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
-    "admission.json": "ab4dea43047a87739bbe5a50dfee6510d1b748ca86c1cfda8cfae938c0a8d7e1"
+    "admission.json": "c79b50da431e1c9327b81be319896080734c634d7e83e6e374c7fb6a073e7f23"
   }
 }
