@@ -289,6 +289,9 @@ REVIEWED_OPERATOR_MESSAGES = frozenset(
         "[confirmation] confirmation authority unreachable for %s epoch %s; "
         "remaining confirmation_pending",
         "[confirmation] reconciling %s failed",
+        "[confirmation] no confirmed epoch for %s; epoch %s stays "
+        "confirmation_pending: no path yet registers a firmware anchor "
+        "with the evidence authority, so no confirmation can arrive",
         "[confirmation] epoch disagreement for %s: runtime %s, evidence "
         "store %s; quarantining for operator review",
         "[confirmation] no coordinator available; leaving firmware "

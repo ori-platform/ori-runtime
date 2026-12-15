@@ -189,6 +189,12 @@ release is cut.
 
 ## Fixed
 
+- **A firmware provisioning grant waiting for confirmation is reported as
+  waiting, not as an unreachable authority.** The confirmation coordinator no
+  longer calls a registration method the evidence backend never offered; it
+  reads the confirmed epoch and leaves the grant `confirmation_pending`
+  (ori-runtime #666).
+
 - **Health's capability posture no longer reports what the runtime has not
   read.** runtime-health/v4's `capability_posture` block carries `state`
   (`starting`, `unavailable` or `available`), and `available` is `true`
@@ -325,6 +331,10 @@ release is cut.
 
 ## Known gaps in this release
 
+- A firmware device's provisioning grant cannot be confirmed, so no firmware
+  command is signed: no contract yet registers a firmware anchor with the
+  evidence authority (ori-platform/ori-specs#748). Actuation through the
+  local GPIO relay does not depend on it.
 - The health export is not yet runtime-health/v4's remote projection: it
   carries no `projection` marker, `unknown_critical_blocks` or minimal
   projection, and still sends `health_socket_path`, which the current

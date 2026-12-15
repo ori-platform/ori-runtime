@@ -1,14 +1,18 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""The runtime-owned cross-store confirmation coordinator: push to the evidence store,
-read back the active anchor_epoch_id, and resolve the outbox obligation."""
+"""The runtime-owned cross-store confirmation coordinator: read the evidence
+side's confirmed anchor_epoch_id and resolve the outbox obligation from it."""
 
 from __future__ import annotations
 
 import json
+import logging
+from typing import Any, cast
 
 import pytest
 
+from ori.security.evidence.bound import ExecutorBoundConfirmationBackend
+from ori.security.evidence.ingest_service import ConfirmedEpochReader
 from ori.security.firmware.confirmation import FirmwareConfirmationCoordinator
 from ori.security.firmware.telemetry import anchor_epoch_id
 from ori.state.store import StateStore
@@ -25,51 +29,24 @@ def epoch() -> str:
 
 
 class _FakeChain:
-    """A stand-in evidence-chain handle: register-and-promote makes an epoch active;
-    active_anchor_epoch_id reads it back. `unavailable` simulates an outage;
-    `force_epoch` simulates a disagreement."""
+    """The evidence side as the coordinator sees it: one read, nothing to write.
+
+    `active` holds epochs a signed confirmation has made active; `unavailable`
+    simulates an unreadable evidence store. It has no other attribute, so a
+    write the coordinator attempted would raise and be logged as unreachable,
+    which the waiting test refuses.
+    """
 
     def __init__(self) -> None:
         self.active: dict[str, str] = {}
         self.unavailable = False
-        self.force_epoch: str | None = None
-        self.register_calls: list[tuple] = []
+        self.reads: list[str] = []
 
-    def register_layer1_device(
-        self,
-        device_id,
-        public_key,
-        alg,
-        posture,
-        capability_hash,
-        hardware_profile,
-        provisioned_at_ms,
-        approved,
-        actor,
-        reason,
-    ) -> None:
-        if self.unavailable:
-            raise RuntimeError("evidence store unreachable")
-        self.register_calls.append((device_id, actor, reason))
-        if approved:
-            # The evidence store derives the same epoch from the same inputs.
-            self.active[device_id] = self.force_epoch or anchor_epoch_id(
-                device_id=device_id,
-                public_key_b64=_hex_to_b64(public_key),
-                posture=posture,
-                capability_hash=capability_hash,
-            )
-
-    def active_anchor_epoch_id(self, device_id):
+    def active_anchor_epoch_id(self, device_id: str) -> str | None:
+        self.reads.append(device_id)
         if self.unavailable:
             raise RuntimeError("evidence store unreachable")
         return self.active.get(device_id)
-
-
-def _hex_to_b64(hex_str: str) -> str:
-    import base64
-
-    return base64.b64encode(bytes.fromhex(hex_str)).decode()
 
 
 @pytest.fixture
@@ -96,13 +73,12 @@ async def _approve(store):
     await store.approve_firmware_device(DEVICE, actor="uid=1:alice", reason="bring-up")
 
 
-async def test_exact_epoch_match_confirms(wired):
+async def test_a_confirmed_matching_epoch_confirms(wired):
     store, chain, coord = wired
     await _approve(store)
+    chain.active[DEVICE] = epoch()
     assert await coord.confirm(DEVICE) == "confirmed"
     assert await store.get_firmware_confirmation_status(DEVICE, epoch()) == "confirmed"
-    # The push carried the promotion's real attribution.
-    assert chain.register_calls[0][1:] == ("uid=1:alice", "bring-up")
 
 
 async def test_evidence_store_unavailable_stays_pending(wired):
@@ -119,25 +95,34 @@ async def test_evidence_store_unavailable_stays_pending(wired):
     assert pending[0]["attempt_count"] == 1
 
 
-async def test_no_active_epoch_on_far_side_stays_pending(wired):
+async def test_no_confirmed_epoch_stays_pending_and_is_not_called_unreachable(
+    wired, caplog: pytest.LogCaptureFixture
+):
+    """Nothing confirmed yet is a pending grant, not an unreachable authority,
+    and the coordinator writes nothing to the evidence side to change that."""
     store, chain, coord = wired
     await _approve(store)
-    # Push succeeds but readback reports nothing active (simulate an evidence store
-    # that did not activate). Must NOT be read as agreement.
+    with caplog.at_level(logging.INFO, logger="ori.security.firmware.confirmation"):
+        assert await coord.confirm(DEVICE) == "confirmation_pending"
+    assert chain.reads == [DEVICE]
+    assert not any("unreachable" in r.getMessage() for r in caplog.records)
+    assert any("stays confirmation_pending" in r.getMessage() for r in caplog.records)
+    pending = await store.list_pending_firmware_confirmations()
+    assert pending[0]["attempt_count"] == 1
 
-    def _register_without_activating(*args, **kwargs):
-        chain.register_calls.append((args[0], args[8], args[9]))
 
-    chain.register_layer1_device = _register_without_activating  # type: ignore
+async def test_a_later_confirmation_settles_a_pending_grant(wired):
+    store, chain, coord = wired
+    await _approve(store)
     assert await coord.confirm(DEVICE) == "confirmation_pending"
+    chain.active[DEVICE] = epoch()
+    assert await coord.confirm(DEVICE) == "confirmed"
 
 
-async def test_different_active_epoch_quarantines(wired):
+async def test_different_confirmed_epoch_quarantines(wired):
     store, chain, coord = wired
     await _approve(store)
-    chain.force_epoch = (
-        "sha256:" + "ff" * 32
-    )  # the evidence store ends up on a different epoch
+    chain.active[DEVICE] = "sha256:" + "ff" * 32
     assert await coord.confirm(DEVICE) == "quarantined"
     assert (
         await store.get_firmware_confirmation_status(DEVICE, epoch()) == "quarantined"
@@ -147,6 +132,7 @@ async def test_different_active_epoch_quarantines(wired):
 async def test_already_confirmed_is_fail_stable(wired):
     store, chain, coord = wired
     await _approve(store)
+    chain.active[DEVICE] = epoch()
     assert await coord.confirm(DEVICE) == "confirmed"
     # A second call with the evidence store DOWN must keep it confirmed, not re-open it.
     chain.unavailable = True
@@ -157,10 +143,9 @@ async def test_already_confirmed_is_fail_stable(wired):
 async def test_quarantined_is_not_re_resolved_by_retry(wired):
     store, chain, coord = wired
     await _approve(store)
-    chain.force_epoch = "sha256:" + "ff" * 32
+    chain.active[DEVICE] = "sha256:" + "ff" * 32
     assert await coord.confirm(DEVICE) == "quarantined"
     # Even if the evidence store later agrees, a retry must not auto-clear the quarantine.
-    chain.force_epoch = None
     chain.active[DEVICE] = epoch()
     assert await coord.confirm(DEVICE) == "quarantined"
 
@@ -169,34 +154,49 @@ async def test_revoked_identity_has_nothing_to_confirm(wired):
     store, chain, coord = wired
     await _approve(store)
     await store.revoke_firmware_device(DEVICE, actor="op", reason="c")
+    chain.active[DEVICE] = epoch()
     assert await coord.confirm(DEVICE) == "confirmation_pending"
-    assert chain.register_calls == []
+    assert chain.reads == []
 
 
-async def test_preexisting_conflicting_epoch_quarantines_without_pushing(wired):
-    # The evidence store already holds a DIFFERENT active epoch before the
-    # coordinator runs. Reading first catches the disagreement and
-    # quarantines it; a blind push-first would have been rejected and
-    # misread as a transient outage.
-    store, chain, coord = wired
-    await _approve(store)
-    chain.active[DEVICE] = "sha256:" + "ff" * 32  # a conflicting epoch already held
-
-    assert await coord.confirm(DEVICE) == "quarantined"
-    assert (
-        await store.get_firmware_confirmation_status(DEVICE, epoch()) == "quarantined"
-    )
-    # Crucially, no push was attempted against the conflicting state.
-    assert chain.register_calls == []
+async def test_the_wired_backend_offers_the_coordinator_only_its_read() -> None:
+    """The backend production wires is what the coordinator calls; it has no
+    write, so a call the coordinator makes cannot be one."""
+    public = {n for n in dir(ExecutorBoundConfirmationBackend) if not n.startswith("_")}
+    assert public == {"active_anchor_epoch_id", "active_anchor_epoch_id_async"}
 
 
-async def test_preexisting_matching_epoch_confirms_without_pushing(wired):
-    # If the evidence store already holds the SAME active epoch (e.g. a
-    # prior lazy repair registered it), the coordinator confirms from the
-    # readback alone -- no redundant push.
+async def test_the_wired_reader_with_no_confirmation_leaves_the_grant_pending(
+    tmp_path,
+):
+    class _Ledger:
+        def active_anchor_epoch_id(self, device_id: str) -> str | None:
+            return None
+
+    store = StateStore(db_path=str(tmp_path / "s.db"))
+    await store.open()
+    try:
+        await _approve(store)
+        coord = FirmwareConfirmationCoordinator(
+            store=store, chain=ConfirmedEpochReader(cast(Any, _Ledger()))
+        )
+        assert await coord.confirm(DEVICE) == "confirmation_pending"
+        pending = await store.list_pending_firmware_confirmations()
+        assert pending[0]["attempt_count"] == 1
+    finally:
+        await store.close()
+
+
+async def test_a_grant_with_no_recorded_decision_does_not_confirm(wired, monkeypatch):
+    """A matching confirmation does not confirm an epoch no operator decision
+    stands behind."""
     store, chain, coord = wired
     await _approve(store)
     chain.active[DEVICE] = epoch()
 
-    assert await coord.confirm(DEVICE) == "confirmed"
-    assert chain.register_calls == []
+    async def _none(_device_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(store, "firmware_active_promotion_attribution", _none)
+    assert await coord.confirm(DEVICE) == "confirmation_pending"
+    assert chain.reads == []
