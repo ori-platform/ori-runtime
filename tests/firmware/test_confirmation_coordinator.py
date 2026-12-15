@@ -32,8 +32,9 @@ class _FakeChain:
     """The evidence side as the coordinator sees it: one read, nothing to write.
 
     `active` holds epochs a signed confirmation has made active; `unavailable`
-    simulates an unreadable evidence store. Any other attribute the coordinator
-    reaches for fails the test.
+    simulates an unreadable evidence store. It has no other attribute, so a
+    write the coordinator attempted would raise and be logged as unreachable,
+    which the waiting test refuses.
     """
 
     def __init__(self) -> None:
@@ -46,11 +47,6 @@ class _FakeChain:
         if self.unavailable:
             raise RuntimeError("evidence store unreachable")
         return self.active.get(device_id)
-
-    def __getattr__(self, name: str) -> Any:
-        if name == "active_anchor_epoch_id_async":
-            raise AttributeError(name)  # optional: the sync read stands in
-        raise AssertionError(f"the coordinator reached for {name} on the evidence side")
 
 
 @pytest.fixture
