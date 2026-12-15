@@ -43,6 +43,7 @@ from typing import Any
 import pytest
 
 from ori.config import ConfigValidationError
+from ori.gateway.export import GatewayExportResponder
 from ori.gateway.firmware_commands import (
     FirmwareCommandPublishError,
     MqttFirmwareCommandPublisher,
@@ -481,6 +482,7 @@ class TestClaimOneGatewayIndependence:
                 store = runtime._state_store
                 assert server is not None and store is not None
                 responder = server._responder
+                assert isinstance(responder, GatewayExportResponder)
                 entered: list[str] = []
 
                 async def never(label: str) -> Any:
