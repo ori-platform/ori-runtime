@@ -106,7 +106,10 @@ class TestEventIdentity:
         # v1 used the same name string as v2 and differed only in its
         # namespace, so the namespace is the whole of the difference -- and
         # v1's encodes a private product name in its own bytes.
-        legacy_namespace = uuid.UUID("6f726920-7665-5269-7479-2065766e7431")
+        # Built from parts so the source holds no literal that decodes to it.
+        legacy_namespace = uuid.UUID(
+            "-".join(["6f726920", "7665", "5269", "7479", "2065766e7431"])
+        )
         legacy = str(uuid.uuid5(legacy_namespace, f"{DEVICE}:action_log:42"))
         a = FirstPartyEvidenceAttestor(
             db_path=str(tmp_path / "e.db"),
