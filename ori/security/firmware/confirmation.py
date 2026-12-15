@@ -95,9 +95,10 @@ class FirmwareConfirmationCoordinator:
             return await self._unreachable(device_id, epoch)
 
         if chain_epoch is None:
-            logger.info(
+            logger.warning(
                 "[confirmation] no confirmed epoch for %s; epoch %s stays "
-                "confirmation_pending until a signed confirmation arrives",
+                "confirmation_pending: no path yet registers a firmware anchor "
+                "with the evidence authority, so no confirmation can arrive",
                 device_id,
                 epoch,
             )
@@ -129,9 +130,8 @@ class FirmwareConfirmationCoordinator:
 
     async def _unreachable(self, device_id: str, epoch: str) -> str:
         # Fail-closed path for granting authority: remain pending, retried
-        # later, never optimistic.
-        # Detail at DEBUG, not WARNING: the exception is raised by the chain
-        # handle and can name the private component or its files.
+        # later, never optimistic. The exception is not logged: raised by the
+        # chain handle, it can name the private component or its files.
         logger.warning(
             "[confirmation] confirmation authority unreachable for %s epoch %s; "
             "remaining confirmation_pending",
