@@ -778,6 +778,29 @@ timeout executes `safe_default_action`. A timeout also notifies
 `actions.secondary_contact` once; that notice carries no approval authority and
 nothing re-asks.
 
+**An ask no provider accepted is resent** on this workflow (Tier C, and Tier B
+asks to `operator_contact`) and on the governed one
+(`ori/reasoning/approval_ask.py`). A resend carries the same proposal, so the
+same `proposal_id` and expiry, and states the time left rather than the
+original window. Resends follow after 5, 15, 30, 60, 120 and 240 seconds,
+until one is accepted. One goes only to recipients first asked who are still
+enrolled, and never starts at or past the deadline. Resending stops when the
+workflow sees the proposal end: before it closes the proposal or dispatches an
+admitted approval, and before a graceful stop or recovery at start closes it.
+An admission that ends the row is seen once its store write returns, so one
+ask may be in flight as the row closes. An approver-registry recovery closes
+every open proposal in the store without the workflow seeing it, so a resend
+to an approver re-enrolled since may continue to the deadline. A reply to any
+of these admits nothing. It is held in memory only, so a restart, which aborts the open
+proposal, resends nothing. A resend confers no authority: each reply is
+admitted under the checks in force when it arrives, and a duplicate ask (an
+`unconfirmed` provider result, then a resend) is safe because a reply binds to
+its proposal and admission is idempotent. The decision record keeps the first
+ask's receipt unless a resend was accepted. A proposal whose every ask was
+refused still ends `undelivered`; one accepted by a resend and unanswered ends
+as an unanswered ask. There are no reminders: an accepted ask is never sent
+again.
+
 On this workflow, the decision record (and a refusal's override) lands before
 the decision is reported. The override is begun as soon as the safe default
 returns and the decision record after it, before either is awaited, so a failure

@@ -174,19 +174,42 @@ def test_every_approval_message_is_composed_with_its_reading() -> None:
     """Both approval workflows pass the reading, or a firmware reading would show receipt as measurement."""
     source = Path(ActionDispatcher.__module__.replace(".", "/") + ".py")
     tree = ast.parse(Path(__file__).resolve().parents[2].joinpath(source).read_text())
+    functions = {
+        node.name: node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    }
+
+    def uses(function: str, attribute: str) -> list[ast.Attribute]:
+        return [
+            node
+            for node in ast.walk(functions[function])
+            if isinstance(node, ast.Attribute) and node.attr == attribute
+        ]
+
     calls = [
         node
-        for node in ast.walk(tree)
+        for name, function in functions.items()
+        for node in ast.walk(function)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "_format_approval_message"
+        and name != "_format_approval_message"
     ]
-    assert len(calls) >= 2
+    assert calls
+    assert len(calls) == len(uses("_approval_alert", "_format_approval_message")), (
+        "the approval message is composed outside _approval_alert"
+    )
     for call in calls:
         assert "reading" in {k.arg for k in call.keywords}, (
             f"line {call.lineno}: _format_approval_message without reading=; this "
             "guard sees only calls by that name, not a message composed elsewhere"
         )
+    # Both workflows reach the one composer: the legacy one directly, the
+    # governed one through _ask_governed.
+    assert uses("_run_approval_workflow", "_approval_alert")
+    assert uses("_ask_governed", "_approval_alert")
+    assert uses("_run_governed_workflow", "_ask_governed")
 
 
 def test_a_statement_that_cannot_be_composed_claims_no_time() -> None:

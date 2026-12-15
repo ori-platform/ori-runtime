@@ -3256,8 +3256,8 @@ class TestAnUnansweredApprovalSaysWhyItEnded:
         [escalation] = self._escalations(sender)
         assert "was not delivered" in escalation
         assert "timed out" not in escalation
-        assert "was not delivered" in caplog.text
-        assert "no approval response" not in caplog.text
+        assert "in its 300s window (undelivered" in caplog.text
+        assert "window_elapsed" not in caplog.text
 
     async def test_a_listener_that_stops_early_is_not_reported_as_a_timeout(
         self, tmp_path, caplog
@@ -3272,7 +3272,9 @@ class TestAnUnansweredApprovalSaysWhyItEnded:
         [escalation] = self._escalations(sender)
         assert "could not receive a reply" in escalation
         assert "timed out" not in escalation
-        assert "ended without a reply before its 300s window" in caplog.text
+        assert "ended without a reply in its 300s window (listener_ended)" in (
+            caplog.text
+        )
 
     async def test_a_window_that_runs_out_is_a_timeout(self, tmp_path, caplog):
         sender = _RecordingSender(accept=True, reply_after=1.1)
@@ -3282,9 +3284,8 @@ class TestAnUnansweredApprovalSaysWhyItEnded:
         assert (decision, override) == ("timeout", "timeout")
         [escalation] = self._escalations(sender)
         assert "timed out" in escalation
-        assert "no approval response for action='terminate_process' within 1s" in (
-            caplog.text
-        )
+        assert "action='terminate_process'" in caplog.text
+        assert "ended without a reply in its 1s window (window_elapsed)" in caplog.text
 
     async def test_a_local_console_that_stops_early_is_not_a_timeout(
         self, tmp_path, caplog

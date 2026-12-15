@@ -24,6 +24,7 @@ import dataclasses
 import datetime
 import json
 import logging
+import math
 import secrets
 import sqlite3
 import string
@@ -31,6 +32,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Final
 
 from ori.actions.alert_delivery import (
@@ -68,6 +70,7 @@ from ori.reasoning.action_taken import (
     SUPPRESSED,
     UNRECORDED_SUFFIX,
 )
+from ori.reasoning.approval_ask import ApprovalAsk, submit_ask
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.approval_replies import (
     classifiable_reply,
@@ -388,7 +391,11 @@ class _ApprovalProgress:
         self.decision_queued = False
         self.writes: list[asyncio.Task[bool]] = []  # begun as soon as the act returns
         self.started_at_ms: int | None = None
-        self.approval_receipt: AlertSendReceipt | None = None
+        self.ask: ApprovalAsk | None = None
+
+    @property
+    def approval_receipt(self) -> AlertSendReceipt | None:
+        return None if self.ask is None else self.ask.receipt
 
 
 def _extract_structured_remote_command_text(
@@ -488,6 +495,8 @@ class ActionDispatcher:
         self._unknown_live: dict[str, tuple[str, str]] = {}
         self._append_failed: dict[str, tuple[str, str]] = {}
         self._proposal_deadlines: dict[str, float] = {}
+        # The ask of each open proposal, so closing the proposal stops its resend.
+        self._open_asks: dict[str, ApprovalAsk] = {}
         # Uncertain dispatches known to this process, by decision state, kept
         # in step with the store so health reads nothing.
         self._uncertain: dict[str, str] = {}
@@ -1489,41 +1498,52 @@ class ActionDispatcher:
         action: str,
         gate_token: Any,
         proposal_id: str,
-    ) -> tuple[AlertSendReceipt, bool]:
-        """Send the ask; return its receipt and whether a console listens.
+        resend: (
+            tuple[Callable[[], Awaitable[Any]], float, Callable[[int], Any]] | None
+        ) = None,
+    ) -> tuple[ApprovalAsk, bool]:
+        """Send the ask; return it and whether a console listens.
 
-        Accepted for delivery, or a listening console, counts as asked at the gate.
+        Accepted for delivery, or a listening console, counts as asked at the
+        gate. With *resend* (who is enrolled now, the deadline, the ask for the
+        seconds left), a refused ask is resent until the proposal is ended.
         """
         channel = str(self._config.get("primary_alert_channel", "sms"))
-        receipt = AlertSendReceipt.refused(
-            channel=channel, error="approval_not_submitted"
-        )
         if isinstance(recipients, str):
             recipients = (recipients,) if recipients else ()
         sender = self._alert_sender if has_comms else None
-        for to_number in recipients:
-            if sender is None:
-                break
-            try:
-                sent = coerce_alert_send_receipt(
-                    await sender.send(alert=approval_alert, to_number=to_number),
-                    fallback_channel=channel,
-                )
-            except Exception:
-                logger.exception(
-                    "ActionDispatcher: failed to send approval request for action=%r",
-                    action,
-                )
-                sent = AlertSendReceipt.refused(channel=channel, error="sender_raised")
-            receipt = receipt if receipt.accepted else sent
         console = bool(not has_comms and self._local_console_enabled)
-        if (
-            gate_token is not None
-            and self._resource_gate is not None
-            and (console or receipt.accepted)
-        ):
-            await self._resource_gate.mark_proposal(gate_token, proposal_id)
-        return receipt, console
+
+        async def send(
+            to: tuple[str, ...], alert: Any = approval_alert
+        ) -> AlertSendReceipt:
+            receipt = await submit_ask(sender, alert, to, channel, action)
+            if (
+                gate_token is not None
+                and self._resource_gate is not None
+                and (console or receipt.accepted)
+            ):
+                await self._resource_gate.mark_proposal(gate_token, proposal_id)
+            return receipt
+
+        ask = ApprovalAsk(await send(recipients))
+        if resend is not None and sender is not None and not console:
+            enrolled, deadline, alert_for = resend
+
+            async def again(to: tuple[str, ...]) -> AlertSendReceipt:
+                left = max(1, math.ceil(deadline - self._clock()))
+                return await send(to, alert_for(left))
+
+            self._open_asks[proposal_id] = ask
+            ask.resend(again, recipients, enrolled, deadline, self._clock)
+        return ask, console
+
+    def _end_proposal(self, proposal_id: str) -> None:
+        """The proposal closed: its deadline is forgotten and its resend stops."""
+        self._proposal_deadlines.pop(proposal_id, None)
+        ask = self._open_asks.pop(proposal_id, None)
+        if ask is not None:
+            ask.stop()
 
     def _retire_when_settled(self, token: Any, finished: Any) -> None:
         """Clear an uncertain command once its shielded executor finally reports."""
@@ -2145,8 +2165,9 @@ class ActionDispatcher:
         counted for health, and the row is left for the next start to settle.
         With *if_still_open*, a row already moved on needed no close: not lost.
         A row recovery closed under the caller is recorded, its state put in
-        *closed_elsewhere*.
+        *closed_elsewhere*. Closing stops the proposal's ask from being resent.
         """
+        self._end_proposal(proposal_id)
         if store is None or not hasattr(store, "advance_tier_c_proposal"):
             self._note_decision_lost()
             return False
@@ -2586,18 +2607,8 @@ class ActionDispatcher:
         acted: ActionResult | None = None
         try:
             # 2. Ask the operator.
-            has_comms = self._tier_c_comms_available()
-            approvers = await self._approvers_asked(store, action, context, proposal_id)
-            approval_alert = self._governed_approval_alert(
-                context, result, action, row, lifetime_s
-            )
-            approval_receipt, local_console_mode = await self._ask_operator(
-                approval_alert,
-                approvers,
-                has_comms,
-                action,
-                gate_token,
-                proposal_id,
+            approvers, ask, local_console_mode = await self._ask_governed(
+                store, context, result, action, row, (lifetime_s, deadline), gate_token
             )
 
             # 3. Listen, and admit.
@@ -2631,7 +2642,7 @@ class ActionDispatcher:
                     window,
                     proposal_id,
                     local_console_mode,
-                    approval_receipt,
+                    ask,
                 )
                 if reply is None:
                     approval_end = ended
@@ -2808,6 +2819,7 @@ class ActionDispatcher:
                 )
                 state_reason = admission
 
+            self._end_proposal(proposal_id)  # closed: nothing is resent from here
             # 4. Resolve what did not dispatch.
             if acted is not None:
                 action_result = acted
@@ -2893,7 +2905,7 @@ class ActionDispatcher:
                     approval_timeout_seconds=lifetime_s,
                     safe_default_action=safe_default_action,
                     safe_default_used=bool(action_result.safe_default_used),
-                    approval_receipt=approval_receipt,
+                    approval_receipt=ask.receipt,
                     inbound_response=inbound,
                     durable=True,
                 ),
@@ -2908,7 +2920,7 @@ class ActionDispatcher:
         except Exception as exc:
             return await kept_after(self, store, row, exc, acted)
         finally:
-            self._proposal_deadlines.pop(proposal_id, None)
+            self._end_proposal(proposal_id)
 
     async def _commit_governed_proposal(
         self, action: str, store: Any, row: dict[str, Any], deadline: float
@@ -2948,56 +2960,104 @@ class ActionDispatcher:
                 self._proposal_deadlines.pop(proposal_id, None)
         return creation, row
 
-    async def _approvers_asked(
-        self, store: Any, action: str, context: SkillContext, proposal_id: str
-    ) -> tuple[str, ...]:
-        """Every enrolled SMS approver; with none, the operator is told so."""
+    async def _ask_governed(
+        self,
+        store: Any,
+        context: SkillContext,
+        result: ReasoningResult,
+        action: str,
+        row: dict[str, Any],
+        window: tuple[int, float],
+        gate_token: Any,
+    ) -> tuple[tuple[str, ...], ApprovalAsk, bool]:
+        """Ask every enrolled approver about the committed proposal *row*, whose
+        *window* is its lifetime and deadline: who was asked, the ask, and
+        whether a console listens. With nobody enrolled, the operator is told."""
+        proposal_id = str(row["proposal_id"])
         approvers = await sms_approvers(store, self._approvers)
         if not approvers and self._tier_c_comms_available():
             self._governed_notify(
                 action, context, f"no approver is enrolled for proposal {proposal_id}"
             )
-        return approvers
+        ids = (str(row["device_id"]), proposal_id)
+        alert_for = partial(self._approval_alert, context, result, action, ids, row)
+        ask, console = await self._ask_operator(
+            alert_for(window[0]),
+            approvers,
+            self._tier_c_comms_available(),
+            action,
+            gate_token,
+            proposal_id,
+            (lambda: sms_approvers(store, self._approvers), window[1], alert_for),
+        )
+        return approvers, ask, console
 
-    def _governed_approval_alert(
+    def _approval_alert(
         self,
         context: SkillContext,
         result: ReasoningResult,
         action: str,
-        row: dict[str, Any],
-        lifetime_s: int,
+        ids: tuple[str, str],
+        row: dict[str, Any] | None,
+        seconds: int,
     ) -> OutboundAlert:
-        """The approval request for a committed governed proposal."""
-        device_id, proposal_id = str(row["device_id"]), str(row["proposal_id"])
+        """The approval request for proposal *ids* (device, proposal), with
+        *seconds* left; a governed proposal's *row* adds its zone and expiry."""
+        (device_id, proposal_id), tz = ids, self._config.get("device_timezone")
         detected_at_ms = event_received_at_ms(context.event)
         message = self._format_approval_message(
             device_id=device_id,
             timestamp_ms=context.event.timestamp if context.event else detected_at_ms,
             result=result,
             action=action,
-            timeout_seconds=lifetime_s,
-            device_timezone=self._config.get("device_timezone", "Africa/Lagos"),
+            timeout_seconds=seconds,
+            device_timezone=tz or "Africa/Lagos",
             proposal_id=proposal_id,
             received_at_ms=detected_at_ms,
             reading=context.event.reading if context.event else None,
-            zone=str(row["zone_id"]),
-            expires_at_ms=int(row["expires_at_ms"]),
+            zone=None if row is None else str(row["zone_id"]),
+            expires_at_ms=None if row is None else int(row["expires_at_ms"]),
         )
-        approval_alert = build_outbound_alert(
+        # The provider template reads "Ori proposes {action} at {time}": the
+        # time Ori proposed it, by the runtime's clock, never the device's.
+        return build_outbound_alert(
             intent=AlertIntent.TIER_C_APPROVAL,
             sms_body=message,
             template_variables=(
                 action,
                 self._config.get("device_location") or device_id,
-                self._format_local_time(
-                    detected_at_ms,
-                    self._config.get("device_timezone", "Africa/Lagos"),
-                ),
+                self._format_local_time(detected_at_ms, tz or "Africa/Lagos"),
                 proposal_id,
-                lifetime_s,
+                seconds,
             ),
         )
-        return approval_alert
+
+    async def _console_reply(
+        self, store: Any, window_seconds: int, proposal_id: str
+    ) -> tuple[str | None, str]:
+        """The local console's reply, or None with why the wait ended."""
+        listen_started = time.monotonic()
+        contact = str(self._config.get("operator_contact", "") or "")
+        try:
+            reply = await self._listen_for_local_console_response(
+                store=store,
+                from_number=contact or "local-operator",
+                timeout_seconds=window_seconds,
+                proposal_id=proposal_id,
+            )
+        except (Exception, asyncio.CancelledError) as exc:
+            if _cancelled_here(exc):
+                raise
+            # A listener that fails has heard nothing; the proposal still
+            # resolves to its safe default.
+            logger.exception(
+                "ActionDispatcher: local console listener raised for proposal %s",
+                proposal_id,
+            )
+            reply = None
+        if reply is None:
+            return None, self._unanswered_approval_end(listen_started, window_seconds)
+        return reply, ""
 
     async def _governed_listen(
         self,
@@ -3006,32 +3066,14 @@ class ActionDispatcher:
         window_seconds: int,
         proposal_id: str,
         local_console_mode: bool,
-        approval_receipt: AlertSendReceipt,
+        ask: ApprovalAsk,
     ) -> tuple[str | None, InboundApprovalResponse | None, str]:
         """One reply, or None with why the wait ended: from the local console,
         or from an enrolled approver (*approvers*: who, and since when)."""
-        listen_started = time.monotonic()
         if local_console_mode:
-            try:
-                contact = str(self._config.get("operator_contact", "") or "")
-                reply = await self._listen_for_local_console_response(
-                    store=store,
-                    from_number=contact or "local-operator",
-                    timeout_seconds=window_seconds,
-                    proposal_id=proposal_id,
-                )
-            except (Exception, asyncio.CancelledError) as exc:
-                if _cancelled_here(exc):
-                    raise
-                logger.exception("ActionDispatcher: local console listener raised")
-                reply = None
-            if reply is None:
-                return (
-                    None,
-                    None,
-                    self._unanswered_approval_end(listen_started, window_seconds),
-                )
-            return reply, None, ""
+            reply, end = await self._console_reply(store, window_seconds, proposal_id)
+            return reply, None, end
+        listen_started = time.monotonic()
         lan = lan_reply_source(self._approvers)
         listen = next_approver_reply(
             store, *approvers, window_seconds, proposal_id, self._clock, lan
@@ -3051,7 +3093,7 @@ class ActionDispatcher:
             logger.exception("ActionDispatcher: approval reply listener raised")
             return None, None, APPROVAL_LISTENER_ENDED
         if raw is None:
-            if not approval_receipt.accepted:
+            if not ask.receipt.accepted:
                 return None, None, APPROVAL_UNDELIVERED
             return (
                 None,
@@ -3075,6 +3117,7 @@ class ActionDispatcher:
         """Dispatch a committed approval now, with nothing written ahead of it."""
         tier = ActionTier.HARD_PHYSICAL
         proposal_id = str(row["proposal_id"])
+        self._end_proposal(proposal_id)  # admitted: no ask is resent from here
 
         def resolved(
             executed: bool, taken: str, safe_default_used: bool, at: int | None = None
@@ -3565,45 +3608,30 @@ class ActionDispatcher:
             self._status_indicator.set_tier_c_pending(has_comms=has_comms)
         try:
             device_id = context.event.device_id if context.event else "unknown"
-            detected_at_ms = event_received_at_ms(context.event)
-            event_ts = context.event.timestamp if context.event else detected_at_ms
-            message = self._format_approval_message(
-                device_id=device_id,
-                timestamp_ms=event_ts,
-                result=result,
-                action=action,
-                timeout_seconds=approval_timeout_seconds,
-                device_timezone=self._config.get("device_timezone", "Africa/Lagos"),
-                proposal_id=proposal_id,
-                received_at_ms=detected_at_ms,
-                reading=context.event.reading if context.event else None,
-            )
-            # The provider template reads "Ori proposes {action} at {time}": the
-            # time Ori proposed it, which is the runtime's own clock, never the
-            # device's account of when the reading was measured.
-            formatted_time = self._format_local_time(
-                detected_at_ms,
-                self._config.get("device_timezone", "Africa/Lagos"),
-            )
-            approval_alert = build_outbound_alert(
-                intent=AlertIntent.TIER_C_APPROVAL,
-                sms_body=message,
-                template_variables=(
-                    action,
-                    self._config.get("device_location") or device_id,
-                    formatted_time,
-                    proposal_id,
-                    approval_timeout_seconds,
-                ),
+            alert_for = partial(
+                self._approval_alert,
+                context,
+                result,
+                action,
+                (device_id, proposal_id),
+                None,
             )
 
             # Send approval request (best-effort only when comms are available).
             store = self._resolve_state_store(context)
-            asked = await approval_contacts(tier, self._config, store, self._approvers)
-            approval_receipt, local_console_mode = await self._ask_operator(
-                approval_alert, asked, has_comms, action, gate_token, proposal_id
+            who = partial(approval_contacts, tier, self._config, store, self._approvers)
+            asked = await who()
+            resend = (who, self._clock() + approval_timeout_seconds, alert_for)
+            ask, local_console_mode = await self._ask_operator(
+                alert_for(approval_timeout_seconds),
+                asked,
+                has_comms,
+                action,
+                gate_token,
+                proposal_id,
+                resend,
             )
-            progress.approval_receipt = approval_receipt
+            progress.ask = ask
 
             # Wait for response
             operator_response: str | None = None
@@ -3614,37 +3642,14 @@ class ActionDispatcher:
             # reports it: only a window that ran out is a timeout.
             approval_end = ""
             if local_console_mode:
-                local_from_number = (
-                    self._config.get("operator_contact") or "local-operator"
+                operator_response, approval_end = await self._console_reply(
+                    store, approval_timeout_seconds, proposal_id
                 )
-                listen_started = time.monotonic()
-                try:
-                    operator_response = await self._listen_for_local_console_response(
-                        store=store,
-                        from_number=local_from_number,
-                        timeout_seconds=approval_timeout_seconds,
-                        proposal_id=proposal_id,
-                    )
-                except (Exception, asyncio.CancelledError) as exc:
-                    if _cancelled_here(exc):
-                        raise
-                    # A listener that fails has heard nothing; the proposal still
-                    # resolves to its safe default below.
-                    logger.exception(
-                        "ActionDispatcher: local console approval listener raised "
-                        "for action=%r proposal_id=%s",
-                        action,
-                        proposal_id,
-                    )
-                    operator_response = None
                 parsed_operator_response = operator_response
                 if operator_response is not None:
                     operator_response = f"LOCAL:{operator_response}"
                 else:
                     timed_out = True
-                    approval_end = self._unanswered_approval_end(
-                        listen_started, approval_timeout_seconds
-                    )
                     logger.warning(
                         "ActionDispatcher: local console approval for action=%r "
                         "proposal_id=%s ended without a reply (%s) — executing "
@@ -3708,40 +3713,26 @@ class ActionDispatcher:
                 else:
                     if operator_response is None:
                         timed_out = True
-                        if not approval_receipt.accepted:
-                            approval_end = APPROVAL_UNDELIVERED
-                            logger.warning(
-                                "ActionDispatcher: approval request for action=%r "
-                                "proposal_id=%s was not delivered (%s) — executing "
-                                "safe_default=%r",
-                                action,
-                                proposal_id,
-                                approval_receipt.error or "not accepted by any channel",
-                                safe_default_action,
-                            )
-                        else:
-                            approval_end = self._unanswered_approval_end(
+                        approval_end = (
+                            self._unanswered_approval_end(
                                 listen_started, approval_timeout_seconds
                             )
-                        if approval_end == APPROVAL_LISTENER_ENDED:
-                            logger.warning(
-                                "ActionDispatcher: the approval reply listener for "
-                                "action=%r proposal_id=%s ended without a reply "
-                                "before its %ds window — executing safe_default=%r",
-                                action,
-                                proposal_id,
-                                approval_timeout_seconds,
-                                safe_default_action,
-                            )
-                        elif approval_end == APPROVAL_WINDOW_ELAPSED:
-                            logger.warning(
-                                "ActionDispatcher: no approval response for action=%r within %ds — "
-                                "executing safe_default=%r",
-                                action,
-                                approval_timeout_seconds,
-                                safe_default_action,
-                            )
+                            if ask.receipt.accepted
+                            else APPROVAL_UNDELIVERED
+                        )
+                        logger.warning(
+                            "ActionDispatcher: approval for action=%r proposal_id=%s "
+                            "ended without a reply in its %ds window (%s) %s— "
+                            "executing safe_default=%r",
+                            action,
+                            proposal_id,
+                            approval_timeout_seconds,
+                            approval_end,
+                            "" if ask.receipt.accepted else f"{ask.receipt.error} ",
+                            safe_default_action,
+                        )
 
+            self._end_proposal(proposal_id)
             # A reply that is not text is no reply. One UTF-8 cannot carry is not a
             # decision, and is classified as such; only its stored and reported
             # form is escaped, so escaping can never turn it into a valid reply.
@@ -3957,7 +3948,7 @@ class ActionDispatcher:
                     approval_timeout_seconds=approval_timeout_seconds,
                     safe_default_action=safe_default_action,
                     safe_default_used=safe_default_used,
-                    approval_receipt=approval_receipt,
+                    approval_receipt=ask.receipt,
                     inbound_response=inbound_response,
                     durable=True,
                 ),
@@ -3984,6 +3975,7 @@ class ActionDispatcher:
                 )
             return action_result
         finally:
+            self._end_proposal(proposal_id)
             if self._status_indicator is not None:
                 try:
                     self._status_indicator.clear_tier_c_pending()
