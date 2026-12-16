@@ -338,7 +338,7 @@ ENVELOPE_TO_COLUMN = {
 
 
 def _rules_violated(case: dict, public_key) -> set[int]:
-    """Independently derive which of the 28 rules this artifact breaks.
+    """Independently derive which of the 32 rules this artifact breaks.
 
     Written from the contract, not from the case's own claim about itself. A
     check that trusted `case["rule"]` would confirm the label rather than the
@@ -392,6 +392,11 @@ def _rules_violated(case: dict, public_key) -> set[int]:
     )
     if supervision_rule is not None:
         broken.add(supervision_rule)
+    refusals_rule = _refusals_rule_violated(
+        envelope.get("event_type"), envelope.get("payload")
+    )
+    if refusals_rule is not None:
+        broken.add(refusals_rule)
     return broken
 
 
@@ -658,11 +663,56 @@ def _supervision_rule_violated(event_type: object, payload: object) -> int | Non
     return None
 
 
+REFUSALS_EVENT = "REFUSALS_COUNTED"
+REFUSALS_KIND = "refusals_counted"
+REFUSAL_CLASSES = {
+    "tier_c_reply_refused",
+    "action_below_floor",
+    "remote_command_rejected",
+    "skill_refused_at_load",
+}
+REFUSALS_FIELDS = {"kind", "late", "interval_start_ms", "interval_end_ms", "counts"}
+
+
+def _refusals_rule_violated(event_type: object, payload: object) -> int | None:
+    """The first of rules 29 to 32 this row breaks, in the contract's order."""
+    kind = payload.get("kind") if isinstance(payload, dict) else None
+    typed = event_type == REFUSALS_EVENT
+    if typed != (kind == REFUSALS_KIND):
+        return 29
+    if not typed:
+        return None
+    assert isinstance(payload, dict)
+
+    counts = payload.get("counts")
+    # Rule 30 reads inside `counts` only once it is an object.
+    absent = REFUSALS_FIELDS - set(payload)
+    if isinstance(counts, dict):
+        absent |= REFUSAL_CLASSES - set(counts)
+    if absent:
+        return 30
+
+    late = payload["late"]
+    if not isinstance(late, bool) or not isinstance(counts, dict):
+        return 31
+    for field in ("interval_start_ms", "interval_end_ms"):
+        if not _wire_integer(payload[field]):
+            return 31
+    if not all(_wire_integer(counts[name]) for name in REFUSAL_CLASSES):
+        return 31
+    if late and any(counts[name] != 0 for name in REFUSAL_CLASSES):
+        return 31
+
+    if set(payload) - REFUSALS_FIELDS or set(counts) - REFUSAL_CLASSES:
+        return 32
+    return None
+
+
 def test_every_rejection_rule_has_a_case():
     """Twenty-eight rules, each with a concrete row. A rule without one is untested."""
     covered = {case["rule"] for case in load("chain-row-v3.json")["rejection_cases"]}
-    assert covered == set(range(1, 29)), (
-        f"rules without a case: {set(range(1, 29)) - covered}"
+    assert covered == set(range(1, 33)), (
+        f"rules without a case: {set(range(1, 33)) - covered}"
     )
 
 
