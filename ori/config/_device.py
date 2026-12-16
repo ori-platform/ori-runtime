@@ -68,7 +68,6 @@ class DeviceConfig:
     id: str
     name: str
     location: str
-    rated_capacity_amps: float = 10.0
     timezone: str = "Africa/Lagos"
     country_code: str = ""
     deployment_type: str = "pi"  # 'pi' | 'phone' | 'edge_node' | 'server'
@@ -110,7 +109,6 @@ def parse_device(data: Any) -> DeviceConfig:
         id=device_id,
         name=_require_str(data, "name", "device"),
         location=_require_str(data, "location", "device"),
-        rated_capacity_amps=float(data.get("rated_capacity_amps", 10.0)),
         timezone=_resolve_device_timezone(data.get("timezone", "")),
         country_code=country_code,
         deployment_type=deployment_type,

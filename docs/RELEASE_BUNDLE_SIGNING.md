@@ -14,8 +14,8 @@ This release is at step **S1** for the purpose `runtime_release_bundle`: the
 signer produces `ed25519`; the installer accepts `ed25519` and `ml-dsa-87` and
 requires `ed25519`, at generation 1. S1 is not post-quantum protection; that
 begins at S3. The envelope also declares the runtime's
-`commissioned_safety_binding`, `commissioned_firmware_profile` and
-`lan_tier_c_reply` policies.
+`commissioned_safety_binding`, `commissioned_firmware_profile`,
+`lan_tier_c_reply` and `runtime_config` policies.
 The installer keeps every declared policy at the install root
 (`release-policies.json`, outside `data/`) before it switches `current`, and
 refuses a later release, or an automatic rollback, below them

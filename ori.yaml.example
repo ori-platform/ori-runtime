@@ -39,9 +39,6 @@ device:
                                      # staging/production enforce hardened posture
                                      # and refuse configured GPIO, CoAP, or local-SLM
                                      # capabilities when their host backend is absent
-  rated_capacity_amps: 10.0          # used for Tier D threshold calculations
-                                     # set this to the actual rated amperage
-                                     # of your main circuit
   timezone: Africa/Lagos             # IANA timezone for operator-facing timestamps
                                      # if omitted/invalid, runtime falls back to host timezone, then UTC
                                      # e.g. Africa/Lagos, Europe/London, America/New_York
@@ -433,7 +430,8 @@ device_policy:
   # the device key (the telemetry key's variable) as its bearer token.
   url: "https://<policy-base-url>/devices/<device_id>/policy"
   auth_token: "${ORI_DEVICE_API_KEY}"
-  public_key_b64: "${ORI_CLOUD_PUBKEY_B64}"     # ori-cloud Ed25519 public key (base64)
+  # The verifying key is ORI_DEVICE_POLICY_PUBLIC_KEY_B64 in the service
+  # environment, never this file; without it no policy verifies.
   request_timeout_ms: 3000
   max_clock_skew_s: 300
   refresh_enabled: false                         # background refresh loop
@@ -477,10 +475,9 @@ security:
   enforce_production_posture: false
   config_signature:
     # Generated configs from APK provisioning should set this true.
-    # The verification public key is supplied outside this YAML through the env
-    # var below, so a tampered config cannot swap its own trust anchor.
+    # The verification key is ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64 in the
+    # service environment; no document names it or the variable it is read from.
     require_signed: false
-    trust_anchor_env: ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64
   skills:
     # Skills that do not ship with the runtime always require a verified
     # ed25519 signature — this setting does not exempt them. For packaged
@@ -586,7 +583,8 @@ actions:
 
   offline_tokens:
     enabled: false                   # Tier C offline cryptographic approval tokens
-    public_key_b64: "${ORI_OFFLINE_TOKEN_PUBKEY_B64}"
+                                     # its key is ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64
+                                     # in the service environment
     max_clock_skew_s: 300
 
   relay:
@@ -598,7 +596,7 @@ actions:
     # driven by the ESP32 firmware node, and BCM 26 is a charger status input.
     # Input polarity and the coil mapping are commissioned facts: they come
     # from the signed binding at <data_path>/commissioning/binding.json, and
-    # `active_high` here is refused at startup.
+    # `active_high` here is dropped and reported at load, never read.
 
   # CoAP command transport (optional; constrained-device actuation path)
   # CoAP commands are executed through `coap_command` actions in skills.

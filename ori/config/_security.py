@@ -8,11 +8,10 @@ import os
 from ipaddress import ip_network
 from typing import Any
 
-from ori.config._env import ENV_NAME_RE
 from ori.config._fields import ConfigValidationError
 from ori.security.config_signatures import (
     CONFIG_REQUIRE_SIGNED_ENV,
-    DEFAULT_CONFIG_TRUST_ANCHOR_ENV,
+    current_provisioning_anchor_env,
 )
 from ori.security.remote_commands.commands import (
     configured_sender_is_ascii,
@@ -103,16 +102,10 @@ def parse_security(data: Any) -> dict:
     config_signature = out.get("config_signature") or {}
     if not isinstance(config_signature, dict):
         raise ConfigValidationError("security.config_signature must be a mapping.")
-    trust_anchor_env = str(
-        os.environ.get("ORI_CONFIG_TRUST_ANCHOR_ENV")
-        or config_signature.get("trust_anchor_env")
-        or DEFAULT_CONFIG_TRUST_ANCHOR_ENV
-    ).strip()
-    if not trust_anchor_env or not ENV_NAME_RE.fullmatch(trust_anchor_env):
-        raise ConfigValidationError(
-            "security.config_signature.trust_anchor_env must be a valid "
-            "environment variable name."
-        )
+    try:
+        trust_anchor_env = current_provisioning_anchor_env()
+    except ValueError as exc:
+        raise ConfigValidationError(f"{exc}.") from None
     out["config_signature"] = {
         **config_signature,
         "require_signed": is_truthy(config_signature.get("require_signed", False))

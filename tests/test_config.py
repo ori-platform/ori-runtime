@@ -121,7 +121,6 @@ class TestLoadExample:
         assert cfg.device.name == "Ikeja Office Energy Monitor"
         assert cfg.device.location == "Lagos, Nigeria"
         assert cfg.device.site_type == "office"
-        assert cfg.device.rated_capacity_amps == 10.0
         assert cfg.device.country_code == "NG"
 
     def test_sensors_count_and_types(self):
@@ -451,7 +450,8 @@ class TestLoadExample:
         with pytest.raises(ConfigValidationError, match="gateway.tls.keyfile"):
             Config.load(yaml_path)
 
-    def test_gateway_tls_rejects_insecure_skip_verify(self, tmp_path):
+    def test_gateway_tls_drops_insecure_skip_verify(self, tmp_path, caplog):
+        """A legacy document's flag is dropped and reported, never honoured."""
         yaml_path = _write_yaml(
             tmp_path,
             """
@@ -475,8 +475,10 @@ class TestLoadExample:
             """,
         )
 
-        with pytest.raises(ConfigValidationError, match="insecure_skip_verify"):
-            Config.load(yaml_path)
+        with caplog.at_level(logging.WARNING, logger="ori.config"):
+            cfg = Config.load(yaml_path)
+        assert "insecure_skip_verify" not in cfg.gateway.tls
+        assert "gateway.tls.insecure_skip_verify dropped (malformed)" in caplog.text
 
     def test_gateway_auth_requires_secret_env_when_enabled(self, tmp_path):
         yaml_path = _write_yaml(
@@ -1076,9 +1078,9 @@ class TestLoadExample:
     ):
         """A published key must not admit a configuration through the real loader.
 
-        `device.rated_capacity_amps` scales the Tier D trip point, and production
-        posture requires a verified signature -- so a key anyone can sign with
-        would satisfy a mandated control while moving where the runtime trips.
+        A provisioning document declares every sensor and actuator binding, and
+        production posture requires a verified signature -- so a key anyone can
+        sign with would satisfy a mandated control while choosing what runs.
         """
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -1103,7 +1105,6 @@ class TestLoadExample:
                   id: dev-01
                   name: Test
                   location: Lagos
-                  rated_capacity_amps: 400.0
                 sensors: []
                 skills: []
                 reasoning: {}
@@ -3096,7 +3097,7 @@ class TestDeviceValidation:
         with pytest.raises(ConfigValidationError, match="device.id"):
             Config.load(yaml_path)
 
-    def test_rated_capacity_default(self, tmp_path):
+    def test_rated_capacity_is_not_a_device_setting(self, tmp_path):
         yaml_path = _write_yaml(
             tmp_path,
             """
@@ -3118,7 +3119,7 @@ class TestDeviceValidation:
             """,
         )
         cfg = Config.load(yaml_path)
-        assert cfg.device.rated_capacity_amps == 10.0
+        assert not hasattr(cfg.device, "rated_capacity_amps")
 
     def test_phone_deployment_type(self, tmp_path):
         yaml_path = _write_yaml(
@@ -3917,10 +3918,13 @@ actions:
             "approval_timeout_seconds",
         ],
     )
-    def test_trigger_owned_keys_are_refused(self, tmp_path, key):
-        path = self._skill(tmp_path, f"    config:\n      {key}: C")
+    def test_trigger_owned_keys_are_refused(self, key):
+        """The section parser's own boundary, behind migration's drop."""
+        from ori.config._skills import parse_skills
+
+        entry = {"name": "skill-x", "version": "1.0", "config": {key: "C"}}
         with pytest.raises(ConfigValidationError) as caught:
-            Config.load(path)
+            parse_skills([entry])
         message = str(caught.value)
         assert f"skills[0] (skill-x).config.{key}" in message
         assert "on its trigger in skill.yaml" in message
@@ -3952,12 +3956,14 @@ actions:
             "triggers",
         ],
     )
-    def test_unread_keys_are_refused(self, tmp_path, key):
-        path = self._skill(tmp_path, f"    config:\n      {key}: x")
+    def test_unread_keys_are_refused(self, key):
+        from ori.config._skills import parse_skills
+
+        entry = {"name": "skill-x", "version": "1.0", "config": {key: "x"}}
         with pytest.raises(
             ConfigValidationError, match=rf"skills\[0\] \(skill-x\)\.config\.{key}"
         ):
-            Config.load(path)
+            parse_skills([entry])
 
     @pytest.mark.parametrize(
         "body",
@@ -3971,9 +3977,13 @@ actions:
             "    config: 0",
         ],
     )
-    def test_a_skill_entry_carries_no_config(self, tmp_path, body):
-        with pytest.raises(ConfigValidationError, match="config is not accepted"):
-            Config.load(self._skill(tmp_path, body))
+    def test_a_legacy_skill_config_is_dropped_and_reported(
+        self, tmp_path, body, caplog
+    ):
+        with caplog.at_level(logging.WARNING, logger="ori.config"):
+            cfg = Config.load(self._skill(tmp_path, body))
+        assert (cfg.skills[0].name, cfg.skills[0].config) == ("skill-x", {})
+        assert "skills[0].config dropped" in caplog.text
 
     @pytest.mark.parametrize(
         "name",
@@ -5149,7 +5159,9 @@ actions:
         ):
             Config.load(yaml_path)
 
-    def test_offline_tokens_enabled_with_public_key_is_valid(self, tmp_path):
+    def test_offline_tokens_key_comes_from_the_environment_only(
+        self, tmp_path, monkeypatch
+    ):
         yaml_path = _write_yaml(
             tmp_path,
             self._yaml(
@@ -5158,12 +5170,25 @@ actions:
                 "    enabled: false\n"
                 "  offline_tokens:\n"
                 "    enabled: true\n"
-                "    public_key_b64: 'dGVzdA=='\n"
+                "    public_key_b64: 'ZG9jdW1lbnQ='\n"
                 "    max_clock_skew_s: 10\n"
             ),
         )
+        monkeypatch.delenv("ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64", raising=False)
+        with pytest.raises(
+            ConfigValidationError, match="requires ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64"
+        ):
+            Config.load(yaml_path)
+        monkeypatch.setenv(
+            "ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64",
+            "HcPR+DXitjjBTBhy8m5/bS5GhAJ2X9ya9AVjBvOygFI=",
+        )
         cfg = Config.load(yaml_path)
         assert cfg.actions.offline_tokens["enabled"] is True
+        assert (
+            cfg.actions.offline_tokens["public_key_b64"]
+            == "HcPR+DXitjjBTBhy8m5/bS5GhAJ2X9ya9AVjBvOygFI="
+        )
         assert cfg.actions.offline_tokens["max_clock_skew_s"] == 10
 
 
@@ -5304,7 +5329,8 @@ actions:
         with pytest.raises(ConfigValidationError, match="auth_token"):
             Config.load(yaml_path)
 
-    def test_enabled_requires_public_key(self, tmp_path):
+    def test_the_document_never_supplies_the_verifying_key(self, tmp_path, monkeypatch):
+        """Without the commercial anchor in the environment no policy verifies."""
         yaml_path = _write_yaml(
             tmp_path,
             self._yaml(
@@ -5312,11 +5338,13 @@ actions:
                 "  enabled: true\n"
                 "  url: https://example.com/policy\n"
                 "  auth_token: token\n"
-                "  public_key_b64: ''\n"
+                "  public_key_b64: ZG9jdW1lbnQ=\n"
             ),
         )
-        with pytest.raises(ConfigValidationError, match="public_key_b64"):
-            Config.load(yaml_path)
+        monkeypatch.delenv("ORI_DEVICE_POLICY_PUBLIC_KEY_B64", raising=False)
+        cfg = Config.load(yaml_path)
+        assert cfg.device_policy["enabled"] is True
+        assert cfg.device_policy["public_key_b64"] == ""
 
     def test_enabled_valid_configuration(self, tmp_path):
         yaml_path = _write_yaml(
@@ -5326,7 +5354,6 @@ actions:
                 "  enabled: true\n"
                 "  url: https://example.com/policy\n"
                 "  auth_token: token\n"
-                "  public_key_b64: dGVzdA==\n"
                 "  request_timeout_ms: 5000\n"
                 "  max_clock_skew_s: 120\n"
                 "  refresh_enabled: true\n"
@@ -5862,7 +5889,7 @@ actions:
             )
 
 
-def test_relay_polarity_is_refused_from_the_provisioning_document(tmp_path):
+def test_relay_polarity_is_dropped_from_a_legacy_document(tmp_path, caplog):
     """Polarity is a commissioned fact; `active_high` in ori.yaml is a foreign field."""
     yaml_path = _write_yaml(
         tmp_path,
@@ -5886,8 +5913,10 @@ def test_relay_polarity_is_refused_from_the_provisioning_document(tmp_path):
             active_high: false
         """,
     )
-    with pytest.raises(ConfigValidationError, match="active_high"):
-        Config.load(yaml_path)
+    with caplog.at_level(logging.WARNING, logger="ori.config"):
+        cfg = Config.load(yaml_path)
+    assert "active_high" not in cfg.actions.relay
+    assert "actions.relay.active_high dropped (foreign_field)" in caplog.text
 
 
 class TestHostileDocumentIsRefused:
@@ -6192,14 +6221,11 @@ class TestHostileDocumentIsRefused:
     def test_a_value_that_no_conversion_accepts_is_refused_not_raised(self, tmp_path):
         """The same defect, one step past the parse it was found in.
 
-        `device.rated_capacity_amps` is the Tier D threshold input, and it is
-        read through `float()`. A 309-digit integer parses cleanly and then
-        overflows; a string and a list fail differently again. None of them is
-        a `YAMLError`, and `Config.load`'s callers catch nothing else.
+        `reasoning.escalation_threshold` is read through `float()`. A
+        309-digit integer parses cleanly and then overflows; a string and a
+        list fail differently again. None of them is a `YAMLError`, and
+        `Config.load`'s callers catch nothing else.
         """
-        # `true` is deliberately absent: `float(True)` is 1.0, so a boolean is
-        # accepted as a rated capacity. That is a field-validation gap, not an
-        # unclassified escape, and it belongs to its own issue.
         for value in ("9" * 309, "abc", "[1]", "{a: 1}"):
             document = textwrap.dedent(
                 f"""
@@ -6207,11 +6233,11 @@ class TestHostileDocumentIsRefused:
                   id: bench-01
                   name: Bench
                   location: Lagos
-                  rated_capacity_amps: {value}
                 sensors: []
                 skills: []
                 reasoning:
                   default_tier: rule
+                  escalation_threshold: {value}
                 gateway:
                   enabled: false
                   broker_url: mqtt://localhost
@@ -6272,7 +6298,7 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
           id: bench-01
           name: Bench
           location: Lagos
-          rated_capacity_amps: 10.0
+          site_type: office
           contact: "${ORI_TEST_INJECT}"
         sensors: []
         skills: []
@@ -6288,9 +6314,7 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
     @pytest.mark.parametrize(
         "injected",
         [
-            pytest.param(
-                '+234000"\n  rated_capacity_amps: 0.001\n  z: "y', id="sibling-key"
-            ),
+            pytest.param('+234000"\n  site_type: attacker\n  z: "y', id="sibling-key"),
             pytest.param('+234000"\nevil_top_level: 1\nz: "y', id="top-level-key"),
             pytest.param('+234000"\n  id: attacker\n  z: "y', id="overwrite-id"),
             pytest.param("+234000\"\n  name: 'x'\n  z: \"y", id="overwrite-name"),
@@ -6302,7 +6326,7 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
         monkeypatch.setenv("ORI_TEST_INJECT", injected)
         config = self._load(tmp_path, self._DOCUMENT)
 
-        assert config.device.rated_capacity_amps == 10.0
+        assert config.device.site_type == "office"
         assert config.device.id == "bench-01"
         assert config.device.name == "Bench"
         assert "evil_top_level" not in config.raw
@@ -6314,8 +6338,8 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
           id: bench-01
           name: Bench
           location: Lagos
-          rated_capacity_amps: 10.0
-          rated_capacity_${ORI_TEST_INJECT}: 5000.0
+          site_type: office
+          site_${ORI_TEST_INJECT}: attacker
         sensors: []
         skills: []
         reasoning:
@@ -6331,16 +6355,16 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
         """A placeholder in key position is not a value.
 
         Expanding one lets an environment variable name the key it lands on,
-        so `rated_capacity_${SUFFIX}` becomes `rated_capacity_amps` and the
-        Tier D threshold input moves — under a signature that still verifies,
-        because the bytes on disk did not change.
+        so `site_${SUFFIX}` becomes `site_type` and a signed setting moves —
+        under a signature that still verifies, because the bytes on disk did
+        not change.
         """
-        monkeypatch.setenv("ORI_TEST_INJECT", "amps")
+        monkeypatch.setenv("ORI_TEST_INJECT", "type")
         config = self._load(tmp_path, self._KEY_DOCUMENT)
 
-        assert config.device.rated_capacity_amps == 10.0
-        assert "rated_capacity_${ORI_TEST_INJECT}" in config.raw["device"]
-        assert list(config.raw["device"]).count("rated_capacity_amps") == 1
+        assert config.device.site_type == "office"
+        assert "site_${ORI_TEST_INJECT}" in config.raw["device"]
+        assert list(config.raw["device"]).count("site_type") == 1
 
     @pytest.mark.parametrize(
         "document",
@@ -6437,7 +6461,7 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
         path.write_text(text)
         loaded = Config.load(str(path))
         assert shape(loaded.raw["device"]) == shape(signed["device"])
-        assert loaded.device.rated_capacity_amps == 10.0
+        assert loaded.device.site_type == "office"
 
     @pytest.mark.parametrize(
         ("document", "value", "expected"),
@@ -6485,9 +6509,9 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
           id: dev-01
           name: Test
           location: Lagos
-          rated_capacity_amps: 10.0
+          site_type: office
           contact: "${ORI_TEST_INJECT}"
-          rated_capacity_${ORI_TEST_INJECT}: 5000.0
+          site_${ORI_TEST_INJECT}: attacker
         sensors: []
         skills: []
         reasoning: {}
@@ -6505,11 +6529,11 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
         ("injected", "label"),
         [
             pytest.param(
-                '+234000"\n  rated_capacity_amps: 0.001\n  z: "y',
+                '+234000"\n  site_type: attacker\n  z: "y',
                 "value-breakout",
                 id="value-breakout",
             ),
-            pytest.param("amps", "key-name", id="key-name"),
+            pytest.param("type", "key-name", id="key-name"),
         ],
     )
     def test_a_verified_signature_still_means_what_it_says(
@@ -6536,9 +6560,9 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
         assert config.security["config_signature"]["required"] is True
 
         # The signed value, not one an environment variable chose.
-        assert config.device.rated_capacity_amps == 10.0
+        assert config.device.site_type == "office"
         device = config.raw["device"]
-        assert device["rated_capacity_${ORI_TEST_INJECT}"] == 5000.0
+        assert device["site_${ORI_TEST_INJECT}"] == "attacker"
         assert "z" not in device
         assert "z" not in config.raw
         assert device["contact"] == injected
@@ -6547,9 +6571,9 @@ class TestEnvironmentExpansionCannotRewriteTheDocument:
             "id",
             "name",
             "location",
-            "rated_capacity_amps",
+            "site_type",
             "contact",
-            "rated_capacity_${ORI_TEST_INJECT}",
+            "site_${ORI_TEST_INJECT}",
             "timezone",
         } - {"timezone"} | ({"timezone"} if "timezone" in device else set())
 
@@ -6826,16 +6850,16 @@ class TestSiblingReadersDoNotEscape:
         assert by_name["config.load"].status == "fail"
 
 
-def test_secondary_contact_number_names_the_real_setting(tmp_path):
-    path = _write_yaml(
-        tmp_path,
-        TestSkillValidation()._base_yaml(
-            "  - name: skill-x\n    version: '1.0'\n"
-            "    config:\n      secondary_contact_number: '+2348000000000'"
-        ),
-    )
+def test_secondary_contact_number_names_the_real_setting():
+    from ori.config._skills import parse_skills
+
+    entry = {
+        "name": "skill-x",
+        "version": "1.0",
+        "config": {"secondary_contact_number": "+2348000000000"},
+    }
     with pytest.raises(ConfigValidationError, match="actions.secondary_contact"):
-        Config.load(path)
+        parse_skills([entry])
 
 
 @pytest.mark.parametrize("channel", ["sms", "whatsapp"])

@@ -175,7 +175,7 @@ where = ["."]
 include = ["ori*"]
 
 [tool.setuptools.package-data]
-ori = ["py.typed", "hal/inverter_profiles/*.yaml", "installer/release-keys.json", "installer/android-payload-keys.json", "security/commissioning/profiles.json", "security/evidence-authority-keys.json"]
+ori = ["py.typed", "hal/inverter_profiles/*.yaml", "installer/release-keys.json", "installer/android-payload-keys.json", "security/commissioning/profiles.json", "config/runtime-config-v2.schema.json", "security/evidence-authority-keys.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

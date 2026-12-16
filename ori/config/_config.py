@@ -15,7 +15,6 @@ from ori.config._database import (
 )
 from ori.config._device import DeviceConfig, parse_device
 from ori.config._device_policy import parse_device_policy
-from ori.config._document import _load_config_document, _read_config_text
 from ori.config._env import (
     recording_supplied_values,
     unresolved_value_message,
@@ -35,6 +34,7 @@ from ori.config._health_socket import parse_health_socket
 from ori.config._logging import LoggingConfig, parse_logging
 from ori.config._os_sandbox import parse_os_sandbox
 from ori.config._posture import validate_production_security_posture
+from ori.config._provisioning import decide_provisioning_document
 from ori.config._reasoning import ReasoningConfig, parse_reasoning
 from ori.config._security import parse_security, validate_sms_webhook_source_cidrs
 from ori.config._sensors import (
@@ -49,11 +49,6 @@ from ori.config._skills import SkillConfig, parse_skills
 from ori.config._state import StateConfig, parse_state
 from ori.config._telemetry_export import TelemetryExportConfig, parse_telemetry_export
 from ori.hal.protocol_registry import MQTT_FAMILY_PROTOCOLS
-from ori.security.config_signatures import (
-    ConfigSignatureError,
-    config_signature_policy_from_raw_config,
-    verify_config_signature_if_needed,
-)
 from ori.utils.bool_utils import is_truthy
 from ori.utils.path_utils import shown
 
@@ -224,9 +219,7 @@ class Config:
         step alone is not enough: interpreting the parsed document converts
         values, and a conversion refuses in its own vocabulary. ``float()`` on
         a 309-digit integer raises ``OverflowError``, on a string
-        ``ValueError``, on a list ``TypeError``, and
-        ``device.rated_capacity_amps`` — the Tier D threshold input — is the
-        first field to reach one. Neither `Config.load`'s callers in
+        ``ValueError``, on a list ``TypeError``. Neither `Config.load`'s callers in
         `ori/runtime/` nor `ori/config/installer.py` catch those, so each
         would leave startup as an interpreter traceback and a restart loop.
 
@@ -239,7 +232,8 @@ class Config:
         and ``O_NONBLOCK``, refused unless ``fstat`` on that descriptor says it
         is a regular file, and read no further than one byte past a 1 MiB cap.
         A FIFO, a device, a directory and a symlinked path are all refused
-        rather than blocking or being followed.
+        rather than blocking or being followed. The document is then decided
+        by `decide_provisioning_document` before any section is built.
 
         Nothing that leaves the load quotes a value an environment variable
         supplied: a refusal, or an ``ori.config`` record logged during it, that
@@ -263,38 +257,9 @@ class Config:
 
     @classmethod
     def _interpret(cls, path: str) -> "Config":
-        raw_text = _read_config_text(path)
-
-        raw_unexpanded = _load_config_document(raw_text, path)
-
-        if not isinstance(raw_unexpanded, dict):
-            raise ConfigValidationError(
-                f"Config file {shown(path)} must be a YAML mapping at the top level."
-            )
-
-        try:
-            config_signature_policy = config_signature_policy_from_raw_config(
-                raw_unexpanded
-            )
-            config_signature_verification = verify_config_signature_if_needed(
-                raw_unexpanded,
-                config_signature_policy,
-            )
-        except ConfigSignatureError as exc:
-            raise ConfigValidationError(str(exc)) from exc
-
-        # The same bytes are parsed again rather than a substituted copy of
-        # them, so the document the runtime uses has, by construction, the
-        # structure the signature covered. Environment values reach individual
-        # scalar *values*; a key is never expanded, so one cannot name a key.
-        # This is the same in every deployment, signed or not — there is one
-        # loader, and a signature changes what is checked, not what is read.
-        data = _load_config_document(raw_text, path, expand_env=True)
-
-        if not isinstance(data, dict):
-            raise ConfigValidationError(
-                f"Config file {shown(path)} must be a YAML mapping at the top level."
-            )
+        provisioning = decide_provisioning_document(path)
+        config_signature_verification = provisioning.signature
+        data = provisioning.data
 
         device = parse_device(data.get("device", {}))
         actions = parse_actions(data.get("actions", {}))
@@ -313,9 +278,6 @@ class Config:
         )
         security["config_signature"]["required"] = (
             config_signature_verification.required
-        )
-        security["config_signature"]["trust_anchor_env"] = (
-            config_signature_verification.trust_anchor_env
         )
         security["config_signature"]["signer_id"] = (
             config_signature_verification.signer_id

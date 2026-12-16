@@ -16,16 +16,15 @@ keys its delegation covers pass through unvalidated.
 from __future__ import annotations
 
 import copy
+import functools
+import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
-from ori.config._document import (
-    _BoundedConfigSafeLoader,
-    _parse_config_document,
-    _read_config_text,
-)
+from ori.config._document import _read_config_text, parse_provisioning_text
 from ori.hal.config_schema import (
     _NUMERIC,
     _TYPES,
@@ -35,6 +34,7 @@ from ori.hal.config_schema import (
     _show,
     _value_has_type,
 )
+from ori.utils.strict_json import unique_members
 
 SCHEMA_MARKER = "ori.runtime-config.v2"
 
@@ -610,16 +610,20 @@ def _validate_object(
 # ── Reading the file ─────────────────────────────────────────────────────────
 
 
-class _ProvisioningDocumentLoader(_BoundedConfigSafeLoader):
-    """The bounded loader at runtime-config/v2's limits: scalars to 8,192 characters."""
-
-    max_scalar_length = 8_192
-
-
 def read_provisioning_document(path: str) -> Any:
     """Admit and parse the file, unexpanded; raise `ConfigValidationError` if refused."""
-    return _parse_config_document(
-        _read_config_text(path), path, _ProvisioningDocumentLoader
+    return parse_provisioning_text(_read_config_text(path), path)
+
+
+#: The declaration this release validates against, vendored byte for byte.
+SHIPPED_SCHEMA_PATH = Path(__file__).with_name("runtime-config-v2.schema.json")
+
+
+@functools.cache
+def shipped_schema() -> ProvisioningSchema:
+    """The release's declaration, loaded once; `SchemaLoadError` if it is wrong."""
+    return load_schema(
+        json.loads(SHIPPED_SCHEMA_PATH.read_bytes(), object_pairs_hook=unique_members())
     )
 
 

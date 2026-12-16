@@ -251,6 +251,40 @@ class _ExpandingConfigSafeLoader(_BoundedConfigSafeLoader):
     expand_env = True
 
 
+class _ProvisioningDocumentLoader(_BoundedConfigSafeLoader):
+    """The bounded loader at runtime-config/v2's limits: scalars to 8,192 characters."""
+
+    max_scalar_length = 8_192
+
+
+class _ExpandingProvisioningDocumentLoader(_ProvisioningDocumentLoader):
+    """The same limits, resolving `${VAR}` inside each scalar as it composes.
+
+    An expanded plain scalar stays a string rather than being typed again from
+    the value the environment supplied. Validation refuses a placeholder in a
+    field the schema types otherwise, but a delegated `sensors[]` protocol key
+    passes through untyped, and an expanded value reaches its adapter as a string.
+    """
+
+    expand_env = True
+
+    def _expand_scalar_event(self) -> None:
+        event = self.peek_event()
+        if "${" in event.value and event.tag is None:
+            event.implicit = (False, True)
+        super()._expand_scalar_event()
+
+
+def parse_provisioning_text(text: str, path: str, *, expand_env: bool = False) -> Any:
+    """Parse admitted text at v2's limits; raise `ConfigValidationError` if refused."""
+    loader = (
+        _ExpandingProvisioningDocumentLoader
+        if expand_env
+        else _ProvisioningDocumentLoader
+    )
+    return _parse_config_document(text, path, loader)
+
+
 def _load_config_document(text: str, path: str, *, expand_env: bool = False) -> Any:
     """Parse a configuration document, answering any parser failure with a refusal."""
     loader = _ExpandingConfigSafeLoader if expand_env else _BoundedConfigSafeLoader
@@ -399,11 +433,17 @@ def read_config_document(path: str) -> Any:
     says it must not raise.
 
     They share this rather than each growing a guard, so a bound added here
-    applies to every reader of the file. Callers translate the refusal into
-    their own vocabulary; what they must not do is let an interpreter error
-    through.
+    applies to every reader of the file. The marker picks the limits, as at
+    load: a runtime-config/v2 document is read at that contract's, so an
+    ML-DSA-signed one is readable, and a legacy document keeps v1's. Callers
+    translate the refusal into their own vocabulary; what they must not do is
+    let an interpreter error through.
     """
-    return _load_config_document(_read_config_text(path), path)
+    text = _read_config_text(path)
+    document = parse_provisioning_text(text, path)
+    if isinstance(document, dict) and "schema" in document:
+        return document
+    return _load_config_document(text, path)
 
 
 def config_env_placeholders(config_path: str) -> frozenset[str] | None:
@@ -418,7 +458,7 @@ def config_env_placeholders(config_path: str) -> frozenset[str] | None:
     not read silence as proof that it did not.
     """
     try:
-        raw = _load_config_document(_read_config_text(config_path), config_path)
+        raw = read_config_document(config_path)
     except Exception:
         return None
 

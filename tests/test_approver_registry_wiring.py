@@ -48,7 +48,6 @@ def _config(
     profile: str = "production",
     enforce: bool = False,
     device_id: str = "edge-1",
-    policy_key: str = "",
 ) -> Any:
     return SimpleNamespace(
         device=SimpleNamespace(id=device_id, site_id=site, deployment_profile=profile),
@@ -56,7 +55,6 @@ def _config(
             "config_signature": {"verified": verified, "trust_anchor_env": ANCHOR_ENV},
             "enforce_production_posture": enforce,
         },
-        device_policy={"public_key_b64": policy_key},
     )
 
 
@@ -99,8 +97,9 @@ def test_every_other_configured_key_is_another_class_or_the_previous() -> None:
         ANCHOR_ENV: _key("current"),
         PREVIOUS_PROVISIONING_ANCHOR_ENV: _key("previous"),
         COMMISSIONING_ANCHOR_ENV: _key("commissioning"),
+        "ORI_DEVICE_POLICY_PUBLIC_KEY_B64": _key("commercial"),
     }
-    anchors = anchors_for(_config(policy_key=_key("commercial")), env)
+    anchors = anchors_for(_config(), env)
     assert anchors.usable()
     assert anchors.recognise(base64.b64decode(_key("previous"))) == "previous"
     assert anchors.recognise(base64.b64decode(_key("commissioning"))) == "other"
@@ -112,22 +111,19 @@ def test_every_other_configured_key_is_another_class_or_the_previous() -> None:
     [
         {COMMISSIONING_ANCHOR_ENV: "not base64"},
         {PREVIOUS_PROVISIONING_ANCHOR_ENV: _key("current")},
-        {"policy": _key("current")},
         {"ORI_DEVICE_POLICY_PUBLIC_KEY_B64": _key("current")},
     ],
     ids=[
         "malformed_other_anchor",
         "previous_is_current",
-        "policy_key_is_current",
         "entitlement_env_is_current",
     ],
 )
 def test_an_anchor_set_that_cannot_be_told_apart_is_unusable(
     env_or_policy: dict[str, str],
 ) -> None:
-    policy = env_or_policy.pop("policy", "")
     env = {ANCHOR_ENV: _key("current"), **env_or_policy}
-    assert not anchors_for(_config(policy_key=policy), env).usable()
+    assert not anchors_for(_config(), env).usable()
 
 
 def test_no_phone_channel_is_authenticated_and_each_run_is_its_own() -> None:

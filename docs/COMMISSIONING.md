@@ -28,8 +28,9 @@ document names or overrides them. If either key of a commissioning slot is
 the provisioning anchor's key of the same algorithm, the runtime refuses to
 start in every posture (`anchor_collision`); a key held by both slots is
 refused the same way (`shared_key`). The provisioning anchor is compared as
-`runtime-config-signing/v2` locates it: its Ed25519 key from the variable the
-configuration's `trust_anchor_env` names, and its ML-DSA-65 key from
+`runtime-config-signing/v2` locates it: its Ed25519 key from
+`ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64`, or the variable the host-level
+`ORI_CONFIG_TRUST_ANCHOR_ENV` names, and its ML-DSA-65 key from
 `ORI_CONFIG_TRUST_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64`.
 
 The binding is a signature set under `signature-suite/v1`. This release

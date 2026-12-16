@@ -3,19 +3,26 @@
 
 """The ``device_policy`` section."""
 
+import os
 from typing import Any
 
 from ori.config._fields import ConfigValidationError, parse_config_url
+from ori.security.config_anchors_v2 import COMMERCIAL_ENV
 from ori.utils.bool_utils import is_truthy
 
 
 def parse_device_policy(data: Any) -> dict:
-    """Parse remote DevicePolicy fetch settings."""
+    """Parse remote DevicePolicy fetch settings.
+
+    The verifying key is the commercial anchor, read from its fixed environment
+    variable and never from this document. Without it no policy verifies, so
+    the device has no paid capability.
+    """
     default_policy = {
         "enabled": False,
         "url": "",
         "auth_token": "",
-        "public_key_b64": "",
+        "public_key_b64": _commercial_anchor(),
         "request_timeout_ms": 3000,
         "max_clock_skew_s": 300,
         "refresh_enabled": False,
@@ -34,7 +41,6 @@ def parse_device_policy(data: Any) -> dict:
         enabled = is_truthy(data.get("enabled", False))
         url = str(data.get("url", "") or "").strip()
         auth_token = str(data.get("auth_token", "") or "").strip()
-        public_key_b64 = str(data.get("public_key_b64", "") or "").strip()
         request_timeout_ms = int(data.get("request_timeout_ms", 3000))
         max_clock_skew_s = int(data.get("max_clock_skew_s", 300))
         refresh_enabled = is_truthy(data.get("refresh_enabled", False))
@@ -65,19 +71,19 @@ def parse_device_policy(data: Any) -> dict:
             raise ConfigValidationError(
                 "device_policy.auth_token is missing or not properly interpolated."
             )
-        if not public_key_b64 or "${" in public_key_b64:
-            raise ConfigValidationError(
-                "device_policy.public_key_b64 is missing or not properly interpolated."
-            )
 
     out: dict[str, Any] = {
         "enabled": enabled,
         "url": url,
         "auth_token": auth_token,
-        "public_key_b64": public_key_b64,
+        "public_key_b64": _commercial_anchor(),
         "request_timeout_ms": request_timeout_ms,
         "max_clock_skew_s": max_clock_skew_s,
         "refresh_enabled": refresh_enabled,
         "refresh_interval_s": refresh_interval_s,
     }
     return out
+
+
+def _commercial_anchor() -> str:
+    return os.environ.get(COMMERCIAL_ENV, "").strip()

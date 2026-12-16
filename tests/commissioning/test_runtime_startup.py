@@ -267,7 +267,10 @@ async def test_a_malformed_anchor_refuses_the_start(
     _patch_external(monkeypatch)
     monkeypatch.setenv(COMMISSIONING_ANCHOR_ENV, "not a key")
     runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
-    with pytest.raises(ConfigValidationError, match="commissioning anchors"):
+    with pytest.raises(
+        ConfigValidationError,
+        match=f"anchor set is refused: {COMMISSIONING_ANCHOR_ENV} is not base64",
+    ):
         await _start_expecting_refusal(runtime)
 
 
