@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -48,6 +49,25 @@ class ConfigSignatureVerification:
     schema: str = CONFIG_SIGNATURE_SCHEMA
 
 
+def current_provisioning_anchor_env(environ: Mapping[str, str] | None = None) -> str:
+    """The variable holding the current provisioning anchor's Ed25519 key.
+
+    The fixed location, or the host-level `ORI_CONFIG_TRUST_ANCHOR_ENV`
+    override; never a name any document carries. Raises `ValueError` when the
+    override does not name an environment variable.
+    """
+    env = os.environ if environ is None else environ
+    raw = env.get(CONFIG_TRUST_ANCHOR_ENV_OVERRIDE)
+    if not raw:
+        return DEFAULT_CONFIG_TRUST_ANCHOR_ENV
+    name = raw.strip()
+    if not _ENV_NAME_RE.fullmatch(name):
+        raise ValueError(
+            f"{CONFIG_TRUST_ANCHOR_ENV_OVERRIDE} must name an environment variable"
+        )
+    return name
+
+
 def config_signature_policy_from_raw_config(
     raw_config: dict[str, Any],
 ) -> ConfigSignaturePolicy:
@@ -56,7 +76,9 @@ def config_signature_policy_from_raw_config(
     The env-level requirement is intentionally evaluated outside the YAML file.
     APK/production launchers can set ``ORI_CONFIG_REQUIRE_SIGNED=true`` so a
     tampered config cannot opt out by changing ``deployment_profile`` or
-    ``security.config_signature.require_signed`` to development values.
+    ``security.config_signature.require_signed`` to development values. The
+    anchor's location is the host's alone: a document under verification never
+    names where its verifier lives.
     """
     security = raw_config.get("security") or {}
     if security and not isinstance(security, dict):
@@ -68,17 +90,10 @@ def config_signature_policy_from_raw_config(
     require_signed = is_truthy(signature_cfg.get("require_signed", False)) or is_truthy(
         os.environ.get(CONFIG_REQUIRE_SIGNED_ENV, "")
     )
-
-    trust_anchor_env = str(
-        os.environ.get(CONFIG_TRUST_ANCHOR_ENV_OVERRIDE)
-        or signature_cfg.get("trust_anchor_env")
-        or DEFAULT_CONFIG_TRUST_ANCHOR_ENV
-    ).strip()
-    if not trust_anchor_env or not _ENV_NAME_RE.fullmatch(trust_anchor_env):
-        raise ConfigSignatureError(
-            "security.config_signature.trust_anchor_env must be a valid "
-            "environment variable name"
-        )
+    try:
+        trust_anchor_env = current_provisioning_anchor_env()
+    except ValueError as exc:
+        raise ConfigSignatureError(str(exc)) from None
 
     return ConfigSignaturePolicy(
         require_signed=bool(require_signed),

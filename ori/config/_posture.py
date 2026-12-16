@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from ori.config._actions import ActionChannelConfig
 from ori.config._database import _IN_MEMORY_STORE
 from ori.config._device import DeviceConfig
-from ori.config._document import _load_config_document, _read_config_text
+from ori.config._document import read_config_document
 from ori.config._fields import ConfigValidationError
 from ori.config._gateway import GatewayConfig
 from ori.config._security import sms_webhook_source_cidrs_present
@@ -34,7 +34,7 @@ def hardened_posture_declared(config_path: str) -> bool:
     unreadable answer is not a reason to widen it.
     """
     try:
-        raw = _load_config_document(_read_config_text(config_path), config_path)
+        raw = read_config_document(config_path)
     except Exception:
         return True
     if not isinstance(raw, dict):

@@ -2545,8 +2545,10 @@ def test_an_explicit_int_that_is_not_ascii_digits_is_refused_alike(
 
     import yaml
 
-    from ori.config._document import _BoundedConfigSafeLoader
-    from ori.config._runtime_config_v2 import _ProvisioningDocumentLoader
+    from ori.config._document import (
+        _BoundedConfigSafeLoader,
+        _ProvisioningDocumentLoader,
+    )
     from ori.skills._manifest import UniqueStringKeySafeLoader
 
     before = sys.get_int_max_str_digits()

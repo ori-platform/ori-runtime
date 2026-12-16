@@ -318,7 +318,7 @@ def _validate_fetch_config(cfg: RemotePolicyFetchConfig) -> None:
     if not cfg.public_key_b64:
         raise RemotePolicyFetchError(
             "invalid_config",
-            "device_policy.public_key_b64 is empty",
+            "ORI_DEVICE_POLICY_PUBLIC_KEY_B64 is not set in the service environment",
         )
     if cfg.request_timeout_ms < 100:
         raise RemotePolicyFetchError(
