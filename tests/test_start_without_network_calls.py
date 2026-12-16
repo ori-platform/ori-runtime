@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ori.runtime import OriRuntime
 from tests.conftest import _mark_startup_complete
@@ -85,7 +87,12 @@ class _HeldProbe:
 async def test_the_start_finishes_while_the_probe_and_the_policy_fetch_are_held(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(_KEY_ENV, base64.b64encode(b"\x07" * 32).decode())
+    key = (
+        Ed25519PrivateKey.generate()
+        .public_key()
+        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    )
+    monkeypatch.setenv(_KEY_ENV, base64.b64encode(key).decode())
     monkeypatch.chdir(tmp_path)
     probe = _HeldProbe()
     monkeypatch.setattr(
