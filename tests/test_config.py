@@ -7045,3 +7045,19 @@ actions:
         block = "      enabled: true\n      port: /dev/ttyUSB0\n      receive: true\n"
         cfg = Config.load(_write_yaml(tmp_path, self._yaml(block)))
         assert cfg.actions.sms["gsm"]["receive"] is True
+
+    @pytest.mark.parametrize("enabled", ['"true"', "1"], ids=["string", "integer"])
+    def test_receive_reads_the_modem_flag_as_the_loader_does(self, tmp_path, enabled):
+        block = (
+            f"      enabled: {enabled}\n      port: /dev/ttyUSB0\n      receive: true\n"
+        )
+        cfg = Config.load(_write_yaml(tmp_path, self._yaml(block)))
+        assert cfg.actions.sms["gsm"]["receive"] is True
+
+
+def test_a_legacy_file_still_carrying_os_sandbox_loads(tmp_path):
+    """The section is retired from runtime-config/v2; a legacy file ignores it."""
+    body = TestGsmReceiveInALegacyFile()._yaml("      enabled: false\n")
+    body += "os_sandbox:\n  exec_timeout_ms: abc\n"
+    cfg = Config.load(_write_yaml(tmp_path, body))
+    assert not hasattr(cfg, "os_sandbox")

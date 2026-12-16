@@ -166,6 +166,7 @@ def _check_gsm(sms: dict, sms_enabled: bool) -> tuple[bool, str]:
         return False, ""
     gsm_enabled = read_flag(gsm_cfg, "enabled")
     gsm_port = str(gsm_cfg.get("port", "")).strip()
+    _check_gsm_receive(gsm_cfg, gsm_enabled, gsm_port)
     if gsm_enabled and not gsm_port:
         raise ConfigValidationError(
             "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
@@ -331,7 +332,6 @@ class Config:
             gsm["port"] = _checked_device_endpoint(
                 gsm["port"], "actions.sms.gsm.port", urls_supported=False
             )
-        _check_gsm_receive(gsm)
         validate_coap_sensor_allowlist(sensors, actions.coap)
         warn_gateway_network_posture(gateway)
         validate_production_security_posture(
@@ -522,19 +522,16 @@ def _check_sensor(index: int, sensor: SensorConfig, path: str) -> None:
     refuse_unusable_sensor_config(index, sensor)
 
 
-def _check_gsm_receive(gsm: object) -> None:
+def _check_gsm_receive(gsm_cfg: dict, gsm_enabled: bool, gsm_port: str) -> None:
     """Refuse ``actions.sms.gsm.receive`` unless it is a boolean on an enabled modem with a port."""
-    if not isinstance(gsm, dict) or "receive" not in gsm:
+    if "receive" not in gsm_cfg:
         return
-    receive = gsm["receive"]
+    receive = gsm_cfg["receive"]
     if not isinstance(receive, bool):
         raise ConfigValidationError(
             f"actions.sms.gsm.receive must be true or false, not {receive!r}."
         )
-    port = gsm.get("port")
-    if receive and (
-        gsm.get("enabled") is not True or not isinstance(port, str) or not port
-    ):
+    if receive and not (gsm_enabled and gsm_port):
         raise ConfigValidationError(
             "actions.sms.gsm.receive=true requires actions.sms.gsm.enabled=true "
             "and a non-empty actions.sms.gsm.port."
