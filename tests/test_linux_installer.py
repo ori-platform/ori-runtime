@@ -631,6 +631,7 @@ def test_composed_install_orders_assets_health_and_enablement(
         service_manager=Manager(),  # type: ignore[arg-type]
         unit_template=_service_template(),
         env_file=layout.data / "runtime.env",
+        validator_environment={},
         preparer=Preparer(),  # type: ignore[arg-type]
         health_verifier=Health(),  # type: ignore[arg-type]
     )
@@ -659,6 +660,7 @@ def test_composed_install_orders_assets_health_and_enablement(
         service_manager=Manager(),  # type: ignore[arg-type]
         unit_template=_service_template(),
         env_file=layout.data / "runtime.env",
+        validator_environment={},
         preparer=Preparer(),  # type: ignore[arg-type]
         health_verifier=Health(),  # type: ignore[arg-type]
     )
@@ -723,6 +725,7 @@ def test_composed_first_install_failure_attempts_all_rollback_steps(
             service_manager=Manager(),  # type: ignore[arg-type]
             unit_template=_service_template(),
             env_file=layout.data / "runtime.env",
+            validator_environment={},
             preparer=Preparer(),  # type: ignore[arg-type]
             health_verifier=Health(),  # type: ignore[arg-type]
         )
@@ -847,6 +850,7 @@ def test_composed_reinstall_integrates_config_dac_and_live_health_socket(
             "service_manager": Manager(),
             "unit_template": _service_template(),
             "env_file": layout.data / "runtime.env",
+            "validator_environment": {},
             "preparer": Preparer(),
         }
         try:
@@ -2742,6 +2746,7 @@ def test_a_composed_system_install_writes_the_grant_into_the_unit(
         service_manager=Manager(),  # type: ignore[arg-type]
         unit_template=_service_template(),
         env_file=layout.data / "runtime.env",
+        validator_environment={},
         preparer=Preparer(),  # type: ignore[arg-type]
         health_verifier=Health(),  # type: ignore[arg-type]
     )
@@ -3476,6 +3481,7 @@ def test_installer_config_is_validated_by_runtime_bridge_and_written_privately(
         config_path=config_path,
         release_python=Path(sys.executable),
         health_socket_path=socket_path,
+        environment={},
     )
     loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     assert loaded["device"] == {
@@ -3502,6 +3508,7 @@ def test_config_parent_uses_managed_directory_policy_under_umask_0002(
             config_path=config_path,
             release_python=Path(sys.executable),
             health_socket_path=config_path.parent / "health.sock",
+            environment={},
         )
     finally:
         os.umask(previous_umask)
@@ -3522,6 +3529,7 @@ def test_config_parent_refuses_group_writable_directory_without_mutation(
             config_path=config_path,
             release_python=Path(sys.executable),
             health_socket_path=config_path.parent / "health.sock",
+            environment={},
         )
 
     assert raised.value.code == "config_validation_failed"
@@ -3534,7 +3542,7 @@ def test_successful_config_provision_can_restore_previous_content_and_mode(
 ) -> None:
     config_path = (tmp_path / "data" / "ori.yaml").resolve()
     config_path.parent.mkdir(mode=0o700)
-    config_path.write_text("previous\n", encoding="utf-8")
+    previous = _deployed_config(config_path)
     config_path.chmod(0o640)
 
     rollback = provision_runtime_config(
@@ -3542,10 +3550,13 @@ def test_successful_config_provision_can_restore_previous_content_and_mode(
         config_path=config_path,
         release_python=Path(sys.executable),
         health_socket_path=config_path.parent / "health.sock",
+        environment={},
     )
+    assert config_path.read_bytes() == previous
+    assert config_path.stat().st_mode & 0o777 == 0o600
     rollback()
 
-    assert config_path.read_text(encoding="utf-8") == "previous\n"
+    assert config_path.read_bytes() == previous
     assert config_path.stat().st_mode & 0o777 == 0o640
 
 
@@ -3569,6 +3580,7 @@ def test_system_config_is_owned_by_service_identity_without_ordering_dependency(
         config_path=config_path,
         release_python=Path(sys.executable),
         health_socket_path=config_path.parent / "health.sock",
+        environment={},
         service_profile=SystemdServiceProfile.system(),
     )
 
@@ -3585,6 +3597,7 @@ def test_config_health_socket_must_share_writable_data_directory(
             config_path=(tmp_path / "data" / "ori.yaml").resolve(),
             release_python=Path(sys.executable),
             health_socket_path=(tmp_path / "run" / "health.sock").resolve(),
+            environment={},
         )
 
 
@@ -3604,11 +3617,12 @@ def test_config_destination_error_uses_stable_failure(
             config_path=(tmp_path / "data" / "ori.yaml").resolve(),
             release_python=Path(sys.executable),
             health_socket_path=(tmp_path / "data" / "health.sock").resolve(),
+            environment={},
         )
     assert raised.value.code == "config_validation_failed"
 
 
-def test_invalid_generated_config_preserves_existing_file(tmp_path: Path) -> None:
+def test_refused_config_preserves_existing_file(tmp_path: Path) -> None:
     config_path = (tmp_path / "data" / "ori.yaml").resolve()
     config_path.parent.mkdir(mode=0o700)
     config_path.write_text("existing\n", encoding="utf-8")
@@ -3622,6 +3636,7 @@ def test_invalid_generated_config_preserves_existing_file(tmp_path: Path) -> Non
             config_path=config_path,
             release_python=Path(sys.executable).resolve(),
             health_socket_path=(tmp_path / "data" / "health.sock").resolve(),
+            environment={},
             runner=runner,
         )
     assert config_path.read_text(encoding="utf-8") == "existing\n"
@@ -3650,10 +3665,18 @@ def test_installer_config_rejects_unsafe_operator_values(
 
 
 def test_config_validator_requires_exact_success_envelope(tmp_path: Path) -> None:
-    for stdout in (
-        "not-json",
-        '{"schema_version":1,"ok":true}',
-        '{"schema_version":2,"ok":true,"command":"config validate","result":{"valid":true}}',
+    admitted = (
+        '{"schema_version":1,"ok":true,"command":"config validate",'
+        '"result":{"valid":true}}'
+    )
+    for returncode, stdout in (
+        (0, "not-json"),
+        (0, '{"schema_version":1,"ok":true}'),
+        (
+            0,
+            '{"schema_version":2,"ok":true,"command":"config validate","result":{"valid":true}}',
+        ),
+        (2, admitted),
     ):
         with pytest.raises(LinuxInstallError, match="config_validation_failed"):
             provision_runtime_config(
@@ -3661,8 +3684,9 @@ def test_config_validator_requires_exact_success_envelope(tmp_path: Path) -> Non
                 config_path=(tmp_path / "ori.yaml").resolve(),
                 release_python=Path(sys.executable).resolve(),
                 health_socket_path=(tmp_path / "health.sock").resolve(),
-                runner=lambda command, output=stdout: subprocess.CompletedProcess(
-                    command, 0, output, ""
+                environment={},
+                runner=lambda command, output=stdout, code=returncode: (
+                    subprocess.CompletedProcess(command, code, output, "")
                 ),
             )
 
@@ -3672,7 +3696,7 @@ def test_config_directory_sync_failure_restores_previous_config(
 ) -> None:
     config_path = (tmp_path / "data" / "ori.yaml").resolve()
     config_path.parent.mkdir(mode=0o700)
-    config_path.write_text("existing\n", encoding="utf-8")
+    existing = _deployed_config(config_path)
     config_path.chmod(0o640)
     real_fsync = os.fsync
     calls = 0
@@ -3691,10 +3715,27 @@ def test_config_directory_sync_failure_restores_previous_config(
             config_path=config_path,
             release_python=Path(sys.executable),
             health_socket_path=(tmp_path / "data" / "health.sock").resolve(),
+            environment={},
         )
-    assert config_path.read_text(encoding="utf-8") == "existing\n"
+    assert config_path.read_bytes() == existing
     assert config_path.stat().st_mode & 0o777 == 0o640
     assert list(config_path.parent.iterdir()) == [config_path]
+
+
+def _deployed_config(config_path: Path) -> bytes:
+    """Write a document the validator admits, as an operator would leave it."""
+    document = {
+        "device": {"id": "ori-01", "name": "Office", "location": "Lagos"},
+        "sensors": [{"id": "system-cpu", "type": "cpu_percent", "protocol": "psutil"}],
+        "actions": {"relay": {"enabled": True, "gpio_pin": 26}},
+        "health_socket": {
+            "enabled": True,
+            "path": str(config_path.parent / "health.sock"),
+        },
+    }
+    content = yaml.safe_dump(document, sort_keys=False).encode("utf-8")
+    config_path.write_bytes(content)
+    return content
 
 
 def _real_venv_prepare(path: Path) -> None:

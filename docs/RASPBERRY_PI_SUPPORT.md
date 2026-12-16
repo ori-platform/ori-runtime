@@ -322,7 +322,7 @@ evidence that a gpiochip exists or that it is owned by that group — the name
 resolving is only what systemd requires to start the unit. The grant is a
 standing one, decided at install time and covering every node those groups own,
 not only the two named above. It is deliberately wider than the installed
-configuration needs: the installer writes `relay.enabled: false` with no pin, so
+configuration needs: a first install writes `relay.enabled: false` with no pin, so
 nothing at install time declares which devices this deployment will drive.
 
 A user-scope install gets no such directive: it already runs as someone with

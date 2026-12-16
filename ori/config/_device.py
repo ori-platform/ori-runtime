@@ -48,8 +48,8 @@ def _resolve_device_timezone(raw_value: Any) -> str:
         if _validate_iana_timezone(configured):
             return configured
         logger.warning(
-            "[config] device.timezone=%r is invalid; attempting host timezone fallback.",
-            configured,
+            "[config] device.timezone is not an IANA timezone; attempting the "
+            "host timezone fallback."
         )
 
     host_tz = _detect_host_timezone()

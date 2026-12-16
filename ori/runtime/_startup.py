@@ -41,7 +41,6 @@ from ori.runtime._constants import (
 )
 from ori.runtime._device_io import (
     adapter_connect_config,
-    sync_network_state_from_posture,
 )
 from ori.runtime._evidence_wiring import (
     build_evidence_inbound_subscriber,
@@ -213,8 +212,10 @@ class StartupStages(
         self._event_bus = context.event_bus
         self._elevator = context.elevator
         if context.posture_tracker is not None:
-            # Build an initial posture snapshot before processing events.
-            posture = await context.posture_tracker.refresh(
+            # Local facts only: the internet probe runs first in the posture
+            # loop, so the start never waits on DNS. The alert sender and the
+            # status LED read internet reachability, and get the probed snapshot.
+            posture = context.posture_tracker.local_snapshot(
                 sms_available=is_truthy(
                     context.config.actions.sms.get("enabled", False)
                 ),
@@ -226,9 +227,6 @@ class StartupStages(
             )
             context.elevator.update_capability_posture(posture)
             context.dispatcher.update_capability_posture(posture)
-            context.alert_sender.update_capability_posture(posture)
-            if context.status_indicator is not None:
-                sync_network_state_from_posture(context.status_indicator, posture)
 
         self._skill_reload_lock = asyncio.Lock()
         self._deduplicator = EventDeduplicator()
@@ -546,15 +544,20 @@ class StartupStages(
             if isinstance(context.config.device_policy, dict)
             else {}
         )
-        if bool(policy_cfg.get("enabled", False)) and bool(
-            policy_cfg.get("refresh_enabled", False)
-        ):
-            refresh_interval_s = float(
-                policy_cfg.get("refresh_interval_s", DEVICE_POLICY_REFRESH_DEFAULT_S)
+        if bool(policy_cfg.get("enabled", False)):
+            refresh_interval_s = (
+                float(
+                    policy_cfg.get(
+                        "refresh_interval_s", DEVICE_POLICY_REFRESH_DEFAULT_S
+                    )
+                )
+                if bool(policy_cfg.get("refresh_enabled", False))
+                else None
             )
+            # One task, so the startup fetch and the refresh never overlap.
             self._background_tasks.append(
                 asyncio.create_task(
-                    self._device_policy_refresh_loop(
+                    self._device_policy_fetch_then_refresh(
                         config=context.config,
                         dispatcher=context.dispatcher,
                         refresh_interval_s=refresh_interval_s,

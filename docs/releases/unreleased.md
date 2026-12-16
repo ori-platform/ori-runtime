@@ -245,7 +245,30 @@ release is cut.
   document signed by the offline-token key is `wrong_authority`, not
   `unknown_signer` (runtime-config-orchestration/v1, ori-specs #756).
   Closes #1336.
-
+- **An upgrade or re-run keeps the deployed `ori.yaml`.** Every install used to
+  write a freshly generated minimal document over it, so an operator's sensors
+  and relay configuration vanished and the runtime reported healthy while
+  observing nothing. The installer now keeps the deployed file byte for byte,
+  re-applies its ownership and mode, and has the new release's validator admit
+  it before activation; a file it refuses or cannot read stops the install with
+  `config_validation_failed` naming the refusal, leaving the file's content
+  and the running release as they were. A document is generated only when
+  none exists (ori-runtime #645).
+- **The installer's config check and doctor see the service environment
+  file.** Both used to run with the installer's own environment, so a deployed
+  config whose SMS webhook token or secret is `${VAR}`, resolved by the service
+  from its environment file, was refused at upgrade. They now run with a fixed
+  minimal environment plus the variables from `/etc/ori/runtime.env` (or
+  `~/.config/ori/runtime.env` for a user install), parsed with systemd's
+  `EnvironmentFile=` rules and never by a shell. A system install refuses a
+  file root does not control. Nothing else about the service is reproduced
+  (ori-runtime #645).
+- **Configuration errors no longer quote environment values.** A refusal from
+  `Config.load`, and so from `ori config validate`, `ori doctor` and
+  `ori-config-install`, names the field and the variable. A value a variable
+  supplied is shown as `${NAME}`, and an unset variable is named, not echoed,
+  even when another variable in the same value was set. The doctor no longer
+  repeats validator output that is not JSON (ori-runtime #645).
 - **A Tier C approval request no provider accepted is resent while its
   proposal is open.** It used to be sent once: with SMS and WhatsApp both
   refusing, the operator never heard of the proposal, even if a provider
@@ -273,6 +296,21 @@ release is cut.
   when firmware command egress is on.** The publisher connects in a
   background task and each publish connects again, so Tier D starts without
   the gateway (ori-runtime #1313).
+- **Sensing and Tier D no longer wait on the internet probe or the startup
+  DevicePolicy fetch.** Both ran before the sensors stage, and resolving
+  either host has no time limit. Both now run in background tasks.
+  Until the first probe answers, the elevator and dispatcher get the locally
+  known capabilities (configured SMS and WhatsApp, the local model, the relay,
+  a gateway heartbeat), the alert sender is told nothing, so it still tries
+  WhatsApp, and health reports `capability_posture` as `starting`. Gateway
+  reasoning still needs a fresh snapshot. The cached DevicePolicy is loaded
+  before any event, so early Tier B and C decisions run under it until the
+  fetch applies a newer one; the fetch and the refresh loop are one task.
+  This does not bound shutdown, since a resolver call already running is not
+  stopped, and sensors still connect one after another. Tier C recovery at
+  start still awaits the delivery of a recovered proposal's safe-default
+  notice before the sensors stage, tracked as ori-runtime #1330
+  (ori-runtime #1328).
 
 - **Health's capability posture no longer reports what the runtime has not
   read.** runtime-health/v4's `capability_posture` block carries `state`
@@ -386,6 +424,24 @@ release is cut.
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` holds the same key as another anchor no
   longer loads its configuration. Generate a separate offline-token key pair
   before upgrading.
+- **The install command no longer rewrites an existing `ori.yaml`.**
+  `--name`, `--location`, `--operator-contact` and `--deployment-type`, and
+  their prompts, shape only a config generated where none exists; change an
+  installed device's values by editing its `ori.yaml`. A deployed file this
+  release's validator refuses stops the upgrade before activation. An upgrade
+  no longer asks for a name, location or operator contact; it says the deployed
+  config is kept and asks only whether to proceed.
+- **Put every variable the config names in the service environment file.** The
+  config check and post-install doctor no longer inherit the installer's shell,
+  so a `${VAR}` set only by an `export` before the install is now refused. A
+  line written as `export NAME=value` in the file is ignored, as systemd
+  ignores it; write `NAME=value`. On a system install the file and its
+  directories must be owned by root and not writable by group or others, and
+  the file must not be a symlink.
+- **"Environment variable not set" is now worded differently.** The message
+  names the field and the variable, for example
+  `actions.sms.incoming_webhook.token names an environment variable that is not
+  set: ORI_SMS_TOKEN`; match on the field, not the old text.
 - **Verifying keys move to the service environment.** The DevicePolicy key is
   read from `ORI_DEVICE_POLICY_PUBLIC_KEY_B64` and the offline-token key from
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64`, never from `ori.yaml`;

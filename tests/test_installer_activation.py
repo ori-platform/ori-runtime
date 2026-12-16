@@ -93,7 +93,7 @@ def _report_with(root: Path, release: Path, checks: list[dict[str, object]]) -> 
 
 def _run(root: Path, release: Path) -> list[dict[str, object]]:
     return activation.run_installed_doctor(
-        release, "user", root=root, expected_device_id=DEVICE_ID
+        release, "user", root=root, expected_device_id=DEVICE_ID, environment={}
     )
 
 
@@ -131,6 +131,34 @@ def test_the_installed_doctor_is_run_by_absolute_path(
     assert recorded[0][recorded[0].index("--scope") + 1] == "user"
     # Bound to the tree being activated, not to whatever the default root is.
     assert recorded[0][recorded[0].index("--root") + 1] == str(tmp_path)
+
+
+def test_the_doctor_runs_with_exactly_the_service_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file's variables reach it; the installer's shell and argv carry none."""
+    secret = "Fabricated-S3cret-Value"
+    monkeypatch.setenv("ORI_FROM_SHELL", "shell-only")
+    release = _release(tmp_path)
+    seen = tmp_path / "seen.env"
+    ori = release / "venv" / "bin" / "ori"
+    ori.write_text(
+        f'#!/bin/sh\nenv > "{seen}"\nprintf "%s\\n" "$@" >> "{seen}.argv"\n'
+        + ori.read_text().split("\n", 1)[1]
+    )
+
+    activation.run_installed_doctor(
+        release,
+        "user",
+        root=tmp_path,
+        expected_device_id=DEVICE_ID,
+        environment={"PATH": "/usr/bin:/bin", "ORI_SMS_TOKEN": secret},
+    )
+
+    environment = seen.read_text(encoding="utf-8")
+    assert f"ORI_SMS_TOKEN={secret}" in environment
+    assert "ORI_FROM_SHELL" not in environment
+    assert secret not in Path(f"{seen}.argv").read_text(encoding="utf-8")
 
 
 def test_a_release_without_the_command_is_a_failure(tmp_path: Path) -> None:

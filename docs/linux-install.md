@@ -156,9 +156,11 @@ advisory: a broker may start after the runtime, and Tier D safety actions fire
 from the rule path regardless of broker availability.
 
 Doctor also reports which environment variable the gateway reads its shared
-secret from, but not whether the secret arrived — the service environment is not
-one `ori doctor` inherits. A missing secret prevents runtime startup, which is
-where it becomes visible.
+secret from, but not whether the secret arrived. An `ori doctor` run from a
+shell does not inherit the service environment; the one the installer runs
+receives the variables from the service environment file and still reports only
+the name. A missing secret prevents runtime startup, which is where it becomes
+visible.
 
 An enabled gateway with an unusable `broker_url` — bad scheme, no host, invalid
 port — fails config validation rather than being reported later.
@@ -334,8 +336,9 @@ or a trial where you do not want a root-owned install.
    archive is opened.
 2. Builds an isolated environment from the bundle's hash-locked wheelhouse with
    no package-index access — no live PyPI resolution, ever.
-3. Generates and validates a minimal config through the runtime's own
-   validator. Credentials are never collected here; secrets belong in the
+3. Validates the config through the new release's own validator. An existing
+   `ori.yaml` is kept as deployed; a minimal one is generated only when none
+   exists. Credentials are never collected here; secrets belong in the
    environment file.
 4. Installs the systemd unit and activates the new release atomically.
 5. Restarts the service and waits for the runtime's health socket to report
@@ -570,8 +573,57 @@ reported as `post_install_health_failed` with the refusal in the detail, the
 new release stays active, and recovery is installing a release that carries
 the kept policies.
 
-Re-running the same version is safe: it re-verifies, re-applies config and
-permissions, and reports `"changed": false`.
+An upgrade keeps the deployed `ori.yaml`: its sensors, skills, relay and every
+other setting carry over unchanged. The new release's validator must admit it
+before anything is activated. If it refuses the file, the install stops with
+`config_validation_failed` naming the refusal, the file's content is left in
+place, and the running release is untouched; correct the file and run the
+command again.
+
+An upgrade asks only whether to proceed. It says that the deployed `ori.yaml` is
+kept and does not ask for a device name, location or operator contact. Those
+flags (`--name`, `--location`, `--operator-contact`, `--deployment-type`) shape
+only a config generated where none exists. On an upgrade the first three are
+reported as not used; `--deployment-type` has a default, so it is ignored
+without a report. To change an installed device's values, edit its `ori.yaml`.
+
+### The config check and the service environment file
+
+A config may take values from the service environment, such as
+`token: "${ORI_SMS_TOKEN}"`. The config check before activation and the doctor
+after it run with the variables from the service environment file
+(`/etc/ori/runtime.env`, or `~/.config/ori/runtime.env` for a user install), so
+a value the service resolves from that file is resolved for the check too. They
+do not reproduce anything else about the service: not its user, working
+directory or sandboxing.
+
+- **Only the file counts.** The checks run with a fixed minimal environment
+  (`PATH`, and for a user install the session variables `HOME`, `USER`,
+  `LOGNAME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`) plus the file.
+  A variable exported in the shell that runs the installer does not make a
+  check pass. A variable the config names and the file does not set is refused
+  with `config_validation_failed`, naming the field and the variable.
+- **Parsed as systemd parses it, never by a shell.** Nothing is sourced,
+  evaluated or expanded: `$(...)` and `${...}` in a value stay literal. Quoting,
+  backslash escapes, line continuations and `#` or `;` comments follow
+  systemd's `EnvironmentFile=` rules, and a later assignment replaces an earlier
+  one. A line systemd ignores is ignored here too, including one without `=`
+  and a shell-style `export NAME=value`. A file with invalid UTF-8 in an
+  assignment is ignored whole, as the unit's optional `EnvironmentFile=-` does.
+- **A system install trusts only a root-controlled file.** The installer runs
+  as root, so it refuses with `config_validation_failed` a file that is a
+  symlink, is not a regular file, is not owned by root or is writable by group
+  or others, and a file under a directory root does not control. A file larger
+  than 1 MiB is refused in either scope.
+- **Values stay out of output.** They reach the checks only through the
+  subprocess environment, never the command line, and no refusal or report
+  quotes them: a configuration error names the field and the variable.
+- **The installer does not create or fill the file.** A missing file
+  contributes nothing, as it does for the service.
+
+Re-running the same version is safe: it re-verifies, re-validates the deployed
+config, re-applies its ownership and mode and every other permission, and
+reports `"changed": false`.
 
 ---
 
@@ -598,9 +650,9 @@ The state store (`ori_state.db`) and the evidence store (`evidence.db_path`,
 release. No install, rollback or `--allow-downgrade` snapshots, restores or
 reverts their contents; only `uninstall --remove-data` removes them. A
 system-scope install re-applies their ownership and modes. The provisioned
-`ori.yaml` is the one data file the installer writes: every install regenerates
-it, and a rollback restores the earlier one, or removes it after a failed first
-install.
+`ori.yaml` is the one data file the installer writes: a first install generates
+it, a later install keeps its content and re-applies its ownership and mode, and
+a rollback restores the earlier one, or removes it after a failed first install.
 
 So a release always opens the stores as the last release to run left them:
 
@@ -708,7 +760,7 @@ stable and defined by `ori-specs/runtime-release-bundle/v3`.
 | `unsafe_install_root` | The install root or a path within it is unsafe |
 | `offline_install_failed` | The offline environment could not be built from the wheelhouse |
 | `prerequisite_install_failed` | A required OS prerequisite is missing and was not installed |
-| `config_validation_failed` | Generated config was rejected, or an identity value was invalid |
+| `config_validation_failed` | The release's validator refused the deployed or generated config, the deployed config could not be read, or an identity value was invalid |
 | `service_start_failed` | The systemd unit or service identity could not be set up |
 | `post_install_health_failed` | The new release did not become healthy; it was rolled back, unless the detail says rollback was refused |
 | `rollback_failed` | Activation failed **and** rollback failed — the device needs attention |

@@ -39,8 +39,10 @@ from ori.installer.linux import (
     uninstall_runtime,
 )
 from ori.installer.release_policies import kept_reader
+from ori.installer.service_environment import service_environment
 from ori.security.release_bundles import (
     ReleaseBundleError,
+    VerifiedReleaseBundle,
     extract_verified_bundle,
     load_release_key_registry,
     verify_release_bundle,
@@ -182,6 +184,22 @@ def _read_service_template(bundle_root: Path) -> str:
         ) from exc
 
 
+def _verified_bundle(
+    args: argparse.Namespace, layout: InstallLayout
+) -> VerifiedReleaseBundle:
+    # On a host this installer cannot serve at all, a package list is the
+    # wrong thing to talk about.
+    target = detected_release_target()
+    return verify_release_bundle(
+        artifact_path=args.bundle,
+        envelope_path=args.signature,
+        key_registry=pinned_release_keys(),
+        kept=kept_reader(layout.root),
+        expected_version=args.expected_version,
+        expected_target=target,
+    )
+
+
 def _install(args: argparse.Namespace) -> dict[str, object]:
     prompt, write = operator_channel()
     scope = scope_prompt.choose_scope(
@@ -203,17 +221,9 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
         scope,
         root=args.root,
     )
-    # On a host this installer cannot serve at all, a package list is the
-    # wrong thing to talk about.
-    target = detected_release_target()
-    verified = verify_release_bundle(
-        artifact_path=args.bundle,
-        envelope_path=args.signature,
-        key_registry=pinned_release_keys(),
-        kept=kept_reader(layout.root),
-        expected_version=args.expected_version,
-        expected_target=target,
-    )
+    # One snapshot, read before anything changes, for the check and the doctor.
+    environment = service_environment(env_file, profile.scope)
+    verified = _verified_bundle(args, layout)
     # Identity is collected and confirmed first, because confirmation promises
     # that nothing has been changed yet. Installing packages before the
     # operator has agreed to proceed would make that promise false.
@@ -283,6 +293,7 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
                 profile.scope,
                 root=layout.root,
                 expected_device_id=values.device_id,
+                environment=environment,
             )
         )
         activation.assert_usable(checks)
@@ -300,6 +311,7 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
                 service_manager=service_manager,
                 unit_template=_read_service_template(extracted.root),
                 env_file=env_file,
+                validator_environment=environment,
                 allow_downgrade=args.allow_downgrade,
                 post_activation=after_activation,
             )

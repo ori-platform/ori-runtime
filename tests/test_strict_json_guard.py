@@ -48,7 +48,7 @@ EXEMPT: dict[tuple[str, str], tuple[int, str]] = {
     ("doctor.py", "_health_payload"): (1, _LOCAL_TOOL),
     ("doctor.py", "_gateway_posture_from_config"): (1, _LOCAL_TOOL),
     ("installer/activation.py", "run_installed_doctor"): (1, _LOCAL_TOOL),
-    ("installer/linux.py", "_valid_config_response"): (1, _LOCAL_TOOL),
+    ("installer/runtime_config.py", "validator_refusal"): (1, _LOCAL_TOOL),
     ("installer/linux.py", "_health_bridge_response"): (1, _LOCAL_TOOL),
     ("installer/upgrade.py", "_payload"): (1, _LOCAL_TOOL),
     ("hal/smart_adapter.py", "SmartAdapter._run_smartctl_json"): (1, _LOCAL_TOOL),
