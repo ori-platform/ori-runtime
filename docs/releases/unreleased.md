@@ -238,6 +238,14 @@ release is cut.
 
 ## Fixed
 
+- **The offline-token key is an anchor of the configuration set.** A key
+  `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` shared with the provisioning,
+  entitlement or commissioning anchors used to load; configuration load now
+  refuses it as `anchor_collision` in every posture, and a provisioning
+  document signed by the offline-token key is `wrong_authority`, not
+  `unknown_signer` (runtime-config-orchestration/v1, ori-specs #756).
+  Closes #1336.
+
 - **A Tier C approval request no provider accepted is resent while its
   proposal is open.** It used to be sent once: with SMS and WhatsApp both
   refusing, the operator never heard of the proposal, even if a provider
@@ -374,6 +382,10 @@ release is cut.
 
 ## Upgrade notes
 
+- **Give the offline-token key its own key pair.** A device whose
+  `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` holds the same key as another anchor no
+  longer loads its configuration. Generate a separate offline-token key pair
+  before upgrading.
 - **Verifying keys move to the service environment.** The DevicePolicy key is
   read from `ORI_DEVICE_POLICY_PUBLIC_KEY_B64` and the offline-token key from
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64`, never from `ori.yaml`;
