@@ -11,7 +11,13 @@ the installer's own shell variables never reach a check.
 from __future__ import annotations
 
 import os
+import pwd
+import shutil
+import stat
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -205,12 +211,38 @@ def as_root_owned(monkeypatch: pytest.MonkeyPatch) -> None:
         fields[4] = 0
         return os.stat_result(fields)
 
-    monkeypatch.setattr(trusted_paths.os, "lstat", lambda p: owned(real_lstat(p)))
-    monkeypatch.setattr(service_env.os, "fstat", lambda fd: owned(real_fstat(fd)))
+    def lstat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        return owned(real_lstat(path, *args, **kwargs))
+
+    def fstat(fd: int) -> os.stat_result:
+        return owned(real_fstat(fd))
+
+    monkeypatch.setattr(trusted_paths.os, "lstat", lstat)
+    monkeypatch.setattr(service_env.os, "fstat", fstat)
 
 
-def _private_dir(tmp_path: Path) -> Path:
-    directory = tmp_path / "etc-ori"
+@pytest.fixture
+def trusted_tmp() -> Iterator[Path]:
+    """A fresh directory beneath this account's home, for the system-scope walk.
+
+    `tmp_path` cannot serve: pytest puts it under `/tmp` on Linux, mode 1777,
+    and the walk correctly refuses a world-writable ancestor before reaching
+    the file under test. Fails rather than skips when the home directory is
+    itself writable by others, since nothing beneath it could then be trusted.
+    """
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    if home.stat().st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        pytest.fail(f"{home} is writable by another account; no trusted parent")
+    directory = Path(tempfile.mkdtemp(prefix=".ori-test-", dir=home))
+    try:
+        directory.chmod(0o755)
+        yield directory
+    finally:
+        shutil.rmtree(directory)
+
+
+def _private_dir(parent: Path) -> Path:
+    directory = parent / "etc-ori"
     directory.mkdir(mode=0o755)
     directory.chmod(0o755)
     return directory
@@ -224,8 +256,8 @@ def _env_file(directory: Path, mode: int = 0o600) -> Path:
 
 
 @pytest.mark.usefixtures("as_root_owned")
-def test_system_scope_reads_a_root_controlled_file(tmp_path: Path) -> None:
-    env_file = _env_file(_private_dir(tmp_path))
+def test_system_scope_reads_a_root_controlled_file(trusted_tmp: Path) -> None:
+    env_file = _env_file(_private_dir(trusted_tmp))
     assert service_environment(env_file, "system") == {
         "PATH": SERVICE_PATH,
         "ORI_SMS_TOKEN": SECRET,
@@ -234,11 +266,11 @@ def test_system_scope_reads_a_root_controlled_file(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("as_root_owned")
 def test_system_scope_takes_no_session_variables(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    trusted_tmp: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOME", "/home/operator")
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-    assert service_environment(tmp_path / "absent.env", "system") == {
+    assert service_environment(trusted_tmp / "absent.env", "system") == {
         "PATH": SERVICE_PATH
     }
 
@@ -246,9 +278,9 @@ def test_system_scope_takes_no_session_variables(
 @pytest.mark.usefixtures("as_root_owned")
 @pytest.mark.parametrize("mode", [0o620, 0o602])
 def test_system_scope_refuses_a_file_others_can_write(
-    tmp_path: Path, mode: int
+    trusted_tmp: Path, mode: int
 ) -> None:
-    env_file = _env_file(_private_dir(tmp_path), mode)
+    env_file = _env_file(_private_dir(trusted_tmp), mode)
     with pytest.raises(LinuxInstallError) as raised:
         service_environment(env_file, "system")
     assert "writable by another account" in raised.value.detail
@@ -256,8 +288,8 @@ def test_system_scope_refuses_a_file_others_can_write(
 
 
 @pytest.mark.usefixtures("as_root_owned")
-def test_system_scope_refuses_a_directory_others_can_write(tmp_path: Path) -> None:
-    directory = _private_dir(tmp_path)
+def test_system_scope_refuses_a_directory_others_can_write(trusted_tmp: Path) -> None:
+    directory = _private_dir(trusted_tmp)
     env_file = _env_file(directory)
     directory.chmod(0o775)
     with pytest.raises(LinuxInstallError) as raised:
@@ -266,8 +298,8 @@ def test_system_scope_refuses_a_directory_others_can_write(tmp_path: Path) -> No
 
 
 @pytest.mark.usefixtures("as_root_owned")
-def test_system_scope_refuses_a_symlinked_file(tmp_path: Path) -> None:
-    directory = _private_dir(tmp_path)
+def test_system_scope_refuses_a_symlinked_file(trusted_tmp: Path) -> None:
+    directory = _private_dir(trusted_tmp)
     target = _env_file(directory)
     link = directory / "linked.env"
     link.symlink_to(target)
@@ -277,10 +309,10 @@ def test_system_scope_refuses_a_symlinked_file(tmp_path: Path) -> None:
     assert SECRET not in raised.value.detail
 
 
-def test_system_scope_refuses_a_file_root_does_not_own(tmp_path: Path) -> None:
+def test_system_scope_refuses_a_file_root_does_not_own(trusted_tmp: Path) -> None:
     if os.geteuid() == 0:
         pytest.skip("root owns what it creates")
-    env_file = _env_file(_private_dir(tmp_path))
+    env_file = _env_file(_private_dir(trusted_tmp))
     with pytest.raises(LinuxInstallError) as raised:
         service_environment(env_file, "system")
     assert "is not owned by root" in raised.value.detail
@@ -289,10 +321,10 @@ def test_system_scope_refuses_a_file_root_does_not_own(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("as_root_owned")
 def test_system_scope_refuses_a_file_swapped_after_the_walk(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    trusted_tmp: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The descriptor is judged too, not only the path the walk saw."""
-    env_file = _env_file(_private_dir(tmp_path))
+    env_file = _env_file(_private_dir(trusted_tmp))
     monkeypatch.setattr(service_env, "trust_failure", lambda _path: None)
     env_file.chmod(0o666)
     with pytest.raises(LinuxInstallError, match="not writable by root alone"):
@@ -300,8 +332,8 @@ def test_system_scope_refuses_a_file_swapped_after_the_walk(
 
 
 @pytest.mark.usefixtures("as_root_owned")
-def test_a_value_with_a_newline_or_command_stays_literal(tmp_path: Path) -> None:
-    directory = _private_dir(tmp_path)
+def test_a_value_with_a_newline_or_command_stays_literal(trusted_tmp: Path) -> None:
+    directory = _private_dir(trusted_tmp)
     env_file = directory / "runtime.env"
     env_file.write_text('A="first\nsecond"\nB=$(id)\nC="`id`"\n', encoding="utf-8")
     env_file.chmod(0o600)

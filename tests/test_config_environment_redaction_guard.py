@@ -29,11 +29,20 @@ from typing import Any
 
 import pytest
 import yaml
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori import doctor
 from ori.config import Config, ConfigValidationError
 from ori.config import installer as config_installer
 from ori.config._env import SuppliedValue, withheld_if_quoting
+
+# A key nobody holds the seed of: a committed literal would be a published seed.
+_GENERATED_KEY = (
+    Ed25519PrivateKey.generate()
+    .public_key()
+    .public_bytes(Encoding.Raw, PublicFormat.Raw)
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = "Gu4rd Fabricated\\S3cret"
@@ -54,7 +63,7 @@ EXAMPLE_ENVIRONMENT = {
     "MQTT_PASSWORD": "pw",
     "ORI_CLOUD_PUBKEY_B64": base64.b64encode(b"\x01" * 32).decode(),
     "ORI_DEVICE_API_KEY": "devkey",
-    "ORI_OFFLINE_TOKEN_PUBKEY_B64": base64.b64encode(b"\x02" * 32).decode(),
+    "ORI_OFFLINE_TOKEN_PUBKEY_B64": base64.b64encode(_GENERATED_KEY).decode(),
     "ORI_SMS_WEBHOOK_HMAC_SECRET": "hmacsecret",
     "ORI_SMS_WEBHOOK_TOKEN": "webhooktoken",
     "OWNER_PHONE_NUMBER": "+2348000000001",
