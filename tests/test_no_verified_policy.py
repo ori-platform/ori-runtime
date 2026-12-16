@@ -179,7 +179,12 @@ async def test_a_started_runtime_whose_fetch_failed_holds_none(
             assert dispatcher.current_policy_version() is None
             assert not policy.permits_action(ActionTier.SOFT_PHYSICAL)
             assert not policy.permits_action(ActionTier.HARD_PHYSICAL)
-            assert "no verified DevicePolicy is held" in caplog.text
+            # The fetch is a background task: wait for its outcome.
+            await wait_until(
+                lambda: "no verified DevicePolicy is held" in caplog.text,
+                what="the failed startup fetch to be reported",
+            )
+            assert dispatcher.current_policy_version() is None
         else:
             assert policy.tier == "self_hosted"
             assert policy.permits_action(ActionTier.HARD_PHYSICAL)

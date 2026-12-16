@@ -216,6 +216,21 @@ release is cut.
   when firmware command egress is on.** The publisher connects in a
   background task and each publish connects again, so Tier D starts without
   the gateway (ori-runtime #1313).
+- **Sensing and Tier D no longer wait on the internet probe or the startup
+  DevicePolicy fetch.** Both ran before the sensors stage, and resolving
+  either host has no time limit. Both now run in background tasks.
+  Until the first probe answers, the elevator and dispatcher get the locally
+  known capabilities (configured SMS and WhatsApp, the local model, the relay,
+  a gateway heartbeat), the alert sender is told nothing, so it still tries
+  WhatsApp, and health reports `capability_posture` as `starting`. Gateway
+  reasoning still needs a fresh snapshot. The cached DevicePolicy is loaded
+  before any event, so early Tier B and C decisions run under it until the
+  fetch applies a newer one; the fetch and the refresh loop are one task.
+  This does not bound shutdown, since a resolver call already running is not
+  stopped, and sensors still connect one after another. Tier C recovery at
+  start still awaits the delivery of a recovered proposal's safe-default
+  notice before the sensors stage, tracked as ori-runtime #1330
+  (ori-runtime #1328).
 
 - **Health's capability posture no longer reports what the runtime has not
   read.** runtime-health/v4's `capability_posture` block carries `state`
