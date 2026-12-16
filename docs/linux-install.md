@@ -542,8 +542,8 @@ sudo loginctl enable-linger "$USER"
 On a site LAN the runtime host follows the site gateway's clock. The gateway
 serves NTP to the site (see "Keeping site clocks in step" in the gateway's
 operations guide), and the runtime host is a client of it. The installer does
-not touch the host's time service, so set this up yourself. Phone runtimes
-are not covered here.
+not touch the host's time service, so set this up yourself. The host must
+reach UDP port 123 on the gateway host. Phone runtimes are not covered here.
 
 Use chrony, set to step the clock only while it first synchronises. A
 client that steps at any time carries a wrong step on the gateway host
