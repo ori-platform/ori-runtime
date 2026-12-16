@@ -179,7 +179,32 @@ jobs:
             tests/test_skill_loader.py::TestValidation::test_extra_defaults_key_without_trigger_raises
 
       - name: Run test suite
-        run: pytest tests/ -q -m "not hardware"
+        run: ORI_TEST_WAIVE_LATENCY_BUDGETS=1 pytest tests/ -q -m "not hardware"
+
+      - name: Compile the package before the budgets are timed
+        # A module first imported inside a timed window would be compiled there.
+        run: python -m compileall -q ori tests
+
+      - name: Run the latency budgets alone
+        # The suite above waives wall-clock budgets; here they hold, one test
+        # at a time, with nothing else running. tests/test_latency_budgets.py
+        # keeps this list equal to CI's and to the modules that carry a budget.
+        run: >-
+          pytest -q -p no:xdist -m "not hardware"
+          tests/commissioning/test_proof_operation.py
+          tests/safety/test_registry.py
+          tests/test_dispatch_never_waits_on_delivery.py
+          tests/test_dispatch_plan.py
+          tests/test_firmware_command_action_boundary.py
+          tests/test_gateway_payload_members.py
+          tests/test_history_frontier.py
+          tests/test_i2c_adapter.py
+          tests/test_pi_dispatch_latency_proof.py
+          tests/test_poll_interval.py
+          tests/test_registration_never_gates_actions.py
+          tests/test_sms.py
+          tests/test_tier_d_never_waits_on_evidence.py
+          tests/test_tier_d_never_waits_on_hooks.py
 
       # The ordinary runner umask is 0022, while Debian private-user-group
       # hosts commonly use 0002. The tag gate must exercise installer fixtures

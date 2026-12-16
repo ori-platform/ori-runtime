@@ -40,10 +40,12 @@ def latency_bounds_apply() -> bool:
 
     Under ORI_TEST_STALL_MS or ORI_TEST_CLOCK_SCALE every latency is inflated
     or distorted by construction, and under parallel workers it is the run's
-    load, so a bound on one says nothing there. CI runs the modules
-    that carry a budget alone, in "Run the latency budgets alone". Only
-    the latency assertion consults this; every functional assertion in the
-    same test runs either way.
+    load, so a bound on one says nothing there. ORI_TEST_WAIVE_LATENCY_BUDGETS
+    waives them in a long serial run of the whole suite, whose clock measures
+    the runner after thousands of tests. CI and the release run the modules
+    that carry a budget alone, in "Run the latency budgets alone". Only the
+    latency assertion consults this; every functional assertion in the same
+    test runs either way.
     """
     if os.environ.get("PYTEST_XDIST_WORKER"):
         # A worker shares the host with every other worker, so its wall clock
@@ -51,7 +53,11 @@ def latency_bounds_apply() -> bool:
         return False
     return not any(
         float(os.environ.get(name, "") or 0) > 0
-        for name in ("ORI_TEST_STALL_MS", "ORI_TEST_CLOCK_SCALE")
+        for name in (
+            "ORI_TEST_STALL_MS",
+            "ORI_TEST_CLOCK_SCALE",
+            "ORI_TEST_WAIVE_LATENCY_BUDGETS",
+        )
     )
 
 

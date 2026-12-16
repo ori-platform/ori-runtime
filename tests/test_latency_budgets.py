@@ -295,7 +295,11 @@ def test_no_budget_hides_behind_an_early_return() -> None:
 def test_ci_runs_every_module_with_a_budget_alone() -> None:
     gated = _gated_modules()
     assert gated, "no module gates a budget; the scan is broken"
-    for where in (".github/workflows/ci.yml", "scripts/ci_local.sh"):
+    for where in (
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        "scripts/ci_local.sh",
+    ):
         command = _step_command((ROOT / where).read_text())
         listed = set(_STEP_MODULES.findall(command))
         assert listed == gated, (
@@ -305,6 +309,27 @@ def test_ci_runs_every_module_with_a_budget_alone() -> None:
             "asserts." + _LIMIT
         )
         assert "-p no:xdist" in command, f"{where}'s latency step must run serially"
+        assert _WAIVER not in command, f"{where}'s latency step must not waive them"
+
+
+_WAIVER = "ORI_TEST_WAIVE_LATENCY_BUDGETS"
+
+
+def test_budgets_are_waived_only_beside_a_run_that_asserts_them() -> None:
+    """A waived suite is allowed only where the same workflow runs them alone."""
+    waiving = sorted(
+        path.relative_to(ROOT).as_posix()
+        for path in [
+            *ROOT.joinpath(".github").rglob("*.yml"),
+            *ROOT.joinpath("scripts").rglob("*"),
+        ]
+        if path.is_file() and _WAIVER in path.read_text(errors="ignore")
+    )
+    allowed = [".github/workflows/ci.yml", ".github/workflows/release.yml"]
+    assert waiving == allowed, (
+        f"{_WAIVER} appears in {waiving}; it may appear only in {allowed}, each "
+        "of which also runs the latency budgets alone (checked above)."
+    )
 
 
 def test_the_guard_sees_each_kind_of_budget() -> None:
