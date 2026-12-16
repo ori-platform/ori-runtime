@@ -1895,55 +1895,81 @@ class TestLoadExample:
         assert "\nFORGED" not in warned
         assert "\\x1b[2K" in warned
 
-    def test_each_name_the_ambiguity_warning_reports_is_escaped(
-        self, tmp_path, monkeypatch, caplog
-    ):
-        """One hostile argument cannot prove the other two are escaped.
-
-        The warning names the declared value, where it resolved to, and where a
-        file of that name was found. A regression limited to any one of them
-        would pass a test that made only another hostile.
-        """
+    @staticmethod
+    def _ambiguous_store(tmp_path, monkeypatch, declared: str, database_path: str):
         home = tmp_path / "data\x1b[2KRESOLVED"
         home.mkdir()
         elsewhere = tmp_path / "cwd\x1b[2KLEGACY"
         elsewhere.mkdir()
-        # YAML refuses a raw control character in a scalar, so the declared
-        # value reaches the loader the way it actually could: through
-        # expansion, where the document is clean and the environment is not.
-        declared = "store\x1b[2KDECLARED.db"
-        monkeypatch.setenv("ORI_TEST_DB_PATH", declared)
         (elsewhere / declared).write_bytes(b"")
         yaml_path = _write_yaml(
             home,
-            """
+            f"""
             device:
               id: dev-01
               name: Test
               location: Lagos
             sensors: []
             skills: []
-            reasoning: {}
-            gateway: {}
+            reasoning: {{}}
+            gateway: {{}}
             actions:
               primary_alert_channel: sms
               sms:
                 enabled: false
             database:
-              path: ${ORI_TEST_DB_PATH}
+              path: {database_path}
             """,
         )
         monkeypatch.chdir(elsewhere)
+        return yaml_path
+
+    @staticmethod
+    def _warned(caplog) -> str:
+        return "\n".join(
+            r.getMessage() for r in caplog.records if r.levelname == "WARNING"
+        )
+
+    def test_each_name_the_ambiguity_warning_reports_is_escaped(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """One hostile argument cannot prove the other two are escaped.
+
+        The warning names the declared value, where it resolved to, and where a
+        file of that name was found. YAML refuses a raw control character in a
+        scalar, so the declared value here is plain and the other two are hostile.
+        """
+        yaml_path = self._ambiguous_store(
+            tmp_path, monkeypatch, "storeDECLARED.db", "storeDECLARED.db"
+        )
 
         with caplog.at_level(logging.WARNING, logger="ori.config"):
             Config.load(yaml_path)
 
-        warned = "\n".join(
-            r.getMessage() for r in caplog.records if r.levelname == "WARNING"
-        )
+        warned = self._warned(caplog)
         assert "\x1b[2K" not in warned
-        for fragment in ("DECLARED", "RESOLVED", "LEGACY"):
+        assert "storeDECLARED.db" in warned
+        for fragment in ("RESOLVED", "LEGACY"):
             assert f"\\x1b[2K{fragment}" in warned, fragment
+
+    def test_an_ambiguity_warning_quoting_a_supplied_value_is_withheld(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """A control character reaches the declared value only through expansion,
+        and a value an environment variable supplied is never logged."""
+        declared = "store\x1b[2KDECLARED.db"
+        monkeypatch.setenv("ORI_TEST_DB_PATH", declared)
+        yaml_path = self._ambiguous_store(
+            tmp_path, monkeypatch, declared, "${ORI_TEST_DB_PATH}"
+        )
+
+        with caplog.at_level(logging.WARNING, logger="ori.config"):
+            Config.load(yaml_path)
+
+        warned = self._warned(caplog)
+        assert "${ORI_TEST_DB_PATH}" in warned
+        assert "\x1b[2K" not in warned
+        assert "DECLARED" not in warned
 
     def test_a_store_beside_the_config_is_used_without_complaint(
         self, tmp_path, monkeypatch, caplog
@@ -4445,7 +4471,7 @@ hal:
             ),
         )
         with pytest.raises(
-            ConfigValidationError, match="hal.external_watchdog.gpio_pin=45"
+            ConfigValidationError, match="hal.external_watchdog.gpio_pin is outside"
         ):
             Config.load(yaml_path)
 
@@ -4480,7 +4506,7 @@ hal:
             ),
         )
         with pytest.raises(
-            ConfigValidationError, match="hal.status_signaling.power_led_pin=45"
+            ConfigValidationError, match="hal.status_signaling.power_led_pin is outside"
         ):
             Config.load(yaml_path)
 

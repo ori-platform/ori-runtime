@@ -23,7 +23,7 @@ import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from ori.installer import launcher
 from ori.installer.linux import LinuxInstallError
@@ -134,8 +134,13 @@ def run_installed_doctor(
     *,
     root: Path,
     expected_device_id: str,
+    environment: Mapping[str, str],
 ) -> list[dict[str, Any]]:
     """Run the doctor shipped in this release and verify what it reports.
+
+    It runs with exactly *environment*, the variables the service receives
+    from its environment file over a minimal base, so its config check
+    resolves what the service resolves and nothing the installer's shell set.
 
     Addressed absolutely, because resolving ``ori`` through ``PATH`` would
     validate whichever release the shell finds first — possibly not the one
@@ -165,6 +170,7 @@ def run_installed_doctor(
             check=False,
             stdin=subprocess.DEVNULL,
             timeout=DOCTOR_TIMEOUT_S,
+            env=dict(environment),
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise _unreadable(f"could not be run: {exc}") from exc

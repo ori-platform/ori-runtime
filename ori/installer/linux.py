@@ -18,13 +18,12 @@ import subprocess
 import sys
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Callable, Generator, Literal, Mapping, NoReturn, Sequence
 
-import yaml
-
-from ori.config import DEVICE_ID_RE
+from ori.config import DEVICE_ID_RE, ConfigValidationError
 from ori.installer import identity
 from ori.installer.release_policies import (
     admit_activation,
@@ -33,6 +32,12 @@ from ori.installer.release_policies import (
     remove_kept,
     remove_lone_kept,
     rollback_refused,
+)
+from ori.installer.runtime_config import (
+    generated_config,
+    read_deployed_config,
+    restore_config,
+    validator_refusal,
 )
 from ori.installer.trusted_paths import trust_failure
 from ori.security.release_bundles import ExtractedReleaseBundle, distribution_version
@@ -191,14 +196,7 @@ def collect_installer_config(
                 "--generate-device-id contradicts it. That flag derives a new "
                 "identity from the host and applies only to an empty root.",
             )
-        options = replace(options, device_id=installed.device_id)
-        # Name and location are already recorded too. An upgrade that demanded
-        # them again would fail an unattended run that has no reason to carry
-        # them, and re-prompt an interactive one for answers already on disk.
-        if not (options.name or "").strip() and installed.name:
-            options = replace(options, name=installed.name)
-        if not (options.location or "").strip() and installed.location:
-            options = replace(options, location=installed.location)
+        return _kept_config_values(options, installed, prompt=prompt, write=write)
 
     if options.unattended:
         device_id = options.device_id
@@ -243,10 +241,8 @@ def collect_installer_config(
             ),
         )
 
-    # A host-derived suggestion answers "what should this device be called",
-    # which is only an open question on an empty root. On an upgrade the
-    # answer is already on disk and is not the operator's to revise here.
-    suggestion = identity.suggest() if installed is None else None
+    # Only an empty root reaches here, so the host may suggest an identity.
+    suggestion = identity.suggest()
     device_id = _collect_interactive_value(
         supplied=options.device_id,
         label="Device ID",
@@ -254,11 +250,7 @@ def collect_installer_config(
         prompt=prompt,
         write=write,
         hint=identity.DEVICE_ID_HINT,
-        default=(
-            installed.device_id
-            if installed is not None
-            else (suggestion.device_id if suggestion else None)
-        ),
+        default=suggestion.device_id if suggestion else None,
     )
     name = _collect_interactive_value(
         supplied=options.name,
@@ -266,11 +258,7 @@ def collect_installer_config(
         validate=lambda value: _validate_device_text("name", value),
         prompt=prompt,
         write=write,
-        default=(
-            installed.name or None
-            if installed is not None
-            else (suggestion.name if suggestion else None)
-        ),
+        default=suggestion.name if suggestion else None,
     )
     # Neither of these can be derived from the host, and a plausible-looking
     # guess is worse than a blank in a fleet report.
@@ -280,7 +268,6 @@ def collect_installer_config(
         validate=lambda value: _validate_device_text("location", value),
         prompt=prompt,
         write=write,
-        default=installed.location or None if installed is not None else None,
     )
     operator_contact = _collect_interactive_value(
         supplied=options.operator_contact,
@@ -304,6 +291,41 @@ def collect_installer_config(
         location=location,
         deployment_type=options.deployment_type,
         operator_contact=operator_contact,
+    )
+
+
+def _kept_config_values(
+    options: InstallerInputOptions,
+    installed: identity.InstalledIdentity,
+    *,
+    prompt: Callable[[str], str],
+    write: Callable[[str], None],
+) -> InstallerConfigInput:
+    """An upgrade keeps the deployed document, so nothing about it is asked.
+
+    Name and location are carried from it only to complete the value; they are
+    written nowhere. Flags that would shape a new document are reported unused.
+    """
+    supplied = (options.name, options.location, options.operator_contact)
+    flags = ("--name", "--location", "--operator-contact")
+    ignored = [flag for flag, value in zip(flags, supplied) if (value or "").strip()]
+    write("")
+    write(f"This device is upgraded as {installed.device_id}.")
+    write("  The deployed configuration (ori.yaml) is kept as it is.")
+    write("  To change its name, location or contacts, edit that file.")
+    if ignored:
+        write(f"  {', '.join(ignored)} apply only to a fresh install; not used.")
+    write("")
+    if not options.unattended:
+        _proceed(prompt)
+    name, location = installed.name, installed.location
+    try:
+        _validate_device_text("name", name)
+        _validate_device_text("location", location)
+    except LinuxInstallError:
+        name = location = installed.device_id
+    return InstallerConfigInput(
+        installed.device_id, name, location, options.deployment_type
     )
 
 
@@ -372,6 +394,10 @@ def _confirm(
     write(f"  Device location   {location}")
     write(f"  Operator contact  {operator_contact or '(none)'}")
     write("")
+    _proceed(prompt)
+
+
+def _proceed(prompt: Callable[[str], str]) -> None:
     try:
         answer = prompt("Proceed with these values? [Y/n]: ").strip().lower()
     except (EOFError, KeyboardInterrupt) as exc:
@@ -423,10 +449,16 @@ def provision_runtime_config(
     config_path: Path,
     release_python: Path,
     health_socket_path: Path,
+    environment: Mapping[str, str],
     service_profile: SystemdServiceProfile | None = None,
     runner: Callable[[Sequence[str]], subprocess.CompletedProcess[str]] | None = None,
 ) -> Callable[[], None]:
-    """Generate, validate, and atomically install a minimal Runtime config."""
+    """Validate and atomically install the Runtime config.
+
+    The deployed document is kept byte for byte; one is generated only when
+    none exists. The release's validator, run with exactly *environment*, must
+    admit it; mode and ownership are re-applied.
+    """
     for path in (config_path, release_python, health_socket_path):
         if not path.is_absolute() or _has_control_character(str(path)):
             raise LinuxInstallError(
@@ -480,37 +512,6 @@ def provision_runtime_config(
         raise LinuxInstallError(
             "config_validation_failed", "config destination is unsafe"
         )
-    document = {
-        "device": {
-            "id": values.device_id,
-            "name": values.name.strip(),
-            "location": values.location.strip(),
-            "deployment_type": values.deployment_type,
-            "deployment_profile": values.deployment_profile,
-        },
-        "sensors": [],
-        "skills": [],
-        "reasoning": {},
-        "gateway": {"enabled": False},
-        "telemetry_export": {"enabled": False},
-        "device_policy": {"enabled": False},
-        "actions": {
-            "primary_alert_channel": "sms",
-            "operator_contact": values.operator_contact.strip(),
-            "sms": {"enabled": False},
-            "relay": {"enabled": False},
-        },
-        "security": {
-            "config_signature": {"require_signed": False},
-            "skills": {"require_signed": False},
-        },
-        "health_socket": {
-            "enabled": True,
-            "path": str(health_socket_path),
-            "mode": "0o660",
-        },
-    }
-    encoded = yaml.safe_dump(document, sort_keys=False).encode("utf-8")
     try:
         # In the composed transaction this is ``layout.data``, already created
         # by the managed-scaffolding loop. Keep the standalone API equally
@@ -518,27 +519,27 @@ def provision_runtime_config(
         # same no-follow descriptor primitive, not a pathname check followed by
         # recursive mkdir/chmod operations.
         _ensure_private_directory(config_path.parent)
-        previous: tuple[bytes, int, int, int] | None = None
-        if config_path.is_file():
-            previous_stat = config_path.stat()
-            previous = (
-                config_path.read_bytes(),
-                stat.S_IMODE(previous_stat.st_mode),
-                previous_stat.st_uid,
-                previous_stat.st_gid,
-            )
-    except LinuxInstallError as exc:
+    except (LinuxInstallError, OSError) as exc:
         raise LinuxInstallError(
             "config_validation_failed", "config destination could not be prepared"
         ) from exc
-    except OSError as exc:
+    try:
+        previous = read_deployed_config(config_path)
+    except (ConfigValidationError, OSError) as exc:
         raise LinuxInstallError(
-            "config_validation_failed", "config destination could not be prepared"
+            "config_validation_failed",
+            f"the deployed configuration could not be read, so the install "
+            f"stopped and left it in place: {exc}",
         ) from exc
+    encoded = (
+        previous[0]
+        if previous is not None
+        else generated_config(values, health_socket_path)
+    )
     temporary = config_path.parent / f".{config_path.name}.{uuid.uuid4().hex}.tmp"
     descriptor = -1
     replaced = False
-    command_runner = runner or _run_command
+    command_runner = runner or partial(_run_command, environment=environment)
     try:
         descriptor = os.open(
             temporary,
@@ -568,7 +569,15 @@ def provision_runtime_config(
             raise LinuxInstallError(
                 "config_validation_failed", "config validator could not run"
             ) from exc
-        if result.returncode != 0 or not _valid_config_response(result.stdout):
+        refusal = validator_refusal(result.returncode, result.stdout)
+        if refusal is not None and previous is not None:
+            refusal = refusal.replace(str(temporary), str(config_path))
+            raise LinuxInstallError(
+                "config_validation_failed",
+                f"this release refuses the deployed configuration at "
+                f"{shown(config_path)}, which was left in place: {refusal}",
+            )
+        if refusal is not None:
             raise LinuxInstallError(
                 "config_validation_failed", "generated config did not validate"
             )
@@ -586,7 +595,7 @@ def provision_runtime_config(
     except OSError as exc:
         if replaced:
             try:
-                _restore_config(config_path, previous)
+                restore_config(config_path, previous)
             except OSError as rollback_error:
                 raise LinuxInstallError(
                     "config_validation_failed",
@@ -607,7 +616,7 @@ def provision_runtime_config(
         if rolled_back:
             return
         try:
-            _restore_config(config_path, previous)
+            restore_config(config_path, previous)
         except OSError as exc:
             raise LinuxInstallError(
                 "config_validation_failed", "config rollback failed"
@@ -615,53 +624,6 @@ def provision_runtime_config(
         rolled_back = True
 
     return rollback
-
-
-def _restore_config(path: Path, previous: tuple[bytes, int, int, int] | None) -> None:
-    if previous is None:
-        path.unlink(missing_ok=True)
-    else:
-        temporary = path.parent / f".{path.name}.{uuid.uuid4().hex}.rollback"
-        descriptor = -1
-        try:
-            descriptor = os.open(
-                temporary,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
-                previous[1],
-            )
-            with os.fdopen(descriptor, "wb", closefd=False) as output:
-                output.write(previous[0])
-                output.flush()
-                os.fsync(descriptor)
-            os.fchmod(descriptor, previous[1])
-            os.fchown(descriptor, previous[2], previous[3])
-            os.replace(temporary, path)
-        finally:
-            if descriptor >= 0:
-                os.close(descriptor)
-            temporary.unlink(missing_ok=True)
-    parent_descriptor = os.open(
-        path.parent, os.O_RDONLY | os.O_CLOEXEC | os.O_DIRECTORY
-    )
-    try:
-        os.fsync(parent_descriptor)
-    finally:
-        os.close(parent_descriptor)
-
-
-def _valid_config_response(stdout: str) -> bool:
-    try:
-        payload = json.loads(stdout)
-    except json.JSONDecodeError:
-        return False
-    return bool(
-        isinstance(payload, dict)
-        and payload.get("schema_version") == 1
-        and payload.get("ok") is True
-        and payload.get("command") == "config validate"
-        and isinstance(payload.get("result"), dict)
-        and payload["result"].get("valid") is True
-    )
 
 
 def _has_control_character(value: str) -> bool:
@@ -2545,6 +2507,7 @@ def install_composed_release(
     service_manager: SystemdServiceManager,
     unit_template: str,
     env_file: Path,
+    validator_environment: Mapping[str, str],
     allow_downgrade: bool = False,
     preparer: OfflineReleasePreparer | None = None,
     health_verifier: RuntimeHealthVerifier | None = None,
@@ -2594,6 +2557,7 @@ def install_composed_release(
                     config_path=config_path,
                     release_python=release / "venv" / "bin" / "python",
                     health_socket_path=socket_path,
+                    environment=validator_environment,
                     service_profile=service_profile,
                 )
             )
@@ -3348,9 +3312,16 @@ def _version_key(
     )
 
 
-def _run_command(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+def _run_command(
+    command: Sequence[str], *, environment: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        command, capture_output=True, text=True, check=False, timeout=300
+        command,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+        env=None if environment is None else dict(environment),
     )
 
 

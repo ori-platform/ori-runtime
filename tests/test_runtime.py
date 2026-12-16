@@ -5406,7 +5406,9 @@ class TestWebhookServerStartup:
 
         runtime = OriRuntime(config_path=str(cfg))
         with patched_runtime("SMSWebhookServer") as cls:
-            with pytest.raises(ConfigValidationError, match="Environment variable"):
+            with pytest.raises(
+                ConfigValidationError, match="actions.sms.incoming_webhook.token"
+            ):
                 await run_runtime_full_startup(runtime)
 
         cls.assert_not_called()

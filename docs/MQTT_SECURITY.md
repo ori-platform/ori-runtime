@@ -44,12 +44,13 @@ service environment. A config that enables auth without that variable present
 fails at runtime startup, so config generation and secret delivery have to land
 together.
 
-`ori doctor` reports the *configured variable name* and nothing more. It cannot
-establish whether the secret was delivered: a system service reads its
-environment from `/etc/ori/runtime.env` and a user service from
-`~/.config/ori/runtime.env`, neither of which `ori doctor` inherits, so any
-claim about presence would describe the caller rather than the service. Delivery
-is enforced where it is observable — at runtime startup.
+`ori doctor` reports the *configured variable name* and nothing more. A system
+service reads its environment from `/etc/ori/runtime.env` and a user service
+from `~/.config/ori/runtime.env`. An `ori doctor` run from a shell inherits
+neither, so a claim about presence would describe the caller rather than the
+service. The doctor the installer runs after activation does receive the
+variables from that file, but it still reports only the name. Delivery is
+enforced where it is observable — at runtime startup.
 
 ## Security Model
 

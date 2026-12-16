@@ -240,14 +240,19 @@ def check_config(identity: InstallIdentity, runner: CommandRunner) -> list[Docto
 
 
 def _error_detail(stdout: str) -> str:
+    """The validator's own refusal, never its raw output.
+
+    The refusal names fields and variables only; output the validator did not
+    shape that way is not repeated, since it could carry a configured value.
+    """
     try:
         payload = json.loads(stdout)
     except json.JSONDecodeError:
-        return stdout.strip()[:400]
+        return "the validator returned output that is not JSON"
     error = payload.get("error") if isinstance(payload, dict) else None
     if isinstance(error, dict):
         return str(error.get("detail", ""))[:400]
-    return stdout.strip()[:400]
+    return "the validator returned no refusal detail"
 
 
 def check_runtime(
@@ -952,10 +957,10 @@ def check_gateway(
     the rule path and is unaffected by broker availability.
 
     Secret presence is deliberately **not** reported. The service reads its
-    shared secret from its own environment file, which this process does not
-    inherit, so any answer here would describe the caller rather than the
-    service. A missing secret fails runtime startup, where it is visible and
-    accurate.
+    shared secret from its own environment file, which a doctor run from a
+    shell does not inherit, so any answer here would describe the caller
+    rather than the service. A missing secret fails runtime startup, where it
+    is visible and accurate.
     """
     posture = _gateway_posture_from_config(identity, runner)
     if posture is None or not posture.get("enabled"):
@@ -1009,8 +1014,8 @@ def check_gateway(
 
     # The verified property is the *binding*, not the secret. Naming this
     # `gateway.shared_secret` would read as "the secret is fine", which this
-    # cannot establish — the service reads it from an environment file this
-    # process does not inherit.
+    # cannot establish — the service reads it from an environment file a
+    # doctor run from a shell does not inherit.
     secret_env = str(posture.get("shared_secret_env") or "")
     if posture.get("auth_enabled") and secret_env:
         checks.append(
