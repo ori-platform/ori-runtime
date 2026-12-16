@@ -265,18 +265,23 @@ async def test_a_write_still_running_at_shutdown_is_counted_unknown(
 
         close = d._awaited.close
 
-        async def close_soon(**_kwargs: Any) -> int:
-            return await close(grace_s=0.05)
+        async def close_now(**_kwargs: Any) -> int:
+            return await close(grace_s=0)
 
         with (
             patch.object(store, "log_tier_c_decision", new=stuck),
-            patch.object(d._awaited, "close", new=close_soon),
+            patch.object(d._awaited, "close", new=close_now),
         ):
             proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
             await writing.wait()
             proposal.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await proposal
+            # Cut only once the stuck decision record is the one write left, so
+            # no grace period decides which writes are still running.
+            await wait_until(
+                lambda: d._awaited.pending == 1, what="the override write to end"
+            )
             await d.abandon_records()
         assert d.record_backlog()["unknown"] == 1
         assert d.decision_records_lost() == 0
@@ -696,6 +701,11 @@ async def test_a_write_cut_at_shutdown_is_not_the_callers_cancellation(
             proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
             await writing.wait()
             await wait_until(lambda: _overrides(db) == 1, what="the override")
+            # The override's row is committed before its write task ends; cut
+            # only once the stuck decision record is the one write left.
+            await wait_until(
+                lambda: d._awaited.pending == 1, what="the override write to end"
+            )
             cut = await d._awaited.close(grace_s=0)
             assert cut == 1
             result = await proposal

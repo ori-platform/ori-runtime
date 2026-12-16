@@ -546,6 +546,10 @@ class TestAnotherConnectionHoldingTheDatabase:
     # Past the store connection's five-second busy timeout, so at least one
     # write attempt fails outright rather than merely waiting.
     _HOLD_S = 5.6
+    # A Tier D act that waited on a store write would fire only once that
+    # write's five-second busy timeout ran out. Firing before this proves it
+    # did not wait, with seconds of margin for a loaded runner.
+    _FIRES_BEFORE_A_STORE_WAIT_S = 4.0
 
     async def _dispatch_while_held(
         self,
@@ -553,7 +557,7 @@ class TestAnotherConnectionHoldingTheDatabase:
         action: str,
         tier: str,
         approver: Any = None,
-    ) -> tuple[str, float, Any]:
+    ) -> tuple[str, Any]:
         import sqlite3
         import time
 
@@ -590,8 +594,9 @@ class TestAnotherConnectionHoldingTheDatabase:
                     approval_timeout=10,
                 )
             )
-            await asyncio.wait_for(ran[action].wait(), 1.0)
-            fired_after = time.monotonic() - started
+            await asyncio.wait_for(
+                ran[action].wait(), self._FIRES_BEFORE_A_STORE_WAIT_S
+            )
             outcome = await asyncio.wait_for(dispatch, 15.0)
             await asyncio.sleep(max(0.0, self._HOLD_S - (time.monotonic() - started)))
         finally:
@@ -602,15 +607,12 @@ class TestAnotherConnectionHoldingTheDatabase:
             assert dispatcher.pending_record_count() == 0
         finally:
             await store.close()
-        return path, fired_after, outcome
+        return path, outcome
 
     async def test_a_trip_fires_at_once_and_its_records_land_afterwards(
         self, tmp_path: Any
     ) -> None:
-        path, fired_after, outcome = await self._dispatch_while_held(
-            tmp_path, "trip_relay", "D"
-        )
-        assert fired_after < 1.0
+        path, outcome = await self._dispatch_while_held(tmp_path, "trip_relay", "D")
         assert outcome.executed is True
         assert _table_rows(
             path, "SELECT action_name, tier, executed FROM action_log"

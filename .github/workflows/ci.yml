@@ -615,7 +615,10 @@ jobs:
 
       - name: Run the suite as the release does
         if: steps.scope.outputs.run == 'true'
-        run: pytest tests/ -q -m "not hardware"
+        # Budgets are waived here: after thousands of tests in one process the
+        # runner's clock measures its own load. "Run the latency budgets alone"
+        # asserts every one of them, as the release's own latency step does.
+        run: ORI_TEST_WAIVE_LATENCY_BUDGETS=1 pytest tests/ -q -m "not hardware"
 
   mobile-payload:
     # The Android payload is a separate Rust program, and until this job nothing

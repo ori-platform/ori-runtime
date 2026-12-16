@@ -30,7 +30,7 @@ from ori.runtime import OriRuntime
 from ori.skills.hooks_api import HookContext
 from ori.skills.loader import SkillLoader
 from ori.state.store import StateStore
-from tests.waiting import latency_bounds_apply
+from tests.waiting import DEADLINE_S, latency_bounds_apply
 
 SENSOR = "load-current-01"
 T0 = int(time.time() * 1000) - 600_000  # inside every age window
@@ -637,7 +637,7 @@ async def test_firmware_freshness_admission_stays_ahead_of_publication(
     await asyncio.sleep(0.05)
     assert delivered == [], "published before its freshness was recorded"
     released.set()
-    await asyncio.wait_for(ingest, 1.0)
+    await asyncio.wait_for(ingest, DEADLINE_S)
     assert len(delivered) == 1
 
     async def locked(*_: Any, **__: Any) -> Any:

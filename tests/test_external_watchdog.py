@@ -15,6 +15,7 @@ import pytest
 from ori.actions.alert_delivery import AlertSendReceipt
 from ori.runtime import OriRuntime
 from tests.conftest import run_runtime_full_startup
+from tests.waiting import DEADLINE_S
 
 
 def _patch_external(monkeypatch):
@@ -150,7 +151,7 @@ async def test_enabled_starts_loop(monkeypatch):
     )
     await asyncio.sleep(0.2)
     runtime._shutdown_event.set()
-    await asyncio.wait_for(task, timeout=1.0)
+    await asyncio.wait_for(task, timeout=DEADLINE_S)
 
     assert pin.on_calls >= 1
     assert pin.off_calls >= 1

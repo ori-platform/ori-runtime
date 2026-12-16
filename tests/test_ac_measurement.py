@@ -19,7 +19,7 @@ from ori.actions.alert_failover import AlertFailoverSender
 from ori.hal.ac_measurement import WindowRefusedError, WindowSpec, summarise_window
 from ori.state.deferred_writer import DeferredWriter
 from tests.package_layout import patch_runtime
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, wait_until
 
 
 @contextlib.contextmanager
@@ -1453,7 +1453,7 @@ async def test_a_pending_recovery_is_recorded_once_and_clears_memory_after() -> 
     for _ in range(MEASUREMENT_WINDOWS_TO_RECOVER + 3):
         # A recovery awaited on the reading's path would never return here.
         await asyncio.wait_for(
-            harness.runtime._note_measurement_accepted("load-current"), 1.0
+            harness.runtime._note_measurement_accepted("load-current"), DEADLINE_S
         )
         await asyncio.sleep(0)
 
@@ -1486,7 +1486,7 @@ async def test_a_refusal_during_a_pending_recovery_keeps_the_disk_degraded() -> 
     store.release.clear()
     for _ in range(MEASUREMENT_WINDOWS_TO_RECOVER):
         await asyncio.wait_for(
-            harness.runtime._note_measurement_accepted("load-current"), 1.0
+            harness.runtime._note_measurement_accepted("load-current"), DEADLINE_S
         )
     await harness.refuse(1)
     store.release.set()
@@ -1508,7 +1508,7 @@ async def test_a_failed_restore_is_counted_and_owed_until_the_disk_agrees() -> N
     store.release.clear()
     for _ in range(MEASUREMENT_WINDOWS_TO_RECOVER):
         await asyncio.wait_for(
-            harness.runtime._note_measurement_accepted("load-current"), 1.0
+            harness.runtime._note_measurement_accepted("load-current"), DEADLINE_S
         )
     await harness.refuse(1)
     store.release.set()
@@ -1535,7 +1535,7 @@ async def test_a_recovery_after_a_refused_restore_needs_no_second_clear() -> Non
     store.release.clear()
     for _ in range(MEASUREMENT_WINDOWS_TO_RECOVER):
         await asyncio.wait_for(
-            harness.runtime._note_measurement_accepted("load-current"), 1.0
+            harness.runtime._note_measurement_accepted("load-current"), DEADLINE_S
         )
     await harness.refuse(1)
     store.release.set()
@@ -1610,7 +1610,7 @@ async def test_a_run_completed_during_a_restore_is_cleared_after_it_lands() -> N
     store.release.clear()
     for _ in range(MEASUREMENT_WINDOWS_TO_RECOVER):
         await asyncio.wait_for(
-            harness.runtime._note_measurement_accepted("load-current"), 1.0
+            harness.runtime._note_measurement_accepted("load-current"), DEADLINE_S
         )
     await harness.refuse(1)
     store.restore_release.clear()
@@ -1621,7 +1621,7 @@ async def test_a_run_completed_during_a_restore_is_cleared_after_it_lands() -> N
 
     for _ in range(MEASUREMENT_WINDOWS_TO_RECOVER):
         await asyncio.wait_for(
-            harness.runtime._note_measurement_accepted("load-current"), 1.0
+            harness.runtime._note_measurement_accepted("load-current"), DEADLINE_S
         )
     assert harness.degraded == {"load-current"}, (
         "memory cleared while the restore was still in flight"
