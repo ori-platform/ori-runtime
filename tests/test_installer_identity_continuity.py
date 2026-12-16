@@ -329,3 +329,90 @@ def test_a_hostile_literal_does_not_escape_as_an_interpreter_error(tmp_path):
         identity.read_installed(layout)
 
     assert "could not be read" in str(excinfo.value)
+
+
+def _channel(answers: list[str]) -> tuple[list[str], list[str], Any, Any]:
+    asked: list[str] = []
+    written: list[str] = []
+
+    def prompt(message: str) -> str:
+        asked.append(message)
+        return answers.pop(0)
+
+    return asked, written, prompt, written.append
+
+
+def test_an_interactive_upgrade_asks_only_whether_to_proceed():
+    """The deployed config is kept, so no question about it still applies."""
+    asked, written, prompt, write = _channel([""])
+
+    values = collect_installer_config(
+        InstallerInputOptions(installed=_installed()), prompt=prompt, write=write
+    )
+
+    assert asked == ["Proceed with these values? [Y/n]: "]
+    assert "  The deployed configuration (ori.yaml) is kept as it is." in written
+    assert not any("Operator contact" in line for line in written)
+    assert values.device_id == "energy-monitor-ikeja-01"
+
+
+def test_a_declined_upgrade_changes_nothing():
+    _asked, _written, prompt, write = _channel(["n"])
+    with pytest.raises(LinuxInstallError, match="cancelled before any change"):
+        collect_installer_config(
+            InstallerInputOptions(installed=_installed()), prompt=prompt, write=write
+        )
+
+
+def test_an_unattended_upgrade_says_which_flags_were_not_used():
+    asked, written, prompt, write = _channel([])
+
+    collect_installer_config(
+        InstallerInputOptions(
+            unattended=True,
+            name="Renamed",
+            location="Abuja",
+            operator_contact="+2348000000009",
+            installed=_installed(),
+        ),
+        prompt=prompt,
+        write=write,
+    )
+
+    assert asked == []
+    assert (
+        "  --name, --location, --operator-contact apply only to a fresh install; "
+        "not used."
+    ) in written
+
+
+def test_an_upgrade_does_not_require_name_or_location_it_will_not_write():
+    """A deployed document whose name is a placeholder still upgrades."""
+    installed = identity.InstalledIdentity(
+        device_id="pi-ikeja-01", name="${SITE_NAME}", location=""
+    )
+    values = collect_installer_config(
+        InstallerInputOptions(unattended=True, installed=installed),
+        prompt=lambda _message: pytest.fail("an upgrade asked a question"),
+        write=lambda _line: None,
+    )
+    assert values.device_id == "pi-ikeja-01"
+
+
+def test_a_fresh_install_still_asks_for_every_identity_value():
+    asked, _written, prompt, write = _channel(
+        ["fresh-01", "Fresh", "Lab", "+2348000000001", "y"]
+    )
+
+    values = collect_installer_config(
+        InstallerInputOptions(installed=None), prompt=prompt, write=write
+    )
+
+    assert [question.split(" [")[0].rstrip(": ") for question in asked] == [
+        "Device ID",
+        "Device name",
+        "Device location",
+        "Operator contact (optional)",
+        "Proceed with these values?",
+    ]
+    assert values.operator_contact == "+2348000000001"

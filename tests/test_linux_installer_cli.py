@@ -159,6 +159,13 @@ def test_install_verifies_before_extracting_and_composing(
     service = extracted_root / "systemd" / "ori-runtime.service"
     service.parent.mkdir(parents=True)
     service.write_text("verified template", encoding="utf-8")
+    home = tmp_path / "home"
+    (home / ".config" / "ori").mkdir(parents=True)
+    (home / ".config" / "ori" / "runtime.env").write_text(
+        "ORI_SMS_TOKEN=from-the-file\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("ORI_FROM_SHELL", "1")
     verified = SimpleNamespace(runtime_version="2.3.0")
     extracted = SimpleNamespace(root=extracted_root, runtime_version="2.3.0")
 
@@ -184,6 +191,11 @@ def test_install_verifies_before_extracting_and_composing(
     def compose(**kwargs: object) -> object:
         calls.append("compose")
         assert kwargs["unit_template"] == "verified template"
+        # The service environment file, never the installer's own shell.
+        environment = kwargs["validator_environment"]
+        assert isinstance(environment, dict)
+        assert environment["ORI_SMS_TOKEN"] == "from-the-file"
+        assert "ORI_FROM_SHELL" not in environment
         values = kwargs["values"]
         assert getattr(values, "device_id") == "ori-01"
         return SimpleNamespace(

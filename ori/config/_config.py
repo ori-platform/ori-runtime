@@ -15,6 +15,11 @@ from ori.config._database import (
 )
 from ori.config._device import DeviceConfig, parse_device
 from ori.config._device_policy import parse_device_policy
+from ori.config._env import (
+    recording_supplied_values,
+    unresolved_value_message,
+    withheld_if_quoting,
+)
 from ori.config._evidence import EvidenceConfig, parse_evidence
 from ori.config._fields import ConfigValidationError, read_flag
 from ori.config._fields import checked_device_endpoint as _checked_device_endpoint
@@ -104,28 +109,31 @@ def _validate_sms_incoming_webhook(sms: dict) -> None:
                     )
             token = str(incoming.get("token", "")).strip()
             if mode != "hmac_required" and (not token or "${" in token):
-                resolved_value = incoming.get("token", "")
                 raise ConfigValidationError(
-                    f"Environment variable not set: {resolved_value}. "
-                    f"Set it in your .env file before starting Ori."
+                    unresolved_value_message(
+                        "actions.sms.incoming_webhook.token", token
+                    )
                 )
             if isinstance(signature_cfg, dict):
                 if mode != "token_only":
                     secret = str(signature_cfg.get("shared_secret", ""))
                     if not secret or "${" in secret:
-                        resolved_value = signature_cfg.get("shared_secret", "")
                         raise ConfigValidationError(
-                            f"Environment variable not set: {resolved_value}. "
-                            f"Set it in your .env file before starting Ori."
+                            unresolved_value_message(
+                                "actions.sms.incoming_webhook.signature.shared_secret",
+                                secret,
+                            )
                         )
                     previous_secret = str(
                         signature_cfg.get("previous_shared_secret", "")
                     )
                     if previous_secret and "${" in previous_secret:
-                        resolved_value = signature_cfg.get("previous_shared_secret", "")
                         raise ConfigValidationError(
-                            f"Environment variable not set: {resolved_value}. "
-                            f"Set it in your .env file before starting Ori."
+                            unresolved_value_message(
+                                "actions.sms.incoming_webhook.signature."
+                                "previous_shared_secret",
+                                previous_secret,
+                            )
                         )
                     if previous_secret and previous_secret == secret:
                         raise ConfigValidationError(
@@ -226,18 +234,26 @@ class Config:
         A FIFO, a device, a directory and a symlinked path are all refused
         rather than blocking or being followed. The document is then decided
         by `decide_provisioning_document` before any section is built.
+
+        Nothing that leaves the load quotes a value an environment variable
+        supplied: a refusal, or an ``ori.config`` record logged during it, that
+        may quote one is withheld whole and names the variables instead.
         """
-        try:
-            return cls._interpret(path)
-        except ConfigValidationError:
-            raise
-        except Exception as exc:
-            # The type only, unchained: a library's message can quote a
-            # configured value, a secret included, and startup prints the chain.
-            raise ConfigValidationError(
-                f"Config file {shown(path)} could not be interpreted: "
-                f"{type(exc).__name__}"
-            ) from None
+        with recording_supplied_values() as supplied:
+            try:
+                return cls._interpret(path)
+            except ConfigValidationError as exc:
+                # Unchained: the original message may quote an expanded value.
+                raise ConfigValidationError(
+                    withheld_if_quoting(str(exc), supplied, exempt=shown(path))
+                ) from None
+            except Exception as exc:
+                # The type only, unchained: a library's message can quote a
+                # configured value, a secret included, and startup prints it.
+                raise ConfigValidationError(
+                    f"Config file {shown(path)} could not be interpreted: "
+                    f"{type(exc).__name__}"
+                ) from None
 
     @classmethod
     def _interpret(cls, path: str) -> "Config":
@@ -348,10 +364,8 @@ class Config:
             ):
                 val = str(actions.whatsapp.get(v, ""))
                 if not val or "${" in val:
-                    resolved_value = actions.whatsapp.get(v, "")
                     raise ConfigValidationError(
-                        f"Environment variable not set: {resolved_value}. "
-                        f"Set it in your .env file before starting Ori."
+                        unresolved_value_message(f"actions.whatsapp.{v}", val)
                     )
             twilio_from = str(actions.whatsapp.get("TWILIO_WHATSAPP_FROM", "")).strip()
             if not twilio_from.lower().startswith("whatsapp:+"):
@@ -398,10 +412,8 @@ class Config:
                 for v in ("AT_API_KEY", "AT_USERNAME"):
                     val = str(actions.sms.get(v, ""))
                     if not val or "${" in val:
-                        resolved_value = actions.sms.get(v, "")
                         raise ConfigValidationError(
-                            f"Environment variable not set: {resolved_value}. "
-                            f"Set it in your .env file before starting Ori."
+                            unresolved_value_message(f"actions.sms.{v}", val)
                         )
 
             if sms_transport == "gsm" and not gsm_configured:
@@ -416,10 +428,8 @@ class Config:
                     if v in actions.sms:
                         val = str(actions.sms.get(v, ""))
                         if not val or "${" in val:
-                            resolved_value = actions.sms.get(v, "")
                             raise ConfigValidationError(
-                                f"Environment variable not set: {resolved_value}. "
-                                f"Set it in your .env file before starting Ori."
+                                unresolved_value_message(f"actions.sms.{v}", val)
                             )
 
             if sms_transport == "hybrid" and not (ip_configured or gsm_configured):

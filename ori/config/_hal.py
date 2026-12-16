@@ -110,8 +110,8 @@ def parse_hal(data: Any) -> HalConfig:
 
     if ew_out["gpio_pin"] not in _VALID_BCM_PINS:
         raise ConfigValidationError(
-            f"hal.external_watchdog.gpio_pin={ew_out['gpio_pin']} is outside the "
-            "valid BCM range (2-27) for Raspberry Pi 4."
+            "hal.external_watchdog.gpio_pin is outside the valid BCM range "
+            "(2-27) for Raspberry Pi 4."
         )
     if ew_out["ping_interval_s"] < 1:
         raise ConfigValidationError(
@@ -153,7 +153,7 @@ def parse_hal(data: Any) -> HalConfig:
         pin = int(ss_out[key])
         if pin not in _VALID_BCM_PINS:
             raise ConfigValidationError(
-                f"hal.status_signaling.{key}={pin} is outside the valid BCM range (2-27) for Raspberry Pi 4."
+                f"hal.status_signaling.{key} is outside the valid BCM range (2-27) for Raspberry Pi 4."
             )
 
     ss_pins = [
