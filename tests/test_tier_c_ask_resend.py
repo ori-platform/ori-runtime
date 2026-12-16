@@ -30,7 +30,7 @@ from tests.test_tier_c_governed_approval import (
     _settle,
     _states,
 )
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, wait_until
 
 FAST = (0.05, 0.05, 0.05, 0.05, 0.05, 0.05)
 
@@ -540,7 +540,9 @@ class TestTheResendIsBounded:
         ask = ApprovalAsk(AlertSendReceipt.refused(channel="sms"))
         ask.resend(send, ("+1",), enrolled, deadline=deadline, clock=loop.time)
         assert ask._task is not None
-        await asyncio.wait_for(ask._task, 1)  # ends by itself; nothing stops it
+        await asyncio.wait_for(
+            ask._task, DEADLINE_S
+        )  # ends by itself; nothing stops it
         assert len(sent_at) < len(FAST)
         assert all(at < deadline for at in sent_at)
 
@@ -561,5 +563,5 @@ class TestTheResendIsBounded:
         ask = ApprovalAsk(first)
         ask.resend(send, ("+1",), enrolled, deadline=deadline, clock=loop.time)
         assert ask._task is not None
-        await asyncio.wait_for(ask._task, 1)
+        await asyncio.wait_for(ask._task, DEADLINE_S)
         assert ask.receipt is first

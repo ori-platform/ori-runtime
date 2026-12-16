@@ -31,7 +31,7 @@ from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.host_tier_c_approver import install
-from tests.waiting import drained, latency_bounds_apply, settle
+from tests.waiting import DEADLINE_S, drained, latency_bounds_apply, settle
 
 
 @pytest.fixture(autouse=True)
@@ -590,7 +590,7 @@ class TestAnotherConnectionHoldingTheDatabase:
                     approval_timeout=10,
                 )
             )
-            await asyncio.wait_for(ran[action].wait(), 1.0)
+            await asyncio.wait_for(ran[action].wait(), DEADLINE_S)
             fired_after = time.monotonic() - started
             outcome = await asyncio.wait_for(dispatch, 15.0)
             await asyncio.sleep(max(0.0, self._HOLD_S - (time.monotonic() - started)))

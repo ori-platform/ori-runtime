@@ -48,7 +48,7 @@ from ori.security.gateway_messages import (
     GatewayMessageAuthenticator,
     GatewayReplayCache,
 )
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, wait_until
 
 DEVICE = "energy-monitor-ikeja-01"
 ENVELOPE_SECRET = "site-envelope-secret"
@@ -935,14 +935,16 @@ async def test_the_checkpoint_loop_issues_on_the_release_owned_interval(monkeypa
         what="attestor.checkpoints >= 3",
     )
     runtime._shutdown_event.set()
-    await asyncio.wait_for(task, 1.0)
+    await asyncio.wait_for(task, DEADLINE_S)
 
 
 async def test_the_checkpoint_loop_issues_nothing_when_shut_down_first():
     attestor = _RecordingAttestor()
     runtime = _runtime(attestor, None)
     runtime._shutdown_event.set()
-    await asyncio.wait_for(runtime._evidence_checkpoint_loop(cast(Any, attestor)), 1.0)
+    await asyncio.wait_for(
+        runtime._evidence_checkpoint_loop(cast(Any, attestor)), DEADLINE_S
+    )
     assert attestor.checkpoints == 0
 
 

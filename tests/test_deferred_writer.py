@@ -10,6 +10,7 @@ import contextvars
 import sqlite3
 
 from ori.state.deferred_writer import DeferredWriter, is_transient_store_error
+from tests.waiting import DEADLINE_S
 
 
 def _write(log: list[str], name: str, *, fail: list[BaseException] | None = None):
@@ -131,9 +132,9 @@ async def test_close_cancels_the_write_in_flight_rather_than_orphaning_it() -> N
             raise
 
     writer.submit(held)
-    await asyncio.wait_for(started.wait(), 1.0)
+    await asyncio.wait_for(started.wait(), DEADLINE_S)
     await writer.close()
-    await asyncio.wait_for(cancelled.wait(), 1.0)
+    await asyncio.wait_for(cancelled.wait(), DEADLINE_S)
 
 
 async def test_a_write_in_flight_at_close_is_unknown_not_lost() -> None:
@@ -154,7 +155,7 @@ async def test_a_write_in_flight_at_close_is_unknown_not_lost() -> None:
 
     writer.submit(head, label="head")
     writer.submit(queued, label="queued")
-    await asyncio.wait_for(started.wait(), 1.0)
+    await asyncio.wait_for(started.wait(), DEADLINE_S)
     counted_lost = await writer.close(grace_s=0.05)
     assert counted_lost == 1
     assert writer.lost == 1 and writer.unknown == 1
@@ -172,7 +173,7 @@ async def test_close_gives_the_write_in_flight_the_stores_grace() -> None:
         landed.append("slow")
 
     writer.submit(slow)
-    await asyncio.wait_for(started.wait(), 1.0)
+    await asyncio.wait_for(started.wait(), DEADLINE_S)
     counted_lost = await writer.close(grace_s=1.0)
     assert counted_lost == 0
     assert landed == ["slow"]

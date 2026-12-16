@@ -696,6 +696,11 @@ async def test_a_write_cut_at_shutdown_is_not_the_callers_cancellation(
             proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
             await writing.wait()
             await wait_until(lambda: _overrides(db) == 1, what="the override")
+            # The override's row is committed before its write task ends; cut
+            # only once the stuck decision record is the one write left.
+            await wait_until(
+                lambda: d._awaited.pending == 1, what="the override write to end"
+            )
             cut = await d._awaited.close(grace_s=0)
             assert cut == 1
             result = await proposal

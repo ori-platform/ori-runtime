@@ -9,7 +9,7 @@ import pytest
 
 from ori.network.events import OriEvent, SensorReading
 from ori.state.store import StateStore
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, HOLD_S, wait_until
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ async def test_write_blocks_other_writes(store, monkeypatch):
             active_writers += 1
             max_active_writers = max(max_active_writers, active_writers)
             entered.set()
-        gate.wait(timeout=2.0)
+        gate.wait(timeout=HOLD_S)
         with counters_lock:
             active_writers -= 1
 
@@ -89,7 +89,7 @@ async def test_read_during_write(store, monkeypatch):
 
     def _blocked_insert(self, _reading):
         entered.set()
-        gate.wait(timeout=2.0)
+        gate.wait(timeout=HOLD_S)
 
     monkeypatch.setattr(StateStore, "_insert_reading_sync", _blocked_insert)
 
@@ -97,7 +97,9 @@ async def test_read_during_write(store, monkeypatch):
     await wait_until(lambda: entered.is_set(), what="entered.is_set()")
     assert entered.is_set(), "Write path did not enter blocked section"
 
-    rows = await asyncio.wait_for(store.get_history("sensor-1", limit=1), timeout=0.5)
+    rows = await asyncio.wait_for(
+        store.get_history("sensor-1", limit=1), timeout=DEADLINE_S
+    )
     assert len(rows) == 1
     assert rows[0].value == pytest.approx(42.0)
 

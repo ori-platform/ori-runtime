@@ -48,7 +48,7 @@ from tests.test_lan_reply_admission import (
     _spki,
     store,
 )
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, wait_until
 
 __all__ = ["store"]
 
@@ -534,7 +534,7 @@ async def test_a_listener_opened_before_the_relay_hears_it_once_it_runs(
     source = lan_reply_source(lambda: service)
     # No SMS approver and no relay yet: nothing could be heard, so no wait.
     alone = next_approver_reply(store, (), 0, 5.0, PROPOSAL, lan_registry=source)
-    assert await asyncio.wait_for(alone, timeout=1) is None
+    assert await asyncio.wait_for(alone, timeout=DEADLINE_S) is None
     listening = asyncio.create_task(
         next_approver_reply(
             store, ("+2348000000000",), 0, 5.0, PROPOSAL, lan_registry=source

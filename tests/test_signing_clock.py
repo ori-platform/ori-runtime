@@ -360,25 +360,50 @@ async def test_rapid_restarts_never_sign_more_than_a_reservation_ahead(
 
 async def test_a_failing_store_is_retried_at_its_own_pace(tmp_path, monkeypatch):
     """However often signers are refused, no claim is retried before its pause
-    ends: with a pause longer than the test, the first attempt is the only one."""
+    ends: the writer enters the pause for the full retry pace after its first
+    attempt and is still in it, with one attempt made, after every refusal."""
 
+    mine = str(tmp_path / "state.db")
     attempts = [0]
+    pauses: list[tuple[float, bool]] = []
+    in_pause = threading.Event()
+    left_pause = threading.Event()
+    real_pause = SigningClock._pause
 
+    # The patches are on the class, so a writer an earlier test left running
+    # in this process passes through them too; only this clock's is counted.
     def failing(self: SigningClock, wanted: int) -> None:
-        attempts[0] += 1
+        if self._path == mine:
+            attempts[0] += 1
         return None
+
+    def watched(self: SigningClock, seconds: float, *, interruptible: bool = True):
+        if self._path != mine or not attempts[0]:
+            return real_pause(self, seconds, interruptible=interruptible)
+        pauses.append((seconds, interruptible))
+        in_pause.set()
+        try:
+            return real_pause(self, seconds, interruptible=interruptible)
+        finally:
+            left_pause.set()
 
     monkeypatch.setattr("ori.security.signing_clock._RETRY_S", 3_600.0)
     monkeypatch.setattr(SigningClock, "_claim", failing)
-    clock = SigningClock(str(tmp_path / "state.db"), clock=_Clock(1_000))
-    await wait_until(lambda: attempts[0] >= 1, what="the first claim attempt")
-    for _ in range(200):
-        with pytest.raises(SigningClockUnavailableError):
-            clock.issue()
-    # The writer is woken by each refusal; give it every chance to act on one.
-    await wait_until(clock.refusing, what="the clock to report refusing")
-    assert attempts[0] == 1
-    clock.stop()
+    monkeypatch.setattr(SigningClock, "_pause", watched)
+    clock = SigningClock(mine, clock=_Clock(1_000))
+    try:
+        await wait_until(in_pause.is_set, what="the writer to pause after its attempt")
+        for _ in range(200):
+            with pytest.raises(SigningClockUnavailableError):
+                clock.issue()
+        await wait_until(clock.refusing, what="the clock to report refusing")
+        # Each refusal woke the writer; a pause an issue can cut short, or one
+        # shorter than the retry pace, would have ended by now or says so here.
+        assert pauses == [(3_600.0, False)]
+        assert not left_pause.is_set()
+        assert attempts[0] == 1
+    finally:
+        clock.stop()
 
 
 @pytest.mark.parametrize("mark", ["garbage", 1.5, None, 2**63 - 1])

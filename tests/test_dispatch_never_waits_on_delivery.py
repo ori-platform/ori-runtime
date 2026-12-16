@@ -94,7 +94,7 @@ from ori.skills.loader import Trigger
 from ori.state.store import StateStore
 from tests.approvers_seed import answering_approver
 from tests.supervised_process import Supervised
-from tests.waiting import drained, latency_bounds_apply, settle, wait_until
+from tests.waiting import DEADLINE_S, drained, latency_bounds_apply, settle, wait_until
 
 DEVICE = "dev-01"
 REFERENCE = "sha256:" + "ab" * 32
@@ -1917,10 +1917,10 @@ class TestTheExecutorsAreBounded:
             # Bounded waits: past the ceiling a call is refused at once, and
             # one queued behind the held calls would otherwise never return.
             with pytest.raises(EvidenceExecutorSaturatedError):
-                await asyncio.wait_for(executor.run_async(lambda: None), 1.0)
+                await asyncio.wait_for(executor.run_async(lambda: None), DEADLINE_S)
             with pytest.raises(EvidenceExecutorSaturatedError):
                 await asyncio.wait_for(
-                    asyncio.to_thread(executor.run, lambda: None), 1.0
+                    asyncio.to_thread(executor.run, lambda: None), DEADLINE_S
                 )
             assert executor.pending == 4
             hold.set()
@@ -1940,7 +1940,7 @@ class TestTheExecutorsAreBounded:
             await wait_until(lambda: io.pending >= 2, what="two held route calls")
             assert io.pending == 2
             with pytest.raises(RouteIOSaturatedError):
-                await asyncio.wait_for(io.run(lambda: None), 1.0)
+                await asyncio.wait_for(io.run(lambda: None), DEADLINE_S)
             hold.set()
             await asyncio.gather(*held)
             assert io.pending == 0

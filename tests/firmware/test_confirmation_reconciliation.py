@@ -24,7 +24,7 @@ from typing import Any, cast
 import pytest
 
 from ori.security.firmware.reconciliation import FirmwareConfirmationReconciler
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, wait_until
 
 
 class _Store:
@@ -134,7 +134,7 @@ async def _run_briefly(reconciler, shutdown, seconds=0.12, *, until=None, what="
     await asyncio.sleep(seconds)
     shutdown.set()
     reconciler.nudge()
-    await asyncio.wait_for(task, timeout=1)
+    await asyncio.wait_for(task, timeout=DEADLINE_S)
 
 
 @pytest.mark.asyncio
@@ -188,7 +188,7 @@ async def test_a_nudge_reconciles_without_waiting_out_the_interval():
     await wait_until(lambda: coordinator.calls, what="coordinator.calls")
     shutdown.set()
     reconciler.nudge()
-    await asyncio.wait_for(task, timeout=1)
+    await asyncio.wait_for(task, timeout=DEADLINE_S)
     assert coordinator.calls == ["dev-a"], "nudge should not wait out a 30s interval"
 
 
@@ -216,7 +216,7 @@ async def test_shutdown_ends_the_loop_promptly():
     task = asyncio.create_task(reconciler.serve_until(shutdown))
     await asyncio.sleep(0)
     shutdown.set()
-    await asyncio.wait_for(task, timeout=1)
+    await asyncio.wait_for(task, timeout=DEADLINE_S)
 
 
 # --- construction ----------------------------------------------------------
