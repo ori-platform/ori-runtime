@@ -1165,6 +1165,34 @@ def _deliver_refusal(tmp_path, monkeypatch, capsys) -> dict:
     return payload["error"]
 
 
+@pytest.mark.parametrize("retired", [False, True])
+def test_cli_bridge_commissioning_deliver_refuses_a_binding_older_than_one_retained(
+    tmp_path, monkeypatch, capsys, retired
+):
+    """A legacy row is not in force, retired or not, and is still the newest
+    binding the device retains, so a document no fresher than it is stale."""
+    config_path = _commissioning_config(tmp_path)
+    _anchor(monkeypatch)
+    asyncio.run(_retain_legacy_binding(config_path))
+    if retired:
+        asyncio.run(_retire_in_force(config_path))
+
+    error = _deliver_refusal(tmp_path, monkeypatch, capsys)
+
+    assert (error["stage"], error["code"]) == ("freshness", "stale")
+
+
+async def _retire_in_force(config_path: Path) -> None:
+    from ori.config import Config
+
+    store = StateStore(db_path=Config.load(str(config_path)).database_path)
+    await store.open()
+    try:
+        await store.retire_commissioned_binding_in_force()
+    finally:
+        await store.close()
+
+
 def test_cli_bridge_commissioning_deliver_names_an_unconfigured_anchor(
     tmp_path, monkeypatch, capsys
 ):

@@ -238,6 +238,15 @@ release is cut.
 
 ## Fixed
 
+- **A retired binding stays the predecessor binding freshness reads.** The
+  freshness and revision checks read only the binding in force. So once that
+  binding was retired with no successor (a legacy binding whose proof no longer
+  suffices), an older signed binding naming no predecessor came into force
+  behind it. The verifier, at startup and in `ori commissioning deliver`, now
+  reads the newest binding the device retains, retired or not: a binding no
+  fresher than it is `stale`, a successor's `supersedes` names it, and the
+  retained-zone revision checks read its zones
+  (runtime-config-orchestration/v1, ori-specs #752). Closes #1340.
 - **An upgrade or re-run keeps the deployed `ori.yaml`.** Every install used to
   write a freshly generated minimal document over it, so an operator's sensors
   and relay configuration vanished and the runtime reported healthy while
