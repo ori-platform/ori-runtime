@@ -717,11 +717,12 @@ class HealthSnapshot(Commissioning):
         """runtime-health/v4 `capability_posture`: `state` and `available` always,
         the posture members only while `available`.
 
-        No tracker is `starting` until the startup deadline, `unavailable` after.
+        No tracker, or one that has not probed yet, is `starting` until the
+        startup deadline, `unavailable` after.
         It decides no severity.
         """
         tracker = self._capability_posture_tracker
-        if tracker is None:
+        if tracker is None or not tracker.has_probed():
             state = (
                 "unavailable"
                 if past_startup_deadline(

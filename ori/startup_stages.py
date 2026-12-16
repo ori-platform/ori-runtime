@@ -191,9 +191,7 @@ STARTUP_STAGES: tuple[Stage, ...] = (
         "event_path",
         reads=_fields(
             "config",
-            "status_indicator",
             "relay_action",
-            "alert_sender",
             "dispatcher",
             "elevator",
             "local_llm",
@@ -356,8 +354,8 @@ STARTUP_CONSTRAINTS: tuple[Constraint, ...] = (
     Constraint(
         "sensors",
         "event_path",
-        "poll tasks publish onto the event bus, and the first posture snapshot "
-        "precedes any event",
+        "poll tasks publish onto the event bus, and the first local posture "
+        "snapshot precedes any event",
         safety=False,
     ),
     Constraint(

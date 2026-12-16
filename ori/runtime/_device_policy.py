@@ -184,6 +184,28 @@ class DevicePolicyRefresh(RuntimeCore):
         except Exception:
             logger.exception("[runtime] telemetry export was not told of a policy")
 
+    async def _device_policy_fetch_then_refresh(
+        self,
+        *,
+        config: Config,
+        dispatcher: ActionDispatcher,
+        refresh_interval_s: float | None,
+    ) -> None:
+        """The startup fetch, then the refresh loop when *refresh_interval_s* is set.
+
+        A background task, so the start never waits on the network.
+        """
+        try:
+            await self._maybe_refresh_remote_device_policy_once(config, dispatcher)
+        except Exception:
+            logger.exception("[runtime] the startup DevicePolicy fetch failed")
+        if refresh_interval_s is not None:
+            await self._device_policy_refresh_loop(
+                config=config,
+                dispatcher=dispatcher,
+                refresh_interval_s=refresh_interval_s,
+            )
+
     async def _device_policy_refresh_loop(
         self,
         *,

@@ -629,10 +629,9 @@ class StartupFoundation(Commissioning, RemoteCommands):
             },
         )
         self._dispatcher = context.dispatcher
+        # Before any event: early Tier B and C decisions run under the cached
+        # policy until the background fetch (the loops stage) applies a newer one.
         await self._load_cached_device_policy(context.config, context.dispatcher)
-        await self._maybe_refresh_remote_device_policy_once(
-            context.config, context.dispatcher
-        )
 
         # alert_whatsapp executor
         async def _exec_alert_whatsapp(action: str, ctx: SkillContext) -> bool | str:

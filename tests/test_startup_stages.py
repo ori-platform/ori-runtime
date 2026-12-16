@@ -130,7 +130,6 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"_dispatcher", "_firmware_reading_age"},
         {
             "_load_cached_device_policy",
-            "_maybe_refresh_remote_device_policy_once",
             "_send_or_queue_alert",
             "_tier_d_failure_notice_route",
         },
@@ -207,7 +206,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_alert_delivery_loop",
             "_capability_posture_loop",
             "_compaction_loop",
-            "_device_policy_refresh_loop",
+            "_device_policy_fetch_then_refresh",
             "_external_watchdog_loop",
             "_heartbeat_loop",
             "_sensor_staleness_loop",

@@ -87,6 +87,38 @@ class CapabilityPostureTracker:
         """Return the most recently computed posture snapshot."""
         return self._last_posture
 
+    def has_probed(self) -> bool:
+        """Whether `refresh` has completed once, so the snapshot is a probed one."""
+        return self._last_posture.checked_at_ms > 0
+
+    def local_snapshot(
+        self,
+        *,
+        sms_available: bool,
+        whatsapp_available: bool,
+        local_slm_loaded: bool,
+        relay_connected: bool,
+    ) -> CapabilityPosture:
+        """A snapshot of what is known without the network, for the start.
+
+        Internet reachability is not known until the first probe, so
+        `internet_available` reads False here; the snapshot is not kept as the
+        tracker's own and is no input for a consumer that infers a channel
+        from internet reachability.
+        """
+        checked_at_ms = now_ms()
+        return CapabilityPosture(
+            sms_available=bool(sms_available),
+            whatsapp_available=bool(whatsapp_available),
+            gateway_reachable=self._is_gateway_reachable(),
+            local_slm_loaded=bool(local_slm_loaded),
+            relay_connected=bool(relay_connected),
+            internet_available=False,
+            checked_at_ms=checked_at_ms,
+            expires_at_ms=checked_at_ms + self._probe_interval_ms,
+            gateway_last_heartbeat_ms=self._last_gateway_heartbeat_ms,
+        )
+
     def record_gateway_heartbeat(self, timestamp_ms: int | None = None) -> None:
         """Mark a gateway health heartbeat as received now.
 
