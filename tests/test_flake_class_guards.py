@@ -44,14 +44,6 @@ CALLBACK_ALLOWED: dict[tuple[str, int], str] = {}
 _AWAITS_THE_WORK = frozenset({"wait_until", "quiesce", "settle", "_settled"})
 
 
-def _is_number(node: ast.AST) -> bool:
-    return (
-        isinstance(node, ast.Constant)
-        and isinstance(node.value, (int, float))
-        and not isinstance(node.value, bool)
-    )
-
-
 def _expects_timeout(node: ast.With) -> bool:
     for item in node.items:
         call = item.context_expr
@@ -88,11 +80,11 @@ def tight_bounds(source: str) -> list[int]:
             elif name == "timeout" and isinstance(func, ast.Attribute):
                 if getattr(func.value, "id", "") == "asyncio" and node.args:
                     bound = node.args[0]
+            value = bound.value if isinstance(bound, ast.Constant) else None
             if (
-                bound is not None
-                and _is_number(bound)
-                and isinstance(bound, ast.Constant)
-                and bound.value < TIGHT_WAIT_LIMIT_S
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and value < TIGHT_WAIT_LIMIT_S
             ):
                 found.append(node.lineno)
         for child in ast.iter_child_nodes(node):
