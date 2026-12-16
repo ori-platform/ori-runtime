@@ -151,6 +151,8 @@ FAULT_CODE_VOCABULARY = {
     "interlock_recovered",
     "interlock_tripped",
     "sensor_fault",
+    # firmware-telemetry/v3, at fault v 3 only: covered by its count corpus.
+    "command_refusals_counted",
 }
 
 
@@ -395,7 +397,16 @@ class TestGoldenFaultVectors:
         assert result.grade == "rejected"
 
     def test_vectors_cover_the_closed_vocabulary(self) -> None:
+        count_corpus = json.loads(
+            (
+                Path(__file__).parent.parent
+                / "vectors"
+                / "firmware_telemetry"
+                / "fault-count-vectors-v3.json"
+            ).read_text()
+        )
         covered = {case["input"]["code"] for case in FAULT_CASES.values()}
+        covered |= {case["input"]["code"] for case in count_corpus["cases"]}
         assert covered == FAULT_CODE_VOCABULARY
 
     def test_verifier_vocabulary_matches_the_vector_corpus(self) -> None:

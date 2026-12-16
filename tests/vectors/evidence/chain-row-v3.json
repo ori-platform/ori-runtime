@@ -415,6 +415,87 @@
       "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313530353939393939392c226576656e745f6964223a2239346362643463332d336466302d356564352d613037302d666332303931643662313339222c226576656e745f74797065223a2250524f434553535f5355504552564953494f4e5f4c4f5354222c227061796c6f6164223a7b22636f76657265645f6c6561736573223a302c22636f76657265645f6c696e6573223a302c226b696e64223a2270726f636573735f7375706572766973696f6e5f6c6f7374222c226c617465223a747275652c226c6f73745f62795f6d73223a313735313530353939393939392c22737570657276697365645f73696e63655f6d73223a313735313530363030303030307d2c22707265765f6576656e745f68617368223a2261363262323666333737353566306238353462643637343430376238663863343866623131343739393463336331316661303064336563386433626431626366222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a31357d",
       "event_hash": "eb06ad362f682e4fa2e80e2a2678fde7ca3abcb90ee69c7ad3758fbb5829315f",
       "signature": "ed25519:I8w1lTi0kyrQ/pcWezmQ2LKAjkWbvX8qP8ALitPms6yVjJ8q9Y/5nkx9jvLBP1v2/rPkHSVOsc4OFLtkNYQcBA=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751513600000,
+        "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+        "event_type": "REFUSALS_COUNTED",
+        "payload": {
+          "kind": "refusals_counted",
+          "late": false,
+          "interval_start_ms": 1751510000000,
+          "interval_end_ms": 1751513600000,
+          "counts": {
+            "tier_c_reply_refused": 2,
+            "action_below_floor": 0,
+            "remote_command_rejected": 1,
+            "skill_refused_at_load": 0
+          }
+        },
+        "prev_event_hash": "eb06ad362f682e4fa2e80e2a2678fde7ca3abcb90ee69c7ad3758fbb5829315f",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 16
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"eb06ad362f682e4fa2e80e2a2678fde7ca3abcb90ee69c7ad3758fbb5829315f\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":16}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2265623036616433363266363832653466613265383065326132363738666465376361336162636239306565363963376164333735386662623538323933313566222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a31367d",
+      "event_hash": "5688da925e8256377aa02fa798c858139c6a670a16d31f22fea6de49da4fc4cd",
+      "signature": "ed25519:1kbc6lk3VcBUlbf3v8znSWd8XqcIxj8H5Pr9tFTSHDEwBq1gDvL1sK5uVM4Ksz/1ZiiVmdWP2LQwps+A01sQAw=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751520000000,
+        "event_id": "b1307ca2-da25-556e-ac52-5e57e57122ae",
+        "event_type": "REFUSALS_COUNTED",
+        "payload": {
+          "kind": "refusals_counted",
+          "late": true,
+          "interval_start_ms": 1751513600000,
+          "interval_end_ms": 1751520000000,
+          "counts": {
+            "tier_c_reply_refused": 0,
+            "action_below_floor": 0,
+            "remote_command_rejected": 0,
+            "skill_refused_at_load": 0
+          }
+        },
+        "prev_event_hash": "5688da925e8256377aa02fa798c858139c6a670a16d31f22fea6de49da4fc4cd",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 17
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751520000000,\"event_id\":\"b1307ca2-da25-556e-ac52-5e57e57122ae\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":0,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":0},\"interval_end_ms\":1751520000000,\"interval_start_ms\":1751513600000,\"kind\":\"refusals_counted\",\"late\":true},\"prev_event_hash\":\"5688da925e8256377aa02fa798c858139c6a670a16d31f22fea6de49da4fc4cd\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":17}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313532303030303030302c226576656e745f6964223a2262313330376361322d646132352d353536652d616335322d356535376535373132326165222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a302c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a307d2c22696e74657276616c5f656e645f6d73223a313735313532303030303030302c22696e74657276616c5f73746172745f6d73223a313735313531333630303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a747275657d2c22707265765f6576656e745f68617368223a2235363838646139323565383235363337376161303266613739386338353831333963366136373061313664333166323266656136646534396461346663346364222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a31377d",
+      "event_hash": "3652a143f3d1158e5b88f4be6c015484c3fc6925e5b0469a01e0d7ec74fa4d5d",
+      "signature": "ed25519:SapiKszXZIPsNbTT0nXNfvx/RHn1BRErpJdubLsbrZW+zU1q24f2yCFVzrYy4SPeyCvlcUUpxR04b9BuwWQOAQ=="
+    },
+    {
+      "envelope": {
+        "device_id": "energy-monitor-ikeja-01",
+        "emitted_at_ms": 1751519999000,
+        "event_id": "3424c14f-fbb7-539d-b562-bb52802f9fbc",
+        "event_type": "REFUSALS_COUNTED",
+        "payload": {
+          "kind": "refusals_counted",
+          "late": false,
+          "interval_start_ms": 1751520000000,
+          "interval_end_ms": 1751519999000,
+          "counts": {
+            "tier_c_reply_refused": 0,
+            "action_below_floor": 9007199254740991,
+            "remote_command_rejected": 0,
+            "skill_refused_at_load": 0
+          }
+        },
+        "prev_event_hash": "3652a143f3d1158e5b88f4be6c015484c3fc6925e5b0469a01e0d7ec74fa4d5d",
+        "schema_version": "ori.evidence.v2",
+        "sequence_num": 18
+      },
+      "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751519999000,\"event_id\":\"3424c14f-fbb7-539d-b562-bb52802f9fbc\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":9007199254740991,\"remote_command_rejected\":0,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":0},\"interval_end_ms\":1751519999000,\"interval_start_ms\":1751520000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"3652a143f3d1158e5b88f4be6c015484c3fc6925e5b0469a01e0d7ec74fa4d5d\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":18}",
+      "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531393939393030302c226576656e745f6964223a2233343234633134662d666262372d353339642d623536322d626235323830326639666263222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a393030373139393235343734303939312c2272656d6f74655f636f6d6d616e645f72656a6563746564223a302c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a307d2c22696e74657276616c5f656e645f6d73223a313735313531393939393030302c22696e74657276616c5f73746172745f6d73223a313735313532303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2233363532613134336633643131353865356238386634626536633031353438346333666336393235653562303436396130316530643765633734666134643564222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a31387d",
+      "event_hash": "b385d96f78dd0f892b6710ea8d0379402c59128672aacca1e554253126bed22b",
+      "signature": "ed25519:PZrExp8/LfHOJ1jzwWgksKb6AMbEp5pNYXBsqCs+Gdy+rxn83+qyA6Wrfz2Pd1kYxYk4HdiQShV9WhSFJ/XDAQ=="
     }
   ],
   "rejection_cases": [
@@ -2867,6 +2948,570 @@
           "emitted_at_ms": 1751501300000
         },
         "payload_json": "{\"covered_leases\":0,\"covered_lines\":1,\"kind\":\"process_supervision_lost\",\"late\":false,\"lost_by_ms\":1751505600000,\"observed_at_ms\":1751501300000,\"supervised_since_ms\":1751501000000}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 29,
+      "name": "a refusal count filed as a physical action",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "The payload is a well-formed refusals_counted payload and every other rule holds; only its event_type is SAFETY_ACTION_EXECUTED.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"SAFETY_ACTION_EXECUTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225341464554595f414354494f4e5f4558454355544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "0249c45beaebbefc6e524722d35e4950c177fc37f274388639269a0e1453094d",
+        "signature": "ed25519:SnzuVUJIv02Wv1GrpwW+nht4QgmWyyJythvFhp3e48kLci6PNJDSrWokDbFKJ2oa1VfgqpyM6+VtJI9m1VHkBA==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "SAFETY_ACTION_EXECUTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 29,
+      "name": "a REFUSALS_COUNTED row whose payload is another kind",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every field is the well-formed payload's; kind is refusals_count, which is no event's kind.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_count",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_count\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e74222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "953b3adebc9f25afd3061bfb5bfc933a520b0fe86596c2e3f30ac0d5c65000d0",
+        "signature": "ed25519:Fukqtr97IyTeVsLNuDeTSsCCtLbuh/fVTO9eur7+F7Lh8MamcJE+9TfYFhM0eGeM1dr/RzPIMcqPV3t7Wkx2BA==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_count\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 30,
+      "name": "a refusal count without the end of its interval",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every present field is valid and permitted; interval_end_ms is absent.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "226898516f06afedc0dcc7a0f2de0ef2fd28deea07e50de6ef087f31ffbfa44b",
+        "signature": "ed25519:GlqOMtI6dVt4eVNd0aE1Dl4QgRSyhoSaCr7xt2u7YLcAsCB71hDni7dpFOFSgwJ4rygH9DEj7NJQv9VSux7+CA==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 30,
+      "name": "counts without a class",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every present field is valid; counts lacks skill_refused_at_load.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "0962a1ee3730b31420f51028d9b4a848c47789e3f523d6c4bf60b99ee33841d9",
+        "signature": "ed25519:bwsNHbE9sZ/wRDWoXQmzCZk2ZtMxpMZWSp6a+0ENODlmF0CfOGGjXHXYH4pOi3ah0bMBwN+xC1yTLla9JNzYCw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 31,
+      "name": "a count is negative",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every field is present and permitted; action_below_floor is -1.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": -1,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":-1,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a2d312c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "0a1d6ade6f232e76a534c328ec116f0ae21872d8d888a8d7b1b59163b710c647",
+        "signature": "ed25519:K/TWn3S22PNLjfJjkuTy/+gTSC2quJ/tkmf/eFoJFWyak0h8rSTFI76BwP2wc6q1U4RIJuj04ZROfwiSAFjiCQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":-1,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 31,
+      "name": "a count is a boolean",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every field is present and permitted; remote_command_rejected is true.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": true,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":true,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a747275652c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "aa541ec0a57ea7283ac6b2bbd4415fe69924e51789f16bcb09cc39619aa2b02c",
+        "signature": "ed25519:jvIclXe7W6PzjyEVpw/M4QCJeOXjcOmdNfmuEeDfKC+JsOlxkabZLR83oApU5OhLBlazr7kEkSKdhaVCw2S2Aw==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":true,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 31,
+      "name": "counts is not an object",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every top-level field is present and permitted; counts is an array of the four values, so its fields cannot be read.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": [
+              2,
+              0,
+              1,
+              0
+            ]
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":[2,0,1,0],\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a5b322c302c312c305d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "af614b9e30dbf3d140a6fa52e225b50572c46afa56e33837357fb9ae7119e429",
+        "signature": "ed25519:Odr3CRxLaZom/RiPLOtS1tV9H8KLQpWRBJnjIhUyeNO6T/BI9w4fR5MoyEtWBe8jswMXMbnl1sFOlevkq4ZYDQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":[2,0,1,0],\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 31,
+      "name": "a late row counting refusals",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every field is present, typed and permitted, and the identity and time follow from the payload; a late row's counts are 0, and this one counts refusals.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": true,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":true},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a747275657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "b6114e397ec21d673f83e7bb97c3823f07da30eeb53bddaee62f0a2219e7df79",
+        "signature": "ed25519:3I4AW7/BSCihMu63kzk9aH8+4zRP6Mjn1VdioUzCIRgzpsXnVew/FdZhM0V0XCh9zXXpszKW6I46Fxbu8n36Bg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":true}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 31,
+      "name": "interval_start_ms is a string",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every field is present and permitted; interval_start_ms is a decimal string.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": "1751510000000",
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":\"1751510000000\",\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a2231373531353130303030303030222c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "939de473ac4a5490ff0d726deb64663f0de4de08e141c228e445620b7f0b8d4f",
+        "signature": "ed25519:266TDYfwf/kVwa7jWa6LqMYeCcpPTnaR5qPlydrnCxG13FjmE2YrUJXWEGHnIhiWX2IoA6GrDm3r9CxrbeIoAg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":\"1751510000000\",\"kind\":\"refusals_counted\",\"late\":false}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 31,
+      "name": "late is a string",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every field is present and permitted; late is the string \"false\".",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": "false",
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":\"false\"},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a2266616c7365227d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "3ce7a26840a23042f39029b88fdda4b771e6e2b24636b6599429cf1f111b67c7",
+        "signature": "ed25519:Wu/ZsD1bLvj4lH3Kmwor8JIBwAXFId6rqdvFPFi8eKtAOuvqK1oxqepjltYLY6k32OIUVsqS3tYvlymyLYjDAQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":\"false\"}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 32,
+      "name": "a refusal count carrying a field it does not permit",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every required field is present and valid; process_id is not permitted.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0
+            },
+            "process_id": 412
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false,\"process_id\":412},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73652c2270726f636573735f6964223a3431327d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "b5147f241b7d2012d0669a069fd4d7a240c1860ae0e91eb814a8caca1f6acca0",
+        "signature": "ed25519:Kef+Eij1tVSgF4051AdFYRNhIHSsvqwSS5b/UU9uYfnqTzbLDTrfGxQ8GdsoGQ+Fxj5CgLByEjaQ8kdMQmZSDg==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false,\"process_id\":412}"
+      },
+      "chain_context": {
+        "expected_sequence_num": 1,
+        "expected_prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61"
+      }
+    },
+    {
+      "rule": 32,
+      "name": "counts carrying a class this contract does not count",
+      "expected": "reject",
+      "authenticator": "valid",
+      "note": "Every class is present and valid; hook_refused is not one of the four.",
+      "row": {
+        "envelope": {
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000,
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "payload": {
+            "kind": "refusals_counted",
+            "late": false,
+            "interval_start_ms": 1751510000000,
+            "interval_end_ms": 1751513600000,
+            "counts": {
+              "tier_c_reply_refused": 2,
+              "action_below_floor": 0,
+              "remote_command_rejected": 1,
+              "skill_refused_at_load": 0,
+              "hook_refused": 0
+            }
+          },
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "schema_version": "ori.evidence.v2",
+          "sequence_num": 1
+        },
+        "canonical_json": "{\"device_id\":\"energy-monitor-ikeja-01\",\"emitted_at_ms\":1751513600000,\"event_id\":\"d0b316b7-98f8-5538-8e99-1140792fbb81\",\"event_type\":\"REFUSALS_COUNTED\",\"payload\":{\"counts\":{\"action_below_floor\":0,\"hook_refused\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false},\"prev_event_hash\":\"84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61\",\"schema_version\":\"ori.evidence.v2\",\"sequence_num\":1}",
+        "canonical_hex": "7b226465766963655f6964223a22656e657267792d6d6f6e69746f722d696b656a612d3031222c22656d69747465645f61745f6d73223a313735313531333630303030302c226576656e745f6964223a2264306233313662372d393866382d353533382d386539392d313134303739326662623831222c226576656e745f74797065223a225245465553414c535f434f554e544544222c227061796c6f6164223a7b22636f756e7473223a7b22616374696f6e5f62656c6f775f666c6f6f72223a302c22686f6f6b5f72656675736564223a302c2272656d6f74655f636f6d6d616e645f72656a6563746564223a312c22736b696c6c5f726566757365645f61745f6c6f6164223a302c22746965725f635f7265706c795f72656675736564223a327d2c22696e74657276616c5f656e645f6d73223a313735313531333630303030302c22696e74657276616c5f73746172745f6d73223a313735313531303030303030302c226b696e64223a227265667573616c735f636f756e746564222c226c617465223a66616c73657d2c22707265765f6576656e745f68617368223a2238343838303633363034316333373135333936313039613363623533633739383464306464666432333464303061373135383563653337316566623164613631222c22736368656d615f76657273696f6e223a226f72692e65766964656e63652e7632222c2273657175656e63655f6e756d223a317d",
+        "event_hash": "1d2e3bf3ed09d1bbffe1a979f0d392820b2ea38944198fc54703b93ab42b74d1",
+        "signature": "ed25519:GDDDOoUNWDxGEq5+19T/xhQjI7+miQqrJT/zTU82iqzPHFiR829TuhwwQlv8cnsMcg2WCJfJB4iOx5pJFPCNAQ==",
+        "row_columns": {
+          "seq": 1,
+          "prev_event_hash": "84880636041c3715396109a3cb53c7984d0ddfd234d00a71585ce371efb1da61",
+          "event_id": "d0b316b7-98f8-5538-8e99-1140792fbb81",
+          "event_type": "REFUSALS_COUNTED",
+          "device_id": "energy-monitor-ikeja-01",
+          "emitted_at_ms": 1751513600000
+        },
+        "payload_json": "{\"counts\":{\"action_below_floor\":0,\"hook_refused\":0,\"remote_command_rejected\":1,\"skill_refused_at_load\":0,\"tier_c_reply_refused\":2},\"interval_end_ms\":1751513600000,\"interval_start_ms\":1751510000000,\"kind\":\"refusals_counted\",\"late\":false}"
       },
       "chain_context": {
         "expected_sequence_num": 1,
