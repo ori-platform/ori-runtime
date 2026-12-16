@@ -41,7 +41,9 @@ _ENVELOPE_FIELDS = frozenset(
 )
 _SIGNING_KEY_ALGORITHMS = ("ed25519", "ml-dsa-65")
 
-AnchorClass = Literal["provisioning", "commissioning", "entitlement"]
+AnchorClass = Literal[
+    "provisioning", "commissioning", "entitlement", "offline_approval"
+]
 
 #: The signature-suite purpose a provisioning document is signed under.
 PURPOSE = "runtime_config"

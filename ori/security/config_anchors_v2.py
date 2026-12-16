@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The anchor set a runtime-config/v2 envelope is decided against.
 
-Five slots, read from the fixed locations of runtime-config-orchestration/v1
-in the service environment and never from any document. The host-level
+The six anchors of runtime-config-orchestration/v1, read from their fixed
+locations in the service environment and never from any document. The
+offline-token anchor verifies no artifact of the set; it is held so that
+`anchor_collision` and key selection compare it too. The host-level
 `ORI_CONFIG_TRUST_ANCHOR_ENV` relocates only the current provisioning slot's
 Ed25519 variable. The commercial slot reads its Ed25519 key alone, as a
 runtime under device-policy v3 does. A key refused here is refused at
@@ -37,7 +39,7 @@ PROVISIONING_PREVIOUS_ML_DSA_65_ENV: Final = (
 )
 COMMERCIAL_ENV: Final = "ORI_DEVICE_POLICY_PUBLIC_KEY_B64"
 #: runtime-config/v2's fixed location for the key that verifies offline Tier C
-#: approval tokens. It is an anchor, though not one of the set's five slots.
+#: approval tokens.
 OFFLINE_TOKEN_ENV: Final = "ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64"
 
 _PROVISIONING_FORGERY: Final = (
@@ -97,6 +99,14 @@ def load_config_anchors(
             COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_ENV,
             BINDING_FORGERY,
         ),
+        (
+            "offline_token",
+            "offline_approval",
+            False,
+            OFFLINE_TOKEN_ENV,
+            None,
+            _OFFLINE_TOKEN_FORGERY,
+        ),
     )
     anchors = {
         name: Anchor(anchor_class, previous, keys)
@@ -115,7 +125,7 @@ def load_config_anchors(
 
 def _label(anchor: Anchor) -> str:
     generation = "previous" if anchor.previous else "current"
-    return f"{anchor.anchor_class} {generation}"
+    return f"{anchor.anchor_class.replace('_', ' ')} {generation}"
 
 
 def offline_token_anchor(environ: Mapping[str, str] | None = None) -> str:

@@ -223,6 +223,15 @@ def test_a_document_signed_by_the_commissioning_key_is_wrong_authority(
     assert "refused at authority: wrong_authority" in refused
 
 
+def test_a_document_signed_by_the_offline_token_key_is_wrong_authority(
+    tmp_path: Path, current: _Signer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offline = _Signer()
+    monkeypatch.setenv(OFFLINE, offline.ed25519_b64)
+    refused = _refusal(tmp_path, _sign_v2(_minimal(), offline))
+    assert "refused at authority: wrong_authority" in refused
+
+
 def test_a_document_signed_by_the_previous_slot_is_superseded(
     tmp_path: Path, current: _Signer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -425,6 +434,14 @@ def test_an_anchor_collision_refuses_every_document(
 ) -> None:
     monkeypatch.setenv(COMMISSIONING, current.ed25519_b64)
     refused = _refusal(tmp_path, {"device": {"id": "a", "name": "b", "location": "c"}})
+    assert "anchor_collision" in refused
+
+
+def test_an_offline_token_key_another_anchor_holds_refuses_every_document(
+    tmp_path: Path, current: _Signer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(OFFLINE, current.ed25519_b64)
+    refused = _refusal(tmp_path, _sign_v2(_minimal(), current))
     assert "anchor_collision" in refused
 
 
@@ -712,8 +729,8 @@ def test_a_refused_offline_token_key_refuses_the_load(
     document = _minimal()
     document["actions"] = {"offline_tokens": {"enabled": enabled}}
     refused = _refusal(tmp_path, document)
-    assert "The offline-token key is refused" in refused
-    assert refusal in refused
+    assert "the anchor set is refused" in refused
+    assert OFFLINE in refused and refusal in refused
 
 
 def test_a_placeholder_is_validated_before_it_is_expanded(
