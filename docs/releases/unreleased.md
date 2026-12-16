@@ -238,6 +238,13 @@ release is cut.
 
 ## Fixed
 
+- **The offline-token key is an anchor of the configuration set.** A key
+  `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` shared with the provisioning,
+  entitlement or commissioning anchors used to load; configuration load now
+  refuses it as `anchor_collision` in every posture, and a provisioning
+  document signed by the offline-token key is `wrong_authority`, not
+  `unknown_signer` (runtime-config-orchestration/v1, ori-specs #756).
+  Closes #1336.
 - **An upgrade or re-run keeps the deployed `ori.yaml`.** Every install used to
   write a freshly generated minimal document over it, so an operator's sensors
   and relay configuration vanished and the runtime reported healthy while
@@ -413,6 +420,10 @@ release is cut.
 
 ## Upgrade notes
 
+- **Give the offline-token key its own key pair.** A device whose
+  `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` holds the same key as another anchor no
+  longer loads its configuration. Generate a separate offline-token key pair
+  before upgrading.
 - **The install command no longer rewrites an existing `ori.yaml`.**
   `--name`, `--location`, `--operator-contact` and `--deployment-type`, and
   their prompts, shape only a config generated where none exists; change an

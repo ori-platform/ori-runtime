@@ -27,6 +27,7 @@ COMMERCIAL_ML = "ORI_DEVICE_POLICY_ML_DSA_65_PUBLIC_KEY_B64"
 COMM = "ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64"
 COMM_ML = "ORI_COMMISSIONING_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64"
 COMM_PREV = "ORI_COMMISSIONING_ANCHOR_PREVIOUS_PUBLIC_KEY_B64"
+OFFLINE = "ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64"
 OVERRIDE = "ORI_CONFIG_TRUST_ANCHOR_ENV"
 
 RAW = Encoding.Raw, PublicFormat.Raw
@@ -69,6 +70,7 @@ def test_every_slot_is_read_with_its_class_and_generation() -> None:
         COMM: _ed25519(4),
         COMM_ML: _ml_dsa(4),
         COMM_PREV: _ed25519(5),
+        OFFLINE: _ed25519(6),
     }
     assert list(load_config_anchors(env)) == [
         "provisioning_current",
@@ -76,6 +78,7 @@ def test_every_slot_is_read_with_its_class_and_generation() -> None:
         "commercial",
         "commissioning_current",
         "commissioning_previous",
+        "offline_token",
     ]
     assert _labels(env) == [
         ("provisioning", False, ("ed25519", "ml-dsa-65")),
@@ -83,6 +86,7 @@ def test_every_slot_is_read_with_its_class_and_generation() -> None:
         ("entitlement", False, ("ed25519",)),
         ("commissioning", False, ("ed25519", "ml-dsa-65")),
         ("commissioning", True, ("ed25519",)),
+        ("offline_approval", False, ("ed25519",)),
     ]
 
 
@@ -120,6 +124,7 @@ def test_an_override_that_names_no_variable_is_refused(name: str) -> None:
         (COMMERCIAL, "entitlement document"),
         (COMM, "binding"),
         (COMM_PREV, "binding"),
+        (OFFLINE, "offline approval"),
     ],
 )
 def test_a_published_test_key_is_refused_in_every_slot(slot: str, forges: str) -> None:
@@ -180,6 +185,16 @@ def test_an_ml_dsa_key_that_is_not_one_is_an_invalid_anchor(slot: str) -> None:
 def test_one_key_in_two_anchors_is_refused(env: dict[str, str], reason: str) -> None:
     with pytest.raises(AnchorError, match=f"^{reason}: "):
         load_config_anchors(env)
+
+
+@pytest.mark.parametrize("other", [PROV, PREV, COMMERCIAL, COMM, COMM_PREV])
+def test_the_offline_token_key_in_any_other_anchor_is_a_collision(other: str) -> None:
+    """The offline-token anchor verifies no artifact of the set, yet a key it
+    shares with any other anchor erases the separation of the two authorities."""
+    with pytest.raises(
+        AnchorError, match="^anchor_collision: .*offline approval current anchors"
+    ):
+        load_config_anchors({other: _ed25519(7), OFFLINE: _ed25519(7)})
 
 
 def test_a_collision_between_slots_that_are_not_adjacent_is_refused() -> None:
