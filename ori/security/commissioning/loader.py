@@ -231,7 +231,16 @@ def _zone_health(zone: AcceptedZone, state: str) -> dict[str, Any]:
     }
 
 
-def accepted_from_row(row: dict[str, Any]) -> AcceptedBinding:
+def accepted_from_row(
+    row: dict[str, Any], *, as_predecessor: bool = False
+) -> AcceptedBinding:
+    """The retained row as a binding. A row read `as_predecessor` that cannot be
+    decoded leaves freshness unprovable, so it is refused as `stale`."""
+    if as_predecessor:
+        try:
+            return accepted_from_row(row)
+        except Exception:  # noqa: BLE001 - any undecodable row is the same refusal
+            raise BindingRefusedError("freshness", "stale") from None
     zones = tuple(AcceptedZone(**zone) for zone in json.loads(row["zones_json"]))
     return AcceptedBinding(
         binding_seq=int(row["binding_seq"]),

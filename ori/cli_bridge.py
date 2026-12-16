@@ -961,7 +961,7 @@ async def _in_force_binding(
         await store.close()
     if row is None or str(row.get("device_id")) != str(config.device.id):
         return None
-    binding = accepted_from_row(row)
+    binding = accepted_from_row(row, as_predecessor=newest)
     return binding if newest or binding.in_force_eligible else None
 
 
@@ -1122,20 +1122,20 @@ async def _deliver_admitted(
             ),
         }
 
-    context = verifier_context(
-        device_id=device_id,
-        anchors=anchors,
-        provisioning_anchor=prov,
-        predecessor=await _in_force_binding(config, newest=True),
-        inventory=DeclaredInventory.from_config(
-            [str(sensor.id) for sensor in config.sensors],
-            _declared_gpio_pin(config),
-        ),
-        posture=_commissioning_posture(config),  # type: ignore[arg-type]
-        profiles=profiles,
-        document=document,
-    )
     try:
+        context = verifier_context(
+            device_id=device_id,
+            anchors=anchors,
+            provisioning_anchor=prov,
+            predecessor=await _in_force_binding(config, newest=True),
+            inventory=DeclaredInventory.from_config(
+                [str(sensor.id) for sensor in config.sensors],
+                _declared_gpio_pin(config),
+            ),
+            posture=_commissioning_posture(config),  # type: ignore[arg-type]
+            profiles=profiles,
+            document=document,
+        )
         accepted = verify_binding_envelope(document, context)
     except BindingRefusedError as refusal:
         raise _refused(refusal.stage, refusal.reason, anchors=anchors) from None
