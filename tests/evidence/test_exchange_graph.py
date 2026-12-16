@@ -667,6 +667,12 @@ VECTOR_CONSUMERS = {
         "firmware/test_fault_v2.py"
         "::test_every_refusal_is_refused_for_its_reason_and_consumes_nothing",
     ),
+    ("firmware_telemetry", "fault-count-vectors-v3"): (
+        "firmware/test_fault_count_v3.py"
+        "::test_every_count_is_accepted_and_recorded_with_its_count",
+        "firmware/test_fault_count_v3.py"
+        "::test_every_refused_count_is_refused_for_its_reason_and_consumes_nothing",
+    ),
     ("firmware_telemetry", "controller-profile-vectors-v2"): (
         "firmware/test_controller_profiles.py"
         "::test_every_document_is_held_with_its_canonical_bytes_and_digest",

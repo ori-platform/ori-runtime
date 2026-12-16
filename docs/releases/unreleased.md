@@ -182,6 +182,16 @@ release is cut.
   controller-profile, envelope and reading-age corpora v3 reuses, pinned at
   ori-specs 282cc82; the runtime implements v3, where v2.5.2 implemented v2.
   Closes ori-runtime #1301.
+- **The runtime accepts firmware refusal counts.** A device on
+  `firmware-telemetry/v3` reports the command refusals a sender without the
+  runtime key can cause as a `command_refusals_counted` fault at `v` 3, one per
+  counted verdict per minute, instead of a fault each. The runtime records each
+  count as fault evidence with its signed count and acts on none of them. It
+  refuses a fault whose members are not its version's, whose version and code
+  disagree, whose detail is not one of the ten counted verdicts, or whose count
+  is not an integer from 1 to 2147483647. The runtime's evidence/v3 checker
+  applies the refusal-count rejection rules 29 to 32. Vectors are re-vendored
+  at ori-specs 1054715. Closes ori-runtime #1333.
 - **Release bundles are signed and verified under
   `runtime-release-bundle/v3`, at step S1.** The detached envelope is
   `ori.runtime_release_bundle_signature.v2`: a `signature-suite/v1` signature
