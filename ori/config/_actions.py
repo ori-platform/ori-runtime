@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ori.config._fields import ConfigValidationError, parse_config_url, read_flag
+from ori.security.commissioning.anchors import AnchorError
+from ori.security.config_anchors_v2 import OFFLINE_TOKEN_ENV, offline_token_anchor
 from ori.security.remote_commands.commands import configured_sender_is_ascii
 from ori.utils.bool_utils import is_truthy
 
@@ -187,7 +189,7 @@ def parse_actions(data: Any) -> ActionChannelConfig:
             "'actions.offline_tokens' must be a mapping when provided."
         )
     offline_tokens_enabled = is_truthy(offline_tokens_raw.get("enabled", False))
-    offline_tokens_public_key_b64 = str(offline_tokens_raw.get("public_key_b64", ""))
+    offline_tokens_public_key_b64 = _offline_token_anchor()
     offline_tokens_max_clock_skew_s = int(
         offline_tokens_raw.get("max_clock_skew_s", 300)
     )
@@ -195,11 +197,11 @@ def parse_actions(data: Any) -> ActionChannelConfig:
         raise ConfigValidationError(
             "actions.offline_tokens.max_clock_skew_s must be >= 0."
         )
-    if offline_tokens_enabled:
-        if not offline_tokens_public_key_b64 or "${" in offline_tokens_public_key_b64:
-            raise ConfigValidationError(
-                "actions.offline_tokens.enabled=true requires actions.offline_tokens.public_key_b64."
-            )
+    if offline_tokens_enabled and not offline_tokens_public_key_b64:
+        raise ConfigValidationError(
+            f"actions.offline_tokens.enabled=true requires {OFFLINE_TOKEN_ENV} "
+            "in the service environment."
+        )
     offline_tokens: dict[str, Any] = {
         "enabled": offline_tokens_enabled,
         "public_key_b64": offline_tokens_public_key_b64,
@@ -325,3 +327,12 @@ def _ascii_contact(data: dict[str, Any], name: str) -> str:
             f"actions.{name} holds non-ASCII characters; write its digits in ASCII."
         )
     return value
+
+
+def _offline_token_anchor() -> str:
+    try:
+        return offline_token_anchor()
+    except AnchorError as exc:
+        raise ConfigValidationError(
+            f"The offline-token key is refused: {exc}"
+        ) from None

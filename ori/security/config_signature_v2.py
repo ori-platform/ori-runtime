@@ -43,6 +43,16 @@ _SIGNING_KEY_ALGORITHMS = ("ed25519", "ml-dsa-65")
 
 AnchorClass = Literal["provisioning", "commissioning", "entitlement"]
 
+#: The signature-suite purpose a provisioning document is signed under.
+PURPOSE = "runtime_config"
+#: The policy this release operates under for the purpose: step S1. It changes
+#: only with a release, and the installer keeps it, refusing a lower release.
+RUNTIME_CONFIG_POLICY = Policy(
+    generation=1,
+    accepted=frozenset(_SIGNING_KEY_ALGORITHMS),
+    required=frozenset({"ed25519"}),
+)
+
 
 @dataclass(frozen=True)
 class Anchor:

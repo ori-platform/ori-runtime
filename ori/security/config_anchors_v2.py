@@ -14,7 +14,6 @@ whole set.
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Mapping
 from typing import Final
 
@@ -26,38 +25,34 @@ from ori.security.commissioning.anchors import (
     COMMISSIONING_ANCHOR_PREVIOUS_ML_DSA_65_ENV,
     PROVISIONING_ANCHOR_ML_DSA_65_ENV,
     AnchorError,
+    decode_anchor,
     read_slot,
 )
 from ori.security.config_signature_v2 import Anchor, AnchorClass, collision
-from ori.security.config_signatures import (
-    CONFIG_TRUST_ANCHOR_ENV_OVERRIDE,
-    DEFAULT_CONFIG_TRUST_ANCHOR_ENV,
-)
+from ori.security.config_signatures import current_provisioning_anchor_env
 
 PROVISIONING_PREVIOUS_ENV: Final = "ORI_CONFIG_TRUST_ANCHOR_PREVIOUS_PUBLIC_KEY_B64"
 PROVISIONING_PREVIOUS_ML_DSA_65_ENV: Final = (
     "ORI_CONFIG_TRUST_ANCHOR_PREVIOUS_ML_DSA_65_PUBLIC_KEY_B64"
 )
 COMMERCIAL_ENV: Final = "ORI_DEVICE_POLICY_PUBLIC_KEY_B64"
+#: runtime-config/v2's fixed location for the key that verifies offline Tier C
+#: approval tokens. It is an anchor, though not one of the set's five slots.
+OFFLINE_TOKEN_ENV: Final = "ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64"
 
-_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _PROVISIONING_FORGERY: Final = (
     "a provisioning document this device would accept, and with it every "
     "sensor, threshold and actuator binding it declares"
 )
 _COMMERCIAL_FORGERY: Final = "an entitlement document this device would accept"
+_OFFLINE_TOKEN_FORGERY: Final = "an offline approval of a Tier C action"
 
 
 def _current_provisioning_env(env: Mapping[str, str]) -> str:
-    raw = env.get(CONFIG_TRUST_ANCHOR_ENV_OVERRIDE)
-    if not raw:
-        return DEFAULT_CONFIG_TRUST_ANCHOR_ENV
-    name = raw.strip()
-    if not _ENV_NAME.fullmatch(name):
-        raise AnchorError(
-            f"{CONFIG_TRUST_ANCHOR_ENV_OVERRIDE} must name an environment variable"
-        )
-    return name
+    try:
+        return current_provisioning_anchor_env(env)
+    except ValueError as exc:
+        raise AnchorError(str(exc)) from None
 
 
 def load_config_anchors(
@@ -121,3 +116,15 @@ def load_config_anchors(
 def _label(anchor: Anchor) -> str:
     generation = "previous" if anchor.previous else "current"
     return f"{anchor.anchor_class} {generation}"
+
+
+def offline_token_anchor(environ: Mapping[str, str] | None = None) -> str:
+    """The admitted offline-token key from its fixed location, or "" when unset.
+
+    Raises `AnchorError` for a key anchor admission refuses, published ones included.
+    """
+    env = os.environ if environ is None else environ
+    text = env.get(OFFLINE_TOKEN_ENV, "").strip()
+    if text:
+        decode_anchor(OFFLINE_TOKEN_ENV, text, forges=_OFFLINE_TOKEN_FORGERY)
+    return text

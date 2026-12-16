@@ -11,9 +11,8 @@
 - **Anchors.** The provisioning anchor is read from where the configuration
   signature is verified, its previous generation from
   `ORI_CONFIG_TRUST_ANCHOR_PREVIOUS_PUBLIC_KEY_B64`, and every other configured
-  anchor (commissioning, current and previous, and the entitlement key, from
-  `ORI_DEVICE_POLICY_PUBLIC_KEY_B64` or `device_policy.public_key_b64`) is of
-  another class.
+  anchor (commissioning, current and previous, and the entitlement key from
+  `ORI_DEVICE_POLICY_PUBLIC_KEY_B64`) is of another class.
 - **Authenticated phone ingress.** `sms` only, and only when the SMS webhook
   that started signs every request with a mandatory nonce
   (`SMSWebhookServer.authenticates_each_request`); otherwise none, and a phone
@@ -77,8 +76,6 @@ def anchors_for(config: Config, environ: Mapping[str, str] | None = None) -> Anc
         env.get(COMMISSIONING_ANCHOR_ENV, ""),
         env.get(COMMISSIONING_ANCHOR_PREVIOUS_ENV, ""),
         env.get(COMMERCIAL_ANCHOR_ENV, ""),
-        # Where this runtime reads the entitlement key today.
-        str(getattr(config, "device_policy", {}).get("public_key_b64", "") or ""),
     ]
     # A set anchor that is not a key leaves no way to tell it from the current
     # one, so the whole set refuses: the current anchor is then unusable.

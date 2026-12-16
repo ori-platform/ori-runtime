@@ -103,10 +103,10 @@ hal:
 
 security:
   config_signature:
-    # Generated configs from provisioning should
-    # set this true. The public verification key is supplied by environment.
+    # Generated configs from provisioning should set this true. The
+    # verification key is ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64 in the service
+    # environment; no document names it.
     require_signed: false
-    trust_anchor_env: ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64
   skills:
     # Skills that do not ship with the runtime always require a verified
     # ed25519 signature — this setting does not exempt them. For packaged
