@@ -142,7 +142,6 @@ _FLAGS: list[tuple[str, Any, dict[str, Any] | None]] = [
         lambda c: c.hal.status_signaling["enabled"],
         None,
     ),
-    ("os_sandbox.enabled", lambda c: c.os_sandbox["enabled"], None),
     ("health_socket.enabled", lambda c: c.health_socket["enabled"], None),
 ]
 
@@ -232,11 +231,6 @@ _LOADABLE: list[tuple[str, Any, dict[str, Any]]] = [
     (
         "logging.log_approval_workflow",
         lambda c: c.logging.log_approval_workflow,
-        {},
-    ),
-    (
-        "os_sandbox.require_for_community",
-        lambda c: c.os_sandbox["require_for_community"],
         {},
     ),
 ]

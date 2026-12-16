@@ -32,7 +32,6 @@ from ori.config._gateway import (
 from ori.config._hal import HalConfig, parse_hal
 from ori.config._health_socket import parse_health_socket
 from ori.config._logging import LoggingConfig, parse_logging
-from ori.config._os_sandbox import parse_os_sandbox
 from ori.config._posture import validate_production_security_posture
 from ori.config._provisioning import decide_provisioning_document
 from ori.config._reasoning import ReasoningConfig, parse_reasoning
@@ -206,7 +205,6 @@ class Config:
     security: dict = field(default_factory=dict)
     health_socket: dict = field(default_factory=dict)
     firmware_mqtt_provisioning: dict = field(default_factory=dict)
-    os_sandbox: dict = field(default_factory=dict)
     state: StateConfig = field(default_factory=StateConfig)
     evidence: EvidenceConfig = field(default_factory=EvidenceConfig)
     raw: dict = field(default_factory=dict, repr=False)
@@ -289,7 +287,6 @@ class Config:
         firmware_mqtt_provisioning = parse_firmware_mqtt_provisioning(
             data.get("firmware_mqtt_provisioning")
         )
-        os_sandbox = parse_os_sandbox(data.get("os_sandbox"))
         state_cfg = parse_state(data.get("state"))
         evidence_cfg = parse_evidence(data.get("evidence"))
         database_path = resolve_database_path(
@@ -334,6 +331,7 @@ class Config:
             gsm["port"] = _checked_device_endpoint(
                 gsm["port"], "actions.sms.gsm.port", urls_supported=False
             )
+        _check_gsm_receive(gsm)
         validate_coap_sensor_allowlist(sensors, actions.coap)
         warn_gateway_network_posture(gateway)
         validate_production_security_posture(
@@ -476,7 +474,6 @@ class Config:
             security=security,
             health_socket=health_socket,
             firmware_mqtt_provisioning=firmware_mqtt_provisioning,
-            os_sandbox=os_sandbox,
             state=state_cfg,
             evidence=evidence_cfg,
             logging=logging_cfg,
@@ -523,3 +520,22 @@ def _check_sensor(index: int, sensor: SensorConfig, path: str) -> None:
             urls_supported=sensor.protocol in URL_ENDPOINT_PROTOCOLS,
         )
     refuse_unusable_sensor_config(index, sensor)
+
+
+def _check_gsm_receive(gsm: object) -> None:
+    """Refuse ``actions.sms.gsm.receive`` unless it is a boolean on an enabled modem with a port."""
+    if not isinstance(gsm, dict) or "receive" not in gsm:
+        return
+    receive = gsm["receive"]
+    if not isinstance(receive, bool):
+        raise ConfigValidationError(
+            f"actions.sms.gsm.receive must be true or false, not {receive!r}."
+        )
+    port = gsm.get("port")
+    if receive and (
+        gsm.get("enabled") is not True or not isinstance(port, str) or not port
+    ):
+        raise ConfigValidationError(
+            "actions.sms.gsm.receive=true requires actions.sms.gsm.enabled=true "
+            "and a non-empty actions.sms.gsm.port."
+        )

@@ -238,6 +238,15 @@ release is cut.
 
 ## Fixed
 
+- **A runtime-config/v2 document carrying `os_sandbox` is refused.** The
+  section configured no execution path, and runtime-config/v2 now retires it
+  (ori-specs 97ab99b). Its parser and its `ori.yaml.example` section are
+  removed; a legacy `ori.yaml` that still carries it loads, with the section
+  ignored. `actions.sms.gsm.receive` (ori-specs #770) is accepted only as a
+  boolean on an enabled modem with a non-empty port; reading SMS from the modem
+  follows separately. The runtime-config vectors are re-vendored at ori-specs
+  8444b52. Closes #1343.
+
 - **The offline-token key is an anchor of the configuration set.** A key
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` shared with the provisioning,
   entitlement or commissioning anchors used to load; configuration load now
