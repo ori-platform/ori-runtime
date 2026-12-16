@@ -311,7 +311,7 @@ def test_real_tree_carries_the_list_of_object_surface(
 @pytest.mark.parametrize(
     "path",
     [
-        "security.config_signature.trust_anchor_env",
+        "security.config_signature.require_signed",
         "security.remote_commands.hmac_secret_env",
         "gateway.broker_posture.acl_policy",
         "actions.alert_outbox.batch_size",

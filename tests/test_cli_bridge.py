@@ -1865,7 +1865,8 @@ def test_cli_bridge_commissioning_deliver_refuses_a_published_anchor(
     payload = _read_stdout_json(capsys)
 
     assert rc == 2 and payload["ok"] is False
-    assert payload["error"]["code"] == "anchor_error"
+    # Configuration load refuses the anchor set before any binding is read.
+    assert payload["error"]["code"] == "config_validation_error"
     assert "private seed is published" in payload["error"]["detail"]
     assert not (tmp_path / BINDING_RELATIVE_PATH).exists()
 

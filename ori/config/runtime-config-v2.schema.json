@@ -1,0 +1,1569 @@
+{
+  "contract": "runtime-config/v2",
+  "version": 2,
+  "comment": "The provisioning document, closed at every level. Types are checked and never coerced; an undeclared key at any depth is refused by full path. Extensions beyond schema-descriptor/v2: description, pattern, exclusive_minimum, entries, delegate, and the top-level retired table.",
+  "adopts": "schema-descriptor/v2",
+  "extensions": [
+    "description",
+    "pattern",
+    "exclusive_minimum",
+    "entries",
+    "delegate"
+  ],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "required": true,
+      "enum": [
+        "ori.runtime-config.v2"
+      ],
+      "description": "Marks a v2 document. Absent on a legacy single-document configuration."
+    },
+    "config_signature": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "ori.config_signature.v2"
+          ]
+        },
+        "signer_id": {
+          "type": "string",
+          "required": true,
+          "description": "Audit label only; never an authority input."
+        },
+        "signed_at_ms": {
+          "type": "integer",
+          "required": true,
+          "minimum": 1
+        },
+        "signing_keys": {
+          "type": "object",
+          "required": true,
+          "description": "The key set that signed this document, inside the signed bytes. Anchor selection compares it, per algorithm, with every configured anchor key set; see runtime-config-orchestration/v1.",
+          "properties": {
+            "ed25519": {
+              "type": "string",
+              "required": true,
+              "pattern": "^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$",
+              "description": "Canonical padded base64 of the raw 32-byte Ed25519 public key, with no prefix."
+            },
+            "ml-dsa-65": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9+/]{1000}[A-Za-z0-9+/]{1000}[A-Za-z0-9+/]{602}[AEIMQUYcgkosw048]=$",
+              "description": "Canonical padded base64 of the 1,952-byte ML-DSA-65 public key, with no prefix."
+            }
+          }
+        },
+        "signatures": {
+          "type": "array",
+          "required": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "A signature set under signature-suite/v1, verified per runtime-config-signing/v2 before anything else is read."
+        }
+      },
+      "description": "Signature envelope per runtime-config-signing/v2. Optional in development; production posture requires it."
+    },
+    "device": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "required": true,
+          "pattern": "^[A-Za-z0-9._-]{1,128}$",
+          "description": "Durable device identity. Never changed by an upgrade. At most 128 ASCII letters, digits, dots, underscores and hyphens, so it holds no placeholder and is the signed literal, and it bounds every gateway-api/v2 payload that carries it. A changed value locks Tier C admission rather than silently rebinding an existing tier-c-approvers/v1 registry."
+        },
+        "site_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "description": "Provisioning-authority site identifier, allocated once per physical site and never reused for another site. Optional for general runtime config; required before tier-c-approvers/v1 may be enabled. A changed value locks Tier C admission rather than silently rebinding an existing registry."
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "location": {
+          "type": "string",
+          "required": true
+        },
+        "inventory_generation": {
+          "type": "integer",
+          "required": true,
+          "minimum": 1,
+          "description": "The hardware inventory generation this document declares. Monotonic per device and never reused for different contents; a commissioned binding names the generation it was proven against."
+        },
+        "site_type": {
+          "type": "string",
+          "default": ""
+        },
+        "country_code": {
+          "type": "string",
+          "default": "",
+          "pattern": "^([A-Z]{2})?$",
+          "description": "ISO 3166-1 alpha-2, or empty."
+        },
+        "deployment_type": {
+          "type": "string",
+          "default": "pi",
+          "enum": [
+            "pi",
+            "phone",
+            "edge_node",
+            "server"
+          ]
+        },
+        "deployment_profile": {
+          "type": "string",
+          "default": "development",
+          "enum": [
+            "development",
+            "staging",
+            "production"
+          ]
+        },
+        "timezone": {
+          "type": "string",
+          "default": "",
+          "description": "IANA name. Resolution order: this value, host timezone, UTC."
+        }
+      },
+      "required": true
+    },
+    "sensors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "required": true,
+            "pattern": "^[A-Za-z0-9._-]{1,128}$",
+            "description": "The pattern device.id uses, and unique across sensors, as sensor-configuration/v2 states."
+          },
+          "type": {
+            "type": "string",
+            "required": true,
+            "description": "Non-empty after trimming, as sensor-configuration/v2 states."
+          },
+          "protocol": {
+            "type": "string",
+            "required": true,
+            "description": "Names a defined protocol, as sensor-configuration/v2 states."
+          },
+          "poll_interval_ms": {
+            "type": "integer",
+            "default": 1000,
+            "minimum": 100,
+            "maximum": 60000
+          },
+          "calibration": {
+            "type": "object",
+            "properties": {},
+            "delegate": "sensor-configuration/v2"
+          }
+        },
+        "delegate": "sensor-configuration/v2",
+        "description": "Canonical envelope per sensor-configuration/v2; every other key is protocol configuration validated by the adapter's declared schema."
+      },
+      "default": []
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "required": true,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+            "description": "Is not a placeholder: the name is validated as written, before expansion. Unique across skills, compared case-folded; no vector exercises that rule."
+          },
+          "version": {
+            "type": "string",
+            "default": ""
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "Digest of the selected package. Selection by digest confers nothing; a consumer that verifies packages MUST match it when present."
+          }
+        }
+      },
+      "default": []
+    },
+    "reasoning": {
+      "type": "object",
+      "properties": {
+        "default_tier": {
+          "type": "string",
+          "default": "local",
+          "enum": [
+            "rule",
+            "local"
+          ]
+        },
+        "local_model": {
+          "type": "string",
+          "default": ""
+        },
+        "model_path": {
+          "type": "string",
+          "default": ""
+        },
+        "escalation_threshold": {
+          "type": "number",
+          "default": 0.7,
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "capability_posture": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "probe_interval_seconds": {
+              "type": "integer",
+              "default": 30,
+              "minimum": 1,
+              "maximum": 30
+            },
+            "gateway_heartbeat_ttl_seconds": {
+              "type": "integer",
+              "default": 90,
+              "minimum": 90
+            },
+            "internet_probe_host": {
+              "type": "string",
+              "default": "one.one.one.one",
+              "description": "Refused empty or only whitespace, whether or not capability posture is enabled."
+            },
+            "internet_probe_port": {
+              "type": "integer",
+              "default": 53,
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "internet_probe_timeout_ms": {
+              "type": "integer",
+              "default": 1000,
+              "minimum": 100
+            }
+          }
+        },
+        "energy_aware_reasoning": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "throttle_threshold_percent": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 100.0
+            },
+            "critical_threshold_percent": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 100.0
+            },
+            "battery_sensor_id": {
+              "type": "string",
+              "default": ""
+            },
+            "alert_on_throttle": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "causal_memory": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "min_confidence_to_store": {
+              "type": "number",
+              "default": 0.0,
+              "minimum": 0.0,
+              "maximum": 1.0
+            },
+            "rejection_expiry_days": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "0 never expires."
+            }
+          }
+        },
+        "context_enricher": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "staleness_window_ms": {
+              "type": "integer",
+              "default": 60000,
+              "minimum": 100
+            },
+            "max_entries": {
+              "type": "integer",
+              "default": 5,
+              "minimum": 1,
+              "maximum": 20
+            },
+            "include_sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            }
+          }
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "broker_url": {
+          "type": "string",
+          "default": "",
+          "description": "mqtt://, tcp:// or mqtts://. Required when enabled. Production posture constrains it; see Production posture. While the gateway is enabled, a port written other than as decimal digits valued 0 to 65535 is refused; an empty port or 0 means the scheme's default."
+        },
+        "broker_posture": {
+          "type": "object",
+          "properties": {
+            "deployment_check": {
+              "type": "string",
+              "default": "warning",
+              "enum": [
+                "warning",
+                "required"
+              ],
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "anonymous_access": {
+              "type": "string",
+              "default": "unknown",
+              "enum": [
+                "unknown",
+                "disabled"
+              ],
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "require_credentials": {
+              "type": "boolean",
+              "default": false,
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "acl_policy": {
+              "type": "string",
+              "default": "unknown",
+              "enum": [
+                "unknown",
+                "per_device_required"
+              ],
+              "description": "Production posture constrains it; see Production posture."
+            }
+          }
+        },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "ca_certfile": {
+              "type": "string",
+              "default": ""
+            },
+            "certfile": {
+              "type": "string",
+              "default": ""
+            },
+            "keyfile": {
+              "type": "string",
+              "default": ""
+            },
+            "keyfile_password_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "shared_secret_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "previous_shared_secret_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "max_clock_skew_ms": {
+              "type": "integer",
+              "default": 300000,
+              "minimum": 1000
+            },
+            "replay_ttl_ms": {
+              "type": "integer",
+              "default": 300000,
+              "minimum": 1000
+            },
+            "persistent_replay_cache": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "custody": {
+          "type": "object",
+          "properties": {
+            "secret_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "previous_secret_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "retired_key_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^hkdf-sha256:[0-9a-f]{32}$"
+              },
+              "default": [],
+              "description": "An identifier listed twice is refused."
+            }
+          }
+        },
+        "encryption": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Production posture constrains it; see Production posture."
+            }
+          }
+        },
+        "node_heartbeat": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "interval_seconds": {
+              "type": "number",
+              "default": 30,
+              "minimum": 1,
+              "maximum": 30
+            }
+          }
+        },
+        "firmware_telemetry": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "topic": {
+              "type": "string",
+              "default": "ori/fw/+/telemetry",
+              "description": "No # wildcard."
+            },
+            "qos": {
+              "type": "integer",
+              "default": 1,
+              "enum": [
+                0,
+                1,
+                2
+              ]
+            },
+            "controller_profiles_dir": {
+              "type": "string",
+              "default": "",
+              "description": "A NUL character is refused, whether or not the feature is enabled."
+            }
+          }
+        },
+        "firmware_commands": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "runtime_command_key_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "provisioner_key_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "qos": {
+              "type": "integer",
+              "default": 1,
+              "enum": [
+                1
+              ]
+            },
+            "publish_timeout_s": {
+              "type": "number",
+              "default": 10.0,
+              "exclusive_minimum": 0.0
+            },
+            "liveness_interval_s": {
+              "type": "number",
+              "default": 15.0,
+              "minimum": 1.0,
+              "maximum": 20.0
+            },
+            "confirmation_retry_interval_s": {
+              "type": "number",
+              "default": 60.0,
+              "minimum": 1.0,
+              "maximum": 900.0
+            }
+          }
+        },
+        "reasoning": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "default": 10000,
+              "minimum": 100
+            }
+          }
+        }
+      }
+    },
+    "telemetry_export": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "endpoint": {
+          "type": "string",
+          "default": ""
+        },
+        "api_key_env": {
+          "type": "string",
+          "default": "",
+          "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+          "description": "Environment variable name; the value never enters the document."
+        },
+        "flush_interval_s": {
+          "type": "number",
+          "default": 30.0,
+          "minimum": 1.0,
+          "maximum": 300.0
+        },
+        "batch_size": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 500
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "default": 3000,
+          "minimum": 100,
+          "maximum": 30000
+        },
+        "max_queue_size": {
+          "type": "integer",
+          "default": 1000,
+          "minimum": 1,
+          "description": "Must be at least batch_size."
+        }
+      }
+    },
+    "device_policy": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "url": {
+          "type": "string",
+          "default": "",
+          "description": "https:// required when enabled."
+        },
+        "auth_token": {
+          "type": "string",
+          "default": "",
+          "description": "Transport credential, carried as an environment placeholder. The anchor that verifies entitlement documents is read from ORI_DEVICE_POLICY_PUBLIC_KEY_B64, a location this document cannot name."
+        },
+        "request_timeout_ms": {
+          "type": "integer",
+          "default": 3000,
+          "minimum": 100
+        },
+        "max_clock_skew_s": {
+          "type": "integer",
+          "default": 300,
+          "minimum": 1
+        },
+        "refresh_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "refresh_interval_s": {
+          "type": "integer",
+          "default": 21600,
+          "minimum": 60
+        }
+      }
+    },
+    "health_socket": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "path": {
+          "type": "string",
+          "default": "/run/ori/health.sock",
+          "description": "Refused empty or only whitespace, whether or not the socket is enabled. A NUL character is refused, whether or not the feature is enabled."
+        },
+        "mode": {
+          "type": "string",
+          "default": "0o660",
+          "pattern": "^0o[0-7]{3}$",
+          "description": "Quoted octal permission string. YAML 1.1 and 1.2 parsers disagree about whether an unquoted 0o660 is a string or an integer, so the document carries a string and the consumer parses it."
+        }
+      }
+    },
+    "firmware_mqtt_provisioning": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "socket_path": {
+          "type": "string",
+          "default": "/run/ori/firmware-mqtt-provisioning.sock",
+          "description": "A NUL character is refused, whether or not provisioning is enabled."
+        },
+        "socket_mode": {
+          "type": "string",
+          "default": "0o600",
+          "pattern": "^0o[0-7]{3}$",
+          "description": "Quoted octal permission string. YAML 1.1 and 1.2 parsers disagree about whether an unquoted 0o660 is a string or an integer, so the document carries a string and the consumer parses it. Must not grant world access and must grant owner or group write."
+        },
+        "allowed_uids": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "default": []
+        },
+        "provisioner_key_env": {
+          "type": "string",
+          "default": "ORI_FW_PROVISIONER_KEY",
+          "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+          "description": "Environment variable name; the value never enters the document."
+        },
+        "client_ca_certfile": {
+          "type": "string",
+          "default": "",
+          "description": "A NUL character is refused, whether or not provisioning is enabled."
+        },
+        "client_ca_keyfile": {
+          "type": "string",
+          "default": "",
+          "description": "A NUL character is refused, whether or not provisioning is enabled."
+        },
+        "client_ca_key_password_env": {
+          "type": "string",
+          "default": "",
+          "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+          "description": "Environment variable name; the value never enters the document."
+        },
+        "broker_ca_certfile": {
+          "type": "string",
+          "default": "",
+          "description": "A NUL character is refused, whether or not provisioning is enabled."
+        },
+        "broker_uri": {
+          "type": "string",
+          "default": "",
+          "description": "mqtts:// required when enabled. A NUL character is refused, whether or not provisioning is enabled."
+        },
+        "time_server": {
+          "type": "string",
+          "default": "",
+          "description": "A NUL character is refused, whether or not provisioning is enabled."
+        },
+        "certificate_validity_days": {
+          "type": "integer",
+          "default": 90,
+          "minimum": 1,
+          "maximum": 397
+        }
+      }
+    },
+    "os_sandbox": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "require_for_community": {
+          "type": "boolean",
+          "default": false
+        },
+        "exec_timeout_ms": {
+          "type": "integer",
+          "default": 2000,
+          "minimum": 100
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "default": 65536,
+          "minimum": 4096
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "default": "ori_state.db",
+          "description": "Production posture constrains it; see Production posture. Refused empty or only whitespace."
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "enforce_production_posture": {
+          "type": "boolean",
+          "default": false
+        },
+        "config_signature": {
+          "type": "object",
+          "properties": {
+            "require_signed": {
+              "type": "boolean",
+              "default": false,
+              "description": "The provisioning anchor's key set is read from ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64 and ORI_CONFIG_TRUST_ANCHOR_ML_DSA_65_PUBLIC_KEY_B64, and its previous generation's from the two _PREVIOUS_ variables of runtime-config-signing/v2; a document cannot name where its own verifier lives. Production posture constrains it; see Production posture."
+            }
+          }
+        },
+        "skills": {
+          "type": "object",
+          "properties": {
+            "require_signed": {
+              "type": "boolean",
+              "default": false,
+              "description": "Production posture constrains it; see Production posture."
+            }
+          }
+        },
+        "remote_commands": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "hmac_secret_env": {
+              "type": "string",
+              "default": "ORI_REMOTE_COMMAND_HMAC_SECRET",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "previous_hmac_secret_env": {
+              "type": "string",
+              "default": "",
+              "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+              "description": "Environment variable name; the value never enters the document."
+            },
+            "max_skew_seconds": {
+              "type": "integer",
+              "default": 300,
+              "minimum": 0
+            },
+            "allow_unlisted_senders": {
+              "type": "boolean",
+              "default": false,
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "allowed_senders": {
+              "type": "object",
+              "properties": {
+                "sms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": []
+                },
+                "whatsapp": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": []
+                }
+              },
+              "description": "Production posture constrains it; see Production posture. Refused when an entry holds a non-ASCII character once its whitespace is removed."
+            },
+            "lockout": {
+              "type": "object",
+              "properties": {
+                "enforcement_enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Production posture constrains it; see Production posture."
+                },
+                "risk_window_ms": {
+                  "type": "integer",
+                  "default": 3600000,
+                  "minimum": 1
+                },
+                "state_stale_after_ms": {
+                  "type": "integer",
+                  "default": 3600000,
+                  "minimum": 1
+                },
+                "incident_sender_limit": {
+                  "type": "integer",
+                  "default": 50,
+                  "minimum": 1
+                },
+                "elevated_incident_threshold": {
+                  "type": "integer",
+                  "default": 1,
+                  "minimum": 1
+                },
+                "critical_incident_threshold": {
+                  "type": "integer",
+                  "default": 3,
+                  "minimum": 1
+                },
+                "elevated_rejection_threshold": {
+                  "type": "integer",
+                  "default": 5,
+                  "minimum": 1
+                },
+                "critical_rejection_threshold": {
+                  "type": "integer",
+                  "default": 15,
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "object",
+      "properties": {
+        "primary_alert_channel": {
+          "type": "string",
+          "default": "sms",
+          "enum": [
+            "sms",
+            "whatsapp"
+          ]
+        },
+        "approval_require_scoped_replies": {
+          "type": "boolean",
+          "default": true
+        },
+        "operator_contact": {
+          "type": "string",
+          "default": "",
+          "description": "Production posture constrains it; see Production posture. Refused when it holds a non-ASCII character once all whitespace is removed."
+        },
+        "secondary_contact": {
+          "type": "string",
+          "default": "",
+          "description": "Refused when it holds a non-ASCII character once all whitespace is removed."
+        },
+        "setup_notifications": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "channels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "sms",
+                  "whatsapp",
+                  "primary"
+                ]
+              },
+              "default": [
+                "primary"
+              ]
+            }
+          }
+        },
+        "alert_outbox": {
+          "type": "object",
+          "properties": {
+            "retry_interval_minutes": {
+              "type": "number",
+              "default": 0.5,
+              "exclusive_minimum": 0.0
+            },
+            "max_non_tier_d_attempts": {
+              "type": "integer",
+              "default": 10,
+              "minimum": 1
+            },
+            "tier_d_critical_warning_threshold": {
+              "type": "integer",
+              "default": 3,
+              "minimum": 1
+            },
+            "batch_size": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        },
+        "whatsapp": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "TWILIO_ACCOUNT_SID": {
+              "type": "string",
+              "default": ""
+            },
+            "TWILIO_AUTH_TOKEN": {
+              "type": "string",
+              "default": ""
+            },
+            "TWILIO_WHATSAPP_FROM": {
+              "type": "string",
+              "default": "",
+              "description": "Must start with whatsapp:+ when enabled."
+            },
+            "templates": {
+              "type": "object",
+              "properties": {
+                "startup": {
+                  "type": "string",
+                  "default": ""
+                },
+                "tier_a_alert": {
+                  "type": "string",
+                  "default": ""
+                },
+                "tier_c_approval": {
+                  "type": "string",
+                  "default": ""
+                },
+                "tier_c_escalation": {
+                  "type": "string",
+                  "default": ""
+                }
+              },
+              "description": "Approved WhatsApp business template Content SIDs, one per intent. When WhatsApp is enabled each must expand to HX followed by 32 hexadecimal characters; the consumer checks that after environment expansion."
+            }
+          }
+        },
+        "sms": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "transport": {
+              "type": "string",
+              "default": "hybrid",
+              "enum": [
+                "ip",
+                "gsm",
+                "hybrid"
+              ]
+            },
+            "hybrid_order": {
+              "type": "string",
+              "default": "gsm_first",
+              "enum": [
+                "ip_first",
+                "gsm_first"
+              ]
+            },
+            "AT_API_KEY": {
+              "type": "string",
+              "default": ""
+            },
+            "AT_USERNAME": {
+              "type": "string",
+              "default": ""
+            },
+            "AT_SENDER_ID": {
+              "type": "string",
+              "default": ""
+            },
+            "gsm": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "port": {
+                  "type": "string",
+                  "default": "",
+                  "description": "A non-empty value is an absolute device path, a leading ~ expanded first; a relative path or a URL is refused."
+                },
+                "baud": {
+                  "type": "integer",
+                  "default": 115200,
+                  "minimum": 1
+                },
+                "sim_pin": {
+                  "type": "string",
+                  "default": ""
+                },
+                "timeout_s": {
+                  "type": "number",
+                  "default": 5.0,
+                  "exclusive_minimum": 0.0
+                },
+                "command_timeout_s": {
+                  "type": "number",
+                  "default": 3.0,
+                  "exclusive_minimum": 0.0
+                },
+                "write_timeout_s": {
+                  "type": "number",
+                  "default": 3.0,
+                  "exclusive_minimum": 0.0
+                }
+              }
+            },
+            "incoming_webhook": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "host": {
+                  "type": "string",
+                  "default": "127.0.0.1",
+                  "description": "Production posture constrains it; see Production posture."
+                },
+                "port": {
+                  "type": "integer",
+                  "default": 8080,
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "path": {
+                  "type": "string",
+                  "default": "/webhooks/sms/africastalking"
+                },
+                "allowed_source_cidrs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": [],
+                  "description": "Production posture constrains it; see Production posture. While the webhook is enabled, an entry that is empty or only whitespace, or that is not an IP address or network, is refused; host bits are accepted, and a bare address is one host."
+                },
+                "token": {
+                  "type": "string",
+                  "default": ""
+                },
+                "signature": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "default": "token_only",
+                      "enum": [
+                        "token_only",
+                        "hmac_required",
+                        "token_and_hmac"
+                      ],
+                      "description": "Production posture constrains it; see Production posture."
+                    },
+                    "shared_secret": {
+                      "type": "string",
+                      "default": ""
+                    },
+                    "previous_shared_secret": {
+                      "type": "string",
+                      "default": ""
+                    },
+                    "signature_header": {
+                      "type": "string",
+                      "default": "x-ori-webhook-signature"
+                    },
+                    "timestamp_header": {
+                      "type": "string",
+                      "default": "x-ori-webhook-timestamp"
+                    },
+                    "nonce_header": {
+                      "type": "string",
+                      "default": "x-ori-webhook-nonce"
+                    },
+                    "max_skew_seconds": {
+                      "type": "integer",
+                      "default": 300,
+                      "minimum": 0
+                    },
+                    "replay_ttl_seconds": {
+                      "type": "integer",
+                      "default": 300,
+                      "minimum": 0
+                    },
+                    "require_nonce": {
+                      "type": "boolean",
+                      "default": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "local_console": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "poll_interval_ms": {
+              "type": "integer",
+              "default": 1000,
+              "minimum": 100
+            },
+            "approval_channel_id": {
+              "type": "string",
+              "default": "local_console"
+            }
+          }
+        },
+        "offline_tokens": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "The anchor that verifies offline approval tokens is read from ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64, a location this document cannot name."
+            },
+            "max_clock_skew_s": {
+              "type": "integer",
+              "default": 300,
+              "minimum": 0
+            }
+          }
+        },
+        "relay": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Gates Tier B and C use of the relay."
+            },
+            "gpio_pin": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 27,
+              "description": "BCM pin. Presence declares the physical path exists; polarity and the commissioned mapping belong to the binding."
+            }
+          }
+        },
+        "coap": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "timeout_s": {
+              "type": "number",
+              "default": 2.0,
+              "exclusive_minimum": 0.0
+            },
+            "retries": {
+              "type": "integer",
+              "default": 1,
+              "minimum": 0
+            },
+            "allowed_hosts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "While CoAP is enabled, an entry that is empty or only whitespace is refused."
+            },
+            "commands": {
+              "type": "object",
+              "entries": {
+                "type": "object",
+                "properties": {
+                  "uri": {
+                    "type": "string",
+                    "required": true,
+                    "description": "coap:// or coaps://"
+                  },
+                  "method": {
+                    "type": "string",
+                    "default": "POST",
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PUT",
+                      "DELETE"
+                    ]
+                  },
+                  "payload": {
+                    "type": "string",
+                    "default": ""
+                  }
+                }
+              },
+              "description": "Map of command name to command; the names are operator-chosen."
+            }
+          }
+        }
+      }
+    },
+    "hal": {
+      "type": "object",
+      "properties": {
+        "circuit_breaker": {
+          "type": "object",
+          "properties": {
+            "failure_threshold": {
+              "type": "integer",
+              "default": 5,
+              "minimum": 1
+            },
+            "recovery_timeout_s": {
+              "type": "integer",
+              "default": 300,
+              "minimum": 1
+            },
+            "success_threshold": {
+              "type": "integer",
+              "default": 2,
+              "minimum": 1
+            }
+          }
+        },
+        "external_watchdog": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "gpio_pin": {
+              "type": "integer",
+              "default": 17,
+              "minimum": 2,
+              "maximum": 27
+            },
+            "ping_interval_s": {
+              "type": "integer",
+              "default": 30,
+              "minimum": 1
+            }
+          }
+        },
+        "status_signaling": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "power_led_pin": {
+              "type": "integer",
+              "default": 17,
+              "minimum": 2,
+              "maximum": 27
+            },
+            "relay_led_pin": {
+              "type": "integer",
+              "default": 27,
+              "minimum": 2,
+              "maximum": 27
+            },
+            "network_led_pin": {
+              "type": "integer",
+              "default": 22,
+              "minimum": 2,
+              "maximum": 27
+            },
+            "health_led_pin": {
+              "type": "integer",
+              "default": 23,
+              "minimum": 2,
+              "maximum": 27
+            },
+            "buzzer_pin": {
+              "type": "integer",
+              "default": 24,
+              "minimum": 2,
+              "maximum": 27
+            },
+            "tick_ms": {
+              "type": "integer",
+              "default": 100,
+              "minimum": 50
+            }
+          }
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "compaction": {
+          "type": "object",
+          "properties": {
+            "max_backward_skew_ms": {
+              "type": "integer",
+              "default": 3600000,
+              "minimum": 60000
+            }
+          }
+        },
+        "encryption": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "default": "disabled",
+              "enum": [
+                "disabled",
+                "filesystem_required"
+              ],
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "encrypted_path_prefixes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "Production posture constrains it; see Production posture."
+            },
+            "marker_file": {
+              "type": "string",
+              "default": "",
+              "description": "Production posture constrains it; see Production posture."
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "db_path": {
+          "type": "string",
+          "default": "ori_evidence.db"
+        },
+        "key_path": {
+          "type": "string",
+          "default": "ori_evidence.key"
+        },
+        "device_secret_env": {
+          "type": "string",
+          "default": "ORI_EVIDENCE_DEVICE_SECRET",
+          "pattern": "^([A-Za-z_][A-Za-z0-9_]*)?$",
+          "description": "Environment variable name; the value never enters the document."
+        }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "default": "INFO",
+          "enum": [
+            "DEBUG",
+            "INFO",
+            "WARNING",
+            "ERROR"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "default": "ori.log"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "default": 10485760,
+          "minimum": 1
+        },
+        "backup_count": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 0
+        },
+        "log_action_decisions": {
+          "type": "boolean",
+          "default": true
+        },
+        "log_approval_workflow": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  },
+  "retired": {
+    "device.rated_capacity_amps": {
+      "verdict": "foreign_field",
+      "authority": "commissioning",
+      "destination": "commissioned-safety-binding/v2 zone rated_capacity",
+      "why": "A release-owned multiplier turns it into a trip point, so whoever supplies it decides when a cutoff fires."
+    },
+    "actions.relay.active_high": {
+      "verdict": "foreign_field",
+      "authority": "commissioning",
+      "destination": "commissioned-safety-binding/v2 actuator identity",
+      "why": "Driver polarity is an actuator identity fact proven at commissioning. Nothing in the runtime read this key."
+    },
+    "device_policy.public_key_b64": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the fixed environment variable ORI_DEVICE_POLICY_PUBLIC_KEY_B64",
+      "why": "The key that verifies entitlement must not be chosen by the provisioning signer, or provisioning can substitute its own."
+    },
+    "device_policy.public_key_env": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the fixed environment variable ORI_DEVICE_POLICY_PUBLIC_KEY_B64",
+      "why": "Naming the variable the anchor is read from is choosing the anchor by indirection; the location is fixed by the contract and owned by the release and the installer."
+    },
+    "actions.offline_tokens.public_key_b64": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the fixed environment variable ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64",
+      "why": "The key that verifies Tier C offline approvals is an authority anchor, not a configuration value."
+    },
+    "actions.offline_tokens.public_key_env": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the fixed environment variable ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64",
+      "why": "Naming the variable the anchor is read from is choosing the anchor by indirection."
+    },
+    "security.config_signature.trust_anchor_env": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the fixed environment variable ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64",
+      "why": "A document under verification must not name where its own verifier lives. The host-level ORI_CONFIG_TRUST_ANCHOR_ENV override is a host setting, not a document one."
+    },
+    "security.config_signature.previous_trust_anchor_env": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the fixed environment variable ORI_CONFIG_TRUST_ANCHOR_PREVIOUS_PUBLIC_KEY_B64",
+      "why": "The same rule as trust_anchor_env, for the verify-only previous generation."
+    },
+    "evidence.authority_keys_path": {
+      "verdict": "forbidden_content",
+      "authority": "release",
+      "destination": "the signed runtime release",
+      "why": "The authority trust root is owned by the release because a site operator is the party evidence exists to constrain."
+    },
+    "evidence.checkpoint_interval_s": {
+      "verdict": "forbidden_content",
+      "authority": "release",
+      "destination": "the signed runtime release",
+      "why": "Checkpoint cadence is what makes a stalling courier visible; a site must not be able to lengthen it."
+    },
+    "gateway.tls.insecure_skip_verify": {
+      "verdict": "malformed",
+      "authority": "none",
+      "destination": "nowhere; configure gateway.tls.ca_certfile for a private CA",
+      "why": "Certificate verification is not optional."
+    },
+    "gateway.tls.insecure": {
+      "verdict": "malformed",
+      "authority": "none",
+      "destination": "nowhere; configure gateway.tls.ca_certfile for a private CA",
+      "why": "Certificate verification is not optional."
+    }
+  }
+}

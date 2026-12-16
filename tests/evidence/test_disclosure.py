@@ -1793,6 +1793,10 @@ PATTERN_AUDIT_EXEMPT = {
         "of the document."
     ),
     ".github/PULL_REQUEST_TEMPLATE.md": "Pull-request template for contributors.",
+    "tests/fixtures/ori_cloud_runtime_config_v2/README.md": (
+        "Provenance of an interop test fixture: which issuance path produced "
+        "the documents, signed with the contract's published test keys."
+    ),
     "tests/golden/README.md": (
         "How to regenerate and check the commissioned-binding golden corpus. "
         "Its 'evidence' is a commissioning proof of what a contactor does to a "

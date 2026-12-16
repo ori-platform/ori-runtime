@@ -246,14 +246,22 @@ class TestConfigLoadWiresTheEvidenceParser:
         assert cfg.evidence.db_path == "/var/lib/ori/e.db"
         assert cfg.evidence.key_path == "/var/lib/ori/e.key"
 
-    def test_a_release_owned_setting_is_refused_through_load(self, tmp_path) -> None:
-        """The refusal must survive the real loading path, not only the parser."""
-        with pytest.raises(ConfigValidationError, match="not a site setting"):
+    def test_a_release_owned_setting_never_applies_through_load(
+        self, tmp_path, caplog
+    ) -> None:
+        """A legacy document drops it and says so; a v2 document is refused."""
+        block = "evidence:\n  enabled: true\n  checkpoint_interval_s: 900\n"
+        with caplog.at_level("WARNING", logger="ori.config"):
+            cfg = Config.load(self._write(tmp_path, block))
+        assert cfg.evidence.enabled is True
+        assert "evidence.checkpoint_interval_s dropped" in caplog.text
+
+        with pytest.raises(
+            ConfigValidationError,
+            match="evidence.checkpoint_interval_s: forbidden_content",
+        ):
             Config.load(
-                self._write(
-                    tmp_path,
-                    "evidence:\n  enabled: true\n  checkpoint_interval_s: 900\n",
-                )
+                self._write(tmp_path, "schema: ori.runtime-config.v2\n" + block)
             )
 
 

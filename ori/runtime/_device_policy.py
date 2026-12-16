@@ -276,12 +276,12 @@ class DevicePolicyRefresh(RuntimeCore):
         public_key_b64 = str(policy_cfg.get("public_key_b64", "")).strip()
         if not public_key_b64:
             logger.warning(
-                "[runtime] cached DevicePolicy exists but device_policy.public_key_b64 is not configured"
+                "[runtime] cached DevicePolicy exists but ORI_DEVICE_POLICY_PUBLIC_KEY_B64 is not set"
             )
             await self._audit_policy_rejection(
                 device_id=config.device.id,
                 reason_code="cache_verification_unavailable",
-                detail="missing device_policy.public_key_b64 for cached policy verification",
+                detail="missing ORI_DEVICE_POLICY_PUBLIC_KEY_B64 for cached policy verification",
                 policy_version=int(cached.get("policy_version", 0)),
                 payload_timestamp=None,
             )

@@ -178,7 +178,7 @@ _LOADABLE: list[tuple[str, Any, dict[str, Any]]] = [
     (
         "actions.offline_tokens.enabled",
         lambda c: c.actions.offline_tokens["enabled"],
-        {"actions.offline_tokens.public_key_b64": "AAAA"},
+        {},
     ),
     (
         "device_policy.enabled",
@@ -186,7 +186,6 @@ _LOADABLE: list[tuple[str, Any, dict[str, Any]]] = [
         {
             "device_policy.url": "https://policy.example",
             "device_policy.auth_token": "token",
-            "device_policy.public_key_b64": "AAAA",
         },
     ),
     (
@@ -290,8 +289,18 @@ def test_a_flag_is_stored_as_the_bool_is_truthy_reads(
     ("flag", "read", "setup"), _LOADABLE, ids=[f[0] for f in _LOADABLE]
 )
 def test_a_loadable_flag_is_stored_as_the_bool_is_truthy_reads(
-    tmp_path: Path, flag: str, read: Any, setup: dict[str, Any], value: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    flag: str,
+    read: Any,
+    setup: dict[str, Any],
+    value: str,
 ) -> None:
+    # The offline-token key is an anchor, read from the environment only.
+    monkeypatch.setenv(
+        "ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64",
+        "iSPJ82j/lJ7LuYz6me3WT/rpT8FdG2jmkPq9RU+Kcok=",
+    )
     doc = copy.deepcopy(_BASE)
     for path, setting in setup.items():
         _set(doc, path, setting)

@@ -130,6 +130,45 @@ release is cut.
 
 ## Changed
 
+- **The provisioning document is decided by authority (runtime-config/v2).**
+  `Config.load` reads the anchor set from its fixed environment variables
+  first and refuses the load, in every posture, on a refused key,
+  `anchor_collision` or `shared_key`. A document carrying
+  `schema: ori.runtime-config.v2` is then decided under
+  runtime-config-signing/v2: the envelope's form, its signature set under
+  this release's `runtime_config` policy (step S1, declared to the installer
+  so it is kept), key selection across every anchor, every component, then
+  authority, each refusal named (`wrong_authority`, `superseded_signer`,
+  `unknown_signer`, `mixed_key_set`, `bad_signature`, ...). Its content is
+  validated against the vendored closed schema before expansion, refused by
+  verdict and full path (`foreign_field`, `forbidden_content`, `malformed`),
+  and an expanded placeholder stays a string. A v2 document may carry
+  scalars to 8,192 characters, so an ML-DSA-65 component reads, here and in
+  the installer's identity reader. A document with no marker is a legacy
+  document: verified under v1's envelope against the current provisioning
+  anchor alone, then derived by the migration steps, each retired path and
+  `skills[].config` dropped and logged. A legacy document that carried
+  `device.rated_capacity_amps`, `actions.relay.active_high`,
+  `gateway.tls.insecure*`, `evidence.authority_keys_path`,
+  `evidence.checkpoint_interval_s` or `skills[].config` now loads with them
+  dropped and reported, where the last four were refused; none was ever
+  applied. Neither the one-way latch nor `device.inventory_generation`
+  freshness is enforced yet, a `skills[].digest` is checked for its form and
+  not yet matched against a package, and every load decides the document as
+  one that arrives: a document signed by a key since demoted to previous is
+  `superseded_signer`. A refused anchor set is now refused by `Config.load`,
+  so the commissioning bridge reports it as `config_validation_error` where it
+  reported `anchor_error`. Refs ori-runtime #332.
+  **Release hold:** no release ships this without:
+  - the latch and the installer's `Accept` negotiation, which
+    runtime-config-signing/v2 requires in the same release as the v2 loader;
+  - the decision on retained documents: every load is decided as arriving,
+    so once its signer is rotated out the device's own accepted document is
+    refused at restart, until the accepted record (#332 D1) lands;
+  - the installer's migration step-3 obligations (ori-runtime #645):
+    provisioning the anchor values into their fixed environment variables,
+    and reporting the dropped paths at upgrade.
+
 - **The unreachable OS sandbox scaffolding is deleted.** `ori/skills/os_sandbox.py`
   (seccomp and Landlock) had no execution path: a community skill carrying
   `hooks.py` is refused entirely, and still is. The `os_sandbox` configuration
@@ -339,6 +378,26 @@ release is cut.
   floor. Closes #1273.
 
 ## Upgrade notes
+
+- **Verifying keys move to the service environment.** The DevicePolicy key is
+  read from `ORI_DEVICE_POLICY_PUBLIC_KEY_B64` and the offline-token key from
+  `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64`, never from `ori.yaml`;
+  `device_policy.public_key_b64`, `actions.offline_tokens.public_key_b64` and
+  `security.config_signature.trust_anchor_env` are dropped from a legacy
+  document and refused in a v2 one. Set both variables in the unit's
+  environment file (`/etc/ori/runtime.env`, or `~/.config/ori/runtime.env` at
+  user scope) before upgrading. Without the first no DevicePolicy verifies, so
+  the device has no paid capability; with offline tokens enabled and no
+  second, `ori.yaml` is refused. A key in `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64`
+  that anchor admission refuses (a published test key, a malformed or
+  small-order key) refuses `ori.yaml` whether or not offline tokens are
+  enabled. A legacy document that named its anchor
+  through `trust_anchor_env` is verified against
+  `ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64`, or the host-level
+  `ORI_CONFIG_TRUST_ANCHOR_ENV`, and is otherwise refused as `bad_signature`.
+  An Android launcher must export the same variables. Once this release is
+  installed, activating or rolling back to a release that does not declare
+  the `runtime_config` policy is refused as `release_policy_rollback`.
 
 - **Gateway floor: ori-gateway `v1.0.0`.** Upgrade each site's gateway to at
   least this release before the runtime (gateway-api/v2, *The gateway floor*).

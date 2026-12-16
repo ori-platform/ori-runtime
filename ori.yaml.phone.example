@@ -79,7 +79,6 @@ security:
     # launcher should set require_signed true or ORI_CONFIG_REQUIRE_SIGNED=true
     # before loading backend-generated configs.
     require_signed: false
-    trust_anchor_env: ORI_CONFIG_TRUST_ANCHOR_PUBLIC_KEY_B64
   skills:
     # Skills that do not ship with the runtime always require a verified
     # ed25519 signature — this setting does not exempt them. For packaged

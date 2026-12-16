@@ -1,0 +1,107 @@
+schema: ori.runtime-config.v2
+device:
+  id: dev-1
+  name: Shop
+  location: Lagos
+  timezone: Africa/Lagos
+  country_code: NG
+  deployment_type: server
+  deployment_profile: production
+  site_type: commercial
+  inventory_generation: 1
+  site_id: site-1
+sensors: []
+skills:
+- name: energy-anomaly-detector
+  version: 0.1.0
+reasoning:
+  default_tier: local
+gateway:
+  enabled: true
+  broker_url: mqtts://${ORI_MQTT_USERNAME}:${ORI_MQTT_PASSWORD}@broker.example.test:8883
+  auth:
+    enabled: true
+    shared_secret_env: ORI_GATEWAY_SHARED_SECRET
+  encryption:
+    enabled: true
+  tls:
+    enabled: true
+    ca_certfile: /etc/ori/pki/broker-ca.pem
+  broker_posture:
+    deployment_check: required
+    anonymous_access: disabled
+    acl_policy: per_device_required
+    require_credentials: true
+  firmware_telemetry:
+    enabled: true
+  firmware_commands:
+    enabled: true
+    runtime_command_key_env: ORI_FW_RUNTIME_COMMAND_KEY
+    provisioner_key_env: ORI_FW_PROVISIONER_KEY
+telemetry_export:
+  enabled: true
+  endpoint: https://api.example.test/runtime/telemetry
+  api_key_env: ORI_ENERGY_DEVICE_API_KEY
+  flush_interval_s: 30
+  batch_size: 50
+  timeout_ms: 3000
+  max_queue_size: 1000
+device_policy:
+  enabled: true
+  url: https://api.example.test/devices/dev-1/policy
+  auth_token: ${ORI_ENERGY_DEVICE_API_KEY}
+  request_timeout_ms: 3000
+  max_clock_skew_s: 300
+  refresh_enabled: true
+  refresh_interval_s: 21600
+security:
+  config_signature:
+    require_signed: true
+  skills:
+    require_signed: true
+actions:
+  primary_alert_channel: sms
+  operator_contact: '+2348000000000'
+  secondary_contact: ''
+  setup_notifications:
+    enabled: true
+    channels:
+    - primary
+  whatsapp:
+    enabled: false
+  sms:
+    enabled: false
+hal:
+  circuit_breaker:
+    failure_threshold: 5
+    recovery_timeout_s: 300
+    success_threshold: 2
+logging:
+  level: INFO
+  file: ori.log
+firmware_mqtt_provisioning:
+  enabled: true
+  socket_path: /run/ori/firmware-mqtt-provisioning.sock
+  socket_mode: '0o600'
+  allowed_uids: []
+  provisioner_key_env: ORI_FW_PROVISIONER_KEY
+  client_ca_certfile: /etc/ori/pki/node-client-ca.pem
+  client_ca_keyfile: /etc/ori/pki/node-client-ca-key.pem
+  broker_ca_certfile: /etc/ori/pki/broker-ca.pem
+  broker_uri: mqtts://broker.example.test:8883
+  time_server: pool.ntp.org
+database:
+  path: /var/lib/ori/state/ori_state.db
+state:
+  encryption:
+    mode: filesystem_required
+    encrypted_path_prefixes:
+    - /var/lib/ori/state
+config_signature:
+  schema: ori.config_signature.v2
+  signer_id: ori-cloud-test
+  signed_at_ms: 1765800000000
+  signing_keys:
+    ed25519: S4e0QUouas8N8+qUeCKRdp/2Ty1KOrCKAi+XzTMMvBo=
+  signatures:
+  - ed25519:wznWK0XtpF2S3ptNgfEhVz+smfCCJ6HEkWUfY0Av+PXqWroXf1lrHv5i9Zslay2oZZvhPLaFRURn6ldDrkbGCw==

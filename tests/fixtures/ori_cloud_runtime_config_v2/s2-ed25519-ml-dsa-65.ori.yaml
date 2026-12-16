@@ -1,0 +1,109 @@
+schema: ori.runtime-config.v2
+device:
+  id: dev-1
+  name: Shop
+  location: Lagos
+  timezone: Africa/Lagos
+  country_code: NG
+  deployment_type: server
+  deployment_profile: production
+  site_type: commercial
+  inventory_generation: 1
+  site_id: site-1
+sensors: []
+skills:
+- name: energy-anomaly-detector
+  version: 0.1.0
+reasoning:
+  default_tier: local
+gateway:
+  enabled: true
+  broker_url: mqtts://${ORI_MQTT_USERNAME}:${ORI_MQTT_PASSWORD}@broker.example.test:8883
+  auth:
+    enabled: true
+    shared_secret_env: ORI_GATEWAY_SHARED_SECRET
+  encryption:
+    enabled: true
+  tls:
+    enabled: true
+    ca_certfile: /etc/ori/pki/broker-ca.pem
+  broker_posture:
+    deployment_check: required
+    anonymous_access: disabled
+    acl_policy: per_device_required
+    require_credentials: true
+  firmware_telemetry:
+    enabled: true
+  firmware_commands:
+    enabled: true
+    runtime_command_key_env: ORI_FW_RUNTIME_COMMAND_KEY
+    provisioner_key_env: ORI_FW_PROVISIONER_KEY
+telemetry_export:
+  enabled: true
+  endpoint: https://api.example.test/runtime/telemetry
+  api_key_env: ORI_ENERGY_DEVICE_API_KEY
+  flush_interval_s: 30
+  batch_size: 50
+  timeout_ms: 3000
+  max_queue_size: 1000
+device_policy:
+  enabled: true
+  url: https://api.example.test/devices/dev-1/policy
+  auth_token: ${ORI_ENERGY_DEVICE_API_KEY}
+  request_timeout_ms: 3000
+  max_clock_skew_s: 300
+  refresh_enabled: true
+  refresh_interval_s: 21600
+security:
+  config_signature:
+    require_signed: true
+  skills:
+    require_signed: true
+actions:
+  primary_alert_channel: sms
+  operator_contact: '+2348000000000'
+  secondary_contact: ''
+  setup_notifications:
+    enabled: true
+    channels:
+    - primary
+  whatsapp:
+    enabled: false
+  sms:
+    enabled: false
+hal:
+  circuit_breaker:
+    failure_threshold: 5
+    recovery_timeout_s: 300
+    success_threshold: 2
+logging:
+  level: INFO
+  file: ori.log
+firmware_mqtt_provisioning:
+  enabled: true
+  socket_path: /run/ori/firmware-mqtt-provisioning.sock
+  socket_mode: '0o600'
+  allowed_uids: []
+  provisioner_key_env: ORI_FW_PROVISIONER_KEY
+  client_ca_certfile: /etc/ori/pki/node-client-ca.pem
+  client_ca_keyfile: /etc/ori/pki/node-client-ca-key.pem
+  broker_ca_certfile: /etc/ori/pki/broker-ca.pem
+  broker_uri: mqtts://broker.example.test:8883
+  time_server: pool.ntp.org
+database:
+  path: /var/lib/ori/state/ori_state.db
+state:
+  encryption:
+    mode: filesystem_required
+    encrypted_path_prefixes:
+    - /var/lib/ori/state
+config_signature:
+  schema: ori.config_signature.v2
+  signer_id: ori-cloud-test
+  signed_at_ms: 1765800000000
+  signing_keys:
+    ed25519: S4e0QUouas8N8+qUeCKRdp/2Ty1KOrCKAi+XzTMMvBo=
+    ml-dsa-65: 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
+  signatures:
+  - ed25519:6iuYAJlhSHe4K7OrHgA6NeMymoQ/OKpSYgEaGB43oNUi6mhMkX4J+1L8Zl2Hy7qcJLy7qd+cHURUl8gBUTTQBw==
+  - ml-dsa-65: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

@@ -168,8 +168,9 @@ def provisioning_anchor(
 ) -> KeySet | None:
     """The provisioning anchor's key set, as runtime-config-signing/v2 locates it.
 
-    Its Ed25519 key is read from the environment variable the config names, its
-    ML-DSA-65 key from that contract's fixed variable; without the Ed25519 key
+    Its Ed25519 key is read from the variable the parsed configuration records,
+    which is the fixed location or the host-level override and never a name a
+    document carries; its ML-DSA-65 key from that contract's fixed variable; without the Ed25519 key
     the slot is not configured. Material that is missing or not a key reads as
     absent rather than raising: this value exists here only to be compared
     against the commissioning anchors, and something that is not a key cannot
