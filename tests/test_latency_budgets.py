@@ -88,7 +88,41 @@ def _is_duration(expr: ast.AST, clocked: set[str], durations: set[str]) -> bool:
     return False
 
 
-def _function_names(fn: ast.AST) -> tuple[set[str], set[str]]:
+#: Per function name, the positions of its returned tuple that hold a duration
+#: (-1: the whole return value is one).
+_Returns = dict[str, set[int]]
+
+
+def _called_name(value: ast.AST) -> str | None:
+    if isinstance(value, ast.Await):
+        value = value.value
+    if not isinstance(value, ast.Call):
+        return None
+    func = value.func
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
+
+
+def _returned_durations(target: ast.AST, value: ast.AST, returns: _Returns) -> set[str]:
+    """Names bound to a duration a helper of the same module returned."""
+    positions = returns.get(_called_name(value) or "", set())
+    if not positions:
+        return set()
+    if -1 in positions or not isinstance(target, ast.Tuple):
+        return {t.id for t in ast.walk(target) if isinstance(t, ast.Name)}
+    return {
+        element.id
+        for i, element in enumerate(target.elts)
+        if i in positions and isinstance(element, ast.Name)
+    }
+
+
+def _function_names(
+    fn: ast.AST, returns: _Returns | None = None
+) -> tuple[set[str], set[str]]:
     """Locals assigned from a clock read, and locals holding a duration."""
     clocked: set[str] = set()
     durations: set[str] = set()
@@ -106,7 +140,28 @@ def _function_names(fn: ast.AST) -> tuple[set[str], set[str]]:
                     durations |= names
                 if _reads(n.value, clocked):
                     clocked |= names
+                for target in targets:
+                    durations |= _returned_durations(target, n.value, returns or {})
     return clocked, durations
+
+
+def _duration_returns(tree: ast.AST) -> _Returns:
+    """Which functions in *tree* return a duration, and at which positions."""
+    returns: _Returns = {}
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        clocked, durations = _function_names(fn)
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.Return) or node.value is None:
+                continue
+            if isinstance(node.value, ast.Tuple):
+                for i, element in enumerate(node.value.elts):
+                    if _is_duration(element, clocked, durations):
+                        returns.setdefault(fn.name, set()).add(i)
+            elif _is_duration(node.value, clocked, durations):
+                returns.setdefault(fn.name, set()).add(-1)
+    return returns
 
 
 def _bounds_a_duration_above(
@@ -131,10 +186,11 @@ def _bounds_a_duration_above(
 
 def _ungated_budgets(tree: ast.AST) -> list[int]:
     found: list[int] = []
+    returns = _duration_returns(tree)
 
     def visit(node: ast.AST, gated: bool, names: tuple[set[str], set[str]]) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            names = _function_names(node)
+            names = _function_names(node, returns)
         if not gated:
             if (
                 isinstance(node, ast.Name)
@@ -270,3 +326,25 @@ def test_the_guard_sees_each_kind_of_budget() -> None:
         "        assert elapsed < 0.5\n"
     )
     assert _ungated_budgets(tree) == [2, 7, 8, 9]
+
+
+def test_the_guard_follows_a_duration_a_helper_returns() -> None:
+    """A duration measured in one function and bounded in its caller is seen."""
+    tree = ast.parse(
+        "async def _helper():\n"
+        "    started = time.monotonic()\n"
+        "    took = time.monotonic() - started\n"
+        "    return path, took, outcome\n"
+        "def _whole():\n"
+        "    started = time.monotonic()\n"
+        "    return time.monotonic() - started\n"
+        "async def t(self):\n"
+        "    path, took, outcome = await self._helper()\n"
+        "    assert took < 1.0\n"
+        "    assert outcome is not None\n"
+        "    waited = _whole()\n"
+        "    assert waited < 1.0\n"
+        "    if latency_bounds_apply():\n"
+        "        assert took < 1.0\n"
+    )
+    assert _ungated_budgets(tree) == [10, 13]
