@@ -30,6 +30,7 @@ from ori.state.store import StateStore
 from tests.firmware.test_envelope_vectors_v2 import ACCEPTED, _wire
 from tests.firmware.test_liveness_composition import _fakebus
 from tests.firmware.test_telemetry import provision_and_approve
+from tests.waiting import wait_until
 
 
 def test_the_families_are_the_contracts() -> None:
@@ -104,12 +105,26 @@ def _subscriber() -> MqttFirmwareTelemetrySubscriber:
     )
 
 
+async def _settled(subscriber: MqttFirmwareTelemetrySubscriber) -> None:
+    """Wait until every job the callback admitted has run and ended.
+
+    `_on_message` hands the ingest to the loop from its own thread, so what it
+    did is observable only once the job has started and finished. A slot is
+    taken as the job is admitted and given back as it ends, so none held means
+    the callback's work is done, whether it admitted a job or refused one.
+    """
+    await wait_until(
+        lambda: subscriber._jobs.taken == 0, what="the callback's jobs to end"
+    )
+
+
 async def _deliver(payload: dict[str, Any]) -> list[str]:
     subscriber = _subscriber()
     route = _Route(subscriber)
     subscriber._loop = asyncio.get_running_loop()
     message = SimpleNamespace(payload=json.dumps(payload).encode())
     await asyncio.to_thread(subscriber._on_message, None, None, message)
+    await _settled(subscriber)
     return route.calls
 
 
@@ -150,6 +165,7 @@ async def test_refusals_are_reported_coalesced(
         for _ in range(5):
             message = SimpleNamespace(payload=refused)
             await asyncio.to_thread(subscriber._on_message, None, None, message)
+            await _settled(subscriber)
     assert route.calls == []
     (record,) = [r for r in caplog.records if "Layer 1 family" in r.getMessage()]
     assert record.levelno == logging.WARNING

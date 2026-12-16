@@ -1,13 +1,14 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "firmware-telemetry",
-  "source_commit": "282cc8218ad73c2974f4d1757cb9e7de21b6a153",
+  "source_commit": "1054715f35f5673a2e57cbb535d5acee4f6e4626",
   "contract_version": "v3",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
     "controller-profile-vectors-v2.json": "ecae54dc1c582226efc088fa3953af6c58381caf163221fe7094035251d61362",
     "envelope-vectors-v2.json": "dff9e940de06bdb1dda12ec19c3f66679b39b4a1f4d7565d9a985e9282558d7f",
-    "fault-vectors-v3.json": "a1534c0cd53c5303f840d62c227cc327b066173e70b6bcc9d960a5e55f781356",
+    "fault-count-vectors-v3.json": "6070d95a4290d8aea2beed887acf7811afd9b8da02543116819be653e5ff55fd",
+    "fault-vectors-v3.json": "469c27b175383e96f219107f2084ccedcb607c8c16f8ce34f7e9debbe107f76e",
     "manifest-vectors-v3.json": "d04cfdd575bf581caaf480d90e7ab32174c37d9fe06ea5ec4add19986bd68e41",
     "reading-age-vectors-v2.json": "909ef412cec0da86683aea72c2fdd430ce4797089166750f97c3c72db3696d83"
   }
