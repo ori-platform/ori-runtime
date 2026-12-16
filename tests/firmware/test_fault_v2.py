@@ -194,10 +194,10 @@ def test_the_v2_closed_sets_are_the_contracts() -> None:
 
 @pytest.mark.parametrize(
     "version",
-    [2.0, True, None, "2", 3, 0, -1, 2**53 - 1, [2], {"v": 2}],
+    [2.0, True, None, "2", 4, 0, -1, 2**53 - 1, [2], {"v": 2}],
     ids=repr,
 )
-def test_a_fault_version_other_than_the_integer_one_or_two_is_refused(
+def test_a_fault_version_other_than_the_integer_one_two_or_three_is_refused(
     version: Any,
 ) -> None:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

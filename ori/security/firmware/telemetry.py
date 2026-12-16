@@ -294,6 +294,9 @@ FIRMWARE_FAULT_CODES = frozenset(
         # gaps are not a substitute signal, because reservation ceilings make
         # gaps expected across a reboot.
         "storage_degraded",
+        # firmware-telemetry/v3: at fault v 3 only, a count of the command
+        # refusals a sender without the runtime key can cause.
+        "command_refusals_counted",
     }
 )
 
@@ -373,10 +376,41 @@ CLOSED_FAULT_DETAILS_V2: dict[str, frozenset[str]] = {
 # The fault object's own v decides which closed sets apply. It is inside the
 # signed bytes, so only the device chooses it, and no per-device version state
 # is kept: a v 1 fault is judged under v1 whatever the device signed before.
+# firmware-telemetry/v3: the ten verdicts a device counts instead of signing a
+# command_rejected fault each. The four that need a fresh runtime-signed
+# command stay per message and are not counted.
+COUNTED_COMMAND_VERDICTS = COMMAND_REJECTION_VERDICTS_V2 - {
+    "capability_mismatch",
+    "unknown_action",
+    "orphaned",
+    "rate_limited",
+}
+COUNT_FAULT_CODE = "command_refusals_counted"
+COUNT_FAULT_MAX = 2**31 - 1
+CLOSED_FAULT_DETAILS_V3: dict[str, frozenset[str]] = {
+    COUNT_FAULT_CODE: COUNTED_COMMAND_VERDICTS,
+}
+
 CLOSED_FAULT_DETAILS_BY_VERSION: dict[int, dict[str, frozenset[str]]] = {
     1: CLOSED_FAULT_DETAILS,
     2: CLOSED_FAULT_DETAILS_V2,
+    3: CLOSED_FAULT_DETAILS_V3,
 }
+FAULT_FIELDS = frozenset(
+    {
+        "v",
+        "alg",
+        "device_id",
+        "boot_id",
+        "seq",
+        "capability_hash",
+        "posture",
+        "device_uptime_ms",
+        "code",
+        "subject",
+        "detail",
+    }
+)
 
 # firmware-telemetry/v1: ``subject`` and ``detail`` are fleet-safe tokens
 # bounded at 63 characters (the producer's 64-byte buffers include the
@@ -1291,23 +1325,6 @@ def verify_fault_message(
             )
         fault: dict[str, Any] = message["fault"]
 
-        allowed_keys = {
-            "v",
-            "alg",
-            "device_id",
-            "boot_id",
-            "seq",
-            "capability_hash",
-            "posture",
-            "device_uptime_ms",
-            "code",
-            "subject",
-            "detail",
-        }
-        if set(fault) != allowed_keys:
-            raise FirmwareVerificationError(
-                ERR_INVALID_ENVELOPE, "fault object has unexpected fields"
-            )
         fault_version = fault.get("v")
         if (
             type(fault_version) is not int
@@ -1315,6 +1332,11 @@ def verify_fault_message(
         ):
             raise FirmwareVerificationError(
                 ERR_INVALID_ENVELOPE, "unsupported fault version"
+            )
+        # A fault at v 3, and only there, carries `count`.
+        if set(fault) != FAULT_FIELDS | ({"count"} if fault_version == 3 else set()):
+            raise FirmwareVerificationError(
+                ERR_INVALID_ENVELOPE, "fault object has unexpected fields"
             )
         if fault.get("alg") != SUPPORTED_ALG:
             raise FirmwareVerificationError(ERR_UNSUPPORTED_ALG, str(fault.get("alg")))
@@ -1345,6 +1367,10 @@ def verify_fault_message(
             raise FirmwareVerificationError(
                 ERR_INVALID_ENVELOPE, f"unsupported fault code {code!r}"
             )
+        if (fault_version == 3) != (code == COUNT_FAULT_CODE):
+            raise FirmwareVerificationError(
+                ERR_INVALID_ENVELOPE, "unsupported fault version for its code"
+            )
         subject = fault.get("subject")
         detail = fault.get("detail")
         if not isinstance(subject, str) or not isinstance(detail, str):
@@ -1370,6 +1396,13 @@ def verify_fault_message(
                 ERR_INVALID_ENVELOPE,
                 f"unsupported {code} detail {detail!r}",
             )
+        if fault_version == 3:
+            count = fault["count"]
+            if type(count) is not int or not 1 <= count <= COUNT_FAULT_MAX:
+                raise FirmwareVerificationError(
+                    ERR_INVALID_ENVELOPE,
+                    f"invalid fault count: not an integer from 1 to {COUNT_FAULT_MAX}",
+                )
         canonical = canonical_json_bytes(fault)
         public_key = _decode_public_key(anchor_public_key_b64)
         signature = _decode_wire_signature(str(message.get("signature", "")))
