@@ -2991,13 +2991,6 @@ class TestLoadExample:
             "whatsapp": ["whatsapp:+2348012345678"],
         }
 
-    def test_os_sandbox_defaults(self):
-        cfg = Config.load(EXAMPLE_YAML)
-        assert cfg.os_sandbox["enabled"] is True
-        assert cfg.os_sandbox["require_for_community"] is False
-        assert cfg.os_sandbox["exec_timeout_ms"] == 2000
-        assert cfg.os_sandbox["max_output_bytes"] == 65536
-
 
 # ─── DeviceConfig validation ──────────────────────────────────────────────────
 
@@ -5576,51 +5569,6 @@ actions:
         assert cfg.health_socket["mode"] == 0o666
 
 
-class TestOSSandboxConfig:
-    def _yaml(self, extra_block: str = "") -> str:
-        return f"""
-device:
-  id: dev-01
-  name: Test
-  location: Lagos
-sensors: []
-skills: []
-reasoning:
-  default_tier: local
-  local_model: x
-  model_path: /tmp
-gateway:
-  enabled: false
-  broker_url: mqtt://localhost
-actions:
-  primary_alert_channel: sms
-{extra_block}
-"""
-
-    def test_defaults_when_block_missing(self, tmp_path):
-        cfg = Config.load(_write_yaml(tmp_path, self._yaml()))
-        assert cfg.os_sandbox["enabled"] is True
-        assert cfg.os_sandbox["require_for_community"] is False
-        assert cfg.os_sandbox["exec_timeout_ms"] == 2000
-        assert cfg.os_sandbox["max_output_bytes"] == 65536
-
-    def test_rejects_invalid_numeric_fields(self, tmp_path):
-        yaml_path = _write_yaml(
-            tmp_path,
-            self._yaml("os_sandbox:\n  exec_timeout_ms: abc\n"),
-        )
-        with pytest.raises(ConfigValidationError, match="os_sandbox.exec_timeout_ms"):
-            Config.load(yaml_path)
-
-    def test_rejects_too_small_limits(self, tmp_path):
-        yaml_path = _write_yaml(
-            tmp_path,
-            self._yaml("os_sandbox:\n  exec_timeout_ms: 10\n  max_output_bytes: 100\n"),
-        )
-        with pytest.raises(ConfigValidationError, match="exec_timeout_ms"):
-            Config.load(yaml_path)
-
-
 class TestReasoningDefaultTierValidation:
     def _yaml(self, tier: str) -> str:
         return f"""
@@ -7038,3 +6986,78 @@ def test_an_explicit_int_refusal_never_quotes_an_expanded_secret(
     text = str(refused.value)
     assert "not an integer" in text
     assert "SUPERSECRET" not in text and "abcdef" not in text
+
+
+class TestGsmReceiveInALegacyFile:
+    """The modem receive switch is a boolean on an enabled modem with a port."""
+
+    def _yaml(self, gsm_block: str) -> str:
+        return f"""
+device:
+  id: dev-01
+  name: Test
+  location: Lagos
+sensors: []
+skills: []
+reasoning:
+  default_tier: local
+  local_model: x
+  model_path: /tmp
+gateway:
+  enabled: false
+  broker_url: mqtt://localhost
+actions:
+  primary_alert_channel: sms
+  sms:
+    enabled: false
+    gsm:
+{gsm_block}
+"""
+
+    @pytest.mark.parametrize(
+        "gsm_block",
+        [
+            '      enabled: true\n      port: /dev/ttyUSB0\n      receive: "true"\n',
+            "      enabled: true\n      port: /dev/ttyUSB0\n      receive: 1\n",
+        ],
+        ids=["string", "integer"],
+    )
+    def test_a_non_boolean_receive_is_refused(self, tmp_path, gsm_block):
+        with pytest.raises(ConfigValidationError, match="must be true or false"):
+            Config.load(_write_yaml(tmp_path, self._yaml(gsm_block)))
+
+    @pytest.mark.parametrize(
+        "gsm_block",
+        [
+            "      enabled: false\n      port: /dev/ttyUSB0\n      receive: true\n",
+            '      enabled: true\n      port: ""\n      receive: true\n',
+            "      enabled: true\n      receive: true\n",
+        ],
+        ids=["modem_disabled", "port_empty", "port_absent"],
+    )
+    def test_receive_without_an_enabled_modem_and_port_is_refused(
+        self, tmp_path, gsm_block
+    ):
+        with pytest.raises(ConfigValidationError, match="receive=true requires"):
+            Config.load(_write_yaml(tmp_path, self._yaml(gsm_block)))
+
+    def test_receive_on_an_enabled_modem_with_a_port_loads(self, tmp_path):
+        block = "      enabled: true\n      port: /dev/ttyUSB0\n      receive: true\n"
+        cfg = Config.load(_write_yaml(tmp_path, self._yaml(block)))
+        assert cfg.actions.sms["gsm"]["receive"] is True
+
+    @pytest.mark.parametrize("enabled", ['"true"', "1"], ids=["string", "integer"])
+    def test_receive_reads_the_modem_flag_as_the_loader_does(self, tmp_path, enabled):
+        block = (
+            f"      enabled: {enabled}\n      port: /dev/ttyUSB0\n      receive: true\n"
+        )
+        cfg = Config.load(_write_yaml(tmp_path, self._yaml(block)))
+        assert cfg.actions.sms["gsm"]["receive"] is True
+
+
+def test_a_legacy_file_still_carrying_os_sandbox_loads(tmp_path):
+    """The section is retired from runtime-config/v2; a legacy file ignores it."""
+    body = TestGsmReceiveInALegacyFile()._yaml("      enabled: false\n")
+    body += "os_sandbox:\n  exec_timeout_ms: abc\n"
+    cfg = Config.load(_write_yaml(tmp_path, body))
+    assert not hasattr(cfg, "os_sandbox")

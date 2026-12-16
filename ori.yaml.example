@@ -456,15 +456,6 @@ firmware_mqtt_provisioning:
   time_server: time.example.com
   certificate_validity_days: 90
 
-# Accepted and has no effect: community hook code does not execute. A skill
-# that does not ship with the runtime and carries hooks.py is refused entirely,
-# with no in-process fallback. The section stays so existing files still load.
-os_sandbox:
-  enabled: true
-  require_for_community: false                   # no longer a hook-execution control
-  exec_timeout_ms: 2000
-  max_output_bytes: 65536
-
 database:
   path: ori_state.db                             # production should place this under an encrypted mount
 

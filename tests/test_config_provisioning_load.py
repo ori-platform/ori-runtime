@@ -13,6 +13,7 @@ same entry point at the end.
 from __future__ import annotations
 
 import base64
+import copy
 import datetime
 import json
 import logging
@@ -795,3 +796,46 @@ def test_a_document_ori_cloud_issues_loads_and_a_changed_byte_is_refused(
     assert text.count("name: Shop\n") == 1
     refused = _refusal(tmp_path, text.replace("name: Shop\n", "name: Shoq\n"))
     assert "refused at signature: bad_signature" in refused
+
+
+def _gsm_receive_document() -> dict[str, Any]:
+    cases = _DOCUMENTS["cases"] if isinstance(_DOCUMENTS, dict) else _DOCUMENTS
+    case = next(c for c in cases if c["name"] == "gsm_receive_representable")
+    return copy.deepcopy(case["document"])
+
+
+@pytest.mark.parametrize(
+    ("change", "value"),
+    [("enabled", False), ("port", ""), ("port", None)],
+    ids=["modem_disabled", "port_empty", "port_absent"],
+)
+def test_gsm_receive_without_an_enabled_modem_and_port_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    current: _Signer,
+    change: str,
+    value: Any,
+) -> None:
+    """runtime-config/v2 states the conditions in prose; the loader enforces them."""
+    for name, env_value in _CORPUS_ENVIRONMENT.items():
+        monkeypatch.setenv(name, env_value)
+    document = _gsm_receive_document()
+    gsm = document["actions"]["sms"]["gsm"]
+    if value is None:
+        del gsm[change]
+    else:
+        gsm[change] = value
+    refused = _refusal(tmp_path, _sign_v2(document, current))
+    assert "actions.sms.gsm.receive=true requires" in refused
+
+
+def test_gsm_receive_false_needs_no_modem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, current: _Signer
+) -> None:
+    for name, env_value in _CORPUS_ENVIRONMENT.items():
+        monkeypatch.setenv(name, env_value)
+    document = _gsm_receive_document()
+    gsm = document["actions"]["sms"]["gsm"]
+    gsm["receive"] = False
+    gsm["enabled"] = False
+    Config.load(_write(tmp_path, _sign_v2(document, current)))
