@@ -540,6 +540,96 @@ sudo loginctl enable-linger "$USER"
 
 ---
 
+## Keeping the clock in step with the site
+
+On a site LAN the runtime host follows the site gateway's clock. The gateway
+serves NTP to the site (see "Keeping site clocks in step" in the gateway's
+operations guide), and the runtime host is a client of it. The installer does
+not touch the host's time service, so set this up yourself. The host must
+reach UDP port 123 on the gateway host. Phone runtimes are not covered here.
+
+Use chrony, set to step the clock only while it first synchronises. A
+client that steps at any time carries a wrong step on the gateway host
+straight to the runtime, and a forward step then holds up gateway messages
+until real time catches up (see below). With chrony, a later error on the
+gateway is slewed, at most about 83 ms per second, rather than stepped.
+
+```sh
+sudo apt install chrony      # replaces systemd-timesyncd
+```
+
+```text
+# /etc/chrony/conf.d/ori-site-time.conf
+server <gateway host> iburst
+makestep 1 3
+```
+
+Then comment out the `pool` and `server` lines in `/etc/chrony/chrony.conf`
+that point outside the site, and the `sourcedir` lines that read servers
+from DHCP or `/etc/chrony/sources.d`, so the host follows the site alone.
+Check:
+
+```sh
+sudo systemctl restart chrony
+chronyc sources              # the gateway host, marked ^*
+chronyc tracking             # Leap status: Normal
+```
+
+chrony steps only in its first three updates after it starts, so each
+restart of chrony opens that window again. chrony itself does not save the
+clock across a power cut. A host without a
+real-time clock (a Raspberry Pi 4, for example) starts with an old time,
+and gateway messages wait for the first synchronisation.
+
+Alternatively, keep systemd-timesyncd, the default on Raspberry Pi OS and
+Debian. It needs no new package, and it saves the clock to disk, so a host
+without a real-time clock restarts near the time it stopped. It steps the
+clock whenever its offset reaches 0.4 seconds, at any time, so it carries a
+wrong step on the gateway host straight to the runtime. Point it at the
+gateway with a drop-in:
+
+```ini
+# /etc/systemd/timesyncd.conf.d/ori-site-time.conf
+[Time]
+NTP=<gateway host>
+FallbackNTP=
+```
+
+```sh
+sudo systemctl restart systemd-timesyncd
+timedatectl timesync-status   # Server: should name the gateway host
+timedatectl                   # System clock synchronized: yes
+```
+
+A site that runs its own NTP server can name that server instead of the
+gateway, with either client.
+
+Ori starts without waiting for the clock, and nothing in it waits on
+`time-sync.target`. A wrong clock still matters, in four ways:
+
+- **Gateway messages.** The runtime signs every message to the gateway with a
+  signing time that never repeats, even across a restart. If the clock steps
+  back, the runtime refuses to sign, and never blocks, until the wall clock
+  catches up with the last time it issued. A clock that ran ahead and was
+  then corrected therefore stops gateway traffic for about as long as it ran
+  ahead.
+  The gateway has the same limit on its own messages.
+- **DevicePolicy.** A policy expires by the wall clock. A clock that runs
+  ahead expires it early, and the Tier B and C actions it grants are then
+  refused. A clock that runs behind keeps an expired policy granting them.
+  Tier A actions are always permitted, and Tier D never consults expiry.
+- **Offline approval tokens.** A token's issue and expiry times are judged
+  against the wall clock, within `actions.offline_tokens.max_clock_skew_s`
+  (300 seconds by default). A clock off by more than that refuses valid
+  tokens, or accepts expired ones. A token approves only an action that
+  needs approval: a v2 token one open Tier C proposal, a v1 token a
+  host-state action.
+- **Signed requests from other devices.** Gateway envelopes and signed SMS
+  webhooks are refused when their signing time falls outside the configured
+  skew.
+
+---
+
 ## Upgrading
 
 Run the same install command with the new version. The installer verifies the
