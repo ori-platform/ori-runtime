@@ -38,6 +38,7 @@ from tests.commissioning.signing import (
     EPHEMERAL_SEED,
     EPHEMERAL_SEED_OTHER,
     anchor_slot,
+    fixture_sensor_sources,
     restated_in_v3,
 )
 from tests.golden.verify_commissioned_binding_vectors import run
@@ -107,7 +108,7 @@ async def test_the_proof_corpus_through_the_loader(
         ),
         provisioning_anchor={"ed25519": bytes.fromhex(ctx["provisioning_anchor_hex"])},
         inventory=DeclaredInventory(
-            sensor_ids=frozenset(declared["sensor_ids"]),
+            sensor_sources=fixture_sensor_sources(declared["sensor_ids"]),
             actuators=tuple(
                 actuator_identity(a["kind"], a["identity"])
                 for a in declared["actuators"]

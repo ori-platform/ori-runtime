@@ -22,7 +22,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori.security.commissioning.anchors import COMMISSIONING_ANCHOR_ENV
-from ori.security.commissioning.binding import BINDING_DOMAIN, canonical_bytes
+from ori.security.commissioning.binding import (
+    BINDING_DOMAIN,
+    canonical_bytes,
+    source_digest,
+)
 from ori.security.signature_suite import SUITE_DOMAIN
 
 #: Generated per run and never committed. A seed written into a tracked file
@@ -36,6 +40,36 @@ EPHEMERAL_SEED_OTHER: str = secrets.token_hex(32)
 
 def private_key(seed_hex: str) -> Ed25519PrivateKey:
     return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(seed_hex))
+
+
+def fixture_source_sha256(sensor_id: str) -> str:
+    """The source digest fixture bindings carry for *sensor_id*, as its
+    fixture declaration (`fixture_sensor_sources`) states it."""
+    digest = source_digest({"sensor_id": sensor_id})
+    assert digest is not None
+    return digest
+
+
+def fixture_sensor_sources(sensor_ids: Any) -> dict[str, str | None]:
+    """Declared sensors, by id, with the source digest fixtures bind to."""
+    return {sid: fixture_source_sha256(sid) for sid in sensor_ids}
+
+
+def config_source_sha256(config_path: Path | str, sensor_id: str) -> str | None:
+    """The digest of the source a config file declares for *sensor_id*, as the
+    runtime reads it. The anchor environment a test has set is left out: it
+    must not decide whether the file loads."""
+    import os
+    from unittest import mock
+
+    from ori.config import Config
+
+    keys = [k for k in os.environ if "ANCHOR" in k]
+    with mock.patch.dict(os.environ):
+        for key in keys:
+            del os.environ[key]
+        sources = Config.load(str(config_path)).sensor_sources
+    return source_digest(sources.get(sensor_id))
 
 
 def public_key_b64(seed_hex: str) -> str:
@@ -72,6 +106,9 @@ def restated_in_v3(binding: dict[str, Any], seed_hex: str) -> dict[str, Any]:
     body.pop("signing_key", None)
     for zone in body.get("zones", []):
         zone["rated_capacity"].setdefault("limiting_element", "conductor")
+        sensor = zone.get("sensor")
+        if isinstance(sensor, dict) and isinstance(sensor.get("sensor_id"), str):
+            sensor["source_sha256"] = fixture_source_sha256(sensor["sensor_id"])
     return sign_envelope(body, seed_hex)
 
 
@@ -125,6 +162,7 @@ def local_gpio_binding(
     control_proof_method: str | None = None,
     open_outcome: str = "de_energised",
     terminal_state: str = "open",
+    source_sha256: str | None = None,
 ) -> dict[str, Any]:
     """One zone: a current clamp protecting a circuit through a local GPIO relay.
 
@@ -195,6 +233,7 @@ def local_gpio_binding(
                     "direction": "positive_is_load_draw",
                     "noise_floor": 0.05,
                     "calibration_ref": "bench-2026-08-29",
+                    "source_sha256": source_sha256 or fixture_source_sha256(sensor_id),
                 },
                 "actuator": {
                     "kind": "local_gpio",
@@ -228,6 +267,7 @@ def commission_relay(
     """
     overrides.setdefault("proof_method", "actuate_and_observe")
     overrides.setdefault("control_proof_method", "commanded_and_observed")
+    overrides.setdefault("source_sha256", config_source_sha256(config_path, sensor_id))
     binding = local_gpio_binding(
         device_id=device_id,
         sensor_id=sensor_id,

@@ -21,6 +21,7 @@ from ori.security.commissioning.binding import (
     actuator_identity,
     canonical_bytes,
     canonical_hash,
+    declared_sensor_sources,
     retained_binding,
 )
 from ori.security.commissioning.loader import (
@@ -36,6 +37,7 @@ from tests.commissioning.signing import (
     EPHEMERAL_SEED,
     EPHEMERAL_SEED_OTHER,
     anchor_slot,
+    fixture_sensor_sources,
     restated_in_v3,
 )
 
@@ -87,7 +89,7 @@ def _anchors() -> CommissioningAnchors:
 def _inventory() -> DeclaredInventory:
     declared = CTX["declared_inventory"]
     return DeclaredInventory(
-        sensor_ids=frozenset(declared["sensor_ids"]),
+        sensor_sources=fixture_sensor_sources(declared["sensor_ids"]),
         actuators=tuple(
             actuator_identity(a["kind"], a["identity"]) for a in declared["actuators"]
         ),
@@ -237,7 +239,9 @@ async def test_no_binding_and_no_actuators_licenses_nothing_and_needs_nothing(
     state = await _load(
         tmp_path,
         store,
-        inventory=DeclaredInventory(sensor_ids=frozenset({"x"}), actuators=()),
+        inventory=DeclaredInventory(
+            sensor_sources=fixture_sensor_sources(["x"]), actuators=()
+        ),
     )
     assert state.actuation_licensed
     assert state.problems == []
@@ -285,7 +289,9 @@ async def test_undemonstrated_zones_are_refused_under_hardened_posture_only(
         ),
         provisioning_anchor={"ed25519": bytes.fromhex(ctx["provisioning_anchor_hex"])},
         inventory=DeclaredInventory(
-            sensor_ids=frozenset(ctx["declared_inventory"]["sensor_ids"]),
+            sensor_sources=fixture_sensor_sources(
+                ctx["declared_inventory"]["sensor_ids"]
+            ),
             actuators=tuple(
                 actuator_identity(a["kind"], a["identity"])
                 for a in ctx["declared_inventory"]["actuators"]
@@ -886,7 +892,10 @@ async def test_the_largest_corpus_binding_loads_intact(
         ),
         provisioning_anchor=_slot(anchors["provisioning_anchor"]),
         inventory=DeclaredInventory(
-            sensor_ids=frozenset(ctx["declared_inventory"]["sensor_ids"]),
+            sensor_sources=declared_sensor_sources(
+                ctx["declared_inventory"]["sensor_ids"],
+                ctx["declared_inventory"]["sensor_sources"],
+            ),
             actuators=tuple(
                 actuator_identity(a["kind"], a["identity"])
                 for a in ctx["declared_inventory"]["actuators"]

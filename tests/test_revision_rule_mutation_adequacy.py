@@ -208,6 +208,11 @@ def _field_changes(zone: dict, was: Any) -> set:
     for key in set(was.sensor) | set(zone["sensor"]):
         if was.sensor.get(key) != zone["sensor"].get(key):
             fields.add(key)
+    # The corpus predates `source_sha256`: `run` gives each sensor the source
+    # its id names, so a replaced id carries a source change that is no
+    # further field. A source changed under the same id is still its own.
+    if "sensor_id" in fields:
+        fields.discard("source_sha256")
     return fields
 
 
