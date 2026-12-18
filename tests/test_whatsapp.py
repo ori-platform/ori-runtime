@@ -46,7 +46,7 @@ def _alert(intent: AlertIntent = AlertIntent.TIER_A_ALERT):
             "Abuja",
             "Wednesday 23:00",
             "AB12CD34",
-            300,
+            "5 min, at 23:05",
         ),
         AlertIntent.TIER_C_ESCALATION: (
             "AB12CD34",
@@ -324,6 +324,7 @@ async def test_send_approval_request_sends_via_provider():
     assert to == "whatsapp:+234111"
     assert template_id == _TEMPLATES[AlertIntent.TIER_C_APPROVAL.value]
     assert variables[0] == "open_safety_circuit"
+    assert variables[4].startswith("5 min, at ")
     assert all("Overcurrent detected" not in value for value in variables)
 
 
