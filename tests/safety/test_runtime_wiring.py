@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ from ori.security.commissioning.loader import BINDING_RELATIVE_PATH
 from ori.security.commissioning.profiles import load_profile_set
 from tests.commissioning.signing import (
     EPHEMERAL_SEED,
+    config_source_sha256,
     local_gpio_binding,
     public_key_b64,
     sign_envelope,
@@ -94,6 +96,11 @@ def _write_config(tmp_path: Path) -> Path:
 def _write_binding(tmp_path: Path, **overrides: Any) -> None:
     overrides.setdefault("proof_method", "actuate_and_observe")
     overrides.setdefault("control_proof_method", "commanded_and_observed")
+    if "source_sha256" not in overrides:
+        with tempfile.TemporaryDirectory() as scratch:
+            overrides["source_sha256"] = config_source_sha256(
+                _write_config(Path(scratch)), SENSOR
+            )
     binding = local_gpio_binding(
         device_id=DEVICE, sensor_id=SENSOR, gpio_pin=26, active_high=False, **overrides
     )
