@@ -208,7 +208,10 @@ def _sensor_section(
     external["actions"] = {"coap": actions.coap}
     sensors = parse_sensors(data.get("sensors", []), external=external)
     signed = provisioning.as_signed if isinstance(provisioning.as_signed, dict) else {}
-    coap = (signed.get("actions") or {}).get("coap") or {}
+    actions_signed = signed.get("actions")
+    coap = actions_signed.get("coap") if isinstance(actions_signed, dict) else None
+    # Not a mapping as signed (a `${VAR}` that expanded falsy): parse_actions read it as {}.
+    coap = coap if isinstance(coap, dict) else {}
     signed_external = dict(signed)
     signed_external["actions"] = {
         "coap": {**shipped_schema().defaults_at("actions.coap"), **coap}

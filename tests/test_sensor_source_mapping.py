@@ -215,3 +215,29 @@ def test_a_fallback_value_is_taken_as_signed(
     assert source["timeout_s"] == 2.0
     monkeypatch.setenv("ORI_TEST_COAP_HOST", "10.0.0.6")
     assert _load_document(tmp_path, _COAP).sensor_sources["coap-temp"] == source
+
+
+def test_a_coap_section_given_by_reference_still_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`actions.coap: ${VAR}` expanding empty reads as no section, as signed too."""
+    monkeypatch.setenv("ORI_TEST_COAP_SECTION", "")
+    config = _load_document(
+        tmp_path,
+        """
+        device: {id: dev-01, name: Test, location: Lagos}
+        sensors:
+          - id: cpu
+            type: cpu_percent
+            protocol: psutil
+            poll_interval_ms: 1000
+        skills: []
+        reasoning: {}
+        gateway: {}
+        actions:
+          primary_alert_channel: sms
+          sms: {enabled: false}
+          coap: ${ORI_TEST_COAP_SECTION}
+        """,
+    )
+    assert config.sensor_sources["cpu"] is not None
