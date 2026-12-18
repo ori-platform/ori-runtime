@@ -2458,6 +2458,47 @@ class TestATriggerInFlightDoesNotMatchAgain:
         assert await _dispatched(dispatcher) == [("alert_whatsapp", "A")]
         assert coordinator._in_flight == set()
 
+    async def test_a_reload_cannot_add_a_post_action_default_no_plan_governs(self):
+        """A Tier B post_action trigger dispatches on its own path, before the
+        main loop. A skill reloaded after planning still runs only what the
+        plan names there: not the Tier B act it added, nor its new notice."""
+
+        def soft_skill(defaults: list[str], available: list[str]) -> FakeSkill:
+            trigger = _trigger("soft", "B")
+            trigger["reasoning_policy"] = "post_action"
+            tiers = {"coap_command": "B"}
+            return FakeSkill(
+                triggers=[trigger],
+                actions={
+                    "available": [
+                        {"name": name, "tier": tiers.get(name, "A")}
+                        for name in available
+                    ],
+                    "defaults": {"soft": defaults},
+                },
+            )
+
+        reloaded = soft_skill(
+            ["coap_command", "alert_whatsapp", "alert_sms"],
+            ["coap_command", "alert_whatsapp", "alert_sms"],
+        )
+        dispatcher = _dispatcher_double()
+        coordinator = _coordinator(
+            soft_skill(["alert_whatsapp"], ["alert_whatsapp"]), dispatcher
+        )
+        real = coordinator._schedule_remainder
+
+        async def reloaded_after_planning(plan, event):
+            coordinator.clear_skills()
+            coordinator.add_skill(reloaded)
+            return await real(plan, event)
+
+        coordinator._schedule_remainder = reloaded_after_planning  # type: ignore[method-assign]
+        await coordinator.dispatch_event(_event())
+        await coordinator.drain()
+
+        assert await _dispatched(dispatcher) == [("alert_whatsapp", "A")]
+
     @pytest.mark.parametrize("reply", ["NO", None])
     async def test_a_real_refusal_or_timeout_opens_one_proposal_per_window(
         self, reply, monkeypatch

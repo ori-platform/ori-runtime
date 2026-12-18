@@ -1987,6 +1987,226 @@ class TestReasonAndDispatch:
 # ─── SkillContext ─────────────────────────────────────────────────────────────
 
 
+class TestActionsAPlanDoesNotName:
+    """What dispatches when the call's plan does not name an action.
+
+    With a plan, only the rejection cap's `log_to_dashboard` substitute runs
+    unnamed; anything else is refused. With no plan (a direct caller), each
+    matched action runs at its own tier, or not at all if admission refuses it,
+    and an unmatched call runs informational actions only.
+    """
+
+    @staticmethod
+    def _skill(defaults: list[str], available: list[dict[str, str]]) -> FakeSkill:
+        return FakeSkill(
+            triggers=[
+                {
+                    "name": "hard_switch",
+                    "condition": "value > 3.0",
+                    "action_tier": "C",
+                    "bypass_llm": False,
+                    "cooldown_seconds": 0,
+                }
+            ],
+            actions={"available": available, "defaults": {"hard_switch": defaults}},
+        )
+
+    @staticmethod
+    def _plan(skill: FakeSkill, match: RuleResult, named: list[tuple[str, str]]):
+        from ori.reasoning.dispatch_plan import PlannedAction, TriggerPlan
+
+        return TriggerPlan(
+            skill_name=skill.name,
+            trigger_name="hard_switch",
+            incident_tier="C",
+            bypass_llm=False,
+            first_party=False,
+            actions=[
+                PlannedAction(
+                    action=action,
+                    dispatch_tier=tier,
+                    identity=None,
+                    tier_d_granted=False,
+                )
+                for action, tier in named
+            ],
+            rule_result=match,
+        )
+
+    @staticmethod
+    async def _dispatched(skill: FakeSkill, context: dict) -> list[tuple[str, str]]:
+        event = _event(value=5.0)
+        event.context.update({"__handler_trigger_name": "hard_switch", **context})
+        dispatcher = AsyncMock()
+        await IntelligenceElevator().reason_and_dispatch(event, skill, None, dispatcher)
+        return [
+            (call.kwargs["action"], call.kwargs["tier"])
+            for call in dispatcher.dispatch.call_args_list
+        ]
+
+    async def test_a_rejection_capped_substitute_runs_at_tier_a_beside_a_plan(self):
+        """The cap leaves no declared Tier A action, so `log_to_dashboard` is
+        substituted. The plan names only the trigger's Tier C default, so the
+        substitute takes the fallback, at Tier A, and the Tier C act does not run."""
+        skill = self._skill(["coap_command"], [{"name": "coap_command", "tier": "C"}])
+        match = RuleResult(matched=True, action_tier="C", rule_name="hard_switch")
+        plan = self._plan(skill, match, [("coap_command", "C")])
+
+        dispatched = await self._dispatched(
+            skill,
+            {
+                "__trigger_plan": plan,
+                "__rule_result": match,
+                "__rejection_cap_tier_a": True,
+            },
+        )
+
+        assert dispatched == [("log_to_dashboard", "A")]
+
+    async def test_a_default_the_plan_does_not_name_is_refused(self, caplog):
+        """A skill reloaded after planning adds `coap_command` to the defaults;
+        the plan governs only `alert_whatsapp`, so only that runs. With no
+        rejection cap, an unnamed `log_to_dashboard` is refused like any other."""
+        skill = self._skill(
+            ["alert_whatsapp", "coap_command", "log_to_dashboard"],
+            [
+                {"name": "alert_whatsapp", "tier": "A"},
+                {"name": "coap_command", "tier": "C"},
+                {"name": "log_to_dashboard", "tier": "A"},
+            ],
+        )
+        match = RuleResult(matched=True, action_tier="C", rule_name="hard_switch")
+        plan = self._plan(skill, match, [("alert_whatsapp", "A")])
+
+        with caplog.at_level(logging.WARNING):
+            dispatched = await self._dispatched(
+                skill, {"__trigger_plan": plan, "__rule_result": match}
+            )
+
+        assert dispatched == [("alert_whatsapp", "A")]
+        assert "'coap_command'" in caplog.text
+        assert "plan does not name it" in caplog.text
+
+    async def test_with_no_plan_a_refused_action_dispatches_nothing(self):
+        """An unbound actuator and an undeclared name are refused at admission,
+        not sent on at the Tier A the refusal leaves behind."""
+        skill = self._skill(
+            ["trip_relay", "undeclared_action", "alert_whatsapp"],
+            [
+                {"name": "trip_relay", "tier": "C"},
+                {"name": "alert_whatsapp", "tier": "A"},
+            ],
+        )
+        match = RuleResult(matched=True, action_tier="C", rule_name="hard_switch")
+
+        dispatched = await self._dispatched(skill, {"__rule_result": match})
+
+        assert dispatched == [("alert_whatsapp", "A")]
+
+    async def test_the_safety_notice_runs_no_physical_action_a_skill_names(self):
+        """The `sensor.invalid_value` notice reads the skill's own defaults; a
+        physical action there is refused, and the notice still goes out."""
+        from ori.reasoning.rule_engine import RuleEngineSafetyError
+
+        skill = FakeSkill(
+            actions={
+                "available": [
+                    {"name": "coap_command", "tier": "B"},
+                    {"name": "alert_whatsapp", "tier": "A"},
+                ],
+            }
+        )
+        skill._actions = {"sensor.invalid_value": ["coap_command", "alert_whatsapp"]}
+        elevator = IntelligenceElevator()
+        dispatcher = AsyncMock()
+
+        with patch.object(
+            elevator,
+            "_reason_with_rule_result",
+            side_effect=RuleEngineSafetyError("NaN in reading"),
+        ):
+            await elevator.reason_and_dispatch(
+                _event(value=5.0), skill, None, dispatcher
+            )
+
+        dispatched = [
+            (call.kwargs["action"], call.kwargs["tier"])
+            for call in dispatcher.dispatch.call_args_list
+        ]
+        assert dispatched == [("alert_whatsapp", "A")]
+
+    def test_a_planned_action_runs_at_the_tier_its_plan_earned(self):
+        from ori.reasoning._action_dispatch_tier import action_dispatch_tier
+        from ori.reasoning.dispatch_plan import PlannedAction
+
+        match = RuleResult(matched=True, action_tier="C", rule_name="hard_switch")
+
+        def tier_for(planned: PlannedAction) -> str | None:
+            return action_dispatch_tier(
+                action=planned.action,
+                declared_tier="C",
+                plan=None,
+                planned=planned,
+                rule_result=match,
+                rejection_capped=False,
+            )
+
+        admitted = PlannedAction("coap_command", "C", None, tier_d_granted=False)
+        refused = PlannedAction(
+            "coap_command", "C", None, tier_d_granted=False, refusal="unbound"
+        )
+        attempted = PlannedAction("coap_command", "D", None, tier_d_granted=True)
+        assert tier_for(admitted) == "C"
+        assert tier_for(refused) is None
+        assert tier_for(attempted) is None
+
+    def test_an_unmatched_call_s_advisory_action_runs_at_tier_a(self):
+        from ori.reasoning._action_dispatch_tier import action_dispatch_tier
+
+        tier = action_dispatch_tier(
+            action="alert_whatsapp",
+            declared_tier="A",
+            plan=None,
+            planned=None,
+            rule_result=RuleResult(matched=False, action_tier="A"),
+            rejection_capped=False,
+        )
+        assert tier == "A"
+
+    def test_an_unmatched_call_runs_no_physical_action(self):
+        from ori.reasoning._action_dispatch_tier import action_dispatch_tier
+
+        tier = action_dispatch_tier(
+            action="coap_command",
+            declared_tier="B",
+            plan=None,
+            planned=None,
+            rule_result=RuleResult(matched=False, action_tier="A"),
+            rejection_capped=False,
+        )
+        assert tier is None
+
+    def test_a_call_with_no_plan_runs_each_action_at_its_own_tier(self):
+        """A direct caller, not the coordinator: a notification beside a Tier D
+        incident still runs at Tier A, never the incident's tier."""
+        from ori.reasoning._action_dispatch_tier import action_dispatch_tier
+
+        tier = action_dispatch_tier(
+            action="alert_whatsapp",
+            declared_tier="A",
+            plan=None,
+            planned=None,
+            rule_result=RuleResult(
+                matched=True,
+                action_tier="D",
+                rule_name="dangerous_overcurrent",
+                bypass_llm=True,
+            ),
+            rejection_capped=False,
+        )
+        assert tier == "A"
+
+
 class TestSkillContext:
     def test_fields_accessible(self):
         skill = FakeSkill()

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
 from ori.network.events import OriEvent, ReasoningResult, history_as_of
 from ori.network.producer_time import read_producer_time
 from ori.reasoning import local_llm as llm_helpers
+from ori.reasoning._action_dispatch_tier import DispatchGate
 from ori.reasoning.capability_posture import (
     CapabilityPosture,
 )
@@ -116,29 +117,6 @@ def _without_reserved_names(values: Any, skill: Any) -> dict[str, Any]:
         getattr(skill, "name", "unknown"),
     )
     return {k: v for k, v in values.items() if k not in RESERVED_CONTEXT_NAMES}
-
-
-def _record_planned_outcome(planned: Any, outcome: Any) -> None:
-    """Write back what one action actually reached, for cooldown accounting.
-
-    Read from the dispatcher's own result rather than assumed at scheduling
-    time: an action can be admitted into this path and still be refused at the
-    resource gate, and a trigger refused there has not had its turn.
-    """
-    from ori.reasoning.dispatch_plan import DispatchOutcome
-
-    taken = str(getattr(outcome, "action_taken", "") or "")
-    if taken.startswith("refused_"):
-        planned.outcome = DispatchOutcome.FULLY_REFUSED
-        planned.refusal = taken[len("refused_") :]
-    elif taken == "coalesced":
-        planned.outcome = DispatchOutcome.JOINED_ATTEMPT
-    elif getattr(outcome, "approved", None) is not None:
-        # An operator was asked. Asking again immediately is the noise cooldown
-        # exists to stop, whatever the answer was.
-        planned.outcome = DispatchOutcome.PROPOSAL_OPENED
-    else:
-        planned.outcome = DispatchOutcome.ATTEMPTED
 
 
 class IntelligenceElevator:
@@ -1067,7 +1045,7 @@ class IntelligenceElevator:
         event: OriEvent,
         skill: Any,
         state_store: Any,
-        dispatcher: Any,
+        dispatcher: DispatchGate,
         rule_result: Any,
     ) -> None:
         """Execute Tier B action first, then enrich audit/operator text."""
@@ -1110,10 +1088,7 @@ class IntelligenceElevator:
         for action in tier_b_actions:
             try:
                 action_result = await dispatcher.dispatch(
-                    action=action,
-                    tier=action_tiers.get(action, "B"),
-                    context=context,
-                    result=immediate_result,
+                    action=action, context=context, result=immediate_result
                 )
             except Exception:
                 physical_failed = True
@@ -1143,10 +1118,7 @@ class IntelligenceElevator:
             tier_a_actions = self._tier_a_actions(skill, actions)
             for action in tier_a_actions:
                 await dispatcher.dispatch(
-                    action=action,
-                    tier="A",
-                    context=context,
-                    result=skipped,
+                    action=action, context=context, result=skipped
                 )
             if state_store is not None and hasattr(state_store, "log_reasoning"):
                 await state_store.log_reasoning(
@@ -1176,12 +1148,7 @@ class IntelligenceElevator:
 
         tier_a_actions = self._tier_a_actions(skill, actions)
         for action in tier_a_actions:
-            await dispatcher.dispatch(
-                action=action,
-                tier="A",
-                context=context,
-                result=enrichment,
-            )
+            await dispatcher.dispatch(action=action, context=context, result=enrichment)
 
         if state_store is not None and hasattr(state_store, "log_reasoning"):
             await state_store.log_reasoning(
@@ -1295,9 +1262,14 @@ class IntelligenceElevator:
                 )
             correlation_id = self._ensure_correlation_id(event)
 
-            supplied = None
+            supplied = plan = None
             if isinstance(getattr(event, "context", None), dict):
                 supplied = event.context.get("__rule_result")
+                plan = event.context.get("__trigger_plan")
+            # Every branch below dispatches through the gate, never around it.
+            gate = DispatchGate(
+                dispatcher, plan=plan, declared_tiers=self._action_tiers(skill)
+            )
 
             if supplied is not None:
                 # The plan builder already evaluated this event and decided this
@@ -1333,11 +1305,12 @@ class IntelligenceElevator:
                 and pre_rule_result.action_tier == "B"
                 and getattr(pre_rule_result, "reasoning_policy", "") == "post_action"
             ):
+                gate.rule_result = pre_rule_result
                 await self._handle_tier_b_post_action(
                     event=event,
                     skill=skill,
                     state_store=state_store,
-                    dispatcher=dispatcher,
+                    dispatcher=gate,
                     rule_result=pre_rule_result,
                 )
                 return
@@ -1392,50 +1365,9 @@ class IntelligenceElevator:
                 state_store=state_store,
                 trigger_name=rule_res.rule_name if rule_res.matched else "",
             )
-            plan = None
-            if isinstance(getattr(event, "context", None), dict):
-                plan = event.context.get("__trigger_plan")
-            planned_by_action = {
-                planned.action: planned
-                for planned in getattr(plan, "actions", []) or []
-            }
-
+            gate.rule_result, gate.rejection_capped = rule_res, rejection_capped
             for action in actions:
-                planned = planned_by_action.get(action)
-                if planned is not None:
-                    if planned.tier_d_granted:
-                        # Already attempted at the discovery barrier, before any
-                        # reasoning was scheduled. Dispatching it again here
-                        # would be a second physical act for one condition.
-                        continue
-                    if not planned.admitted:
-                        continue
-                    dispatch_tier = planned.dispatch_tier
-                elif not rule_res.matched:
-                    dispatch_tier = "A"  # an advisory action, at its declared tier
-                else:
-                    # No coordinator built a plan for this call. The tier is
-                    # still the action's own rather than the incident's: an
-                    # action that inherited its trigger's tier is why a Tier C
-                    # plan could not notify anyone and a Tier D plan sealed
-                    # notifications into the evidence chain as safety actions.
-                    fallback_tier = self._fallback_action_tier(
-                        skill=skill,
-                        action=action,
-                        rule_result=rule_res,
-                        incident_tier="A" if rejection_capped else rule_res.action_tier,
-                    )
-                    if fallback_tier is None:
-                        continue
-                    dispatch_tier = fallback_tier
-                outcome = await dispatcher.dispatch(
-                    action=action,
-                    tier=dispatch_tier,
-                    context=context,
-                    result=result,
-                )
-                if planned is not None:
-                    _record_planned_outcome(planned, outcome)
+                await gate.dispatch(action=action, context=context, result=result)
 
             # Persist reasoning result
             if state_store is not None and hasattr(state_store, "log_reasoning"):
@@ -1502,13 +1434,11 @@ class IntelligenceElevator:
                 state_store=state_store,
                 trigger_name="sensor.invalid_value",
             )
+            # The runtime's own notice, not the trigger's act: no plan governs
+            # it, so it runs as an unmatched call's informational actions do.
+            notices = DispatchGate(dispatcher, plan=None, declared_tiers={})
             for action in actions:
-                await dispatcher.dispatch(
-                    action=action,
-                    tier="A",
-                    context=context,
-                    result=result,
-                )
+                await notices.dispatch(action=action, context=context, result=result)
 
         except Exception:
             skill_name = getattr(skill, "name", "<unknown>")
@@ -1518,47 +1448,6 @@ class IntelligenceElevator:
                 skill_name,
                 event.sensor_id,
             )
-
-    def _fallback_action_tier(
-        self,
-        *,
-        skill: Any,
-        action: str,
-        rule_result: Any,
-        incident_tier: str,
-    ) -> str | None:
-        """The authority one action runs under when no coordinator planned it.
-
-        The same two-axis rule the coordinator applies, minus the parts only an
-        event-wide view can decide: without a discovery barrier nothing here can
-        establish that this is the licensed protective act for the condition, so
-        the Tier D branch is not reachable and the result is capped at C.
-
-        Returns None when the action is refused at admission. A refusal is not a
-        weak tier — dispatching a refused action at the tier the refusal left
-        behind would run an ungoverned or unbound action as though it were
-        informational.
-        """
-        from ori.reasoning.dispatch_plan import assign_action_tier
-
-        planned = assign_action_tier(
-            action=action,
-            incident_tier=str(incident_tier or "A"),
-            declared_tier=self._action_tiers(skill).get(action, "A"),
-            bypass_llm=bool(getattr(rule_result, "bypass_llm", False)),
-            first_party=bool(getattr(skill, "first_party", False)),
-            declared_actions=(),
-            binding=None,
-            has_executor=False,
-        )
-        if planned.refusal:
-            logger.warning(
-                "IntelligenceElevator: not dispatching action=%r — %s",
-                action,
-                planned.refusal,
-            )
-            return None
-        return planned.dispatch_tier
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
