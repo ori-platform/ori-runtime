@@ -302,8 +302,6 @@ def startable_config(tmp_path: Path) -> Path:
               relay:
                 enabled: false
             skills_dir: {str(tmp_path / "skills")}
-            database:
-              path: {str(tmp_path / "ori_state.db")}
             logging:
               level: INFO
               file: {str(tmp_path / "ori.log")}

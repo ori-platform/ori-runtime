@@ -768,10 +768,15 @@ _ORI_CLOUD = Path(__file__).parent / "fixtures" / "ori_cloud_runtime_config_v2"
 
 
 @pytest.mark.parametrize("name", ["s1-ed25519", "s2-ed25519-ml-dsa-65"])
-def test_a_document_ori_cloud_issues_loads_and_a_changed_byte_is_refused(
+def test_a_document_ori_cloud_issues_verifies_and_its_retired_store_path_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """The issuer's own output, signed with published keys admitted in-process."""
+    """The issuer's own output, signed with published keys admitted in-process.
+
+    These documents still name `database.path`, which runtime-config/v2 now
+    retires, so the signature verifies and the content is refused naming it.
+    A changed byte is refused at the signature, before any content is read.
+    """
     keys = json.loads((_ORI_CLOUD / f"{name}.public-keys.json").read_text())
     anchors = {
         "provisioning_current": Anchor(
@@ -788,11 +793,8 @@ def test_a_document_ori_cloud_issues_loads_and_a_changed_byte_is_refused(
     ):
         monkeypatch.setenv(variable, "interop")
     text = (_ORI_CLOUD / f"{name}.ori.yaml").read_text(encoding="utf-8")
-    config = Config.load(_write(tmp_path, text))
-    signature = config.security["config_signature"]
-    assert signature["verified"] is True
-    assert signature["signer_id"] == "ori-cloud-test"
-    assert config.device.id == "dev-1"
+    refused = _refusal(tmp_path, text)
+    assert "refused under ori.runtime-config.v2: database: forbidden_content" in refused
     assert text.count("name: Shop\n") == 1
     refused = _refusal(tmp_path, text.replace("name: Shop\n", "name: Shoq\n"))
     assert "refused at signature: bad_signature" in refused

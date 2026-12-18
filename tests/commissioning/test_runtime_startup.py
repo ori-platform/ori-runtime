@@ -77,8 +77,6 @@ def _write_config(tmp_path: Path) -> Path:
               relay:
                 enabled: false
                 gpio_pin: 26
-            database:
-              path: {tmp_path / "ori_state.db"}
             logging:
               file: {tmp_path / "ori.log"}
         """),

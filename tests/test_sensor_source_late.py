@@ -141,8 +141,6 @@ def _config(tmp_path: Path) -> Path:
               sms:
                 enabled: false
             skills_dir: {tmp_path / "skills"}
-            database:
-              path: {tmp_path / "ori_state.db"}
         """),
         encoding="utf-8",
     )
