@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import secrets
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,9 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from ori.security.commissioning.anchors import COMMISSIONING_ANCHOR_ENV
 from ori.security.commissioning.binding import (
     BINDING_DOMAIN,
+    AcceptedBinding,
     canonical_bytes,
+    retained_binding,
     source_digest,
 )
 from ori.security.signature_suite import SUITE_DOMAIN
@@ -96,19 +100,40 @@ def sign_envelope(binding: dict[str, Any], seed_hex: str) -> dict[str, Any]:
     }
 
 
+def _with_fixture_sources(binding: dict[str, Any]) -> dict[str, Any]:
+    body = copy.deepcopy(binding)
+    for zone in body.get("zones", []):
+        sensor = zone.get("sensor")
+        if isinstance(sensor, dict) and isinstance(sensor.get("sensor_id"), str):
+            sensor["source_sha256"] = fixture_source_sha256(sensor["sensor_id"])
+    return body
+
+
+def retained_as_v2(binding: dict[str, Any], signature_b64: str) -> AcceptedBinding:
+    """A v2 corpus binding as a v2 runtime retained it, under its own hash.
+
+    Its sensors carry the fixture sources `restated_in_v3` gives a revision, so
+    a revision that keeps a sensor is not a sensor change.
+    """
+    body = canonical_bytes(binding)
+    return replace(
+        retained_binding(_with_fixture_sources(binding), []),
+        canonical_hash="sha256:" + hashlib.sha256(body).hexdigest(),
+        canonical_bytes=body,
+        signature="ed25519:" + signature_b64,
+    )
+
+
 def restated_in_v3(binding: dict[str, Any], seed_hex: str) -> dict[str, Any]:
     """A v2 corpus binding re-signed in v3's form, its zones given `limiting_element`.
 
     v2's corpus proves the stages v3 carries unchanged; this lets a test reach
     them through v3's front end with a key the test controls.
     """
-    body = copy.deepcopy(binding)
+    body = _with_fixture_sources(binding)
     body.pop("signing_key", None)
     for zone in body.get("zones", []):
         zone["rated_capacity"].setdefault("limiting_element", "conductor")
-        sensor = zone.get("sensor")
-        if isinstance(sensor, dict) and isinstance(sensor.get("sensor_id"), str):
-            sensor["source_sha256"] = fixture_source_sha256(sensor["sensor_id"])
     return sign_envelope(body, seed_hex)
 
 

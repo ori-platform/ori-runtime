@@ -22,7 +22,6 @@ from ori.security.commissioning.binding import (
     canonical_bytes,
     canonical_hash,
     declared_sensor_sources,
-    retained_binding,
 )
 from ori.security.commissioning.loader import (
     BINDING_READ_LIMIT,
@@ -39,6 +38,7 @@ from tests.commissioning.signing import (
     anchor_slot,
     fixture_sensor_sources,
     restated_in_v3,
+    retained_as_v2,
 )
 
 CORPUS = json.loads(
@@ -792,12 +792,15 @@ V3_CORPUS = json.loads(
 )
 
 
-async def _retain_as_v2(store: StateStore) -> AcceptedBinding:
-    """The v2 corpus binding retained in force the way a v2 runtime retained it."""
-    retained = replace(
-        retained_binding(ACCEPT["binding"], []),
-        signature="ed25519:" + ACCEPT["signature_b64"],
-    )
+async def _retain_as_v2(store: StateStore, *, sources: bool = True) -> AcceptedBinding:
+    """The v2 corpus binding retained in force the way a v2 runtime retained it;
+    without `sources`, as a row retained before a sensor bound its source."""
+    retained = retained_as_v2(ACCEPT["binding"], ACCEPT["signature_b64"])
+    if not sources:
+        retained = replace(
+            retained,
+            zones=tuple(replace(z, source_sha256=None) for z in retained.zones),
+        )
     await store.retain_commissioned_binding(
         binding_seq=retained.binding_seq,
         canonical_hash=retained.canonical_hash,
@@ -837,10 +840,41 @@ async def test_a_v2_binding_in_force_stays_in_force_beside_its_own_v2_file(
     assert [h["binding_seq"] for h in await store.commissioned_binding_history()] == [1]
 
 
-async def test_a_v3_revision_supersedes_a_v2_binding_in_force(
+async def test_a_revision_carrying_legs_over_a_row_with_no_source_is_stale(
+    tmp_path: Path, store: StateStore
+) -> None:
+    """A retained sensor with no source is not the revision's sensor: its legs
+    cannot be carried."""
+    await _retain_as_v2(store, sources=False)
+    revision = copy.deepcopy(ACCEPT["binding"])
+    revision["binding_seq"] = 2
+    revision["supersedes"] = ACCEPT["canonical_sha256"]
+    _write(tmp_path, restated_in_v3(revision, EPHEMERAL_SEED))
+    state = await _load(tmp_path, store)
+    assert state.last_verdict is not None
+    assert (state.last_verdict.stage, state.last_verdict.reason) == (
+        "proof_consistency",
+        "stale_proof",
+    )
+
+
+async def test_a_revision_carrying_legs_over_the_same_source_is_accepted(
     tmp_path: Path, store: StateStore
 ) -> None:
     await _retain_as_v2(store)
+    revision = copy.deepcopy(ACCEPT["binding"])
+    revision["binding_seq"] = 2
+    revision["supersedes"] = ACCEPT["canonical_sha256"]
+    _write(tmp_path, restated_in_v3(revision, EPHEMERAL_SEED))
+    state = await _load(tmp_path, store)
+    assert state.last_verdict is not None
+    assert state.last_verdict.reason == "accepted", state.last_verdict
+
+
+async def test_a_v3_revision_supersedes_a_v2_binding_in_force(
+    tmp_path: Path, store: StateStore
+) -> None:
+    await _retain_as_v2(store, sources=False)
     revision = copy.deepcopy(ACCEPT["binding"])
     revision["binding_seq"] = 2
     revision["supersedes"] = ACCEPT["canonical_sha256"]

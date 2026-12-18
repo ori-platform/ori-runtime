@@ -309,11 +309,14 @@ class AcceptedZone:
     proof_performed_at_ms: int
     control_proof_method: str | None = None
     control_proof_performed_at_ms: int | None = None
+    # None only on a row retained before the sensor bound its source: such a
+    # sensor never equals a revised one, so the revision needs fresh proofs.
+    source_sha256: str | None = None
 
     @property
     def sensor(self) -> dict[str, Any]:
         """The zone's sensor block as the document carried it."""
-        return {
+        block: dict[str, Any] = {
             "sensor_id": self.sensor_id,
             "quantity": self.quantity,
             "unit": self.unit,
@@ -323,6 +326,9 @@ class AcceptedZone:
             "noise_floor": self.noise_floor,
             "calibration_ref": self.calibration_ref,
         }
+        if self.source_sha256 is not None:
+            block["source_sha256"] = self.source_sha256
+        return block
 
     @property
     def identity_key(self) -> tuple[str, str]:
@@ -1106,6 +1112,7 @@ def retained_binding(b: dict[str, Any], signatures: Any) -> AcceptedBinding:
                 range_max=float(zone["sensor"]["range_max"]),
                 noise_floor=float(zone["sensor"]["noise_floor"]),
                 calibration_ref=str(zone["sensor"]["calibration_ref"]),
+                source_sha256=str(zone["sensor"]["source_sha256"]),
                 rated_capacity_parameter=str(zone["rated_capacity"]["parameter"]),
                 rated_capacity_value=float(zone["rated_capacity"]["value"]),
                 kind=str(zone["actuator"]["kind"]),
