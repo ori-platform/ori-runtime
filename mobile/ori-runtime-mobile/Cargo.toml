@@ -19,6 +19,8 @@ serde = { version = "1.0", features = ["derive"] }
 # does. Without it a literal near the largest double is refused here and read
 # there, and a response body is readable by one producer and not the other.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
+# Shortest float digits that round ties half to even, as CPython's repr does.
+ryu = "1.0"
 serde_yaml = "0.9"
 sha2 = "0.11"
 # TLS for the telemetry client in src/http.rs, which reads responses itself so
