@@ -257,6 +257,15 @@ release is cut.
 
 ## Fixed
 
+- **Firmware fault events are bounded.** Every accepted firmware fault added
+  a row to `firmware_fault_events` and nothing deleted one, so a node that
+  kept faulting grew the store without limit. Each device now keeps its
+  newest 1,000 faults: recording a newer one deletes the oldest in the same
+  transaction, and each deletion is counted per device in
+  `firmware_fault_pruned` (`StateStore.firmware_faults_pruned()`). Nothing
+  read a fault back after ingest, so no consumer loses one it needs.
+  Closes ori-runtime #1324.
+
 - **A retired binding stays the predecessor binding freshness reads.** The
   freshness and revision checks read only the binding in force. So once that
   binding was retired with no successor (a legacy binding whose proof no longer

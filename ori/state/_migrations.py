@@ -10,6 +10,11 @@ from typing import Optional
 
 from ori.state._action_log_migrations import migrate_action_log
 from ori.state._approver_schema import APPROVER_DDL, TIER_C_ADMISSION_COLUMNS
+from ori.state._firmware_faults import (
+    FIRMWARE_FAULT_EVENTS_DDL,
+    FIRMWARE_FAULT_PRUNED_DDL,
+    migrate_firmware_fault_events,
+)
 from ori.state._outbox_migrations import migrate_alert_outbox
 from ori.state._reasoning_migrations import migrate_reasoning_records
 from ori.utils.time_utils import now_ms
@@ -57,29 +62,6 @@ BEFORE DELETE ON evidence_commissioning_reference
 BEGIN
     SELECT RAISE(ABORT, 'a commissioning reference cannot be deleted');
 END;
-"""
-
-
-# A device's (boot_id, seq) restarts with a new key, so a fault is keyed under
-# the key epoch it was verified against.
-_FIRMWARE_FAULT_EVENTS_DDL = """
-CREATE TABLE IF NOT EXISTS firmware_fault_events (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    device_id         TEXT    NOT NULL,
-    key_epoch_id      TEXT    NOT NULL DEFAULT '',
-    boot_id           INTEGER NOT NULL,
-    seq               INTEGER NOT NULL,
-    grade             TEXT    NOT NULL,
-    posture           TEXT    NOT NULL,
-    capability_hash   TEXT    NOT NULL,
-    code              TEXT    NOT NULL,
-    subject           TEXT    NOT NULL DEFAULT '',
-    detail            TEXT    NOT NULL DEFAULT '',
-    device_uptime_ms  INTEGER NOT NULL,
-    received_at_ms    INTEGER NOT NULL,
-    fault_json        TEXT    NOT NULL,
-    UNIQUE(device_id, key_epoch_id, boot_id, seq)
-);
 """
 
 
@@ -840,7 +822,8 @@ CREATE TABLE IF NOT EXISTS sensor_measurement_state (
 );
 
 """
-    + _FIRMWARE_FAULT_EVENTS_DDL
+    + FIRMWARE_FAULT_EVENTS_DDL
+    + FIRMWARE_FAULT_PRUNED_DDL
     + """
 
 -- Commissioned safety bindings, retained whole. Every accepted document stays
@@ -1121,7 +1104,7 @@ class StoreMigrations:
         )
         self._add_history_producer_time(conn)
         migrate_alert_outbox(conn)
-        self._key_firmware_fault_events_by_epoch(conn)
+        migrate_firmware_fault_events(conn)
         # Add columns that may be missing from databases created before this
         # migration.  SQLite does not support ALTER TABLE ADD COLUMN IF NOT EXISTS
         # so duplicate-column errors are handled explicitly.
@@ -1650,51 +1633,6 @@ class StoreMigrations:
                     migration_at_ms,
                 ),
             )
-
-    @staticmethod
-    def _key_firmware_fault_events_by_epoch(conn: sqlite3.Connection) -> None:
-        """Rebuild a pre-epoch fault table under the epoch key, every row and id kept."""
-        columns = {
-            row[1] for row in conn.execute("PRAGMA table_info(firmware_fault_events)")
-        }
-        if "key_epoch_id" in columns:
-            return
-        kept = (
-            "id, device_id, boot_id, seq, grade, posture, capability_hash, code, "
-            "subject, detail, device_uptime_ms, received_at_ms, fault_json"
-        )
-        conn.commit()
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            conn.execute(
-                "ALTER TABLE firmware_fault_events "
-                "RENAME TO _firmware_fault_events_unkeyed"
-            )
-            conn.execute(_FIRMWARE_FAULT_EVENTS_DDL)
-            conn.execute(
-                f"INSERT INTO firmware_fault_events ({kept}, key_epoch_id) "
-                f"SELECT {kept}, '' FROM _firmware_fault_events_unkeyed"
-            )
-            # AUTOINCREMENT never reissues an id the old table spent.
-            spent = conn.execute(
-                "SELECT seq FROM sqlite_sequence "
-                "WHERE name = '_firmware_fault_events_unkeyed'"
-            ).fetchone()
-            if spent is not None:
-                conn.execute(
-                    "DELETE FROM sqlite_sequence WHERE name = 'firmware_fault_events'"
-                )
-                conn.execute(
-                    "INSERT INTO sqlite_sequence (name, seq) "
-                    "VALUES ('firmware_fault_events', ?)",
-                    (int(spent[0]),),
-                )
-            conn.execute("DROP TABLE _firmware_fault_events_unkeyed")
-            conn.commit()
-        except BaseException:
-            if conn.in_transaction:
-                conn.rollback()
-            raise
 
     @staticmethod
     def _add_history_producer_time(conn: sqlite3.Connection) -> None:
