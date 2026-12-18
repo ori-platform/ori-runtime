@@ -757,39 +757,6 @@
         }
       }
     },
-    "os_sandbox": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": true
-        },
-        "require_for_community": {
-          "type": "boolean",
-          "default": false
-        },
-        "exec_timeout_ms": {
-          "type": "integer",
-          "default": 2000,
-          "minimum": 100
-        },
-        "max_output_bytes": {
-          "type": "integer",
-          "default": 65536,
-          "minimum": 4096
-        }
-      }
-    },
-    "database": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string",
-          "default": "ori_state.db",
-          "description": "Production posture constrains it; see Production posture. Refused empty or only whitespace."
-        }
-      }
-    },
     "security": {
       "type": "object",
       "properties": {
@@ -1104,6 +1071,11 @@
                   "type": "number",
                   "default": 3.0,
                   "exclusive_minimum": 0.0
+                },
+                "receive": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "When true, the runtime also reads SMS from this modem, and sends Tier C asks and ORI-POSSESS-V1 enrolment texts by SMS only from it. Requires gsm.enabled and a non-empty gsm.port."
                 }
               }
             },
@@ -1438,14 +1410,6 @@
           "type": "boolean",
           "default": false
         },
-        "db_path": {
-          "type": "string",
-          "default": "ori_evidence.db"
-        },
-        "key_path": {
-          "type": "string",
-          "default": "ori_evidence.key"
-        },
         "device_secret_env": {
           "type": "string",
           "default": "ORI_EVIDENCE_DEVICE_SECRET",
@@ -1564,6 +1528,30 @@
       "authority": "none",
       "destination": "nowhere; configure gateway.tls.ca_certfile for a private CA",
       "why": "Certificate verification is not optional."
+    },
+    "os_sandbox": {
+      "verdict": "malformed",
+      "authority": "none",
+      "destination": "nowhere; skill-hook-isolation/v1 governs any future hook execution",
+      "why": "The section configured no execution path: community hooks are refused outright."
+    },
+    "database": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the installation layout",
+      "why": "The location of authority-bearing state is host layout, and a document that reselects it can restart the binding chain. The whole section is retired by its own path."
+    },
+    "evidence.db_path": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the installation layout",
+      "why": "The location of authority-bearing state is host layout, and a document that reselects it can restart the evidence chain."
+    },
+    "evidence.key_path": {
+      "verdict": "forbidden_content",
+      "authority": "none",
+      "destination": "the installation layout",
+      "why": "The location of authority-bearing state is host layout, and a document that reselects it can swap the device signing key."
     }
   }
 }

@@ -156,6 +156,14 @@
       "tenant_id": "tenant-a",
       "v": 1
     },
+    "product_session_proof": {
+      "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+      "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+      "device_id": "edge-01",
+      "signature": "MugGQeob8ByydW9D3G+mIC6dm0AV0DlxoGWp8IkowM4Zffkc6meSa1OUSahlDFQJxxJQ3mbE4+qQarer+Q6MAw==",
+      "site_id": "site-a",
+      "v": 1
+    },
     "proposal_response": {
       "device_id": "edge-01",
       "proposals": [
@@ -2017,6 +2025,199 @@
       "name": "unknown_signing_key_id"
     },
     {
+      "expect": "malformed",
+      "grant": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "code_sha256": "sha256:9e04914db18d5903b0dea0d1bfa3d399b2e0c9de69aae99f24f77b4323ab37d0",
+        "customer_id": "customer-a",
+        "device_id": "edge-01",
+        "expires_at_ms": 1787000600000,
+        "gateway_id": "gateway-a",
+        "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
+        "grant_id": "grant-001",
+        "issued_at_ms": 1787000000000,
+        "not_before_ms": 1787000000000,
+        "role": "owner",
+        "signature": "fa9m7CeVG2/XS08/rOhPpOoYSArm8SCRub5cfmz3H6V3yphGgRytg84ERaq5xUfRYple+o7eTuLb2YOVBsDnAw==",
+        "signing_key_id": "test-grant-key",
+        "site_id": "site-a",
+        "tenant_id": "tenant-a",
+        "v": true
+      },
+      "name": "grant_version_true"
+    },
+    {
+      "expect": "malformed",
+      "grant": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "code_sha256": "sha256:9e04914db18d5903b0dea0d1bfa3d399b2e0c9de69aae99f24f77b4323ab37d0",
+        "customer_id": "customer-a",
+        "device_id": "edge-01",
+        "expires_at_ms": 1787000600000,
+        "gateway_id": "gateway-a",
+        "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
+        "grant_id": "grant-001",
+        "issued_at_ms": 1787000000000,
+        "not_before_ms": 1787000000000,
+        "role": "owner",
+        "signature": "rFDpgfjiIqt+AbRH3m2jPmRq9aB3laKj9cSDlCUdWirK2tb5zeLb0KKbbeLG4w8pmgDmZTCIT0ymaDKRQf+XAQ==",
+        "signing_key_id": "test-grant-key",
+        "site_id": "site-a",
+        "tenant_id": "tenant-a",
+        "v": 1.0
+      },
+      "name": "grant_version_float"
+    },
+    {
+      "expect": "malformed",
+      "grant": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "code_sha256": "sha256:9e04914db18d5903b0dea0d1bfa3d399b2e0c9de69aae99f24f77b4323ab37d0",
+        "customer_id": 123,
+        "device_id": "edge-01",
+        "expires_at_ms": 1787000600000,
+        "gateway_id": "gateway-a",
+        "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
+        "grant_id": "grant-001",
+        "issued_at_ms": 1787000000000,
+        "not_before_ms": 1787000000000,
+        "role": "owner",
+        "signature": "TYEKPIJIYCRmny1dz8vDSBBRhee/3UGkJTve3V1CAlFNohJB17eX9wz06+bC8vgrdgJlByL6mObMsdPqhJw1AQ==",
+        "signing_key_id": "test-grant-key",
+        "site_id": "site-a",
+        "tenant_id": "tenant-a",
+        "v": 1
+      },
+      "name": "grant_customer_id_not_string"
+    },
+    {
+      "expect": "malformed",
+      "grant": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "code_sha256": "sha256:9e04914db18d5903b0dea0d1bfa3d399b2e0c9de69aae99f24f77b4323ab37d0",
+        "customer_id": "customer-a",
+        "device_id": "edge-01",
+        "expires_at_ms": 1787000600000,
+        "gateway_id": "gateway-a",
+        "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
+        "grant_id": "grant-001",
+        "issued_at_ms": 1787000000000,
+        "not_before_ms": 1787000000000,
+        "role": "admin",
+        "signature": "/hN8ZAdi3bTF6kK3xivQXg1yOOPTbEW1zZwBRwZoRhTKum0p6IeO3OaxF8AgAk8rTq4Oqj+0mjai1Z4bBFX/Cg==",
+        "signing_key_id": "test-grant-key",
+        "site_id": "site-a",
+        "tenant_id": "tenant-a",
+        "v": 1
+      },
+      "name": "grant_role_unknown"
+    },
+    {
+      "expect": "malformed",
+      "grant": {
+        "app_spki_sha256": "sha256:0B73DF8B73250DB92D416929408849B8AFBC8140687134662419402DBED06454",
+        "code_sha256": "sha256:9e04914db18d5903b0dea0d1bfa3d399b2e0c9de69aae99f24f77b4323ab37d0",
+        "customer_id": "customer-a",
+        "device_id": "edge-01",
+        "expires_at_ms": 1787000600000,
+        "gateway_id": "gateway-a",
+        "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
+        "grant_id": "grant-001",
+        "issued_at_ms": 1787000000000,
+        "not_before_ms": 1787000000000,
+        "role": "owner",
+        "signature": "+PgvJLke5kzasnBVDeT+ODsYlgjnjfD6/EcOA6SQIoWEQaSJuS2HXw8Q+51TLZR/+Mb7OhBDDynpj1ys7kZ+Bg==",
+        "signing_key_id": "test-grant-key",
+        "site_id": "site-a",
+        "tenant_id": "tenant-a",
+        "v": 1
+      },
+      "name": "grant_digest_uppercase"
+    },
+    {
+      "expect": "malformed",
+      "grant": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "code_sha256": "sha256:9e04914db18d5903b0dea0d1bfa3d399b2e0c9de69aae99f24f77b4323ab37d0",
+        "customer_id": "customer-a",
+        "device_id": "edge-01",
+        "expires_at_ms": 1787000600000,
+        "gateway_id": "gateway-a",
+        "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
+        "grant_id": "grant-001",
+        "issued_at_ms": 1787000000000.0,
+        "not_before_ms": 1787000000000,
+        "role": "owner",
+        "signature": "m+M7Eb9QKohhF4soXMiz2IGW+GKjt54re+JmyMy87Q/XH27bt1GGSYnrPwWgXKP1OtQKyKu1L1JTx56Z3qwVBQ==",
+        "signing_key_id": "test-grant-key",
+        "site_id": "site-a",
+        "tenant_id": "tenant-a",
+        "v": 1
+      },
+      "name": "grant_issued_at_float"
+    },
+    {
+      "expect": "malformed",
+      "grant": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "code_sha256": "sha256:9e04914db18d5903b0dea0d1bfa3d399b2e0c9de69aae99f24f77b4323ab37d0",
+        "customer_id": "customer-a",
+        "device_id": "edge-01",
+        "expires_at_ms": 1787000600000,
+        "gateway_id": "gateway-a",
+        "gateway_spki_sha256": "sha256:40e6a46fb99314442422bc74820d255982917dd02fd8c1a1674d05b0b68f8ba7",
+        "grant_id": "grant-001",
+        "issued_at_ms": 0,
+        "not_before_ms": 1787000000000,
+        "role": "owner",
+        "signature": "aAgNuUhue7LWhwDblNzvxV4w7TZvkLUSk4GP8vxUts150ttq82qVICvHdLgrHsaBMQ3LmGWX3YhcVDK7d7xcDw==",
+        "signing_key_id": "test-grant-key",
+        "site_id": "site-a",
+        "tenant_id": "tenant-a",
+        "v": 1
+      },
+      "name": "grant_issued_at_zero"
+    },
+    {
+      "expect": "no_trusted_time",
+      "name": "time_version_true",
+      "time_assertion": {
+        "gateway_id": "gateway-a",
+        "nonce": "ABEiM0RVZneImaq7zN3u/w==",
+        "signature": "cYWflmY4wwc4bcVamlIfM8o2WMuhbnSYR1NA0QRAk28TCysy07+0wT+glhyVyiEQH/pXjvgIfiVuCjqwremrCQ==",
+        "signing_key_id": "test-time-key",
+        "site_id": "site-a",
+        "utc_ms": 1787000001000,
+        "v": true
+      }
+    },
+    {
+      "expect": "no_trusted_time",
+      "name": "time_version_float",
+      "time_assertion": {
+        "gateway_id": "gateway-a",
+        "nonce": "ABEiM0RVZneImaq7zN3u/w==",
+        "signature": "Xl0DrgzX+xuQIH2iWpxyIyj6Ysm2hwSoADU2k9OvOltDdkLlyzqKHWLqj3PBRnS0EjJcuQEO6K9aknxPbagRAg==",
+        "signing_key_id": "test-time-key",
+        "site_id": "site-a",
+        "utc_ms": 1787000001000,
+        "v": 1.0
+      }
+    },
+    {
+      "expect": "no_trusted_time",
+      "name": "time_utc_ms_float",
+      "time_assertion": {
+        "gateway_id": "gateway-a",
+        "nonce": "ABEiM0RVZneImaq7zN3u/w==",
+        "signature": "U5Zy1o7uSxL4BMXc2O+mnvD6CImJsl4OQP+ax2qAiM+UU50/Mj937P3JWiV5+4Hz4cTwmxqnRBDdy5e09l8DCg==",
+        "signing_key_id": "test-time-key",
+        "site_id": "site-a",
+        "utc_ms": 1787000001000.0,
+        "v": 1
+      }
+    },
+    {
       "expect": "no_trusted_time",
       "name": "tampered_time_assertion",
       "time_assertion": {
@@ -2059,6 +2260,98 @@
     "trusted_time": true,
     "wrong_attempts": 0
   },
+  "product_session_cases": [
+    {
+      "expect": "session",
+      "name": "paired_key_session"
+    },
+    {
+      "expect": "unauthenticated",
+      "name": "proposal_session_proof",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "NsBOdBEVenKHO4u98yD6pqyuiaK7h3WluWAOTRE7rZ9c37llDl1qIubj3GWcZ84b5A7vC4n0a9wxRRASURcyCQ==",
+        "site_id": "site-a",
+        "v": 1
+      }
+    },
+    {
+      "context": {
+        "redemptions": {}
+      },
+      "expect": "unauthenticated",
+      "name": "unredeemed_key"
+    },
+    {
+      "context": {
+        "revocations": [
+          {
+            "customer_id": "customer-a",
+            "issued_before_ms": 1787000000001
+          }
+        ]
+      },
+      "expect": "revoked",
+      "name": "revoked_redemption"
+    },
+    {
+      "context": {
+        "revocations_complete": false
+      },
+      "expect": "revoked",
+      "name": "no_complete_answer"
+    },
+    {
+      "expect": "malformed",
+      "name": "product_version_true",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "lSTwxMtFKnJzi1RlvZveObEvx8dzr9m7jLgT2JtbdHSq2oeTfi8LhazGUJv6uy9qM5Fh8c8tLdu2xhUeN78jBw==",
+        "site_id": "site-a",
+        "v": true
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "product_version_float",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "A6sKivfeepI6SMF1olzBgPaiWvh2ezOccHccf7XYlhG4ROuNfowPfqid13N6B8myXKmmteD6oIUrsVob2vjeDw==",
+        "site_id": "site-a",
+        "v": 1.0
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "product_device_id_null",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": null,
+        "signature": "Y/gMbblqg8juTyTiueY6cQNnxE90jQyG8wSopY9d71RhJCTTWouY0A+3ry3Kdd1Homf3E7boEFEstJSAEvYBCw==",
+        "site_id": "site-a",
+        "v": 1
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "product_spki_digest_not_string",
+      "proof": {
+        "app_spki_sha256": [],
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "o+Aa3NFCxF2NqMYRY6DbqPoJ5c9zoPJ3cwMKYwnijZ6ixJwco7kxJ5XT3oZSHVXivMHxsN3ic1Qh0LdJ5cK5Aw==",
+        "site_id": "site-a",
+        "v": 1
+      }
+    }
+  ],
   "proposal_response_cases": [
     {
       "expect": "valid",
@@ -88548,6 +88841,90 @@
         "device_id": "edge-01",
         "signature": "NsBOdBEVenKHO4u98yD6pqyuiaK7h3WluWAOTRE7rZ9c37llDl1qIubj3GWcZ84b5A7vC4n0a9wxRRASURcyCQ==",
         "site_id": "site-b",
+        "v": 1
+      }
+    },
+    {
+      "expect": "unauthenticated",
+      "name": "product_session_proof",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "MugGQeob8ByydW9D3G+mIC6dm0AV0DlxoGWp8IkowM4Zffkc6meSa1OUSahlDFQJxxJQ3mbE4+qQarer+Q6MAw==",
+        "site_id": "site-a",
+        "v": 1
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "session_version_true",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "7bf0/ug+7zgRWScpI/g97j3qWXAUdlnA16VKZJCONBZTRQzbfJ2BDdhdGEDyMjDa3lw0iMK95Qhap1997LTBAA==",
+        "site_id": "site-a",
+        "v": true
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "session_version_float",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "R9nHS+4XScA3aJv+0hR8Ru8RGohzWCUbasvRUevgw1bn/oIjTK/HHC+vcYj4ZAD+WcayPTvOJx2hSzYy7c8IBw==",
+        "site_id": "site-a",
+        "v": 1.0
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "session_site_id_not_string",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "2EodJlZ9qCdgEh7TQyKhevGjfBwkkmi94ijfbcYejntDIYwNSTMwme1/ZuJlPGAGix4h8gpF/Pv/OqjQDZ58Dg==",
+        "site_id": 123,
+        "v": 1
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "session_site_id_empty",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "yBLsn5Ed5CQ0wbe6ifL7ZBsXLukPWGEM9vYaltS61VfyXs56jAexduWYw8LxjPoD6Zk5DT+R87NHz3LWJonaAA==",
+        "site_id": "",
+        "v": 1
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "session_spki_digest_not_string",
+      "proof": {
+        "app_spki_sha256": [],
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+        "device_id": "edge-01",
+        "signature": "5HGlWcMTMtE/UmrxLB3XXGMTdHFk67hxBaSOFFXvAJLLU792esYxrSfnZr3m7cy8i4zd0AZEnplM115q9JZjAg==",
+        "site_id": "site-a",
+        "v": 1
+      }
+    },
+    {
+      "expect": "malformed",
+      "name": "session_challenge_not_16_bytes",
+      "proof": {
+        "app_spki_sha256": "sha256:0b73df8b73250db92d416929408849b8afbc8140687134662419402dbed06454",
+        "challenge": "MDEyMzQ1Njc4OTo7PD0+",
+        "device_id": "edge-01",
+        "signature": "dsCD0Yexsa96IfnbJYluNwHbIOHOUZ0+ZQ912uCMDdRnZ3GivokkCYA8qUOeYQpCrgiEXcJmF+Vww0jzJJvuDw==",
+        "site_id": "site-a",
         "v": 1
       }
     }

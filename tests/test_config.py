@@ -654,7 +654,15 @@ class TestLoadExample:
             Config.load(yaml_path)
 
     def test_an_in_memory_database_refuses_gateway_auth_in_production(self, tmp_path):
-        """Senders: the gateway signing clock must outlive a restart."""
+        """Senders: the gateway signing clock must outlive a restart.
+
+        No document can name the store, so the posture check is driven
+        directly: it stays a boundary for any caller that passes one.
+        """
+        from dataclasses import replace
+
+        from ori.config._posture import validate_production_security_posture
+
         yaml_path = _write_yaml(
             tmp_path,
             """
@@ -662,9 +670,6 @@ class TestLoadExample:
               id: dev-01
               name: Test
               location: Lagos
-              deployment_profile: production
-            database:
-              path: ":memory:"
             sensors: []
             skills: []
             reasoning: {}
@@ -683,11 +688,20 @@ class TestLoadExample:
                 require_signed: true
             """,
         )
+        cfg = Config.load(yaml_path)
 
         with pytest.raises(
             ConfigValidationError, match="signing clock must be durable"
         ):
-            Config.load(yaml_path)
+            validate_production_security_posture(
+                device=replace(cfg.device, deployment_profile="production"),
+                gateway=cfg.gateway,
+                actions=cfg.actions,
+                security=cfg.security,
+                state=cfg.state,
+                database_path=":memory:",
+                config_signature_verified=True,
+            )
 
     def test_gateway_auth_bounds_must_be_positive(self, tmp_path):
         yaml_path = _write_yaml(
@@ -1434,8 +1448,6 @@ class TestLoadExample:
               file: ori.log
             evidence:
               enabled: false
-              db_path: ori_evidence.db
-              key_path: ori_evidence.key
             """,
         )
         monkeypatch.chdir(elsewhere)
@@ -1446,7 +1458,7 @@ class TestLoadExample:
         assert cfg.evidence.db_path == str(home / "ori_evidence.db")
         assert cfg.evidence.key_path == str(home / "ori_evidence.key")
 
-    def test_absolute_log_and_evidence_paths_are_left_alone(self, tmp_path):
+    def test_an_absolute_log_path_is_left_alone(self, tmp_path):
         mount = tmp_path / "mount"
         yaml_path = _write_yaml(
             tmp_path,
@@ -1465,16 +1477,12 @@ class TestLoadExample:
                 enabled: false
             logging:
               file: {mount / "ori.log"}
-            evidence:
-              enabled: false
-              key_path: {mount / "ori_evidence.key"}
             """,
         )
 
         cfg = Config.load(yaml_path)
 
         assert cfg.logging.file == str(mount / "ori.log")
-        assert cfg.evidence.key_path == str(mount / "ori_evidence.key")
 
     def test_every_relative_filesystem_setting_anchors_to_the_config(
         self, tmp_path, monkeypatch
@@ -1788,10 +1796,26 @@ class TestLoadExample:
         assert str(home / "tls" / "ca.pem") in found
         assert '"tls/ca.pem"' not in found
 
-    def test_the_in_memory_store_is_not_a_path_to_resolve(self, tmp_path):
-        """SQLite's private database names no file."""
-        yaml_path = _write_yaml(
-            tmp_path,
+    @pytest.mark.parametrize(
+        "retired",
+        [
+            'database:\n  path: ":memory:"',
+            "database:\n  path: /mnt/elsewhere/ori_state.db",
+            "database: {}",
+            "evidence:\n  enabled: false\n  db_path: /mnt/elsewhere/ev.db",
+            "evidence:\n  enabled: false\n  key_path: /mnt/elsewhere/ev.key",
+        ],
+        ids=["memory", "absolute", "empty", "evidence-db", "evidence-key"],
+    )
+    def test_a_legacy_document_never_chooses_where_state_lives(
+        self, tmp_path, caplog, retired
+    ):
+        """runtime-config/v2 retires the keys: the layout fixes the locations.
+
+        A legacy document has them dropped and reported under Migration, and
+        the store, chain and key stay beside the configuration.
+        """
+        body = textwrap.dedent(
             """
             device:
               id: dev-01
@@ -1805,12 +1829,23 @@ class TestLoadExample:
               primary_alert_channel: sms
               sms:
                 enabled: false
-            database:
-              path: ":memory:"
-            """,
+            """
         )
+        yaml_path = _write_yaml(tmp_path, body + retired + "\n")
 
-        assert Config.load(yaml_path).database_path == ":memory:"
+        with caplog.at_level(logging.WARNING, logger="ori.config"):
+            cfg = Config.load(yaml_path)
+
+        assert cfg.database_path == str(tmp_path / "ori_state.db")
+        assert cfg.evidence.db_path == str(tmp_path / "ori_evidence.db")
+        assert cfg.evidence.key_path == str(tmp_path / "ori_evidence.key")
+        dropped = (
+            retired.split(":")[0]
+            if "evidence" not in retired
+            else ("evidence.db_path" if "db_path" in retired else "evidence.key_path")
+        )
+        warned = "\n".join(r.getMessage() for r in caplog.records)
+        assert f"{dropped} dropped" in warned
 
     def test_a_store_only_the_working_directory_could_find_is_reported(
         self, tmp_path, monkeypatch, caplog
@@ -1840,8 +1875,6 @@ class TestLoadExample:
               primary_alert_channel: sms
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
             """,
         )
         monkeypatch.chdir(elsewhere)
@@ -1880,8 +1913,6 @@ class TestLoadExample:
               primary_alert_channel: sms
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
             """,
         )
         monkeypatch.chdir(elsewhere)
@@ -1896,81 +1927,47 @@ class TestLoadExample:
         assert "\nFORGED" not in warned
         assert "\\x1b[2K" in warned
 
-    @staticmethod
-    def _ambiguous_store(tmp_path, monkeypatch, declared: str, database_path: str):
+    def test_each_name_the_ambiguity_warning_reports_is_escaped(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """One hostile argument cannot prove the other is escaped.
+
+        The warning names where the store resolved to and where a file of that
+        name was found; both directories are hostile here.
+        """
         home = tmp_path / "data\x1b[2KRESOLVED"
         home.mkdir()
         elsewhere = tmp_path / "cwd\x1b[2KLEGACY"
         elsewhere.mkdir()
-        (elsewhere / declared).write_bytes(b"")
+        (elsewhere / "ori_state.db").write_bytes(b"")
         yaml_path = _write_yaml(
             home,
-            f"""
+            """
             device:
               id: dev-01
               name: Test
               location: Lagos
             sensors: []
             skills: []
-            reasoning: {{}}
-            gateway: {{}}
+            reasoning: {}
+            gateway: {}
             actions:
               primary_alert_channel: sms
               sms:
                 enabled: false
-            database:
-              path: {database_path}
             """,
         )
         monkeypatch.chdir(elsewhere)
-        return yaml_path
 
-    @staticmethod
-    def _warned(caplog) -> str:
-        return "\n".join(
+        with caplog.at_level(logging.WARNING, logger="ori.config"):
+            Config.load(yaml_path)
+
+        warned = "\n".join(
             r.getMessage() for r in caplog.records if r.levelname == "WARNING"
         )
-
-    def test_each_name_the_ambiguity_warning_reports_is_escaped(
-        self, tmp_path, monkeypatch, caplog
-    ):
-        """One hostile argument cannot prove the other two are escaped.
-
-        The warning names the declared value, where it resolved to, and where a
-        file of that name was found. YAML refuses a raw control character in a
-        scalar, so the declared value here is plain and the other two are hostile.
-        """
-        yaml_path = self._ambiguous_store(
-            tmp_path, monkeypatch, "storeDECLARED.db", "storeDECLARED.db"
-        )
-
-        with caplog.at_level(logging.WARNING, logger="ori.config"):
-            Config.load(yaml_path)
-
-        warned = self._warned(caplog)
         assert "\x1b[2K" not in warned
-        assert "storeDECLARED.db" in warned
         for fragment in ("RESOLVED", "LEGACY"):
             assert f"\\x1b[2K{fragment}" in warned, fragment
-
-    def test_an_ambiguity_warning_quoting_a_supplied_value_is_withheld(
-        self, tmp_path, monkeypatch, caplog
-    ):
-        """A control character reaches the declared value only through expansion,
-        and a value an environment variable supplied is never logged."""
-        declared = "store\x1b[2KDECLARED.db"
-        monkeypatch.setenv("ORI_TEST_DB_PATH", declared)
-        yaml_path = self._ambiguous_store(
-            tmp_path, monkeypatch, declared, "${ORI_TEST_DB_PATH}"
-        )
-
-        with caplog.at_level(logging.WARNING, logger="ori.config"):
-            Config.load(yaml_path)
-
-        warned = self._warned(caplog)
-        assert "${ORI_TEST_DB_PATH}" in warned
-        assert "\x1b[2K" not in warned
-        assert "DECLARED" not in warned
 
     def test_a_store_beside_the_config_is_used_without_complaint(
         self, tmp_path, monkeypatch, caplog
@@ -1997,8 +1994,6 @@ class TestLoadExample:
               primary_alert_channel: sms
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
             """,
         )
         monkeypatch.chdir(elsewhere)
@@ -2007,7 +2002,7 @@ class TestLoadExample:
             cfg = Config.load(yaml_path)
 
         assert cfg.database_path == str(home / "ori_state.db")
-        assert not [r for r in caplog.records if "database.path" in r.getMessage()]
+        assert not [r for r in caplog.records if "state store" in r.getMessage()]
 
     def test_a_relative_store_path_resolves_beside_the_config(
         self, tmp_path, monkeypatch
@@ -2032,38 +2027,11 @@ class TestLoadExample:
               primary_alert_channel: sms
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
             """,
         )
         monkeypatch.chdir(elsewhere)
 
         assert Config.load(yaml_path).database_path == str(home / "ori_state.db")
-
-    def test_an_absolute_store_path_is_taken_exactly_as_declared(self, tmp_path):
-        """An absolute path is the operator's own, and is not rewritten."""
-        elsewhere = tmp_path / "mount" / ".." / "mount" / "ori_state.db"
-        yaml_path = _write_yaml(
-            tmp_path,
-            f"""
-            device:
-              id: dev-01
-              name: Test
-              location: Lagos
-            sensors: []
-            skills: []
-            reasoning: {{}}
-            gateway: {{}}
-            actions:
-              primary_alert_channel: sms
-              sms:
-                enabled: false
-            database:
-              path: {elsewhere}
-            """,
-        )
-
-        assert Config.load(yaml_path).database_path == str(elsewhere)
 
     def _encrypted_posture_config(self, home, prefix, monkeypatch):
         private_key, public_key_b64 = _ed25519_keypair()
@@ -2096,8 +2064,6 @@ class TestLoadExample:
                 mode: filesystem_required
                 encrypted_path_prefixes:
                   - "{prefix}"
-            database:
-              path: ori_state.db
             """,
                 private_key,
             ),
@@ -2142,15 +2108,13 @@ class TestLoadExample:
         encrypted_dir = tmp_path / "encrypted"
         encrypted_dir.mkdir()
         yaml_path = _write_yaml(
-            tmp_path,
+            encrypted_dir,
             _sign_config_yaml(
                 f"""
             device:
               id: dev-01
               name: Test
               location: Lagos
-            database:
-              path: "{encrypted_dir / "ori_state.db"}"
             sensors: []
             skills: []
             reasoning: {{}}
@@ -2671,8 +2635,6 @@ class TestLoadExample:
               id: dev-01
               name: Test
               location: Lagos
-            database:
-              path: "{tmp_path / "plain" / "ori_state.db"}"
             sensors: []
             skills: []
             reasoning: {{}}
@@ -2693,7 +2655,7 @@ class TestLoadExample:
             """,
         )
 
-        with pytest.raises(ConfigValidationError, match="database.path"):
+        with pytest.raises(ConfigValidationError, match="the state store"):
             Config.load(yaml_path)
 
     def test_production_posture_accepts_state_store_marker_file(
@@ -2760,7 +2722,7 @@ class TestLoadExample:
         encrypted_dir = tmp_path / "encrypted"
         encrypted_dir.mkdir()
         yaml_path = _write_yaml(
-            tmp_path,
+            encrypted_dir,
             _sign_config_yaml(
                 f"""
             device:
@@ -2768,8 +2730,6 @@ class TestLoadExample:
               name: Test
               location: Lagos
               deployment_profile: production
-            database:
-              path: "{encrypted_dir / "ori_state.db"}"
             sensors: []
             skills: []
             reasoning: {{}}
@@ -2990,13 +2950,6 @@ class TestLoadExample:
             "sms": ["+2348012345678"],
             "whatsapp": ["whatsapp:+2348012345678"],
         }
-
-    def test_os_sandbox_defaults(self):
-        cfg = Config.load(EXAMPLE_YAML)
-        assert cfg.os_sandbox["enabled"] is True
-        assert cfg.os_sandbox["require_for_community"] is False
-        assert cfg.os_sandbox["exec_timeout_ms"] == 2000
-        assert cfg.os_sandbox["max_output_bytes"] == 65536
 
 
 # ─── DeviceConfig validation ──────────────────────────────────────────────────
@@ -5576,51 +5529,6 @@ actions:
         assert cfg.health_socket["mode"] == 0o666
 
 
-class TestOSSandboxConfig:
-    def _yaml(self, extra_block: str = "") -> str:
-        return f"""
-device:
-  id: dev-01
-  name: Test
-  location: Lagos
-sensors: []
-skills: []
-reasoning:
-  default_tier: local
-  local_model: x
-  model_path: /tmp
-gateway:
-  enabled: false
-  broker_url: mqtt://localhost
-actions:
-  primary_alert_channel: sms
-{extra_block}
-"""
-
-    def test_defaults_when_block_missing(self, tmp_path):
-        cfg = Config.load(_write_yaml(tmp_path, self._yaml()))
-        assert cfg.os_sandbox["enabled"] is True
-        assert cfg.os_sandbox["require_for_community"] is False
-        assert cfg.os_sandbox["exec_timeout_ms"] == 2000
-        assert cfg.os_sandbox["max_output_bytes"] == 65536
-
-    def test_rejects_invalid_numeric_fields(self, tmp_path):
-        yaml_path = _write_yaml(
-            tmp_path,
-            self._yaml("os_sandbox:\n  exec_timeout_ms: abc\n"),
-        )
-        with pytest.raises(ConfigValidationError, match="os_sandbox.exec_timeout_ms"):
-            Config.load(yaml_path)
-
-    def test_rejects_too_small_limits(self, tmp_path):
-        yaml_path = _write_yaml(
-            tmp_path,
-            self._yaml("os_sandbox:\n  exec_timeout_ms: 10\n  max_output_bytes: 100\n"),
-        )
-        with pytest.raises(ConfigValidationError, match="exec_timeout_ms"):
-            Config.load(yaml_path)
-
-
 class TestReasoningDefaultTierValidation:
     def _yaml(self, tier: str) -> str:
         return f"""
@@ -7038,3 +6946,78 @@ def test_an_explicit_int_refusal_never_quotes_an_expanded_secret(
     text = str(refused.value)
     assert "not an integer" in text
     assert "SUPERSECRET" not in text and "abcdef" not in text
+
+
+class TestGsmReceiveInALegacyFile:
+    """The modem receive switch is a boolean on an enabled modem with a port."""
+
+    def _yaml(self, gsm_block: str) -> str:
+        return f"""
+device:
+  id: dev-01
+  name: Test
+  location: Lagos
+sensors: []
+skills: []
+reasoning:
+  default_tier: local
+  local_model: x
+  model_path: /tmp
+gateway:
+  enabled: false
+  broker_url: mqtt://localhost
+actions:
+  primary_alert_channel: sms
+  sms:
+    enabled: false
+    gsm:
+{gsm_block}
+"""
+
+    @pytest.mark.parametrize(
+        "gsm_block",
+        [
+            '      enabled: true\n      port: /dev/ttyUSB0\n      receive: "true"\n',
+            "      enabled: true\n      port: /dev/ttyUSB0\n      receive: 1\n",
+        ],
+        ids=["string", "integer"],
+    )
+    def test_a_non_boolean_receive_is_refused(self, tmp_path, gsm_block):
+        with pytest.raises(ConfigValidationError, match="must be true or false"):
+            Config.load(_write_yaml(tmp_path, self._yaml(gsm_block)))
+
+    @pytest.mark.parametrize(
+        "gsm_block",
+        [
+            "      enabled: false\n      port: /dev/ttyUSB0\n      receive: true\n",
+            '      enabled: true\n      port: ""\n      receive: true\n',
+            "      enabled: true\n      receive: true\n",
+        ],
+        ids=["modem_disabled", "port_empty", "port_absent"],
+    )
+    def test_receive_without_an_enabled_modem_and_port_is_refused(
+        self, tmp_path, gsm_block
+    ):
+        with pytest.raises(ConfigValidationError, match="receive=true requires"):
+            Config.load(_write_yaml(tmp_path, self._yaml(gsm_block)))
+
+    def test_receive_on_an_enabled_modem_with_a_port_loads(self, tmp_path):
+        block = "      enabled: true\n      port: /dev/ttyUSB0\n      receive: true\n"
+        cfg = Config.load(_write_yaml(tmp_path, self._yaml(block)))
+        assert cfg.actions.sms["gsm"]["receive"] is True
+
+    @pytest.mark.parametrize("enabled", ['"true"', "1"], ids=["string", "integer"])
+    def test_receive_reads_the_modem_flag_as_the_loader_does(self, tmp_path, enabled):
+        block = (
+            f"      enabled: {enabled}\n      port: /dev/ttyUSB0\n      receive: true\n"
+        )
+        cfg = Config.load(_write_yaml(tmp_path, self._yaml(block)))
+        assert cfg.actions.sms["gsm"]["receive"] is True
+
+
+def test_a_legacy_file_still_carrying_os_sandbox_loads(tmp_path):
+    """The section is retired from runtime-config/v2; a legacy file ignores it."""
+    body = TestGsmReceiveInALegacyFile()._yaml("      enabled: false\n")
+    body += "os_sandbox:\n  exec_timeout_ms: abc\n"
+    cfg = Config.load(_write_yaml(tmp_path, body))
+    assert not hasattr(cfg, "os_sandbox")

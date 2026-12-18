@@ -456,17 +456,11 @@ firmware_mqtt_provisioning:
   time_server: time.example.com
   certificate_validity_days: 90
 
-# Accepted and has no effect: community hook code does not execute. A skill
-# that does not ship with the runtime and carries hooks.py is refused entirely,
-# with no in-process fallback. The section stays so existing files still load.
-os_sandbox:
-  enabled: true
-  require_for_community: false                   # no longer a hook-execution control
-  exec_timeout_ms: 2000
-  max_output_bytes: 65536
-
-database:
-  path: ori_state.db                             # production should place this under an encrypted mount
+# The state store (ori_state.db) and the evidence chain and key
+# (ori_evidence.db, ori_evidence.key) sit beside this file. The installation
+# layout fixes them; a document that names them (database.path,
+# evidence.db_path, evidence.key_path) is refused under runtime-config/v2.
+# Production places this directory under an encrypted mount (state.encryption).
 
 security:
   # Set true, or set device.deployment_profile to staging/production, to fail
@@ -645,8 +639,6 @@ state:
 
 evidence:
   enabled: false                     # sign Tier C/D actions into the local private evidence chain
-  db_path: ori_evidence.db           # chain database (separate from ori_state.db)
-  key_path: ori_evidence.key         # sealed Ed25519 device key; created at first start (provisioning)
   device_secret_env: ORI_EVIDENCE_DEVICE_SECRET # env var name; MUST be a random install secret, not just the device serial
   # First start provisions the sealed device key and logs this device's own
   # verification anchor (public key hex). Nothing is asked of you here.

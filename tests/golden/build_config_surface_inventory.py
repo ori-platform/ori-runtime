@@ -84,8 +84,6 @@ ENTRY_POINTS = {
     "_parse_device_policy": "device_policy",
     "_parse_health_socket": "health_socket",
     "_parse_firmware_mqtt_provisioning": "firmware_mqtt_provisioning",
-    "_parse_os_sandbox": "os_sandbox",
-    "_parse_database_path": "database",
     "_parse_security": "security",
     "_parse_actions": "actions",
     "_parse_hal": "hal",

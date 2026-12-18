@@ -9,8 +9,8 @@ from dataclasses import dataclass, field, replace
 
 from ori.config._actions import ActionChannelConfig, parse_actions
 from ori.config._database import (
+    STATE_STORE_NAME,
     anchor_to_config,
-    parse_database_path,
     resolve_database_path,
 )
 from ori.config._device import DeviceConfig, parse_device
@@ -32,7 +32,6 @@ from ori.config._gateway import (
 from ori.config._hal import HalConfig, parse_hal
 from ori.config._health_socket import parse_health_socket
 from ori.config._logging import LoggingConfig, parse_logging
-from ori.config._os_sandbox import parse_os_sandbox
 from ori.config._posture import validate_production_security_posture
 from ori.config._provisioning import decide_provisioning_document
 from ori.config._reasoning import ReasoningConfig, parse_reasoning
@@ -167,6 +166,7 @@ def _check_gsm(sms: dict, sms_enabled: bool) -> tuple[bool, str]:
         return False, ""
     gsm_enabled = read_flag(gsm_cfg, "enabled")
     gsm_port = str(gsm_cfg.get("port", "")).strip()
+    _check_gsm_receive(gsm_cfg, gsm_enabled, gsm_port)
     if gsm_enabled and not gsm_port:
         raise ConfigValidationError(
             "actions.sms.gsm.port is required when actions.sms.gsm.enabled=true."
@@ -206,7 +206,6 @@ class Config:
     security: dict = field(default_factory=dict)
     health_socket: dict = field(default_factory=dict)
     firmware_mqtt_provisioning: dict = field(default_factory=dict)
-    os_sandbox: dict = field(default_factory=dict)
     state: StateConfig = field(default_factory=StateConfig)
     evidence: EvidenceConfig = field(default_factory=EvidenceConfig)
     raw: dict = field(default_factory=dict, repr=False)
@@ -289,12 +288,9 @@ class Config:
         firmware_mqtt_provisioning = parse_firmware_mqtt_provisioning(
             data.get("firmware_mqtt_provisioning")
         )
-        os_sandbox = parse_os_sandbox(data.get("os_sandbox"))
         state_cfg = parse_state(data.get("state"))
         evidence_cfg = parse_evidence(data.get("evidence"))
-        database_path = resolve_database_path(
-            parse_database_path(data.get("database")), path
-        )
+        database_path = resolve_database_path(STATE_STORE_NAME, path)
         logging_cfg = parse_logging(data.get("logging"))
         # The runtime writes these, so where they land must be the installation
         # the configuration describes rather than wherever it was started. The
@@ -476,7 +472,6 @@ class Config:
             security=security,
             health_socket=health_socket,
             firmware_mqtt_provisioning=firmware_mqtt_provisioning,
-            os_sandbox=os_sandbox,
             state=state_cfg,
             evidence=evidence_cfg,
             logging=logging_cfg,
@@ -523,3 +518,19 @@ def _check_sensor(index: int, sensor: SensorConfig, path: str) -> None:
             urls_supported=sensor.protocol in URL_ENDPOINT_PROTOCOLS,
         )
     refuse_unusable_sensor_config(index, sensor)
+
+
+def _check_gsm_receive(gsm_cfg: dict, gsm_enabled: bool, gsm_port: str) -> None:
+    """Refuse ``actions.sms.gsm.receive`` unless it is a boolean on an enabled modem with a port."""
+    if "receive" not in gsm_cfg:
+        return
+    receive = gsm_cfg["receive"]
+    if not isinstance(receive, bool):
+        raise ConfigValidationError(
+            f"actions.sms.gsm.receive must be true or false, not {receive!r}."
+        )
+    if receive and not (gsm_enabled and gsm_port):
+        raise ConfigValidationError(
+            "actions.sms.gsm.receive=true requires actions.sms.gsm.enabled=true "
+            "and a non-empty actions.sms.gsm.port."
+        )

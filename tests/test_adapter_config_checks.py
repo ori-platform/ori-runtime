@@ -180,7 +180,6 @@ def _config_text(tmp_path: Path, sensors: list[tuple[str, str]]) -> str:
         "  relay: {enabled: false}\n"
         '  coap: {enabled: false, allowed_hosts: ["192.168.1.70", "192.168.1.71"]}\n'
         f"skills_dir: {tmp_path / 'skills'}\n"
-        f"database:\n  path: {tmp_path / 'ori_state.db'}\n"
     )
 
 
