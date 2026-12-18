@@ -189,7 +189,7 @@ def test_a_bound_that_cannot_be_computed_is_left_out() -> None:
 def _runtime_config(tmp_path: Path) -> Path:
     cfg = tmp_path / "ori.yaml"
     cfg.write_text(
-        textwrap.dedent(f"""\
+        textwrap.dedent("""\
             device:
               id: test-device-01
               name: Test Device
@@ -208,8 +208,6 @@ def _runtime_config(tmp_path: Path) -> Path:
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: {tmp_path / "ori_state.db"}
         """),
         encoding="utf-8",
     )

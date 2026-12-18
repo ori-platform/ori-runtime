@@ -63,14 +63,10 @@ def _config(root: Path) -> Path:
             skills: []
             reasoning:
               default_tier: rule
-            database:
-              path: {root / "state.db"}
             health_socket:
               path: {root / "h.sock"}
             evidence:
               enabled: true
-              db_path: {root / "evidence.db"}
-              key_path: {root / "evidence.key"}
               device_secret_env: {SECRET_ENV}
             logging:
               level: INFO
@@ -252,7 +248,7 @@ async def test_the_snapshot_serves_stopped_local_evidence_for_this_identity_only
         evidence = (await runtime._build_health_snapshot())["evidence"]
         assert evidence["delivery_stop_status"] == "epoch_stopped"
         assert evidence["stopped_local_artifact_count"] == 2
-        conn = sqlite3.connect(str(root / "evidence.db"))
+        conn = sqlite3.connect(str(root / "ori_evidence.db"))
         try:
             copies = conn.execute(
                 "SELECT artifact_json FROM evidence_outbox"

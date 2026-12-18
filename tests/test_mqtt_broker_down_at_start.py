@@ -319,8 +319,6 @@ def _config(
                 {relay}
 
             skills_dir: {str(tmp_path / "skills")}
-            database:
-              path: {str(tmp_path / "ori_state.db")}
         """),
         encoding="utf-8",
     )

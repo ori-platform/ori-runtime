@@ -265,8 +265,6 @@ def _gateway_config(tmp_path: Path, *, enabled: bool) -> Config:
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: {tmp_path / "config_state.db"}
             logging:
               file: {tmp_path / "ori.log"}
         """),

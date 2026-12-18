@@ -845,8 +845,6 @@ def _commissioning_config(
           relay:
             enabled: false
             gpio_pin: 26
-        database:
-          path: {tmp_path / "ori_state.db"}
         logging:
           level: INFO
           file: {tmp_path / "ori.log"}
@@ -930,8 +928,6 @@ def _relative_store_config(home: Path) -> Path:
           relay:
             enabled: false
             gpio_pin: 26
-        database:
-          path: ori_state.db
         logging:
           level: INFO
           file: ori.log
