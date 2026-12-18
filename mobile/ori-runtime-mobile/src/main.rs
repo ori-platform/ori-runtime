@@ -1118,25 +1118,84 @@ fn config_trust_anchor_env(raw_yaml: &YamlValue) -> Result<String, String> {
 }
 
 fn yaml_to_json(value: &YamlValue) -> Result<JsonValue, String> {
-    refuse_non_finite(value)?;
+    admit_signed_yaml(value, "config")?;
     serde_json::to_value(value).map_err(|error| format!("failed to convert YAML: {error}"))
 }
 
-/// Refuse `.nan`, `.inf` and `-.inf` anywhere in `value`. serde_json turns them
-/// into `null`, so a signature over a `null` document would verify a
-/// non-finite one, which the Python producer refuses.
-fn refuse_non_finite(value: &YamlValue) -> Result<(), String> {
+/// Admit only YAML that serde_json and the Python producer write as the same
+/// bytes, so one signature never covers two documents and a correctly signed
+/// config is never refused: strings, integers, booleans, null, finite floats,
+/// sequences and mappings, with the keys `admit_keys` allows. Everything else
+/// is refused with its path.
+fn admit_signed_yaml(value: &YamlValue, path: &str) -> Result<(), String> {
     match value {
-        YamlValue::Number(number) if number.as_f64().is_some_and(|f| !f.is_finite()) => Err(
-            format!("a non-finite number ({number}) is not allowed in a config"),
-        ),
-        YamlValue::Sequence(items) => items.iter().try_for_each(refuse_non_finite),
-        YamlValue::Mapping(map) => map.iter().try_for_each(|(key, item)| {
-            refuse_non_finite(key)?;
-            refuse_non_finite(item)
-        }),
-        YamlValue::Tagged(tagged) => refuse_non_finite(&tagged.value),
-        _ => Ok(()),
+        YamlValue::Null | YamlValue::Bool(_) | YamlValue::String(_) => Ok(()),
+        // Deliberately narrower than runtime-config-signing/v1, which writes
+        // NaN and Infinity: serde_json writes them as null, so they are refused
+        // rather than signed as a document they are not.
+        YamlValue::Number(number) if number.as_f64().is_some_and(|f| !f.is_finite()) => {
+            Err(format!("{path}: a non-finite number ({number}) is refused"))
+        }
+        YamlValue::Number(_) => Ok(()),
+        YamlValue::Sequence(items) => items
+            .iter()
+            .enumerate()
+            .try_for_each(|(index, item)| admit_signed_yaml(item, &format!("{path}[{index}]"))),
+        YamlValue::Mapping(map) => {
+            admit_keys(map, path)?;
+            map.iter().try_for_each(|(key, item)| {
+                admit_signed_yaml(item, &format!("{path}.{}", key_text(key)))
+            })
+        }
+        // serde_json writes `!x v` as `{"!x": v}`, the same bytes as that
+        // untagged mapping, while serde_yaml reads it as `v`. Core tags such as
+        // `!!float` are resolved before they reach here.
+        YamlValue::Tagged(tagged) => Err(format!(
+            "{path}: a tagged value ({}) is refused",
+            tagged.tag
+        )),
+    }
+}
+
+/// Mapping keys both writers agree on: strings, or every key a boolean, or every
+/// key an integer whose numeric order is also its text order. Python sorts
+/// integer keys by value and refuses a mix of key types; serde_json sorts every
+/// key as text, and merges `1` and `"1"` into one key.
+fn admit_keys(map: &serde_yaml::Mapping, path: &str) -> Result<(), String> {
+    if map.keys().all(YamlValue::is_string) || map.keys().all(YamlValue::is_bool) {
+        return Ok(());
+    }
+    let integers: Option<Vec<i128>> = map
+        .keys()
+        .map(|key| {
+            key.as_i64()
+                .map(i128::from)
+                .or_else(|| key.as_u64().map(i128::from))
+        })
+        .collect();
+    let Some(mut integers) = integers else {
+        return Err(format!(
+            "{path}: a mapping key must be a string, or every key a boolean or an integer"
+        ));
+    };
+    integers.sort_unstable();
+    let by_value: Vec<String> = integers.iter().map(ToString::to_string).collect();
+    let mut by_text = by_value.clone();
+    by_text.sort();
+    if by_value != by_text {
+        return Err(format!(
+            "{path}: integer keys whose numeric order is not their text order are refused"
+        ));
+    }
+    Ok(())
+}
+
+fn key_text(key: &YamlValue) -> String {
+    match key {
+        YamlValue::String(text) => text.clone(),
+        YamlValue::Bool(flag) => flag.to_string(),
+        YamlValue::Number(number) => number.to_string(),
+        _ => "?".to_string(),
     }
 }
 
@@ -1297,18 +1356,52 @@ mod tests {
         );
     }
 
+    fn config_with_device(body: &str) -> YamlValue {
+        serde_yaml::from_str(&format!(
+            "device:\n  id: phone-01\n{body}\
+             config_signature:\n  schema: ori.config_signature.v1\n  signer_id: test\n\
+             \x20 signed_at_ms: 1\n  signature: \"ed25519:AAAA\"\n"
+        ))
+        .unwrap()
+    }
+
     #[test]
-    fn a_config_with_a_non_finite_float_is_refused() {
-        for literal in [".nan", ".inf", "-.inf", "[1.0, .NaN]", "{x: .Inf}"] {
-            let config: YamlValue = serde_yaml::from_str(&format!(
-                "device:\n  id: phone-01\n  x: {literal}\n\
-                 config_signature:\n  schema: ori.config_signature.v1\n  signer_id: test\n\
-                 \x20 signed_at_ms: 1\n  signature: \"ed25519:AAAA\"\n"
-            ))
-            .unwrap();
-            let refused = canonical_config_signature_payload(&config).unwrap_err();
-            assert!(refused.contains("non-finite"), "{literal}: {refused}");
+    fn a_config_outside_the_admitted_shapes_is_refused_with_its_path() {
+        let cases = [
+            ("  x: .nan\n", "config.device.x: a non-finite number"),
+            ("  x: .inf\n", "config.device.x: a non-finite number"),
+            ("  x: -.inf\n", "config.device.x: a non-finite number"),
+            (
+                "  x: [1.0, .NaN]\n",
+                "config.device.x[1]: a non-finite number",
+            ),
+            ("  x: {y: .Inf}\n", "config.device.x.y: a non-finite number"),
+            ("  x: !custom evil\n", "config.device.x: a tagged value"),
+            ("  x: {1.0e-05: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {~: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {.nan: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {[1]: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {1: a, \"1\": b}\n", "config.device.x: a mapping key"),
+            ("  x: {true: a, 1: b}\n", "config.device.x: a mapping key"),
+            ("  x: {2: a, 10: b}\n", "config.device.x: integer keys"),
+        ];
+        for (body, expected) in cases {
+            let refused =
+                canonical_config_signature_payload(&config_with_device(body)).unwrap_err();
+            assert!(refused.contains(expected), "{body:?}: {refused}");
         }
+    }
+
+    #[test]
+    fn integer_and_boolean_keys_are_written_as_python_does() {
+        let config = config_with_device("  ports: {2: a, 3: b}\n  flags: {true: x, false: y}\n");
+        // ori.security.config_signatures.canonical_config_signature_payload's
+        // bytes for the same document.
+        let python = r#"{"config":{"device":{"flags":{"false":"y","true":"x"},"id":"phone-01","ports":{"2":"a","3":"b"}}},"schema":"ori.config_signature.v1","signed_at_ms":1,"signer_id":"test"}"#;
+        assert_eq!(
+            String::from_utf8(canonical_config_signature_payload(&config).unwrap()).unwrap(),
+            python
+        );
     }
 
     // ed25519-key-admission/v1's corpus, vendored once for both admissions.
