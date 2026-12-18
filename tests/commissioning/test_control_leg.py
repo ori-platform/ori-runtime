@@ -23,6 +23,7 @@ from ori.security.commissioning.binding import (
 )
 from tests.commissioning.signing import (
     EPHEMERAL_SEED,
+    fixture_sensor_sources,
     local_gpio_binding,
     public_key_b64,
     sign_envelope,
@@ -45,7 +46,7 @@ def _context() -> VerifierContext:
         provisioning_anchor=None,
         accepted_binding_seq=0,
         accepted_binding_hash=None,
-        declared_sensor_ids=frozenset({SENSOR}),
+        declared_sensor_sources=fixture_sensor_sources([SENSOR]),
         declared_actuators=(actuator_identity("local_gpio", {"gpio_pin": 26}),),
         deployment_posture="development",
         profile_multiplier=None,
@@ -253,7 +254,7 @@ def _ineligible_state(**overrides: Any):
     state = CommissioningState(
         anchors=CommissioningAnchors(current=None, previous=None),
         inventory=DeclaredInventory(
-            sensor_ids=frozenset({SENSOR}),
+            sensor_sources=fixture_sensor_sources([SENSOR]),
             actuators=(actuator_identity("local_gpio", {"gpio_pin": 26}),),
         ),
     )
@@ -331,7 +332,7 @@ def _verify_revision(first: dict[str, Any], revision: dict[str, Any]):
         provisioning_anchor=None,
         accepted_binding_seq=1,
         accepted_binding_hash=revision["supersedes"],
-        declared_sensor_ids=frozenset({SENSOR}),
+        declared_sensor_sources=fixture_sensor_sources([SENSOR]),
         declared_actuators=(actuator_identity("local_gpio", {"gpio_pin": 26}),),
         deployment_posture="development",
         profile_multiplier=None,

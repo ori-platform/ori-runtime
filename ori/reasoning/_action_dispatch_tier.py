@@ -24,9 +24,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING
 
-from ori.network.events import ActionResult
+from ori.network.events import ActionResult, ReasoningResult
 from ori.reasoning.dispatch_plan import (
     DispatchOutcome,
     PlannedAction,
@@ -35,6 +35,10 @@ from ori.reasoning.dispatch_plan import (
 )
 from ori.reasoning.rule_engine import RuleResult
 from ori.utils.time_utils import now_ms
+
+if TYPE_CHECKING:
+    from ori.reasoning.action_dispatcher import ActionDispatcher
+    from ori.reasoning.elevator import SkillContext
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +124,7 @@ def fallback_action_tier(*, action: str, declared_tier: str) -> str | None:
     return planned.dispatch_tier
 
 
-def record_planned_outcome(planned: PlannedAction, outcome: Any) -> None:
+def record_planned_outcome(planned: PlannedAction, outcome: ActionResult) -> None:
     """Write back what one action actually reached, for cooldown accounting.
 
     Read from the dispatcher's own result rather than assumed at scheduling
@@ -152,7 +156,7 @@ class DispatchGate:
 
     def __init__(
         self,
-        dispatcher: Any,
+        dispatcher: ActionDispatcher,
         *,
         plan: TriggerPlan | None,
         declared_tiers: Mapping[str, str],
@@ -164,7 +168,9 @@ class DispatchGate:
         self.rule_result = RuleResult(matched=False, action_tier="A")
         self.rejection_capped = False
 
-    async def dispatch(self, *, action: str, context: Any, result: Any) -> Any:
+    async def dispatch(
+        self, *, action: str, context: SkillContext, result: ReasoningResult
+    ) -> ActionResult:
         """Dispatch *action* at the gate's tier and return the dispatcher's
         result; a refused action is not dispatched, and its result says so."""
         planned = self._planned.get(action)

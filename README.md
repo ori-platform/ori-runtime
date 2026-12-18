@@ -326,8 +326,8 @@ polled.
 
 The message is delivered over SMS (primary for Nigeria deployments) with automatic
 failover to WhatsApp when SMS is unavailable, or WhatsApp-first when configured.
-WhatsApp sends the approved template `ori_tier_c_approval_v2`, which names the
-action, site, time, proposal ID and window, but carries no free reasoning text.
+WhatsApp sends the approved template `ori_tier_c_approval_v3`, which names the
+action, site, time, proposal ID and expiry, but carries no free reasoning text.
 
 The agent does the diagnosis. Over SMS, the operator approves or rejects a
 specific proposal with its reasoning in front of them.

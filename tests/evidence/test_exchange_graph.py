@@ -452,6 +452,11 @@ VECTOR_CONSUMERS = {
         "test_commissioned_binding_vectors.py"
         "::test_v3_reject_cases_refuse_at_their_declared_stage",
     ),
+    ("commissioned_safety_binding", "sensor-source-vectors-v3"): (
+        "test_sensor_source_vectors.py::test_inventory_case",
+        "test_sensor_source_vectors.py::test_grammar_case",
+        "test_sensor_source_vectors.py::test_revision_case",
+    ),
     ("runtime_release_bundle", "vectors-v3"): (
         "test_release_signature_vectors.py::test_load_cases",
         "test_release_signature_vectors.py::test_install_cases",

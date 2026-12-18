@@ -6,11 +6,12 @@
 import logging
 import re
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from ori.config._actions import ActionChannelConfig, parse_actions
 from ori.config._database import (
+    STATE_STORE_NAME,
     anchor_to_config,
-    parse_database_path,
     resolve_database_path,
 )
 from ori.config._device import DeviceConfig, parse_device
@@ -33,14 +34,19 @@ from ori.config._hal import HalConfig, parse_hal
 from ori.config._health_socket import parse_health_socket
 from ori.config._logging import LoggingConfig, parse_logging
 from ori.config._posture import validate_production_security_posture
-from ori.config._provisioning import decide_provisioning_document
+from ori.config._provisioning import (
+    ProvisioningDocument,
+    decide_provisioning_document,
+)
 from ori.config._reasoning import ReasoningConfig, parse_reasoning
+from ori.config._runtime_config_v2 import shipped_schema
 from ori.config._security import parse_security, validate_sms_webhook_source_cidrs
 from ori.config._sensors import (
     SensorConfig,
     parse_sensors,
     refuse_unusable_sensor_config,
     refuse_wildcard_mqtt_topic,
+    sensor_sources,
     sensor_where,
     validate_coap_sensor_allowlist,
 )
@@ -190,6 +196,31 @@ def _check_gsm(sms: dict, sms_enabled: bool) -> tuple[bool, str]:
     return gsm_enabled, gsm_port
 
 
+def _sensor_section(
+    data: dict[str, Any],
+    actions: ActionChannelConfig,
+    provisioning: ProvisioningDocument,
+) -> tuple[list[SensorConfig], dict[str, dict[str, Any] | None]]:
+    """The sensors, and each one's source mapping from the document as signed:
+    its `sensors`, and the `actions.coap` a fallback names, with runtime-config/v2's
+    defaults."""
+    external = dict(data)
+    external["actions"] = {"coap": actions.coap}
+    sensors = parse_sensors(data.get("sensors", []), external=external)
+    signed = provisioning.as_signed if isinstance(provisioning.as_signed, dict) else {}
+    actions_signed = signed.get("actions")
+    coap = actions_signed.get("coap") if isinstance(actions_signed, dict) else None
+    # Not a mapping as signed (a `${VAR}` that expanded falsy): parse_actions read it as {}.
+    coap = coap if isinstance(coap, dict) else {}
+    signed_external = dict(signed)
+    signed_external["actions"] = {
+        "coap": {**shipped_schema().defaults_at("actions.coap"), **coap}
+    }
+    return sensors, sensor_sources(
+        signed.get("sensors"), sensors, external=signed_external
+    )
+
+
 @dataclass
 class Config:
     device: DeviceConfig
@@ -208,6 +239,8 @@ class Config:
     firmware_mqtt_provisioning: dict = field(default_factory=dict)
     state: StateConfig = field(default_factory=StateConfig)
     evidence: EvidenceConfig = field(default_factory=EvidenceConfig)
+    # Each sensor's source mapping by id; None when it cannot be bound.
+    sensor_sources: dict[str, dict[str, Any] | None] = field(default_factory=dict)
     raw: dict = field(default_factory=dict, repr=False)
 
     @classmethod
@@ -262,9 +295,7 @@ class Config:
 
         device = parse_device(data.get("device", {}))
         actions = parse_actions(data.get("actions", {}))
-        sensor_external = dict(data)
-        sensor_external["actions"] = {"coap": actions.coap}
-        sensors = parse_sensors(data.get("sensors", []), external=sensor_external)
+        sensors, sources = _sensor_section(data, actions, provisioning)
         skills = parse_skills(data.get("skills", []))
         reasoning = parse_reasoning(data.get("reasoning", {}))
         gateway = parse_gateway(data.get("gateway", {}))
@@ -290,9 +321,7 @@ class Config:
         )
         state_cfg = parse_state(data.get("state"))
         evidence_cfg = parse_evidence(data.get("evidence"))
-        database_path = resolve_database_path(
-            parse_database_path(data.get("database")), path
-        )
+        database_path = resolve_database_path(STATE_STORE_NAME, path)
         logging_cfg = parse_logging(data.get("logging"))
         # The runtime writes these, so where they land must be the installation
         # the configuration describes rather than wherever it was started. The
@@ -464,6 +493,7 @@ class Config:
         return cls(
             device=device,
             sensors=sensors,
+            sensor_sources=sources,
             skills=skills,
             reasoning=reasoning,
             gateway=gateway,

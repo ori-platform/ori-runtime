@@ -61,6 +61,9 @@ class ProvisioningDocument:
 
     data: dict[str, Any]
     signature: ConfigSignatureVerification
+    # The document as signed, before `${VAR}` expansion: a sensor's source,
+    # fallbacks included, is compared in this form (commissioned-safety-binding/v3).
+    as_signed: Any = None
 
 
 def decide_provisioning_document(path: str) -> ProvisioningDocument:
@@ -122,6 +125,7 @@ def _load_v2(
     verified: dict[str, Any] = document[CONFIG_SIGNATURE_SECTION] if signed else {}
     return ProvisioningDocument(
         data=_without_v2_members(expanded),
+        as_signed=document,
         signature=ConfigSignatureVerification(
             verified=signed,
             required=required,
@@ -199,4 +203,5 @@ def _load_legacy(text: str, path: str) -> ProvisioningDocument:
     return ProvisioningDocument(
         data=_without_v2_members(derived),
         signature=verification,
+        as_signed=legacy,
     )

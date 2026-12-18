@@ -90,13 +90,11 @@ firmware_mqtt_provisioning:
   broker_ca_certfile: /etc/ori/pki/broker-ca.pem
   broker_uri: mqtts://broker.example.test:8883
   time_server: pool.ntp.org
-database:
-  path: /var/lib/ori/state/ori_state.db
 state:
   encryption:
     mode: filesystem_required
     encrypted_path_prefixes:
-    - /var/lib/ori/state
+    - /opt/ori/data
 config_signature:
   schema: ori.config_signature.v2
   signer_id: ori-cloud-test
@@ -104,4 +102,4 @@ config_signature:
   signing_keys:
     ed25519: S4e0QUouas8N8+qUeCKRdp/2Ty1KOrCKAi+XzTMMvBo=
   signatures:
-  - ed25519:wznWK0XtpF2S3ptNgfEhVz+smfCCJ6HEkWUfY0Av+PXqWroXf1lrHv5i9Zslay2oZZvhPLaFRURn6ldDrkbGCw==
+  - ed25519:iS5AfYSREl2KJbHo7hEWdbHJnwhV+sgiAjq33ZbcgX7XZMxRUzJsxq3zA9XrYGsFCh1qHbSD2zirEZim/jnBCQ==

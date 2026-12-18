@@ -63,6 +63,7 @@ from ori.state.store import StateStore
 from ori.utils.time_utils import monotonic_ms, now_ms
 from tests.commissioning.signing import (
     EPHEMERAL_SEED,
+    config_source_sha256,
     local_gpio_binding,
     public_key_b64,
     sign_envelope,
@@ -244,8 +245,6 @@ def _write_runtime(
           relay:
             enabled: true
             gpio_pin: 26
-        database:
-          path: {tmp_path / "ori_state.db"}
         logging:
           file: {tmp_path / "ori.log"}
         """)
@@ -255,6 +254,7 @@ def _write_runtime(
         device_id=DEVICE,
         sensor_id=SENSOR,
         gpio_pin=26,
+        source_sha256=config_source_sha256(cfg, SENSOR),
         active_high=False,
         proof_method="actuate_and_observe",
         control_proof_method="commanded_and_observed",

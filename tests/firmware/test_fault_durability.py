@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ori.security.firmware.ingest import FirmwareTelemetryGate
 from ori.security.firmware.telemetry import canonical_json_bytes
+from ori.state._firmware_faults import migrate_firmware_fault_events
 from ori.state.store import StateStore
 from tests.firmware.test_telemetry import (
     SEALED_DEVICE,
@@ -400,7 +401,7 @@ async def test_the_epoch_rebuild_is_a_no_op_when_run_again(tmp_path: Path) -> No
         rows = conn.execute(
             "SELECT * FROM firmware_fault_events ORDER BY id"
         ).fetchall()
-        StateStore._key_firmware_fault_events_by_epoch(conn)
+        migrate_firmware_fault_events(conn)
         assert (
             conn.execute(
                 "SELECT sql FROM sqlite_master WHERE name = 'firmware_fault_events'"
@@ -442,10 +443,11 @@ def test_a_failed_epoch_rebuild_leaves_the_old_table_whole(
     try:
         schema = conn.execute(schema_sql).fetchall()
         monkeypatch.setattr(
-            "ori.state._migrations._FIRMWARE_FAULT_EVENTS_DDL", "CREATE TABLE broken ("
+            "ori.state._firmware_faults.FIRMWARE_FAULT_EVENTS_DDL",
+            "CREATE TABLE broken (",
         )
         with pytest.raises(sqlite3.OperationalError):
-            StateStore._key_firmware_fault_events_by_epoch(conn)
+            migrate_firmware_fault_events(conn)
         assert conn.execute(schema_sql).fetchall() == schema
         assert [
             tuple(r)

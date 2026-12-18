@@ -48,28 +48,13 @@ def parse_evidence(data: Any) -> EvidenceConfig:
     if not isinstance(data, dict):
         raise ConfigValidationError("'evidence' section must be a mapping.")
     enabled = is_truthy(data.get("enabled", False))
-    db_path = str(data.get("db_path", "ori_evidence.db") or "").strip()
-    key_path = str(data.get("key_path", "ori_evidence.key") or "").strip()
     device_secret_env = str(
         data.get("device_secret_env", "ORI_EVIDENCE_DEVICE_SECRET") or ""
     ).strip()
-    if enabled:
-        if not db_path:
-            raise ConfigValidationError(
-                "evidence.db_path is required when evidence.enabled is true"
-            )
-        if not key_path:
-            raise ConfigValidationError(
-                "evidence.key_path is required when evidence.enabled is true"
-            )
-        if not ENV_NAME_RE.match(device_secret_env):
-            raise ConfigValidationError(
-                "evidence.device_secret_env must be a valid environment variable name"
-            )
-        if db_path == key_path:
-            raise ConfigValidationError(
-                "evidence.db_path and evidence.key_path must differ"
-            )
+    if enabled and not ENV_NAME_RE.match(device_secret_env):
+        raise ConfigValidationError(
+            "evidence.device_secret_env must be a valid environment variable name"
+        )
     for owned in ("authority_keys_path", "checkpoint_interval_s"):
         if owned in data:
             raise ConfigValidationError(
@@ -93,7 +78,5 @@ def parse_evidence(data: Any) -> EvidenceConfig:
 
     return EvidenceConfig(
         enabled=enabled,
-        db_path=db_path,
-        key_path=key_path,
         device_secret_env=device_secret_env,
     )

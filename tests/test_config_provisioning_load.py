@@ -33,6 +33,8 @@ from ori.config import (
     _provisioning,
     read_config_document,
 )
+from ori.config import _config as _config_module
+from ori.config import _database as _database_module
 from ori.config._runtime_config_v2 import SCHEMA_MARKER, SHIPPED_SCHEMA_PATH
 from ori.config.installer import ConfigInstallError, install_signed_config
 from ori.security import config_signature_v2
@@ -768,10 +770,17 @@ _ORI_CLOUD = Path(__file__).parent / "fixtures" / "ori_cloud_runtime_config_v2"
 
 
 @pytest.mark.parametrize("name", ["s1-ed25519", "s2-ed25519-ml-dsa-65"])
-def test_a_document_ori_cloud_issues_loads_and_a_changed_byte_is_refused(
+def test_a_document_ori_cloud_issues_loads_only_from_the_installed_location(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """The issuer's own output, signed with published keys admitted in-process."""
+    """The issuer's own output, signed with published keys admitted in-process.
+
+    A production document names `/opt/ori/data` as its encrypted prefix, and the
+    state store sits beside the configuration. Loaded from anywhere else, the
+    signature verifies and posture refuses the store's location; with the store
+    where a system install puts it, the same bytes load. A changed byte is
+    refused at the signature, before any content is read.
+    """
     keys = json.loads((_ORI_CLOUD / f"{name}.public-keys.json").read_text())
     anchors = {
         "provisioning_current": Anchor(
@@ -788,14 +797,20 @@ def test_a_document_ori_cloud_issues_loads_and_a_changed_byte_is_refused(
     ):
         monkeypatch.setenv(variable, "interop")
     text = (_ORI_CLOUD / f"{name}.ori.yaml").read_text(encoding="utf-8")
-    config = Config.load(_write(tmp_path, text))
-    signature = config.security["config_signature"]
-    assert signature["verified"] is True
-    assert signature["signer_id"] == "ori-cloud-test"
-    assert config.device.id == "dev-1"
+    refused = _refusal(tmp_path, text)
+    assert "production posture requires the state store to live under one of" in (
+        refused
+    )
     assert text.count("name: Shop\n") == 1
     refused = _refusal(tmp_path, text.replace("name: Shop\n", "name: Shoq\n"))
     assert "refused at signature: bad_signature" in refused
+
+    installed = "/opt/ori/data/ori_state.db"
+    for module in (_config_module, _database_module):
+        monkeypatch.setattr(module, "resolve_database_path", lambda *_: installed)
+    config = Config.load(_write(tmp_path, text))
+    assert config.database_path == installed
+    assert config.device.deployment_profile == "production"
 
 
 def _gsm_receive_document() -> dict[str, Any]:

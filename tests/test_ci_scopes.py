@@ -63,6 +63,7 @@ SCENARIOS: list[tuple[str, set[str] | str]] = [
     ("requirements/dev.txt", {"test"}),
     ("pyproject.toml", {"test"}),
     ("pyright-baseline.json", {"test"}),
+    ("ruff-baseline.json", {"test"}),
     (".pre-commit-config.yaml", {"test"}),
     # It decides the bytes a checkout holds, which the byte-comparison tests read.
     (".gitattributes", {"test"}),

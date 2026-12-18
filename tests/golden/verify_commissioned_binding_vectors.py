@@ -24,6 +24,7 @@ no code with either generator.
 
 from __future__ import annotations
 
+import copy
 import json
 import pathlib
 import sys
@@ -40,6 +41,7 @@ from ori.security.commissioning.binding import (
     parse_document,
     profile_stages_after_authority,
     retained_binding,
+    source_digest,
     stages_after_authority,
     verify_binding_envelope,
     verify_firmware_profile_bytes,
@@ -80,8 +82,35 @@ __all__ = [
 
 def run(b: dict[str, Any], ctx: dict[str, Any], *_: Any) -> AcceptedBinding:
     """A v2 corpus binding through the stages after `authority`."""
+    b, ctx = without_source_comparison(b, ctx)
     stages_after_authority(b, VerifierContext.from_corpus(ctx))
     return retained_binding(b, [])
+
+
+def without_source_comparison(
+    b: dict[str, Any], ctx: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """v2's corpus and the proof corpus predate `source_sha256`, and v3 runs
+    their inventory stage without the source comparison. Each sensor, declared
+    or retained, is given the source its id names, so only the id decides."""
+    b, ctx = copy.deepcopy(b), copy.deepcopy(ctx)
+
+    def named(sensor: object) -> None:
+        if isinstance(sensor, dict) and isinstance(sensor.get("sensor_id"), str):
+            sensor["source_sha256"] = source_digest({"sensor_id": sensor["sensor_id"]})
+
+    inventory = ctx.get("declared_inventory")
+    if isinstance(inventory, dict):
+        inventory["sensor_sources"] = {
+            sid: {"sensor_id": sid} for sid in inventory.get("sensor_ids", [])
+        }
+    for zone in b.get("zones", []) if isinstance(b, dict) else []:
+        if isinstance(zone, dict):
+            named(zone.get("sensor"))
+    for was in (ctx.get("accepted_zone_state") or {}).values():
+        if isinstance(was, dict):
+            named(was.get("sensor"))
+    return b, ctx
 
 
 def run_profile(pr: dict[str, Any], ctx: dict[str, Any], *_: Any) -> None:

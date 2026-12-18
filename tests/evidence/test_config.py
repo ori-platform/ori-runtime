@@ -5,8 +5,8 @@
 
 These invariants moved here when the private-artifact tests were retired. They
 are not artifact-shaped: whether evidence is off by default, whether an empty
-secret fails loudly, and whether the two storage paths must differ are
-properties of the platform, and the deleted file was the only place they were
+secret fails loudly, and that no document chooses where the chain and its key
+live are properties of the platform, and the deleted file was the only place they were
 asserted.
 """
 
@@ -71,18 +71,20 @@ class TestEvidenceConfigParsing:
         assert cfg.device_secret_env == "ORI_EVIDENCE_DEVICE_SECRET"
 
     def test_an_enabled_section_parses(self) -> None:
+        cfg = _parse_evidence({"enabled": True, "device_secret_env": "ORI_TEST_SECRET"})
+        assert cfg.enabled is True
+        assert cfg.device_secret_env == "ORI_TEST_SECRET"
+
+    def test_the_section_never_chooses_the_chain_or_key_location(self) -> None:
+        """runtime-config/v2 retires both keys: the installation layout fixes them."""
         cfg = _parse_evidence(
             {
                 "enabled": True,
                 "db_path": "/var/lib/ori/e.db",
                 "key_path": "/var/lib/ori/e.key",
-                "device_secret_env": "ORI_TEST_SECRET",
             }
         )
-        assert cfg.enabled is True
-        assert cfg.db_path == "/var/lib/ori/e.db"
-        assert cfg.key_path == "/var/lib/ori/e.key"
-        assert cfg.device_secret_env == "ORI_TEST_SECRET"
+        assert (cfg.db_path, cfg.key_path) == ("ori_evidence.db", "ori_evidence.key")
 
     def test_a_non_mapping_section_is_refused(self) -> None:
         with pytest.raises(ConfigValidationError):
@@ -95,17 +97,6 @@ class TestEvidenceConfigParsing:
         """A malformed name cannot resolve, so evidence would silently never key."""
         with pytest.raises(ConfigValidationError):
             _parse_evidence({"enabled": True, "device_secret_env": env_name})
-
-    def test_the_database_and_key_paths_must_differ(self) -> None:
-        """One file cannot be both the chain and the key that signs it."""
-        with pytest.raises(ConfigValidationError, match="must differ"):
-            _parse_evidence(
-                {
-                    "enabled": True,
-                    "db_path": "/var/lib/ori/e",
-                    "key_path": "/var/lib/ori/e",
-                }
-            )
 
 
 class TestReleaseOwnedSettingsAreRefused:
@@ -236,15 +227,12 @@ class TestConfigLoadWiresTheEvidenceParser:
         cfg = Config.load(
             self._write(
                 tmp_path,
-                "evidence:\n"
-                "  enabled: true\n"
-                "  db_path: /var/lib/ori/e.db\n"
-                "  key_path: /var/lib/ori/e.key\n",
+                "evidence:\n  enabled: true\n",
             )
         )
         assert cfg.evidence.enabled is True
-        assert cfg.evidence.db_path == "/var/lib/ori/e.db"
-        assert cfg.evidence.key_path == "/var/lib/ori/e.key"
+        assert cfg.evidence.db_path == str(tmp_path / "ori_evidence.db")
+        assert cfg.evidence.key_path == str(tmp_path / "ori_evidence.key")
 
     def test_a_release_owned_setting_never_applies_through_load(
         self, tmp_path, caplog

@@ -5,10 +5,25 @@
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from typing import Any
 
 from ori.state._core import StoreCore
 from ori.utils.time_utils import now_ms
+
+_BINDING_COLUMNS = """
+    SELECT binding_seq, canonical_hash, device_id, inventory_generation,
+           signer_id, supersedes, canonical_json, signature, zones_json,
+           accepted_at_ms
+      FROM commissioned_binding
+"""
+_NEWEST_IN_FORCE = (
+    _BINDING_COLUMNS + " WHERE retired_at_ms IS NULL ORDER BY binding_seq DESC LIMIT 1"
+)
+#: Retired rows included: freshness reads the newest binding the device retains.
+_NEWEST_RETAINED = (
+    _BINDING_COLUMNS + " WHERE device_id = ? ORDER BY binding_seq DESC LIMIT 1"
+)
 
 
 class CommissioningStore(StoreCore):
@@ -217,20 +232,25 @@ class CommissioningStore(StoreCore):
     async def get_commissioned_binding_in_force(self) -> dict | None:
         return await self._run_read(self._get_commissioned_binding_in_force_sync)
 
+    async def get_newest_commissioned_binding(self, device_id: str) -> dict | None:
+        """The device's retained row with the highest binding_seq, retired or not."""
+        return await self._run_read(
+            self._get_newest_commissioned_binding_sync, device_id
+        )
+
     def _get_commissioned_binding_in_force_sync(
         self, conn: sqlite3.Connection
     ) -> dict | None:
-        row = conn.execute(
-            """
-            SELECT binding_seq, canonical_hash, device_id, inventory_generation,
-                   signer_id, supersedes, canonical_json, signature, zones_json,
-                   accepted_at_ms
-              FROM commissioned_binding
-             WHERE retired_at_ms IS NULL
-             ORDER BY binding_seq DESC
-             LIMIT 1
-            """
-        ).fetchone()
+        return self._binding_row(conn.execute(_NEWEST_IN_FORCE).fetchone())
+
+    def _get_newest_commissioned_binding_sync(
+        self, conn: sqlite3.Connection, device_id: str
+    ) -> dict | None:
+        row = conn.execute(_NEWEST_RETAINED, (device_id,)).fetchone()
+        return self._binding_row(row)
+
+    @staticmethod
+    def _binding_row(row: Sequence[object] | None) -> dict | None:
         if row is None:
             return None
         keys = (

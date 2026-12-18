@@ -38,6 +38,7 @@ from ori.security.commissioning.proof_operation import (
 from ori.state.store import StateStore
 from tests.commissioning.signing import (
     EPHEMERAL_SEED,
+    fixture_sensor_sources,
     local_gpio_binding,
     public_key_b64,
     sign_envelope,
@@ -61,7 +62,7 @@ def _context() -> VerifierContext:
         provisioning_anchor=None,
         accepted_binding_seq=0,
         accepted_binding_hash=None,
-        declared_sensor_ids=frozenset({SENSOR}),
+        declared_sensor_sources=fixture_sensor_sources([SENSOR]),
         declared_actuators=(actuator_identity("local_gpio", {"gpio_pin": PIN}),),
         deployment_posture="development",
         profile_multiplier=None,
@@ -84,7 +85,7 @@ def _accepted(**overrides: Any):
         provisioning_anchor=None,
         accepted_binding_seq=0,
         accepted_binding_hash=None,
-        declared_sensor_ids=frozenset({SENSOR}),
+        declared_sensor_sources=fixture_sensor_sources([SENSOR]),
         declared_actuators=(actuator_identity("local_gpio", {"gpio_pin": PIN}),),
         deployment_posture="development",
         profile_multiplier=None,

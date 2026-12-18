@@ -18,6 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod canonical_json;
 mod delivery;
 mod export;
 mod http;
@@ -62,12 +63,7 @@ fn run() -> Result<(), String> {
     let args = Args::parse(env::args().skip(1).collect())?;
     let raw_config = fs::read_to_string(&args.config_path)
         .map_err(|error| format!("failed to read config: {error}"))?;
-    let raw_yaml: YamlValue = serde_yaml::from_str(&raw_config)
-        .map_err(|error| format!("failed to parse config YAML: {error}"))?;
-    verify_config_signature(&raw_yaml)?;
-
-    let config: RuntimeConfig = serde_yaml::from_str(&raw_config)
-        .map_err(|error| format!("failed to decode runtime config: {error}"))?;
+    let config = load_verified_config(&raw_config)?;
     config.validate_phone_authority()?;
 
     let api_key = env::var(&config.telemetry_export.api_key_env)
@@ -970,6 +966,20 @@ fn compute_fingerprint(device_id: &str, reading: &SensorReading) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Parse the config, verify its signature, and decode the typed config from
+/// the verified value. Decoding the text a second time would let a plain
+/// scalar keep its spelling in a string field (`id: 0x3E9`) where the signed
+/// payload holds only its value (1001), so the phone would read what the
+/// signature does not cover. From the value, a number, bool or null in a
+/// string field is refused instead.
+fn load_verified_config(raw_config: &str) -> Result<RuntimeConfig, String> {
+    let raw_yaml: YamlValue = serde_yaml::from_str(raw_config)
+        .map_err(|error| format!("failed to parse config YAML: {error}"))?;
+    verify_config_signature(&raw_yaml)?;
+    serde_yaml::from_value(raw_yaml)
+        .map_err(|error| format!("failed to decode runtime config: {error}"))
+}
+
 fn verify_config_signature(raw_yaml: &YamlValue) -> Result<(), String> {
     let required = env_truthy(CONFIG_REQUIRE_SIGNED_ENV);
     let root = raw_yaml
@@ -1085,7 +1095,7 @@ fn canonical_config_signature_payload(raw_yaml: &YamlValue) -> Result<Vec<u8>, S
         "signed_at_ms": yaml_i64(signature_map, "signed_at_ms")?,
         "signer_id": yaml_string(signature_map, "signer_id")?,
     });
-    serde_json::to_vec(&envelope)
+    canonical_json::to_python_json_vec(&envelope)
         .map_err(|error| format!("failed to serialize signature payload: {error}"))
 }
 
@@ -1117,7 +1127,97 @@ fn config_trust_anchor_env(raw_yaml: &YamlValue) -> Result<String, String> {
 }
 
 fn yaml_to_json(value: &YamlValue) -> Result<JsonValue, String> {
+    admit_signed_yaml(value, "config")?;
     serde_json::to_value(value).map_err(|error| format!("failed to convert YAML: {error}"))
+}
+
+/// Admit only YAML that serde_json and the Python producer write as the same
+/// bytes, so one signature never covers two documents and a correctly signed
+/// config is never refused: strings, integers, booleans, null, finite floats,
+/// sequences and mappings, with the keys `admit_keys` allows. Everything else
+/// is refused with its path.
+///
+/// This reads YAML 1.2 and the Python producer reads YAML 1.1, so a few
+/// documents the producer could not sign as written still verify here: an
+/// unquoted `on` is the string "on" here and `True` there, and verifies against
+/// a signature over the quoted `"on"`. The phone still reads exactly the value
+/// the signature covers, which is what this walk protects.
+fn admit_signed_yaml(value: &YamlValue, path: &str) -> Result<(), String> {
+    match value {
+        YamlValue::Null | YamlValue::Bool(_) | YamlValue::String(_) => Ok(()),
+        // Deliberately narrower than runtime-config-signing/v1, which writes
+        // NaN and Infinity: serde_json writes them as null, so they are refused
+        // rather than signed as a document they are not.
+        YamlValue::Number(number) if number.as_f64().is_some_and(|f| !f.is_finite()) => {
+            Err(format!("{path}: a non-finite number ({number}) is refused"))
+        }
+        YamlValue::Number(_) => Ok(()),
+        YamlValue::Sequence(items) => items
+            .iter()
+            .enumerate()
+            .try_for_each(|(index, item)| admit_signed_yaml(item, &format!("{path}[{index}]"))),
+        YamlValue::Mapping(map) => {
+            admit_keys(map, path)?;
+            map.iter().try_for_each(|(key, item)| {
+                admit_signed_yaml(item, &format!("{path}.{}", key_text(key)))
+            })
+        }
+        // serde_json writes `!x v` as `{"!x": v}`, the same bytes as that
+        // untagged mapping, while serde_yaml reads it as `v`. Core tags such as
+        // `!!float` are resolved before they reach here.
+        YamlValue::Tagged(tagged) => Err(format!(
+            "{path}: a tagged value ({}) is refused",
+            tagged.tag
+        )),
+    }
+}
+
+/// Mapping keys both writers agree on: strings, or every key a boolean, or every
+/// key an integer whose numeric order is also its text order. Python sorts
+/// integer keys by value and refuses a mix of key types; serde_json sorts every
+/// key as text, and merges `1` and `"1"` into one key.
+fn admit_keys(map: &serde_yaml::Mapping, path: &str) -> Result<(), String> {
+    // Matched on the variant itself: `is_string`, `is_bool` and `as_i64` look
+    // through a tag, so `!x a` would pass as the string `a`.
+    if map.keys().all(|key| matches!(key, YamlValue::String(_)))
+        || map.keys().all(|key| matches!(key, YamlValue::Bool(_)))
+    {
+        return Ok(());
+    }
+    let integers: Option<Vec<i128>> = map
+        .keys()
+        .map(|key| match key {
+            YamlValue::Number(number) => number
+                .as_i64()
+                .map(i128::from)
+                .or_else(|| number.as_u64().map(i128::from)),
+            _ => None,
+        })
+        .collect();
+    let Some(mut integers) = integers else {
+        return Err(format!(
+            "{path}: a mapping key must be a string, or every key a boolean or an integer"
+        ));
+    };
+    integers.sort_unstable();
+    let by_value: Vec<String> = integers.iter().map(ToString::to_string).collect();
+    let mut by_text = by_value.clone();
+    by_text.sort();
+    if by_value != by_text {
+        return Err(format!(
+            "{path}: integer keys whose numeric order is not their text order are refused"
+        ));
+    }
+    Ok(())
+}
+
+fn key_text(key: &YamlValue) -> String {
+    match key {
+        YamlValue::String(text) => text.clone(),
+        YamlValue::Bool(flag) => flag.to_string(),
+        YamlValue::Number(number) => number.to_string(),
+        _ => "?".to_string(),
+    }
 }
 
 fn yaml_string(map: &serde_yaml::Mapping, key: &str) -> Result<String, String> {
@@ -1257,6 +1357,121 @@ mod tests {
             refused.contains("trust anchor is refused: small_order"),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn a_config_signature_payload_writes_small_floats_as_python_does() {
+        let config: YamlValue = serde_yaml::from_str(
+            "device:\n  id: phone-01\n  export_cap_watts: 0.00001\n  ramp: 2.5e-07\n\
+             \x20 ceiling: 1.0e+16\n  ratio: 0.0001\n\
+             config_signature:\n  schema: ori.config_signature.v1\n  signer_id: test\n\
+             \x20 signed_at_ms: 1\n  signature: \"ed25519:AAAA\"\n",
+        )
+        .unwrap();
+        // ori.security.config_signatures.canonical_config_signature_payload's
+        // bytes for the same document.
+        let python = r#"{"config":{"device":{"ceiling":1e+16,"export_cap_watts":1e-05,"id":"phone-01","ramp":2.5e-07,"ratio":0.0001}},"schema":"ori.config_signature.v1","signed_at_ms":1,"signer_id":"test"}"#;
+        assert_eq!(
+            String::from_utf8(canonical_config_signature_payload(&config).unwrap()).unwrap(),
+            python
+        );
+    }
+
+    fn config_with_device(body: &str) -> YamlValue {
+        serde_yaml::from_str(&format!(
+            "device:\n  id: phone-01\n{body}\
+             config_signature:\n  schema: ori.config_signature.v1\n  signer_id: test\n\
+             \x20 signed_at_ms: 1\n  signature: \"ed25519:AAAA\"\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_config_outside_the_admitted_shapes_is_refused_with_its_path() {
+        let cases = [
+            ("  x: .nan\n", "config.device.x: a non-finite number"),
+            ("  x: .inf\n", "config.device.x: a non-finite number"),
+            ("  x: -.inf\n", "config.device.x: a non-finite number"),
+            (
+                "  x: [1.0, .NaN]\n",
+                "config.device.x[1]: a non-finite number",
+            ),
+            ("  x: {y: .Inf}\n", "config.device.x.y: a non-finite number"),
+            ("  x: !custom evil\n", "config.device.x: a tagged value"),
+            ("  x: {1.0e-05: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {~: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {.nan: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {[1]: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {!t a: 1}\n", "config.device.x: a mapping key"),
+            ("  x: {!t 1: a}\n", "config.device.x: a mapping key"),
+            ("  x: {!t true: a}\n", "config.device.x: a mapping key"),
+            ("  x: {1: a, \"1\": b}\n", "config.device.x: a mapping key"),
+            ("  x: {true: a, 1: b}\n", "config.device.x: a mapping key"),
+            ("  x: {2: a, 10: b}\n", "config.device.x: integer keys"),
+        ];
+        for (body, expected) in cases {
+            let refused =
+                canonical_config_signature_payload(&config_with_device(body)).unwrap_err();
+            assert!(refused.contains(expected), "{body:?}: {refused}");
+        }
+    }
+
+    #[test]
+    fn integer_and_boolean_keys_are_written_as_python_does() {
+        let config = config_with_device("  ports: {2: a, 3: b}\n  flags: {true: x, false: y}\n");
+        // ori.security.config_signatures.canonical_config_signature_payload's
+        // bytes for the same document.
+        let python = r#"{"config":{"device":{"flags":{"false":"y","true":"x"},"id":"phone-01","ports":{"2":"a","3":"b"}}},"schema":"ori.config_signature.v1","signed_at_ms":1,"signer_id":"test"}"#;
+        assert_eq!(
+            String::from_utf8(canonical_config_signature_payload(&config).unwrap()).unwrap(),
+            python
+        );
+    }
+
+    fn phone_config_text(device_id: &str, signature: &[u8]) -> String {
+        format!(
+            "device:\n  id: {device_id}\n  deployment_type: phone\n\
+             sensors: [{SENSOR}]\n\
+             telemetry_export: {{enabled: true, endpoint: 'https://product.example.invalid/runtime/telemetry', \
+             api_key_env: ORI_DEVICE_API_KEY}}\n\
+             security:\n  config_signature:\n    trust_anchor_env: ORI_TEST_DECODE_ANCHOR\n\
+             config_signature:\n  schema: {CONFIG_SIGNATURE_SCHEMA}\n  signer_id: test\n  signed_at_ms: 1\n\
+             \x20 signature: \"ed25519:{}\"\n",
+            base64::engine::general_purpose::STANDARD.encode(signature)
+        )
+    }
+
+    #[test]
+    fn the_phone_reads_only_the_value_the_signature_covers() {
+        use ed25519_dalek::Signer;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);
+        std::env::set_var(
+            "ORI_TEST_DECODE_ANCHOR",
+            base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes()),
+        );
+        let signed = |device_id: &str| {
+            let unsigned: YamlValue =
+                serde_yaml::from_str(&phone_config_text(device_id, &[0u8; 64])).unwrap();
+            key.sign(&canonical_config_signature_payload(&unsigned).unwrap())
+                .to_bytes()
+        };
+
+        let honest = phone_config_text("\"1001\"", &signed("\"1001\""));
+        assert_eq!(load_verified_config(&honest).unwrap().device.id, "1001");
+
+        // Signed as the number 1001; each spelling below is the same value, so
+        // the signature verifies, and the string field refuses the number.
+        let signature = signed("1001");
+        for tampered in ["1001", "0x3E9", "+1001"] {
+            let text = phone_config_text(tampered, &signature);
+            let raw: YamlValue = serde_yaml::from_str(&text).unwrap();
+            assert_eq!(verify_config_signature(&raw), Ok(()), "{tampered}");
+            let refused = load_verified_config(&text).unwrap_err();
+            assert!(
+                refused.contains("failed to decode runtime config"),
+                "{tampered}: {refused}"
+            );
+        }
     }
 
     // ed25519-key-admission/v1's corpus, vendored once for both admissions.

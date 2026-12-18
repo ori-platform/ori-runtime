@@ -27,6 +27,7 @@ from ori.security.commissioning.binding import (
     ZoneState,
     actuator_identity,
     canonical_bytes,
+    declared_sensor_sources,
     parse_document,
     signature_set_text,
     verify_binding_envelope,
@@ -91,6 +92,9 @@ class BindingStore(Protocol):
     async def get_commissioned_binding_in_force(self) -> dict | None:
         """The retained row with no retired_at_ms, or None."""
 
+    async def get_newest_commissioned_binding(self, device_id: str) -> dict | None:
+        """The device's retained row with the highest binding_seq, retired or not."""
+
     async def retire_commissioned_binding_in_force(self) -> None:
         """Retire whatever is in force, keeping it for audit."""
 
@@ -119,21 +123,27 @@ class BindingStore(Protocol):
 
 @dataclass(frozen=True)
 class DeclaredInventory:
-    """What the provisioning document says exists: sensors by id, actuators by identity."""
+    """What the provisioning document says exists: each sensor by id with its
+    source digest (None when it cannot be bound), actuators by identity."""
 
-    sensor_ids: frozenset[str]
+    sensor_sources: dict[str, str | None]
     actuators: tuple[tuple[str, str], ...]
 
     @classmethod
     def from_config(
-        cls, sensor_ids: list[str], relay_gpio_pin: int | None
+        cls,
+        sensor_sources: dict[str, dict[str, Any] | None],
+        relay_gpio_pin: int | None,
     ) -> DeclaredInventory:
         actuators: list[tuple[str, str]] = []
         if relay_gpio_pin is not None:
             actuators.append(
                 actuator_identity("local_gpio", {"gpio_pin": int(relay_gpio_pin)})
             )
-        return cls(sensor_ids=frozenset(sensor_ids), actuators=tuple(actuators))
+        return cls(
+            sensor_sources=declared_sensor_sources(sensor_sources, sensor_sources),
+            actuators=tuple(actuators),
+        )
 
 
 @dataclass(frozen=True)
@@ -228,7 +238,16 @@ def _zone_health(zone: AcceptedZone, state: str) -> dict[str, Any]:
     }
 
 
-def accepted_from_row(row: dict[str, Any]) -> AcceptedBinding:
+def accepted_from_row(
+    row: dict[str, Any], *, as_predecessor: bool = False
+) -> AcceptedBinding:
+    """The retained row as a binding. A row read `as_predecessor` that cannot be
+    decoded leaves freshness unprovable, so it is refused as `stale`."""
+    if as_predecessor:
+        try:
+            return accepted_from_row(row)
+        except Exception:  # noqa: BLE001 - any undecodable row is the same refusal
+            raise BindingRefusedError("freshness", "stale") from None
     zones = tuple(AcceptedZone(**zone) for zone in json.loads(row["zones_json"]))
     return AcceptedBinding(
         binding_seq=int(row["binding_seq"]),
@@ -253,7 +272,7 @@ def verifier_context(
     device_id: str,
     anchors: CommissioningAnchors,
     provisioning_anchor: KeySet | None,
-    in_force: AcceptedBinding | None,
+    predecessor: AcceptedBinding | None,
     inventory: DeclaredInventory,
     posture: Posture,
     profiles: ProfileSet,
@@ -288,9 +307,9 @@ def verifier_context(
         commissioning_anchor_current=anchors.current,
         commissioning_anchor_previous=anchors.previous,
         provisioning_anchor=provisioning_anchor,
-        accepted_binding_seq=in_force.binding_seq if in_force else 0,
-        accepted_binding_hash=in_force.canonical_hash if in_force else None,
-        declared_sensor_ids=inventory.sensor_ids,
+        accepted_binding_seq=predecessor.binding_seq if predecessor else 0,
+        accepted_binding_hash=predecessor.canonical_hash if predecessor else None,
+        declared_sensor_sources=inventory.sensor_sources,
         declared_actuators=inventory.actuators,
         deployment_posture=posture,
         profile_multiplier=multiplier,
@@ -302,7 +321,7 @@ def verifier_context(
                 proof_at_ms=zone.proof_performed_at_ms,
                 control_proof_at_ms=zone.control_proof_performed_at_ms,
             )
-            for zone in (in_force.zones if in_force else ())
+            for zone in (predecessor.zones if predecessor else ())
         },
     )
 
@@ -346,6 +365,20 @@ async def _retire_ineligible(
         retained.binding_seq,
         "kept" if slot_occupied else "taken from it",
     )
+
+
+async def _predecessor(
+    store: BindingStore, device_id: str, state: CommissioningState
+) -> AcceptedBinding | None:
+    """The newest binding the device retains, retired or not, which freshness and
+    the retained-zone checks read. One that cannot be read leaves freshness
+    unprovable, so the presented document is `stale`, never judged against none.
+    """
+    row = await store.get_newest_commissioned_binding(device_id)
+    predecessor = _readable(row, state, "newest")
+    if row is not None and predecessor is None:
+        raise BindingRefusedError("freshness", "stale")
+    return predecessor
 
 
 def _readable(
@@ -439,17 +472,17 @@ async def load_commissioning_state(
         state.last_verdict = Verdict("accepted", "accepted", presented_seq, now_ms())
         return state
 
-    context = verifier_context(
-        device_id=device_id,
-        anchors=anchors,
-        provisioning_anchor=provisioning_anchor,
-        in_force=state.in_force,
-        inventory=inventory,
-        posture=posture,
-        profiles=profiles,
-        document=document,
-    )
     try:
+        context = verifier_context(
+            device_id=device_id,
+            anchors=anchors,
+            provisioning_anchor=provisioning_anchor,
+            predecessor=await _predecessor(store, device_id, state),
+            inventory=inventory,
+            posture=posture,
+            profiles=profiles,
+            document=document,
+        )
         accepted = verify_binding_envelope(document, context)
     except BindingRefusedError as refusal:
         state.last_verdict = Verdict(

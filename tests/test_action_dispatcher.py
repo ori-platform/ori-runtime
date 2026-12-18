@@ -970,6 +970,9 @@ class TestTierC:
                 in sent_alert.sms_body
             )
             assert sent_alert.template_variables[3] == "AB12CD34"
+            # WhatsApp states the window as the SMS does (#1204).
+            assert sent_alert.template_variables[4].startswith("under 1 min, at ")
+            assert "\nExpires in under 1 min, at " in sent_alert.sms_body
             assert all(
                 "Detailed explanation" not in value
                 for value in sent_alert.template_variables

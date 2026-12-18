@@ -168,6 +168,54 @@ def parse_sensors(
     return sensors
 
 
+_NOT_PROTOCOL_CONFIG = frozenset(
+    {"id", "type", "protocol", "poll_interval_ms", "calibration"}
+)
+
+
+def sensor_sources(
+    signed: object,
+    sensors: list[SensorConfig],
+    *,
+    external: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any] | None]:
+    """Each sensor's source mapping (commissioned-safety-binding/v3), by id.
+
+    Its protocol and protocol configuration as signed, before `${VAR}`
+    expansion, validated at the sensor boundary so aliases are resolved and
+    defaults applied. None when the entry as signed cannot be validated: such a
+    sensor cannot be bound.
+    """
+    entries = signed if isinstance(signed, list) and len(signed) == len(sensors) else []
+    sources: dict[str, dict[str, Any] | None] = {}
+    for index, sensor in enumerate(sensors):
+        entry = entries[index] if entries else None
+        sources[sensor.id] = _source_mapping(sensor, entry, external)
+    return sources
+
+
+def _source_mapping(
+    sensor: SensorConfig, entry: object, external: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    if not isinstance(entry, dict) or entry.get("id") != sensor.id:
+        return None
+    protocol = entry.get("protocol")
+    if not isinstance(protocol, str) or protocol.strip() != sensor.protocol:
+        return None
+    written = {k: v for k, v in entry.items() if k not in _NOT_PROTOCOL_CONFIG}
+    try:
+        schema, _ = protocol_schemas(sensor.protocol)
+        resolved = validate_document(
+            written,
+            schema,
+            context=f"source of sensor {sensor.id!r}",
+            external=external,
+        )
+    except (DocumentError, SchemaError, ValueError):
+        return None
+    return {"protocol": protocol, **resolved}
+
+
 def refuse_unusable_sensor_config(index: int, sensor: SensorConfig) -> None:
     """Run the adapter's own configuration check, as its connect() would.
 

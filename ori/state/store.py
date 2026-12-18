@@ -21,6 +21,7 @@ from ori.state._firmware import (
     FIRMWARE_ANCHOR_COLUMNS,
     FirmwareStore,
 )
+from ori.state._firmware_fault_reads import FirmwareFaultStore
 from ori.state._firmware_provisioning import FirmwareProvisioningStore
 from ori.state._history import (
     RAW_HISTORY_RETENTION_MS,
@@ -70,6 +71,7 @@ class StateStore(
     AlertOutboxStore,
     AlertReportStore,
     FirmwareStore,
+    FirmwareFaultStore,
     FirmwareProvisioningStore,
     CommissioningStore,
     DevicePolicyCacheStore,

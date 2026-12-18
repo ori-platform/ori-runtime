@@ -133,6 +133,7 @@ from ori.state.store import StateStore
 from tests.approvers_seed import seed_sms_approver
 from tests.commissioning.signing import (
     EPHEMERAL_SEED,
+    config_source_sha256,
     local_gpio_binding,
     public_key_b64,
     sign_envelope,
@@ -1351,8 +1352,6 @@ def _write_runtime(tmp_path: Path) -> Path:
                     uri: "coap://192.0.2.10/probe"
                     method: POST
                     payload: "{{}}"
-            database:
-              path: {tmp_path / "ori_state.db"}
             logging:
               file: {tmp_path / "ori.log"}
         """),
@@ -1362,6 +1361,7 @@ def _write_runtime(tmp_path: Path) -> Path:
         device_id=DEVICE,
         sensor_id=SENSOR,
         gpio_pin=26,
+        source_sha256=config_source_sha256(cfg, SENSOR),
         active_high=False,
         proof_method="actuate_and_observe",
         control_proof_method="commanded_and_observed",

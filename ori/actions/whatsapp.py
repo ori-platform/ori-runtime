@@ -43,7 +43,7 @@ from ori.actions.alert_delivery import (
 from ori.actions.attempt_observation import begin_attempt, settle_attempt
 from ori.network.events import ReasoningResult
 from ori.reasoning.approval_replies import names_another_proposal
-from ori.reasoning.approval_sms import model_output_label
+from ori.reasoning.approval_sms import expiry_window, model_output_label
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -578,7 +578,8 @@ class WhatsAppAction:
                 device_id,
                 timestamp,
                 resolved_proposal_id,
-                timeout_seconds,
+                # This standalone form states every time in UTC.
+                expiry_window(timeout_seconds, None, "UTC"),
             ),
         )
         receipt = await self.submit(alert, to_number)

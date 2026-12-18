@@ -21,7 +21,7 @@ from ori.security.commissioning.binding import (
     actuator_identity,
     canonical_bytes,
     canonical_hash,
-    retained_binding,
+    declared_sensor_sources,
 )
 from ori.security.commissioning.loader import (
     BINDING_READ_LIMIT,
@@ -36,7 +36,9 @@ from tests.commissioning.signing import (
     EPHEMERAL_SEED,
     EPHEMERAL_SEED_OTHER,
     anchor_slot,
+    fixture_sensor_sources,
     restated_in_v3,
+    retained_as_v2,
 )
 
 CORPUS = json.loads(
@@ -47,6 +49,20 @@ CORPUS = json.loads(
         / "binding-vectors-v2.json"
     ).read_text()
 )
+
+
+SEEDED_HASH = "sha256:" + "e" * 64
+
+
+def _successor_of_seeded() -> dict[str, Any]:
+    """Binding 4, superseding the seeded binding 3 with both legs taken after it
+    (its sensor differs from the seeded zone's)."""
+    binding = copy.deepcopy(ACCEPT["binding"])
+    binding["binding_seq"], binding["supersedes"] = 4, SEEDED_HASH
+    for zone in binding["zones"]:
+        zone["proof"]["performed_at_ms"] += 3_600_000
+        zone["proof"]["control_path"]["performed_at_ms"] += 3_600_000
+    return restated_in_v3(binding, EPHEMERAL_SEED)
 
 
 def _case(name: str) -> dict[str, Any]:
@@ -73,7 +89,7 @@ def _anchors() -> CommissioningAnchors:
 def _inventory() -> DeclaredInventory:
     declared = CTX["declared_inventory"]
     return DeclaredInventory(
-        sensor_ids=frozenset(declared["sensor_ids"]),
+        sensor_sources=fixture_sensor_sources(declared["sensor_ids"]),
         actuators=tuple(
             actuator_identity(a["kind"], a["identity"]) for a in declared["actuators"]
         ),
@@ -223,7 +239,9 @@ async def test_no_binding_and_no_actuators_licenses_nothing_and_needs_nothing(
     state = await _load(
         tmp_path,
         store,
-        inventory=DeclaredInventory(sensor_ids=frozenset({"x"}), actuators=()),
+        inventory=DeclaredInventory(
+            sensor_sources=fixture_sensor_sources(["x"]), actuators=()
+        ),
     )
     assert state.actuation_licensed
     assert state.problems == []
@@ -271,7 +289,9 @@ async def test_undemonstrated_zones_are_refused_under_hardened_posture_only(
         ),
         provisioning_anchor={"ed25519": bytes.fromhex(ctx["provisioning_anchor_hex"])},
         inventory=DeclaredInventory(
-            sensor_ids=frozenset(ctx["declared_inventory"]["sensor_ids"]),
+            sensor_sources=fixture_sensor_sources(
+                ctx["declared_inventory"]["sensor_ids"]
+            ),
             actuators=tuple(
                 actuator_identity(a["kind"], a["identity"])
                 for a in ctx["declared_inventory"]["actuators"]
@@ -407,7 +427,7 @@ async def _seed_row(store: StateStore, table: str, zones_json: str) -> None:
     assert conn is not None
     await store._run_write(
         lambda: (
-            conn.execute(sql, ("sha256:" + "e" * 64, CTX["device_id"], zones_json)),
+            conn.execute(sql, (SEEDED_HASH, CTX["device_id"], zones_json)),
             conn.commit(),
         )
     )
@@ -548,12 +568,16 @@ async def test_a_legacy_in_force_row_becomes_provisional_with_no_file_present(
 async def test_a_migrated_row_is_replaced_when_a_proven_document_arrives(
     tmp_path: Path, store: StateStore
 ) -> None:
-    """Proving the leg is a new document, and it supersedes the provisional record."""
+    """Proving the leg is a new document, and it supersedes the provisional record.
+
+    The retired row stays the predecessor: the successor's `binding_seq`
+    exceeds it and its `supersedes` names it.
+    """
     await _seed_row(store, "commissioned_binding", json.dumps([_legacy_zone()]))
     migrated = await _load(tmp_path, store)
     assert migrated.provisional is not None
 
-    _write(tmp_path, _envelope())
+    _write(tmp_path, _successor_of_seeded())
     state = await _load(tmp_path, store)
 
     assert state.in_force is not None and state.provisional is None
@@ -561,6 +585,82 @@ async def test_a_migrated_row_is_replaced_when_a_proven_document_arrives(
     assert await store.get_provisional_binding() is None
     (zone,) = state.health()["zones"]
     assert zone["state"] == "in_force" and zone["availability"] == "available"
+
+
+@pytest.mark.parametrize("table_state", ["retired_ineligible", "retired_superseded"])
+async def test_a_binding_no_fresher_than_a_retired_one_is_stale(
+    tmp_path: Path, store: StateStore, table_state: str
+) -> None:
+    """Freshness reads the newest retained binding, retired or not, so retiring
+    the binding in force never lets an older document come into force after it."""
+    await _seed_row(store, "commissioned_binding", json.dumps([_legacy_zone()]))
+    if table_state == "retired_superseded":
+        await store.retire_commissioned_binding_in_force()
+    await _load(tmp_path, store)
+    assert await store.get_commissioned_binding_in_force() is None
+
+    _write(tmp_path, _envelope())  # binding_seq 1, naming no predecessor
+    state = await _load(tmp_path, store)
+
+    assert state.in_force is None
+    assert state.last_verdict is not None
+    assert (state.last_verdict.stage, state.last_verdict.reason) == (
+        "freshness",
+        "stale",
+    )
+    assert await store.get_commissioned_binding_in_force() is None
+
+
+async def test_a_newer_binding_for_another_device_does_not_reset_freshness(
+    tmp_path: Path, store: StateStore
+) -> None:
+    """Freshness is per device: another device's newer row is not this device's
+    predecessor, so this device's successor to its retired binding applies."""
+    await _seed_row(store, "commissioned_binding", json.dumps([_legacy_zone()]))
+    await _load(tmp_path, store)  # retires this device's legacy binding 3
+    await store.retain_commissioned_binding(
+        binding_seq=10,
+        canonical_hash="sha256:" + "f" * 64,
+        device_id="some-other-device",
+        inventory_generation=1,
+        signer_id="commissioning-test",
+        supersedes=None,
+        canonical_json="{}",
+        signature="ed25519:x",
+        zones_json=json.dumps(
+            [
+                {
+                    "kind": "local_gpio",
+                    "proof_method": "actuate_and_observe",
+                    "control_proof_method": "commanded_and_observed",
+                }
+            ]
+        ),
+    )
+
+    _write(tmp_path, _successor_of_seeded())
+    state = await _load(tmp_path, store)
+
+    assert state.in_force is not None and state.in_force.binding_seq == 4
+
+
+async def test_an_unreadable_newest_binding_refuses_the_presented_one(
+    tmp_path: Path, store: StateStore
+) -> None:
+    """Freshness cannot be shown against a row that cannot be read, so the
+    presented document is refused rather than judged against no predecessor."""
+    await _seed_row(store, "commissioned_binding", "not json")
+
+    _write(tmp_path, _envelope())
+    state = await _load(tmp_path, store)
+
+    assert state.in_force is None
+    assert state.last_verdict is not None
+    assert (state.last_verdict.stage, state.last_verdict.reason) == (
+        "freshness",
+        "stale",
+    )
+    assert "retained_binding_unreadable" in state.problems
 
 
 async def test_a_legacy_row_does_not_overwrite_an_existing_provisional_record(
@@ -692,12 +792,15 @@ V3_CORPUS = json.loads(
 )
 
 
-async def _retain_as_v2(store: StateStore) -> AcceptedBinding:
-    """The v2 corpus binding retained in force the way a v2 runtime retained it."""
-    retained = replace(
-        retained_binding(ACCEPT["binding"], []),
-        signature="ed25519:" + ACCEPT["signature_b64"],
-    )
+async def _retain_as_v2(store: StateStore, *, sources: bool = True) -> AcceptedBinding:
+    """The v2 corpus binding retained in force the way a v2 runtime retained it;
+    without `sources`, as a row retained before a sensor bound its source."""
+    retained = retained_as_v2(ACCEPT["binding"], ACCEPT["signature_b64"])
+    if not sources:
+        retained = replace(
+            retained,
+            zones=tuple(replace(z, source_sha256=None) for z in retained.zones),
+        )
     await store.retain_commissioned_binding(
         binding_seq=retained.binding_seq,
         canonical_hash=retained.canonical_hash,
@@ -737,10 +840,41 @@ async def test_a_v2_binding_in_force_stays_in_force_beside_its_own_v2_file(
     assert [h["binding_seq"] for h in await store.commissioned_binding_history()] == [1]
 
 
-async def test_a_v3_revision_supersedes_a_v2_binding_in_force(
+async def test_a_revision_carrying_legs_over_a_row_with_no_source_is_stale(
+    tmp_path: Path, store: StateStore
+) -> None:
+    """A retained sensor with no source is not the revision's sensor: its legs
+    cannot be carried."""
+    await _retain_as_v2(store, sources=False)
+    revision = copy.deepcopy(ACCEPT["binding"])
+    revision["binding_seq"] = 2
+    revision["supersedes"] = ACCEPT["canonical_sha256"]
+    _write(tmp_path, restated_in_v3(revision, EPHEMERAL_SEED))
+    state = await _load(tmp_path, store)
+    assert state.last_verdict is not None
+    assert (state.last_verdict.stage, state.last_verdict.reason) == (
+        "proof_consistency",
+        "stale_proof",
+    )
+
+
+async def test_a_revision_carrying_legs_over_the_same_source_is_accepted(
     tmp_path: Path, store: StateStore
 ) -> None:
     await _retain_as_v2(store)
+    revision = copy.deepcopy(ACCEPT["binding"])
+    revision["binding_seq"] = 2
+    revision["supersedes"] = ACCEPT["canonical_sha256"]
+    _write(tmp_path, restated_in_v3(revision, EPHEMERAL_SEED))
+    state = await _load(tmp_path, store)
+    assert state.last_verdict is not None
+    assert state.last_verdict.reason == "accepted", state.last_verdict
+
+
+async def test_a_v3_revision_supersedes_a_v2_binding_in_force(
+    tmp_path: Path, store: StateStore
+) -> None:
+    await _retain_as_v2(store, sources=False)
     revision = copy.deepcopy(ACCEPT["binding"])
     revision["binding_seq"] = 2
     revision["supersedes"] = ACCEPT["canonical_sha256"]
@@ -792,7 +926,10 @@ async def test_the_largest_corpus_binding_loads_intact(
         ),
         provisioning_anchor=_slot(anchors["provisioning_anchor"]),
         inventory=DeclaredInventory(
-            sensor_ids=frozenset(ctx["declared_inventory"]["sensor_ids"]),
+            sensor_sources=declared_sensor_sources(
+                ctx["declared_inventory"]["sensor_ids"],
+                ctx["declared_inventory"]["sensor_sources"],
+            ),
             actuators=tuple(
                 actuator_identity(a["kind"], a["identity"])
                 for a in ctx["declared_inventory"]["actuators"]

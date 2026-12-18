@@ -130,6 +130,25 @@ release is cut.
 
 ## Changed
 
+- **A commissioned binding names each zone's sensor source.** Under
+  commissioned-safety-binding/v3 a zone's `sensor` carries `source_sha256`,
+  the digest of the declared sensor's protocol and protocol configuration as
+  signed, before `${VAR}` expansion, with aliases resolved and defaults
+  applied, a fallback taken from `actions.coap` as signed. A binding delivered
+  or loaded is refused as `unknown_hardware` when a zone's digest is not its
+  declared sensor's, and a revision that changes a source carries no proof leg.
+  The binding already in force is not compared again: a sensor moved in
+  `ori.yaml` keeps that binding's proof until a binding is next presented. The
+  binding vectors are re-vendored at ori-specs e409c24.
+
+- **The WhatsApp Tier C approval request states its expiry as the SMS does.**
+  `tier_c_approval` now sends the template `ori_tier_c_approval_v3`, whose
+  fifth variable is the window in whole minutes, rounded down, with the local
+  time it ends (`Expires in 5 min, at 19:05.`), in place of v2's window in
+  seconds. The variable's bound rises from 8 to 24 characters. The standalone
+  `WhatsAppAction.send_approval_request` states that time in UTC, as it states
+  its other times. Closes ori-runtime #1204.
+
 - **The provisioning document is decided by authority (runtime-config/v2).**
   `Config.load` reads the anchor set from its fixed environment variables
   first and refuses the load, in every posture, on a refused key,
@@ -237,6 +256,33 @@ release is cut.
   `proof_contradiction`. Refs ori-runtime #633.
 
 ## Fixed
+
+- **Firmware fault events are bounded.** Every accepted firmware fault added
+  a row to `firmware_fault_events` and nothing deleted one, so a node that
+  kept faulting grew the store without limit. Each device now keeps its
+  newest 1,000 faults: recording a newer one deletes the oldest in the same
+  transaction, and each deletion is counted per device in
+  `firmware_fault_pruned` (`StateStore.firmware_faults_pruned()`). Nothing
+  read a fault back after ingest, so no consumer loses one it needs.
+  Closes ori-runtime #1324.
+
+- **A retired binding stays the predecessor binding freshness reads.** The
+  freshness and revision checks read only the binding in force. So once that
+  binding was retired with no successor (a legacy binding whose proof no longer
+  suffices), an older signed binding naming no predecessor came into force
+  behind it. The verifier, at startup and in `ori commissioning deliver`, now
+  reads the newest binding the device retains, retired or not: a binding no
+  fresher than it is `stale`, a successor's `supersedes` names it, and the
+  retained-zone revision checks read its zones
+  (runtime-config-orchestration/v1, ori-specs #752). Closes #1340.
+
+- **A document no longer chooses where authority-bearing state lives.**
+  runtime-config/v2 retires `database`, `evidence.db_path` and
+  `evidence.key_path` (ori-specs #788): the state store, the evidence chain and
+  its key sit beside the configuration, by the installation layout. A v2
+  document carrying any of them is refused naming it; a legacy `ori.yaml` has
+  them dropped and reported under Migration. The runtime-config vectors are
+  re-vendored at ori-specs a4727c3. Closes #1351.
 
 - **A runtime-config/v2 document carrying `os_sandbox` is refused.** The
   section configured no execution path, and runtime-config/v2 now retires it
@@ -428,6 +474,31 @@ release is cut.
   floor. Closes #1273.
 
 ## Upgrade notes
+
+- **Re-sign each commissioned binding with its sensors' sources.** A binding
+  without `source_sha256` on every zone's sensor no longer parses. Have the
+  commissioning tool issue it again against the device's current `ori.yaml`;
+  any change to a sensor's connection settings needs a new binding, and a
+  changed source is held to fresh proof. The binding a device already holds
+  in force names no source, so its first revision carries no proof leg:
+  perform each leg it claims again.
+
+- **Approve `ori_tier_c_approval_v3` before upgrading a WhatsApp deployment.**
+  Submit the v3 body in `docs/ALERT_DELIVERY_SETUP.md` and point
+  `TWILIO_CONTENT_SID_TIER_C_APPROVAL` at it when the device upgrades. Keep v2
+  approved for devices still on an earlier release: this release's fifth
+  variable sent through v2 reads "within 5 min, at 19:05 seconds".
+
+- **A store or evidence path in `ori.yaml` is refused or ignored.** A
+  runtime-config/v2 document carrying `database`, `evidence.db_path` or
+  `evidence.key_path` is refused, so the device does not load it: reissue it
+  without them first; a document issued before this change may carry
+  `database.path`. A legacy `ori.yaml` has them dropped and reported. The
+  installer never wrote one, so a device it installed keeps its store. Any
+  `ori.yaml` that put a store, chain or key elsewhere, by hand or from a
+  provisioning service (for example `/var/lib/ori/state`), must have those
+  files moved beside `ori.yaml` before upgrading, or the runtime starts on
+  empty ones.
 
 - **Give the offline-token key its own key pair.** A device whose
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` holds the same key as another anchor no
