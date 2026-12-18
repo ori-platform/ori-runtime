@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
+from ori.reasoning._action_dispatch_tier import record_planned_outcome
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.dispatch_plan import (
     DispatchOutcome,
@@ -22,7 +23,7 @@ from ori.reasoning.dispatch_plan import (
     consumes_cooldown,
     resource_identity,
 )
-from ori.reasoning.elevator import SkillContext, _record_planned_outcome
+from ori.reasoning.elevator import SkillContext
 from ori.reasoning.resource_gate import Contributor, ResourceGate
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from ori.state.store import StateStore
@@ -417,7 +418,7 @@ class TestALateRefusalUsesNoSafeDefault:
             identity=None,
             tier_d_granted=False,
         )
-        _record_planned_outcome(planned, outcome)
+        record_planned_outcome(planned, outcome)
         assert planned.outcome == DispatchOutcome.FULLY_REFUSED
         assert planned.refusal == "late_approval"
         assert consumes_cooldown(planned.outcome) is False

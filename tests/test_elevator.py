@@ -1992,7 +1992,8 @@ class TestActionsAPlanDoesNotName:
 
     With a plan, only the rejection cap's `log_to_dashboard` substitute runs
     unnamed; anything else is refused. With no plan (a direct caller), each
-    matched action runs at its own tier, or not at all if admission refuses it.
+    matched action runs at its own tier, or not at all if admission refuses it,
+    and an unmatched call runs informational actions only.
     """
 
     @staticmethod
@@ -2064,12 +2065,14 @@ class TestActionsAPlanDoesNotName:
 
     async def test_a_default_the_plan_does_not_name_is_refused(self, caplog):
         """A skill reloaded after planning adds `coap_command` to the defaults;
-        the plan governs only `alert_whatsapp`, so only that runs."""
+        the plan governs only `alert_whatsapp`, so only that runs. With no
+        rejection cap, an unnamed `log_to_dashboard` is refused like any other."""
         skill = self._skill(
-            ["alert_whatsapp", "coap_command"],
+            ["alert_whatsapp", "coap_command", "log_to_dashboard"],
             [
                 {"name": "alert_whatsapp", "tier": "A"},
                 {"name": "coap_command", "tier": "C"},
+                {"name": "log_to_dashboard", "tier": "A"},
             ],
         )
         match = RuleResult(matched=True, action_tier="C", rule_name="hard_switch")
@@ -2137,6 +2140,19 @@ class TestActionsAPlanDoesNotName:
             rejection_capped=False,
         )
         assert tier == "A"
+
+    def test_an_unmatched_call_runs_no_physical_action(self):
+        from ori.reasoning._action_dispatch_tier import action_dispatch_tier
+
+        tier = action_dispatch_tier(
+            action="coap_command",
+            declared_tier="B",
+            plan=None,
+            planned=None,
+            rule_result=RuleResult(matched=False, action_tier="A"),
+            rejection_capped=False,
+        )
+        assert tier is None
 
     def test_a_call_with_no_plan_runs_each_action_at_its_own_tier(self):
         """A direct caller, not the coordinator: a notification beside a Tier D

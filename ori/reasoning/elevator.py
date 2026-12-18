@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
 from ori.network.events import OriEvent, ReasoningResult, history_as_of
 from ori.network.producer_time import read_producer_time
 from ori.reasoning import local_llm as llm_helpers
-from ori.reasoning._action_dispatch_tier import action_dispatch_tier
+from ori.reasoning._action_dispatch_tier import DispatchGate
 from ori.reasoning.capability_posture import (
     CapabilityPosture,
 )
@@ -117,29 +117,6 @@ def _without_reserved_names(values: Any, skill: Any) -> dict[str, Any]:
         getattr(skill, "name", "unknown"),
     )
     return {k: v for k, v in values.items() if k not in RESERVED_CONTEXT_NAMES}
-
-
-def _record_planned_outcome(planned: Any, outcome: Any) -> None:
-    """Write back what one action actually reached, for cooldown accounting.
-
-    Read from the dispatcher's own result rather than assumed at scheduling
-    time: an action can be admitted into this path and still be refused at the
-    resource gate, and a trigger refused there has not had its turn.
-    """
-    from ori.reasoning.dispatch_plan import DispatchOutcome
-
-    taken = str(getattr(outcome, "action_taken", "") or "")
-    if taken.startswith("refused_"):
-        planned.outcome = DispatchOutcome.FULLY_REFUSED
-        planned.refusal = taken[len("refused_") :]
-    elif taken == "coalesced":
-        planned.outcome = DispatchOutcome.JOINED_ATTEMPT
-    elif getattr(outcome, "approved", None) is not None:
-        # An operator was asked. Asking again immediately is the noise cooldown
-        # exists to stop, whatever the answer was.
-        planned.outcome = DispatchOutcome.PROPOSAL_OPENED
-    else:
-        planned.outcome = DispatchOutcome.ATTEMPTED
 
 
 class IntelligenceElevator:
@@ -1068,7 +1045,7 @@ class IntelligenceElevator:
         event: OriEvent,
         skill: Any,
         state_store: Any,
-        dispatcher: Any,
+        dispatcher: DispatchGate,
         rule_result: Any,
     ) -> None:
         """Execute Tier B action first, then enrich audit/operator text."""
@@ -1111,10 +1088,7 @@ class IntelligenceElevator:
         for action in tier_b_actions:
             try:
                 action_result = await dispatcher.dispatch(
-                    action=action,
-                    tier=action_tiers.get(action, "B"),
-                    context=context,
-                    result=immediate_result,
+                    action=action, context=context, result=immediate_result
                 )
             except Exception:
                 physical_failed = True
@@ -1144,10 +1118,7 @@ class IntelligenceElevator:
             tier_a_actions = self._tier_a_actions(skill, actions)
             for action in tier_a_actions:
                 await dispatcher.dispatch(
-                    action=action,
-                    tier="A",
-                    context=context,
-                    result=skipped,
+                    action=action, context=context, result=skipped
                 )
             if state_store is not None and hasattr(state_store, "log_reasoning"):
                 await state_store.log_reasoning(
@@ -1177,12 +1148,7 @@ class IntelligenceElevator:
 
         tier_a_actions = self._tier_a_actions(skill, actions)
         for action in tier_a_actions:
-            await dispatcher.dispatch(
-                action=action,
-                tier="A",
-                context=context,
-                result=enrichment,
-            )
+            await dispatcher.dispatch(action=action, context=context, result=enrichment)
 
         if state_store is not None and hasattr(state_store, "log_reasoning"):
             await state_store.log_reasoning(
@@ -1296,9 +1262,14 @@ class IntelligenceElevator:
                 )
             correlation_id = self._ensure_correlation_id(event)
 
-            supplied = None
+            supplied = plan = None
             if isinstance(getattr(event, "context", None), dict):
                 supplied = event.context.get("__rule_result")
+                plan = event.context.get("__trigger_plan")
+            # Every branch below dispatches through the gate, never around it.
+            gate = DispatchGate(
+                dispatcher, plan=plan, declared_tiers=self._action_tiers(skill)
+            )
 
             if supplied is not None:
                 # The plan builder already evaluated this event and decided this
@@ -1334,11 +1305,12 @@ class IntelligenceElevator:
                 and pre_rule_result.action_tier == "B"
                 and getattr(pre_rule_result, "reasoning_policy", "") == "post_action"
             ):
+                gate.rule_result = pre_rule_result
                 await self._handle_tier_b_post_action(
                     event=event,
                     skill=skill,
                     state_store=state_store,
-                    dispatcher=dispatcher,
+                    dispatcher=gate,
                     rule_result=pre_rule_result,
                 )
                 return
@@ -1393,35 +1365,9 @@ class IntelligenceElevator:
                 state_store=state_store,
                 trigger_name=rule_res.rule_name if rule_res.matched else "",
             )
-            plan = None
-            if isinstance(getattr(event, "context", None), dict):
-                plan = event.context.get("__trigger_plan")
-            planned_by_action = {
-                planned.action: planned
-                for planned in getattr(plan, "actions", []) or []
-            }
-
-            declared_tiers = self._action_tiers(skill)
+            gate.rule_result, gate.rejection_capped = rule_res, rejection_capped
             for action in actions:
-                planned = planned_by_action.get(action)
-                dispatch_tier = action_dispatch_tier(
-                    action=action,
-                    declared_tier=declared_tiers.get(action, "A"),
-                    plan=plan,
-                    planned=planned,
-                    rule_result=rule_res,
-                    rejection_capped=rejection_capped,
-                )
-                if dispatch_tier is None:
-                    continue
-                outcome = await dispatcher.dispatch(
-                    action=action,
-                    tier=dispatch_tier,
-                    context=context,
-                    result=result,
-                )
-                if planned is not None:
-                    _record_planned_outcome(planned, outcome)
+                await gate.dispatch(action=action, context=context, result=result)
 
             # Persist reasoning result
             if state_store is not None and hasattr(state_store, "log_reasoning"):
@@ -1488,13 +1434,11 @@ class IntelligenceElevator:
                 state_store=state_store,
                 trigger_name="sensor.invalid_value",
             )
+            # The runtime's own notice, not the trigger's act: no plan governs
+            # it, so it runs as an unmatched call's informational actions do.
+            notices = DispatchGate(dispatcher, plan=None, declared_tiers={})
             for action in actions:
-                await dispatcher.dispatch(
-                    action=action,
-                    tier="A",
-                    context=context,
-                    result=result,
-                )
+                await notices.dispatch(action=action, context=context, result=result)
 
         except Exception:
             skill_name = getattr(skill, "name", "<unknown>")
