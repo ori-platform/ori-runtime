@@ -18,6 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod canonical_json;
 mod delivery;
 mod export;
 mod http;
@@ -1085,7 +1086,7 @@ fn canonical_config_signature_payload(raw_yaml: &YamlValue) -> Result<Vec<u8>, S
         "signed_at_ms": yaml_i64(signature_map, "signed_at_ms")?,
         "signer_id": yaml_string(signature_map, "signer_id")?,
     });
-    serde_json::to_vec(&envelope)
+    canonical_json::to_python_json_vec(&envelope)
         .map_err(|error| format!("failed to serialize signature payload: {error}"))
 }
 
@@ -1256,6 +1257,24 @@ mod tests {
         assert!(
             refused.contains("trust anchor is refused: small_order"),
             "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_config_signature_payload_writes_small_floats_as_python_does() {
+        let config: YamlValue = serde_yaml::from_str(
+            "device:\n  id: phone-01\n  export_cap_watts: 0.00001\n  ramp: 2.5e-07\n\
+             \x20 ceiling: 1.0e+16\n  ratio: 0.0001\n\
+             config_signature:\n  schema: ori.config_signature.v1\n  signer_id: test\n\
+             \x20 signed_at_ms: 1\n  signature: \"ed25519:AAAA\"\n",
+        )
+        .unwrap();
+        // ori.security.config_signatures.canonical_config_signature_payload's
+        // bytes for the same document.
+        let python = r#"{"config":{"device":{"ceiling":1e+16,"export_cap_watts":1e-05,"id":"phone-01","ramp":2.5e-07,"ratio":0.0001}},"schema":"ori.config_signature.v1","signed_at_ms":1,"signer_id":"test"}"#;
+        assert_eq!(
+            String::from_utf8(canonical_config_signature_payload(&config).unwrap()).unwrap(),
+            python
         );
     }
 
