@@ -1142,7 +1142,8 @@ SQLite database lives on encrypted storage:
 
 - `state.encryption.mode: filesystem_required`
 - either `state.encryption.marker_file` points to an existing deployment-created
-  marker file, or `database.path` is under one of
+  marker file, or the state store (beside the configuration, by the
+  installation layout) is under one of
   `state.encryption.encrypted_path_prefixes`
 
 This is an explicit deployment attestation, not a cryptographic proof. The

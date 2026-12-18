@@ -1,14 +1,12 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""The ``database`` section, and anchoring a declared path to the configuration."""
+"""The state store's location, and anchoring a declared path to the configuration."""
 
 import logging
 import os
 from pathlib import Path
-from typing import Any
 
-from ori.config._fields import ConfigValidationError
 from ori.utils.path_utils import shown
 
 logger = logging.getLogger("ori.config")
@@ -19,15 +17,9 @@ logger = logging.getLogger("ori.config")
 _IN_MEMORY_STORE = ":memory:"
 
 
-def parse_database_path(data: Any) -> str:
-    if data is None:
-        return "ori_state.db"
-    if not isinstance(data, dict):
-        raise ConfigValidationError("'database' section must be a mapping.")
-    path = str(data.get("path", "ori_state.db") or "").strip()
-    if not path:
-        raise ConfigValidationError("database.path must not be empty.")
-    return path
+#: The state store's file name. The installation layout fixes it beside the
+#: configuration; runtime-config/v2 retires every document key that chose it.
+STATE_STORE_NAME = "ori_state.db"
 
 
 def anchor_to_config(declared: str, config_path: str) -> str:
@@ -47,7 +39,7 @@ def anchor_to_config(declared: str, config_path: str) -> str:
 
 
 def resolve_database_path(declared: str, config_path: str) -> str:
-    """Resolve a relative store path against the configuration that declared it.
+    """Resolve a relative store path against the directory holding the configuration.
 
     A relative path otherwise resolves against the caller's working directory,
     which makes both the store a command opens and the production
@@ -65,11 +57,11 @@ def resolve_database_path(declared: str, config_path: str) -> str:
         # name in the working directory is a coincidence as often as it is that
         # deployment, so this reports rather than refuses.
         logger.warning(
-            "[config] database.path %s resolves to %s, which does not exist, "
-            "while a file of that name exists at %s. A relative database.path "
-            "is resolved against the directory holding the configuration, not "
-            "the working directory. If that file is this device's store, move "
-            "it beside the configuration or declare database.path absolutely.",
+            "[config] the state store %s resolves to %s, which does not exist, "
+            "while a file of that name exists at %s. The store is resolved "
+            "against the directory holding the configuration, not the working "
+            "directory. If that file is this device's store, move it beside "
+            "the configuration.",
             shown(declared),
             shown(resolved),
             shown(legacy.resolve(strict=False)),

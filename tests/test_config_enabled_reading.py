@@ -31,7 +31,6 @@ _BASE: dict[str, Any] = {
         "rated_capacity_amps": 10.0,
         "timezone": "UTC",
     },
-    "database": {"path": ":memory:"},
     "sensors": [],
     "skills": [],
     "reasoning": {"default_tier": "rule"},

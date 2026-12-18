@@ -735,8 +735,9 @@ fails — which means the device may be running neither release — the code is
 
 ### What a rollback or downgrade keeps
 
-The state store (`ori_state.db`) and the evidence store (`evidence.db_path`,
-`ori_evidence.db` by default) live in the data directory, outside every
+The state store (`ori_state.db`), the evidence store (`ori_evidence.db`) and
+its key (`ori_evidence.key`) live in the data directory, beside `ori.yaml`; no
+document chooses their location. They sit outside every
 release. No install, rollback or `--allow-downgrade` snapshots, restores or
 reverts their contents; only `uninstall --remove-data` removes them. A
 system-scope install re-applies their ownership and modes. The provisioned

@@ -172,7 +172,7 @@ def validate_production_security_posture(
             # gateway-api/v2 Senders: signing times never repeat across a
             # restart, which an in-memory store cannot keep.
             raise ConfigValidationError(
-                "production posture requires database.path to name a file when "
+                "production posture requires the state store to be a file when "
                 "gateway.auth is enabled: the gateway signing clock must be durable"
             )
         if not is_truthy(gateway.encryption.get("enabled", False)):
@@ -292,7 +292,7 @@ def _validate_state_store_encryption_posture(
     )
     if not (marker_ok or prefix_ok):
         raise ConfigValidationError(
-            "production posture requires database.path to live under one of "
+            "production posture requires the state store to live under one of "
             "state.encryption.encrypted_path_prefixes or a valid "
             "state.encryption.marker_file."
         )
