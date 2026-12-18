@@ -174,7 +174,7 @@ _NOT_PROTOCOL_CONFIG = frozenset(
 
 
 def sensor_sources(
-    signed: Any,
+    signed: object,
     sensors: list[SensorConfig],
     *,
     external: dict[str, Any] | None = None,
@@ -195,7 +195,7 @@ def sensor_sources(
 
 
 def _source_mapping(
-    sensor: SensorConfig, entry: Any, external: dict[str, Any] | None
+    sensor: SensorConfig, entry: object, external: dict[str, Any] | None
 ) -> dict[str, Any] | None:
     if not isinstance(entry, dict) or entry.get("id") != sensor.id:
         return None

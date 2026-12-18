@@ -15,6 +15,7 @@ import copy
 import hashlib
 import json
 import secrets
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -54,7 +55,7 @@ def fixture_source_sha256(sensor_id: str) -> str:
     return digest
 
 
-def fixture_sensor_sources(sensor_ids: Any) -> dict[str, str | None]:
+def fixture_sensor_sources(sensor_ids: Iterable[str]) -> dict[str, str | None]:
     """Declared sensors, by id, with the source digest fixtures bind to."""
     return {sid: fixture_source_sha256(sid) for sid in sensor_ids}
 
