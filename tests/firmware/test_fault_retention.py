@@ -136,6 +136,56 @@ async def test_an_ingested_fault_past_the_bound_drops_the_oldest(
         await store.close()
 
 
+async def test_a_backlog_above_the_bound_is_pruned_and_counted_whole(
+    tmp_path: Path,
+) -> None:
+    """A store from before the bound: the first new fault drops the whole
+    backlog at once, and the count records every row, across a reopen."""
+    path = tmp_path / "state.db"
+    store = StateStore(db_path=str(path))
+    await store.open()
+    await store.close()
+
+    backlog = FAULT_EVENTS_KEPT_PER_DEVICE + 500
+    db = sqlite3.connect(path)
+    try:
+        db.executemany(
+            """
+            INSERT INTO firmware_fault_events
+                (device_id, key_epoch_id, boot_id, seq, grade, posture,
+                 capability_hash, code, subject, detail, device_uptime_ms,
+                 received_at_ms, fault_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("node-a", "epoch-1", 41, seq, *_fault())
+                for seq in range(1, backlog + 1)
+            ],
+        )
+        record_fault(db, "node-b", "epoch-1", 7, 1, _fault())
+        with db:
+            record_fault(db, "node-a", "epoch-1", 41, backlog + 1, _fault())
+    finally:
+        db.close()
+
+    store = StateStore(db_path=str(path))
+    await store.open()
+    try:
+
+        def kept(conn: sqlite3.Connection) -> list[int]:
+            rows = conn.execute(
+                "SELECT seq FROM firmware_fault_events"
+                " WHERE device_id = 'node-a' ORDER BY id"
+            )
+            return [int(r[0]) for r in rows]
+
+        expected = list(range(backlog + 2 - FAULT_EVENTS_KEPT_PER_DEVICE, backlog + 2))
+        assert await store._run_read(kept) == expected
+        assert await store.firmware_faults_pruned() == {"node-a": 501}
+    finally:
+        await store.close()
+
+
 async def test_an_existing_store_gains_the_loss_count_at_open(tmp_path: Path) -> None:
     path = tmp_path / "state.db"
     store = StateStore(db_path=str(path))

@@ -7,8 +7,7 @@ Each accepted fault is signed, fresh and verified, so a node that keeps faulting
 needs no attacker to grow the store. Each device keeps its newest
 ``FAULT_EVENTS_KEPT_PER_DEVICE`` faults; an older one is deleted in the
 transaction that records a newer one, and counted, so a loss is never silent.
-Nothing reads a fault back after ingest except this count and audits of the
-newest rows.
+Nothing in the runtime reads a fault back after ingest.
 """
 
 from __future__ import annotations
