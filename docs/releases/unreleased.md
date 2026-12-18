@@ -238,6 +238,16 @@ release is cut.
 
 ## Fixed
 
+- **A retired binding stays the predecessor binding freshness reads.** The
+  freshness and revision checks read only the binding in force. So once that
+  binding was retired with no successor (a legacy binding whose proof no longer
+  suffices), an older signed binding naming no predecessor came into force
+  behind it. The verifier, at startup and in `ori commissioning deliver`, now
+  reads the newest binding the device retains, retired or not: a binding no
+  fresher than it is `stale`, a successor's `supersedes` names it, and the
+  retained-zone revision checks read its zones
+  (runtime-config-orchestration/v1, ori-specs #752). Closes #1340.
+
 - **A document no longer chooses where authority-bearing state lives.**
   runtime-config/v2 retires `database`, `evidence.db_path` and
   `evidence.key_path` (ori-specs #788): the state store, the evidence chain and
