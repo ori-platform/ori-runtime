@@ -118,7 +118,7 @@ restart, a missed inbound poll, or a second device.
 | --- | --- |
 | `startup` | site (80), connected sensor count (4), active rule count (4) |
 | `tier_a_alert` | configured-risk category (64), site (80), timestamp (32) |
-| `tier_c_approval` | proposed action (64), site (80), timestamp (32), proposal ID (16), timeout seconds (8) |
+| `tier_c_approval` | proposed action (64), site (80), timestamp (32), proposal ID (16), expiry (24) |
 | `tier_c_escalation` | proposal ID (16), site (80), timestamp (32), safe-default outcome (16) |
 
 Submit these four exact English (`en`) utility templates. The names are
@@ -129,15 +129,30 @@ the contract the runtime currently emits:
 | --- | --- |
 | `ori_runtime_startup_v2` | `Ori is online at {{1}}: {{2}} sensors connected and {{3}} rules active. Ori will notify you when it detects a configured risk. No safety cutoff is commissioned, so Ori can warn but cannot intervene.` |
 | `ori_tier_a_alert_v2` | `Ori detected configured risk: {{1}} at {{2}} on {{3}}. Check the dashboard or SMS alert for details.` |
-| `ori_tier_c_approval_v2` | `Ori proposes {{1}} at {{2}} on {{3}}. Reply YES-{{4}} to approve or NO-{{4}} to reject within {{5}} seconds. If no valid reply arrives, Ori will use the configured safe default.` |
+| `ori_tier_c_approval_v3` | `Ori proposes {{1}} at {{2}} on {{3}}. Reply YES-{{4}} to approve or NO-{{4}} to reject. Expires in {{5}}. If no valid reply arrives, Ori will use the configured safe default.` |
 | `ori_tier_c_escalation_v3` | `Ori Tier C proposal {{1}} at {{2}} timed out on {{3}}. Safe-default execution status: {{4}}. Review the event in Ori.` |
 
 Use representative samples when Twilio asks for placeholder examples: `Ikeja
 Office`, `4`, `3`; `overcurrent`, `Ikeja Office`, `2026-08-29 17:00 WAT`;
 `open safety circuit`, `Ikeja Office`, `2026-08-29 17:00 WAT`, `AB12CD34`,
-`300`; and `AB12CD34`, `Ikeja Office`, `2026-08-29 17:05 WAT`, `completed`.
+`5 min, at 17:05`; and `AB12CD34`, `Ikeja Office`, `2026-08-29 17:05 WAT`, `completed`.
 Do not change wording after approval without versioning the template name and
 reviewing the matching runtime intent.
+
+The approval template's fifth variable is the expiry as the SMS states it: the
+window in whole minutes, rounded down, and the local time it ends (`5 min, at
+17:05`; `under 1 min, at 17:01` for a window shorter than a minute). Releases
+before this one emit `ori_tier_c_approval_v2`, whose fifth variable is the
+window in seconds:
+
+| Template name | Exact body |
+| --- | --- |
+| `ori_tier_c_approval_v2` | `Ori proposes {{1}} at {{2}} on {{3}}. Reply YES-{{4}} to approve or NO-{{4}} to reject within {{5}} seconds. If no valid reply arrives, Ori will use the configured safe default.` |
+
+Keep v2 approved until every device on the account runs a release that emits
+v3. Point `TWILIO_CONTENT_SID_TIER_C_APPROVAL` at v3 in the same change that
+upgrades a device: a v3 runtime sending through the v2 template would read
+"within 5 min, at 17:05 seconds".
 
 The time slot in each template is the runtime's own clock at the moment it
 detected the risk, proposed the action, or timed out — never the reading's own

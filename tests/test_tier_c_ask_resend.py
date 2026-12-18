@@ -35,6 +35,12 @@ from tests.waiting import DEADLINE_S, wait_until
 FAST = (0.05, 0.05, 0.05, 0.05, 0.05, 0.05)
 
 
+def _minutes_left(window: str) -> int:
+    """The minutes an approval template's window states: ``5 min, at 19:05``."""
+    stated = window.split(",", 1)[0]
+    return 0 if stated == "under 1 min" else int(stated.removesuffix(" min"))
+
+
 class _FlakyOperator:
     """Refuses the first *refuse* asks, then accepts; replies to the first ask
     it accepted (or, with *reply_unasked*, at once)."""
@@ -54,7 +60,7 @@ class _FlakyOperator:
         self.reply_unasked = reply_unasked
         self.replies = replies
         self.asks: list[tuple[str, str, str]] = []  # (to, proposal_id, body)
-        self.seconds: list[int] = []  # the time left each ask states
+        self.minutes: list[int] = []  # the whole minutes left each ask states
         self.accepted: list[str] = []
         self.notices: list[str] = []
         self.proposals = self.accepted  # what the shared harness waits on
@@ -65,7 +71,7 @@ class _FlakyOperator:
             return True
         proposal_id = str(alert.template_variables[3])
         self.asks.append((to_number, proposal_id, alert.sms_body))
-        self.seconds.append(int(alert.template_variables[4]))
+        self.minutes.append(_minutes_left(str(alert.template_variables[4])))
         if len(self.asks) <= self.refuse:
             return self.refusal
         self.accepted.append(proposal_id)
@@ -293,9 +299,9 @@ class TestAResendStatesTheTimeLeft:
         finally:
             await store.close()
         assert outcome.approved is True
-        first, resent = operator.seconds
-        assert first == 200
-        assert 1 <= resent <= 50
+        first, resent = operator.minutes
+        assert first == 3  # 200 s, in whole minutes rounded down
+        assert resent == 0  # at most 50 s left: "under 1 min"
 
 
 class TestAResendConfersNothing:

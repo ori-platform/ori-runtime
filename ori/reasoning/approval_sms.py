@@ -10,9 +10,14 @@ unchanged, in UCS-2, rather than with characters replaced by guesses.
 
 from __future__ import annotations
 
+import datetime
 import unicodedata
+from collections.abc import Mapping
+from typing import Any
+from zoneinfo import ZoneInfo
 
 from ori.network.events import ReasoningResult
+from ori.utils.time_utils import now_ms
 
 # GSM 03.38: the basic set, and the extension table (two septets each).
 _GSM7_BASIC = frozenset(
@@ -127,6 +132,27 @@ def expiry_words(timeout_seconds: int) -> str:
     """The window in whole minutes, rounded down so it never overstates."""
     minutes = max(0, int(timeout_seconds)) // 60
     return "under 1 min" if minutes < 1 else f"{minutes} min"
+
+
+def expiry_window(
+    timeout_seconds: int,
+    proposal: Mapping[str, Any] | None,
+    device_timezone: str | None,
+) -> str:
+    """The window as the SMS words it, for the WhatsApp approval template.
+
+    *timeout_seconds* left, in whole minutes rounded down, then the local
+    clock time (HH:MM) it ends: ``5 min, at 19:05``. A governed proposal's row
+    fixes when it ends; without one it ends *timeout_seconds* from now.
+    """
+    expires_ms = (
+        int(proposal["expires_at_ms"])
+        if proposal is not None
+        else now_ms() + max(0, int(timeout_seconds)) * 1000
+    )
+    zone = ZoneInfo(device_timezone or "Africa/Lagos")
+    ends = datetime.datetime.fromtimestamp(expires_ms / 1000, tz=zone)
+    return f"{expiry_words(timeout_seconds)}, at {ends:%H:%M}"
 
 
 def compose_approval_sms(

@@ -15,6 +15,7 @@ from ori.network.events import ReasoningResult
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.approval_sms import (
     compose_approval_sms,
+    expiry_window,
     expiry_words,
     sms_text,
     visible_identifier,
@@ -153,6 +154,51 @@ def test_without_a_zone_or_proposal_id() -> None:
 )
 def test_the_window_is_whole_minutes_rounded_down(seconds: int, words: str) -> None:
     assert expiry_words(seconds) == words
+
+
+# 2026-08-29 17:00:00 WAT (16:00:00 UTC).
+FIVE_PM_WAT_MS = 1_788_019_200_000
+
+
+def test_the_whatsapp_window_is_worded_as_the_sms_words_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whole minutes rounded down, then the local time the window ends."""
+    monkeypatch.setattr("ori.reasoning.approval_sms.now_ms", lambda: FIVE_PM_WAT_MS)
+    assert expiry_window(300, None, "Africa/Lagos") == "5 min, at 17:05"
+    assert expiry_window(299, None, "Africa/Lagos") == "4 min, at 17:04"
+    assert expiry_window(30, None, "Africa/Lagos") == "under 1 min, at 17:00"
+    assert expiry_window(300, None, "UTC") == "5 min, at 16:05"
+    assert expiry_window(300, None, None) == "5 min, at 17:05"
+
+
+# 2026-08-29 07:00:00 WAT (06:00:00 UTC).
+SEVEN_AM_WAT_MS = FIVE_PM_WAT_MS - 10 * 3600 * 1000
+
+
+def test_a_governed_proposal_s_expiry_is_its_row_s(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The row fixes when it ends, in the device zone, wherever the clock is;
+    the minutes are the time left given."""
+    monkeypatch.setattr("ori.reasoning.approval_sms.now_ms", lambda: SEVEN_AM_WAT_MS)
+    row = {"expires_at_ms": SEVEN_AM_WAT_MS + 30 * 60 * 1000}
+    # Ending now + 300 s would read 07:05; the row ends at 07:30.
+    assert expiry_window(300, row, "Africa/Lagos") == "5 min, at 07:30"
+    assert expiry_window(300, row, "UTC") == "5 min, at 06:30"
+    assert expiry_window(300, None, "Africa/Lagos") == "5 min, at 07:05"
+
+
+def test_the_longest_whatsapp_window_fits_its_template_bound() -> None:
+    from ori.actions.alert_delivery import AlertIntent, build_outbound_alert
+
+    window = expiry_window(86_400 * 365, None, "Africa/Lagos")
+    alert = build_outbound_alert(
+        intent=AlertIntent.TIER_C_APPROVAL,
+        sms_body="body",
+        template_variables=("open_safety_circuit", "site", "time", "AB12", window),
+    )
+    assert alert.template_variables[4] == window
 
 
 def test_comparisons_keep_their_meaning_in_gsm7() -> None:
