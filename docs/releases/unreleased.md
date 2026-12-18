@@ -440,11 +440,12 @@ release is cut.
 - **A store or evidence path in `ori.yaml` is refused or ignored.** A
   runtime-config/v2 document carrying `database`, `evidence.db_path` or
   `evidence.key_path` is refused, so the device does not load it: reissue it
-  without them first (ori-cloud's issuance sets `database.path` until
-  ori-cloud #229). A legacy `ori.yaml` has them dropped and reported. The
-  installer never wrote one, so an installed device keeps its store; a
-  hand-written `ori.yaml` that put a store, chain or key elsewhere must move
-  those files beside `ori.yaml` before upgrading, or the runtime starts on
+  without them first; a document issued before this change may carry
+  `database.path`. A legacy `ori.yaml` has them dropped and reported. The
+  installer never wrote one, so a device it installed keeps its store. Any
+  `ori.yaml` that put a store, chain or key elsewhere, by hand or from a
+  provisioning service (for example `/var/lib/ori/state`), must have those
+  files moved beside `ori.yaml` before upgrading, or the runtime starts on
   empty ones.
 - **Give the offline-token key its own key pair.** A device whose
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` holds the same key as another anchor no
