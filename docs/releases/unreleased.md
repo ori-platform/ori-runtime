@@ -468,7 +468,9 @@ release is cut.
   without `source_sha256` on every zone's sensor no longer parses. Have the
   commissioning tool issue it again against the device's current `ori.yaml`;
   any change to a sensor's connection settings needs a new binding, and a
-  changed source is held to fresh proof.
+  changed source is held to fresh proof. The binding a device already holds
+  in force names no source, so its first revision carries no proof leg:
+  perform each leg it claims again.
 
 - **Approve `ori_tier_c_approval_v3` before upgrading a WhatsApp deployment.**
   Submit the v3 body in `docs/ALERT_DELIVERY_SETUP.md` and point
