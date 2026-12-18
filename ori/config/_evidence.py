@@ -51,11 +51,10 @@ def parse_evidence(data: Any) -> EvidenceConfig:
     device_secret_env = str(
         data.get("device_secret_env", "ORI_EVIDENCE_DEVICE_SECRET") or ""
     ).strip()
-    if enabled:
-        if not ENV_NAME_RE.match(device_secret_env):
-            raise ConfigValidationError(
-                "evidence.device_secret_env must be a valid environment variable name"
-            )
+    if enabled and not ENV_NAME_RE.match(device_secret_env):
+        raise ConfigValidationError(
+            "evidence.device_secret_env must be a valid environment variable name"
+        )
     for owned in ("authority_keys_path", "checkpoint_interval_s"):
         if owned in data:
             raise ConfigValidationError(
