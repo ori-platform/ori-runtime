@@ -1005,8 +1005,6 @@ async def test_a_started_runtime_reports_what_its_subscriber_accepted(
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: {tmp_path / "ori_state.db"}
             logging:
               file: {tmp_path / "ori.log"}
         """),

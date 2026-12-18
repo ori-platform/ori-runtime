@@ -244,8 +244,6 @@ def _write_runtime(
           relay:
             enabled: true
             gpio_pin: 26
-        database:
-          path: {tmp_path / "ori_state.db"}
         logging:
           file: {tmp_path / "ori.log"}
         """)

@@ -60,8 +60,6 @@ def _config(tmp_path: Path) -> Path:
               url: "https://policy.invalid/devices/dev-start-01/policy"
               auth_token: "token"
               public_key_b64: "${{{_KEY_ENV}}}"
-            database:
-              path: {tmp_path / "ori_state.db"}
             logging:
               file: {tmp_path / "ori.log"}
             """),

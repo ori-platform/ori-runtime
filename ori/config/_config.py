@@ -9,8 +9,8 @@ from dataclasses import dataclass, field, replace
 
 from ori.config._actions import ActionChannelConfig, parse_actions
 from ori.config._database import (
+    STATE_STORE_NAME,
     anchor_to_config,
-    parse_database_path,
     resolve_database_path,
 )
 from ori.config._device import DeviceConfig, parse_device
@@ -290,9 +290,7 @@ class Config:
         )
         state_cfg = parse_state(data.get("state"))
         evidence_cfg = parse_evidence(data.get("evidence"))
-        database_path = resolve_database_path(
-            parse_database_path(data.get("database")), path
-        )
+        database_path = resolve_database_path(STATE_STORE_NAME, path)
         logging_cfg = parse_logging(data.get("logging"))
         # The runtime writes these, so where they land must be the installation
         # the configuration describes rather than wherever it was started. The

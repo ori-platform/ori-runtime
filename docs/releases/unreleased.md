@@ -238,6 +238,14 @@ release is cut.
 
 ## Fixed
 
+- **A document no longer chooses where authority-bearing state lives.**
+  runtime-config/v2 retires `database`, `evidence.db_path` and
+  `evidence.key_path` (ori-specs #788): the state store, the evidence chain and
+  its key sit beside the configuration, by the installation layout. A v2
+  document carrying any of them is refused naming it; a legacy `ori.yaml` has
+  them dropped and reported under Migration. The runtime-config vectors are
+  re-vendored at ori-specs a4727c3. Closes #1351.
+
 - **A runtime-config/v2 document carrying `os_sandbox` is refused.** The
   section configured no execution path, and runtime-config/v2 now retires it
   (ori-specs 97ab99b). Its parser and its `ori.yaml.example` section are
@@ -429,6 +437,16 @@ release is cut.
 
 ## Upgrade notes
 
+- **A store or evidence path in `ori.yaml` is refused or ignored.** A
+  runtime-config/v2 document carrying `database`, `evidence.db_path` or
+  `evidence.key_path` is refused, so the device does not load it: reissue it
+  without them first; a document issued before this change may carry
+  `database.path`. A legacy `ori.yaml` has them dropped and reported. The
+  installer never wrote one, so a device it installed keeps its store. Any
+  `ori.yaml` that put a store, chain or key elsewhere, by hand or from a
+  provisioning service (for example `/var/lib/ori/state`), must have those
+  files moved beside `ori.yaml` before upgrading, or the runtime starts on
+  empty ones.
 - **Give the offline-token key its own key pair.** A device whose
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` holds the same key as another anchor no
   longer loads its configuration. Generate a separate offline-token key pair
