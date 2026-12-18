@@ -1988,7 +1988,7 @@ class TestReasonAndDispatch:
 
 
 class TestActionsAPlanDoesNotName:
-    """The cases that reach `_fallback_action_tier`, named one by one (#1297).
+    """The cases that reach `fallback_action_tier`, named one by one (#1297).
 
     The dispatch coordinator plans every default its trigger declares, so only
     a substitute the elevator adds itself, or a call with no plan at all,
@@ -2057,15 +2057,16 @@ class TestActionsAPlanDoesNotName:
         assert dispatched == [("log_to_dashboard", "A")]
 
     def test_a_planned_action_runs_at_the_tier_its_plan_earned(self):
+        from ori.reasoning._unplanned_dispatch import action_dispatch_tier
         from ori.reasoning.dispatch_plan import PlannedAction
 
-        elevator = IntelligenceElevator()
         match = RuleResult(matched=True, action_tier="C", rule_name="hard_switch")
 
         def tier_for(planned: PlannedAction) -> str | None:
-            return elevator._action_dispatch_tier(
-                skill=self._hard_switch_skill(),
+            return action_dispatch_tier(
                 action=planned.action,
+                declared_tier="C",
+                first_party=False,
                 planned=planned,
                 rule_result=match,
                 rejection_capped=False,
@@ -2081,9 +2082,12 @@ class TestActionsAPlanDoesNotName:
         assert tier_for(attempted) is None
 
     def test_an_unmatched_call_s_advisory_action_runs_at_tier_a(self):
-        tier = IntelligenceElevator()._action_dispatch_tier(
-            skill=_tier_a_skill(),
+        from ori.reasoning._unplanned_dispatch import action_dispatch_tier
+
+        tier = action_dispatch_tier(
             action="alert_whatsapp",
+            declared_tier="A",
+            first_party=False,
             planned=None,
             rule_result=RuleResult(matched=False, action_tier="A"),
             rejection_capped=False,
@@ -2093,14 +2097,12 @@ class TestActionsAPlanDoesNotName:
     def test_a_call_with_no_plan_runs_each_action_at_its_own_tier(self):
         """A direct caller, not the coordinator: a notification beside a Tier D
         incident still runs at Tier A, never the incident's tier."""
-        skill = _tier_d_skill()
-        skill.actions = {
-            "available": [{"name": "alert_whatsapp", "tier": "A"}],
-            "defaults": {"dangerous_overcurrent": ["alert_whatsapp"]},
-        }
-        tier = IntelligenceElevator()._action_dispatch_tier(
-            skill=skill,
+        from ori.reasoning._unplanned_dispatch import action_dispatch_tier
+
+        tier = action_dispatch_tier(
             action="alert_whatsapp",
+            declared_tier="A",
+            first_party=True,
             planned=None,
             rule_result=RuleResult(
                 matched=True,

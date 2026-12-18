@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
 from ori.network.events import OriEvent, ReasoningResult, history_as_of
 from ori.network.producer_time import read_producer_time
 from ori.reasoning import local_llm as llm_helpers
+from ori.reasoning._unplanned_dispatch import action_dispatch_tier
 from ori.reasoning.capability_posture import (
     CapabilityPosture,
 )
@@ -1402,9 +1403,10 @@ class IntelligenceElevator:
 
             for action in actions:
                 planned = planned_by_action.get(action)
-                dispatch_tier = self._action_dispatch_tier(
-                    skill=skill,
+                dispatch_tier = action_dispatch_tier(
                     action=action,
+                    declared_tier=self._action_tiers(skill).get(action, "A"),
+                    first_party=bool(getattr(skill, "first_party", False)),
                     planned=planned,
                     rule_result=rule_res,
                     rejection_capped=rejection_capped,
@@ -1501,88 +1503,6 @@ class IntelligenceElevator:
                 skill_name,
                 event.sensor_id,
             )
-
-    def _action_dispatch_tier(
-        self,
-        *,
-        skill: Any,
-        action: str,
-        planned: Any,
-        rule_result: Any,
-        rejection_capped: bool,
-    ) -> str | None:
-        """The tier one action of this call dispatches at, or None to skip it.
-
-        A planned action runs at the tier its plan earned, and not at all once
-        the discovery barrier attempted it at Tier D or the plan refused it. An
-        unmatched call's advisory action runs at Tier A.
-
-        The dispatch coordinator plans every default its trigger declares, so a
-        matched action reaches the fallback in two cases only:
-
-        - the rejection cap left no declared Tier A action and this call
-          substituted ``log_to_dashboard``, which the plan does not name;
-        - the call carries no plan, because it did not come through the
-          coordinator (a direct caller, as the elevator's own tests are).
-
-        Either way the tier is the action's own, never the incident's.
-        """
-        if planned is not None:
-            if planned.tier_d_granted:
-                # Already attempted at the discovery barrier, before any
-                # reasoning was scheduled. Dispatching it again here would be a
-                # second physical act for one condition.
-                return None
-            return planned.dispatch_tier if planned.admitted else None
-        if not rule_result.matched:
-            return "A"  # an advisory action, at its declared tier
-        return self._fallback_action_tier(
-            skill=skill,
-            action=action,
-            rule_result=rule_result,
-            incident_tier="A" if rejection_capped else rule_result.action_tier,
-        )
-
-    def _fallback_action_tier(
-        self,
-        *,
-        skill: Any,
-        action: str,
-        rule_result: Any,
-        incident_tier: str,
-    ) -> str | None:
-        """The authority one matched action runs under when its plan does not name it.
-
-        The same two-axis rule the coordinator applies, minus the parts only an
-        event-wide view can decide: without a discovery barrier nothing here can
-        establish that this is the licensed protective act for the condition, so
-        the Tier D branch is not reachable and the result is capped at C.
-
-        Returns None when the action is refused at admission. A refusal is not a
-        weak tier — dispatching a refused action at the tier the refusal left
-        behind would run an ungoverned or unbound action as though it were
-        informational.
-        """
-        from ori.reasoning.dispatch_plan import assign_action_tier
-
-        planned = assign_action_tier(
-            action=action,
-            incident_tier=str(incident_tier or "A"),
-            declared_tier=self._action_tiers(skill).get(action, "A"),
-            bypass_llm=bool(getattr(rule_result, "bypass_llm", False)),
-            first_party=bool(getattr(skill, "first_party", False)),
-            declared_actions=(),
-            binding=None,
-            has_executor=False,
-        )
-        if planned.refusal:
-            logger.warning(
-                "IntelligenceElevator: not dispatching action=%r — %s",
-                action,
-                planned.refusal,
-            )
-            return None
-        return planned.dispatch_tier
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
