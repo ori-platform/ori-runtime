@@ -126,6 +126,17 @@ class ProvisioningSchema:
         self._root = root
         self._retired = retired
 
+    def defaults_at(self, path: str) -> dict[str, Any]:
+        """The declared default of each member of the object at dotted *path*."""
+        node = self._root
+        for segment in path.split("."):
+            node = node["properties"][segment]
+        return {
+            key: copy.deepcopy(field["default"])
+            for key, field in node["properties"].items()
+            if "default" in field
+        }
+
 
 def _named(where: str) -> str:
     return where or "<root>"

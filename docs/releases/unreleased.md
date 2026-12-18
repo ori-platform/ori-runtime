@@ -134,10 +134,12 @@ release is cut.
   commissioned-safety-binding/v3 a zone's `sensor` carries `source_sha256`,
   the digest of the declared sensor's protocol and protocol configuration as
   signed, before `${VAR}` expansion, with aliases resolved and defaults
-  applied. The runtime refuses a zone whose digest is not its declared
-  sensor's as `unknown_hardware`, so a sensor moved to another port, address or
-  protocol in `ori.yaml` no longer keeps a proof made on the old one. The
-  binding vectors are re-vendored at ori-specs 1826d19.
+  applied, a fallback taken from `actions.coap` as signed. A binding delivered
+  or loaded is refused as `unknown_hardware` when a zone's digest is not its
+  declared sensor's, and a revision that changes a source carries no proof leg.
+  The binding already in force is not compared again: a sensor moved in
+  `ori.yaml` keeps that binding's proof until a binding is next presented. The
+  binding vectors are re-vendored at ori-specs e409c24.
 
 - **The WhatsApp Tier C approval request states its expiry as the SMS does.**
   `tier_c_approval` now sends the template `ori_tier_c_approval_v3`, whose

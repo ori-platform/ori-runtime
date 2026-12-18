@@ -1150,6 +1150,60 @@ def test_cli_bridge_commissioning_deliver_refuses_by_stage_and_writes_nothing(
     assert not (tmp_path / BINDING_RELATIVE_PATH).exists()
 
 
+_BENCH_SOURCE = {"protocol": "psutil", "battery_source_sensor_id": "battery_percent"}
+
+
+def _independent_digest(mapping: dict) -> str:
+    """A producer's digest, taken without the runtime's serialiser."""
+    body = json.dumps(
+        mapping, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("mapping", "accepted"),
+    [
+        (_BENCH_SOURCE, True),
+        (dict(_BENCH_SOURCE, battery_source_sensor_id="moved"), False),
+        ({"protocol": "psutil"}, False),
+    ],
+    ids=["declared", "another_source", "default_left_out"],
+)
+def test_cli_bridge_commissioning_deliver_binds_the_declared_source(
+    mapping, accepted, tmp_path, monkeypatch, capsys
+):
+    from ori.security.commissioning.loader import BINDING_RELATIVE_PATH
+
+    config_path = _commissioning_config(tmp_path)
+    _anchor(monkeypatch)
+    source = tmp_path / "binding.json"
+    envelope = _bench_envelope(source_sha256=_independent_digest(mapping))
+    source.write_text(json.dumps(envelope), encoding="utf-8")
+
+    rc = cli_bridge.main(
+        [
+            "commissioning",
+            "deliver",
+            "--path",
+            str(config_path),
+            "--binding",
+            str(source),
+        ]
+    )
+
+    payload = _read_stdout_json(capsys)
+    if accepted:
+        assert rc == 0 and payload["result"]["accepted"] is True
+        return
+    assert rc == 2
+    assert (payload["error"]["stage"], payload["error"]["code"]) == (
+        "inventory",
+        "unknown_hardware",
+    )
+    assert not (tmp_path / BINDING_RELATIVE_PATH).exists()
+
+
 def _deliver_refusal(tmp_path, monkeypatch, capsys) -> dict:
     config_path = _commissioning_config(tmp_path)
     source = tmp_path / "binding.json"

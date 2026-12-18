@@ -10,6 +10,7 @@ applied. The verifier compares its digest with the zone's `source_sha256`.
 
 from __future__ import annotations
 
+import json
 import textwrap
 from pathlib import Path
 
@@ -137,3 +138,80 @@ def test_a_source_with_no_canonical_bytes_has_no_digest() -> None:
     """Such a sensor cannot be bound, whatever digest a zone carries for it."""
     assert source_digest(dict(_RESOLVED, timeout=1e16)) is None
     assert source_digest(None) is None
+
+
+_CORPUS = (
+    Path(__file__).parent
+    / "vectors/commissioned_safety_binding/sensor-source-vectors-v3.json"
+)
+
+
+def _load_document(tmp_path: Path, document: str) -> Config:
+    path = tmp_path / "ori.yaml"
+    path.write_text(textwrap.dedent(document), encoding="utf-8")
+    return Config.load(str(path))
+
+
+def test_a_calibrated_clamp_binds_without_its_calibration(tmp_path: Path) -> None:
+    """Calibration is not the source: the pilot clamp's source is the corpus's i2c one."""
+    config = _load_document(
+        tmp_path,
+        """
+        device: {id: dev-01, name: Test, location: Lagos}
+        sensors:
+          - id: load-current
+            type: ads1115_current
+            protocol: i2c
+            address: 0x48
+            channel: 0
+            poll_interval_ms: 1000
+            calibration: {sensitivity_v_per_amp: 0.0333, mains_frequency_hz: 50}
+        skills: []
+        reasoning: {}
+        gateway: {}
+        actions: {primary_alert_channel: sms, sms: {enabled: false}}
+        """,
+    )
+    corpus = json.loads(_CORPUS.read_text(encoding="utf-8"))
+    (case,) = [c for c in corpus["inventory_cases"] if c["name"] == "protocol_changed"]
+    assert config.sensor_sources["load-current"] == case["declared_source"]
+    inventory = DeclaredInventory.from_config(config.sensor_sources, None)
+    assert inventory.sensor_sources["load-current"] == source_digest(
+        case["declared_source"]
+    )
+
+
+_COAP = """
+    device: {id: dev-01, name: Test, location: Lagos}
+    sensors:
+      - id: coap-temp
+        type: temperature
+        protocol: coap
+        poll_interval_ms: 1000
+        uri: coap://${ORI_TEST_COAP_HOST}/telemetry/temp
+        method: GET
+        json_path: metrics.temp_c
+    skills: []
+    reasoning: {}
+    gateway: {}
+    actions:
+      primary_alert_channel: sms
+      sms: {enabled: false}
+      coap:
+        enabled: false
+        allowed_hosts: ["${ORI_TEST_COAP_HOST}"]
+    """
+
+
+def test_a_fallback_value_is_taken_as_signed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fallback names `actions.coap` as signed, with runtime-config/v2's default
+    for a key it omits; an environment value never reaches the source."""
+    monkeypatch.setenv("ORI_TEST_COAP_HOST", "10.0.0.5")
+    source = _load_document(tmp_path, _COAP).sensor_sources["coap-temp"]
+    assert source is not None
+    assert source["allowed_hosts"] == ["${ORI_TEST_COAP_HOST}"]
+    assert source["timeout_s"] == 2.0
+    monkeypatch.setenv("ORI_TEST_COAP_HOST", "10.0.0.6")
+    assert _load_document(tmp_path, _COAP).sensor_sources["coap-temp"] == source

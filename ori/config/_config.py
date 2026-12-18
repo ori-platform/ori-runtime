@@ -39,6 +39,7 @@ from ori.config._provisioning import (
     decide_provisioning_document,
 )
 from ori.config._reasoning import ReasoningConfig, parse_reasoning
+from ori.config._runtime_config_v2 import shipped_schema
 from ori.config._security import parse_security, validate_sms_webhook_source_cidrs
 from ori.config._sensors import (
     SensorConfig,
@@ -200,12 +201,21 @@ def _sensor_section(
     actions: ActionChannelConfig,
     provisioning: ProvisioningDocument,
 ) -> tuple[list[SensorConfig], dict[str, dict[str, Any] | None]]:
-    """The sensors, and each one's source mapping from `sensors` as signed."""
+    """The sensors, and each one's source mapping from the document as signed:
+    its `sensors`, and the `actions.coap` a fallback names, with runtime-config/v2's
+    defaults."""
     external = dict(data)
     external["actions"] = {"coap": actions.coap}
     sensors = parse_sensors(data.get("sensors", []), external=external)
-    signed = provisioning.sensors_as_signed
-    return sensors, sensor_sources(signed, sensors, external=external)
+    signed = provisioning.as_signed if isinstance(provisioning.as_signed, dict) else {}
+    coap = (signed.get("actions") or {}).get("coap") or {}
+    signed_external = dict(signed)
+    signed_external["actions"] = {
+        "coap": {**shipped_schema().defaults_at("actions.coap"), **coap}
+    }
+    return sensors, sensor_sources(
+        signed.get("sensors"), sensors, external=signed_external
+    )
 
 
 @dataclass
