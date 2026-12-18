@@ -78,7 +78,7 @@ from ori.reasoning.approval_replies import (
     names_another_proposal,
     storable_reply,
 )
-from ori.reasoning.approval_sms import compose_approval_sms
+from ori.reasoning.approval_sms import compose_approval_sms, expiry_window
 from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
@@ -3028,7 +3028,7 @@ class ActionDispatcher:
                 self._config.get("device_location") or device_id,
                 self._format_local_time(detected_at_ms, tz or "Africa/Lagos"),
                 proposal_id,
-                seconds,
+                expiry_window(seconds, row, tz),
             ),
         )
 

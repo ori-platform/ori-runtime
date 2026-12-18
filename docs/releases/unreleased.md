@@ -130,6 +130,14 @@ release is cut.
 
 ## Changed
 
+- **The WhatsApp Tier C approval request states its expiry as the SMS does.**
+  `tier_c_approval` now sends the template `ori_tier_c_approval_v3`, whose
+  fifth variable is the window in whole minutes, rounded down, with the local
+  time it ends (`Expires in 5 min, at 19:05.`), in place of v2's window in
+  seconds. The variable's bound rises from 8 to 24 characters. The standalone
+  `WhatsAppAction.send_approval_request` states that time in UTC, as it states
+  its other times. Closes ori-runtime #1204.
+
 - **The provisioning document is decided by authority (runtime-config/v2).**
   `Config.load` reads the anchor set from its fixed environment variables
   first and refuses the load, in every posture, on a refused key,
@@ -447,6 +455,12 @@ release is cut.
 
 ## Upgrade notes
 
+- **Approve `ori_tier_c_approval_v3` before upgrading a WhatsApp deployment.**
+  Submit the v3 body in `docs/ALERT_DELIVERY_SETUP.md` and point
+  `TWILIO_CONTENT_SID_TIER_C_APPROVAL` at it when the device upgrades. Keep v2
+  approved for devices still on an earlier release: this release's fifth
+  variable sent through v2 reads "within 5 min, at 19:05 seconds".
+
 - **A store or evidence path in `ori.yaml` is refused or ignored.** A
   runtime-config/v2 document carrying `database`, `evidence.db_path` or
   `evidence.key_path` is refused, so the device does not load it: reissue it
@@ -457,6 +471,7 @@ release is cut.
   provisioning service (for example `/var/lib/ori/state`), must have those
   files moved beside `ori.yaml` before upgrading, or the runtime starts on
   empty ones.
+
 - **Give the offline-token key its own key pair.** A device whose
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` holds the same key as another anchor no
   longer loads its configuration. Generate a separate offline-token key pair

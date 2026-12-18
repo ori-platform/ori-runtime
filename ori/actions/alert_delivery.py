@@ -55,7 +55,7 @@ def notice_is_mandatory(kind: object) -> bool:
 _VARIABLE_LIMITS: dict[AlertIntent, tuple[int, ...]] = {
     AlertIntent.STARTUP: (80, 4, 4),
     AlertIntent.TIER_A_ALERT: (64, 80, 32),
-    AlertIntent.TIER_C_APPROVAL: (64, 80, 32, 16, 8),
+    AlertIntent.TIER_C_APPROVAL: (64, 80, 32, 16, 24),
     AlertIntent.TIER_C_ESCALATION: (16, 80, 32, 16),
 }
 
