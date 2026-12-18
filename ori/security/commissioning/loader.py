@@ -27,6 +27,7 @@ from ori.security.commissioning.binding import (
     ZoneState,
     actuator_identity,
     canonical_bytes,
+    declared_sensor_sources,
     parse_document,
     signature_set_text,
     verify_binding_envelope,
@@ -122,21 +123,27 @@ class BindingStore(Protocol):
 
 @dataclass(frozen=True)
 class DeclaredInventory:
-    """What the provisioning document says exists: sensors by id, actuators by identity."""
+    """What the provisioning document says exists: each sensor by id with its
+    source digest (None when it cannot be bound), actuators by identity."""
 
-    sensor_ids: frozenset[str]
+    sensor_sources: dict[str, str | None]
     actuators: tuple[tuple[str, str], ...]
 
     @classmethod
     def from_config(
-        cls, sensor_ids: list[str], relay_gpio_pin: int | None
+        cls,
+        sensor_sources: dict[str, dict[str, Any] | None],
+        relay_gpio_pin: int | None,
     ) -> DeclaredInventory:
         actuators: list[tuple[str, str]] = []
         if relay_gpio_pin is not None:
             actuators.append(
                 actuator_identity("local_gpio", {"gpio_pin": int(relay_gpio_pin)})
             )
-        return cls(sensor_ids=frozenset(sensor_ids), actuators=tuple(actuators))
+        return cls(
+            sensor_sources=declared_sensor_sources(sensor_sources, sensor_sources),
+            actuators=tuple(actuators),
+        )
 
 
 @dataclass(frozen=True)
@@ -302,7 +309,7 @@ def verifier_context(
         provisioning_anchor=provisioning_anchor,
         accepted_binding_seq=predecessor.binding_seq if predecessor else 0,
         accepted_binding_hash=predecessor.canonical_hash if predecessor else None,
-        declared_sensor_ids=inventory.sensor_ids,
+        declared_sensor_sources=inventory.sensor_sources,
         declared_actuators=inventory.actuators,
         deployment_posture=posture,
         profile_multiplier=multiplier,

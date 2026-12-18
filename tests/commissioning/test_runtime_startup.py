@@ -38,6 +38,7 @@ from ori.state.store import StateStore
 from tests.commissioning.signing import (
     EPHEMERAL_SEED,
     EPHEMERAL_SEED_OTHER,
+    config_source_sha256,
     local_gpio_binding,
     public_key_b64,
     sign_envelope,
@@ -89,6 +90,12 @@ def _write_binding(tmp_path: Path, **overrides: Any) -> None:
     """A binding with both proof legs unless a test overrides one."""
     overrides.setdefault("proof_method", "actuate_and_observe")
     overrides.setdefault("control_proof_method", "commanded_and_observed")
+    if not (tmp_path / "ori.yaml").exists():
+        _write_config(tmp_path)
+    overrides.setdefault(
+        "source_sha256",
+        config_source_sha256(tmp_path / "ori.yaml", SENSOR),
+    )
     binding = local_gpio_binding(
         device_id=DEVICE, sensor_id=SENSOR, gpio_pin=26, active_high=False, **overrides
     )

@@ -1,0 +1,270 @@
+{
+  "contract": "commissioned-safety-binding/v3",
+  "version": "v3",
+  "comment": "Sensor Source in commissioned-safety-binding/v3. inventory_cases: a declared sensor's source mapping and the source_sha256 a zone carries, judged at inventory. grammar_cases: one source_sha256 value judged by the field type. revision_cases: a retained and a revised sensor's source_sha256, the zone otherwise unchanged, judged by the revision rule. A declared mapping is given already resolved: aliases in place and defaults applied.",
+  "inventory_cases": [
+    {
+      "name": "source_matches_declared",
+      "note": "The zone carries the declared sensor's digest.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB0",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1.0,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "accepted"
+    },
+    {
+      "name": "declared_key_order_is_not_source",
+      "note": "The declared mapping written in another key order has the same canonical bytes.",
+      "declared_source": {
+        "slave_id": 1,
+        "timeout": 1.0,
+        "stopbits": 1,
+        "parity": "N",
+        "bytesize": 8,
+        "baud_rate": 9600,
+        "port": "/dev/ttyUSB0",
+        "protocol": "serial"
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "accepted"
+    },
+    {
+      "name": "non_ascii_value_matches",
+      "note": "A non-ASCII port path is carried as UTF-8, unescaped.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/serial/by-id/usb-Ọ̀yọ́",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1.0,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:a466e4de18fa71b6599b7889e5f3703101239ddb37171e4bb34f3f1188f72dbf",
+      "expect": "accepted"
+    },
+    {
+      "name": "unexpanded_reference_is_compared_as_written",
+      "note": "A ${VAR} port is compared as signed, before expansion.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "${SERIAL_PORT}",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1.0,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:5e628c50017f9ce90a4a98b54c107b05310a3c668a2dbb9e9d8d2705645ab80f",
+      "expect": "accepted"
+    },
+    {
+      "name": "port_moved",
+      "note": "The sensor now reads through another serial port.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB1",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1.0,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "unknown_hardware"
+    },
+    {
+      "name": "address_changed",
+      "note": "The sensor's Modbus address changed.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB0",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1.0,
+        "slave_id": 2
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "unknown_hardware"
+    },
+    {
+      "name": "protocol_changed",
+      "note": "The sensor is read by another protocol.",
+      "declared_source": {
+        "protocol": "i2c",
+        "address": 72,
+        "bus": 1,
+        "channel": 0
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "unknown_hardware"
+    },
+    {
+      "name": "connection_setting_changed",
+      "note": "A connection value that names no hardware changed: the source over-binds and fails closed.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB0",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 2.5,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "unknown_hardware"
+    },
+    {
+      "name": "optional_key_added",
+      "note": "The declaration adds register, a key with no default.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB0",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1.0,
+        "slave_id": 1,
+        "register": 0
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "unknown_hardware"
+    },
+    {
+      "name": "default_written_as_integer",
+      "note": "timeout written as 1 where its default is 1.0: a number field takes either, and the two are different canonical bytes.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB0",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "unknown_hardware"
+    },
+    {
+      "name": "alias_left_unresolved",
+      "note": "A digest taken over the alias baudrate, not its target baud_rate, names another source.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB0",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1.0,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:fd1c21f2ba43b0814b9aee840ff4b865080887d5b67b932a93b750b08b9899b6",
+      "expect": "unknown_hardware"
+    },
+    {
+      "name": "declared_number_outside_the_zone",
+      "note": "timeout 1e16 is a valid number under its schema, which bounds it only below, but has no canonical bytes, so its sensor cannot be bound, even against the digest a plain encoder gives it.",
+      "declared_source": {
+        "protocol": "serial",
+        "port": "/dev/ttyUSB0",
+        "baud_rate": 9600,
+        "bytesize": 8,
+        "parity": "N",
+        "stopbits": 1,
+        "timeout": 1e+16,
+        "slave_id": 1
+      },
+      "zone_source_sha256": "sha256:65b1294d7d46e93070415fef80151b56eb65a6c4d844145b94f8c0eeaa992223",
+      "expect": "unknown_hardware"
+    }
+  ],
+  "grammar_cases": [
+    {
+      "name": "well_formed",
+      "source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "valid"
+    },
+    {
+      "name": "uppercase_hex",
+      "source_sha256": "sha256:37769BF1E817F82DBADC0BA1B8E2E1D50DCF41E8ABD35FDE1920FE286D85FE1B",
+      "expect": "malformed"
+    },
+    {
+      "name": "no_prefix",
+      "source_sha256": "37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "malformed"
+    },
+    {
+      "name": "other_algorithm",
+      "source_sha256": "sha512:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "expect": "malformed"
+    },
+    {
+      "name": "short_digest",
+      "source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1",
+      "expect": "malformed"
+    },
+    {
+      "name": "long_digest",
+      "source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b0",
+      "expect": "malformed"
+    },
+    {
+      "name": "not_hex",
+      "source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1g",
+      "expect": "malformed"
+    },
+    {
+      "name": "empty",
+      "source_sha256": "",
+      "expect": "malformed"
+    },
+    {
+      "name": "not_a_string",
+      "source_sha256": 7,
+      "expect": "malformed"
+    },
+    {
+      "name": "absent",
+      "expect": "malformed"
+    }
+  ],
+  "revision_cases": [
+    {
+      "name": "same_source_carries_legs",
+      "retained_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "revised_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "legs_performed_again": false,
+      "expect": "carried"
+    },
+    {
+      "name": "moved_source_carries_legs",
+      "retained_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "revised_source_sha256": "sha256:a270cbb65f5f38527d369781e0ae626059b5b88704aee59c3b04daf967ff80b4",
+      "legs_performed_again": false,
+      "expect": "stale_proof"
+    },
+    {
+      "name": "moved_source_with_fresh_legs",
+      "retained_source_sha256": "sha256:37769bf1e817f82dbadc0ba1b8e2e1d50dcf41e8abd35fde1920fe286d85fe1b",
+      "revised_source_sha256": "sha256:a270cbb65f5f38527d369781e0ae626059b5b88704aee59c3b04daf967ff80b4",
+      "legs_performed_again": true,
+      "expect": "fresh"
+    }
+  ]
+}

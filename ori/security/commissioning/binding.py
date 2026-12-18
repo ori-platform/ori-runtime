@@ -84,6 +84,7 @@ SENSOR_KEYS = frozenset(
         "direction",
         "noise_floor",
         "calibration_ref",
+        "source_sha256",
     }
 )
 # Identity is a closed shape per kind: a local-GPIO identity on a firmware
@@ -227,7 +228,9 @@ class VerifierContext:
     provisioning_anchor: KeySet | None
     accepted_binding_seq: int
     accepted_binding_hash: str | None
-    declared_sensor_ids: frozenset[str]
+    # Each declared sensor's source digest; None when its source mapping has
+    # no canonical bytes, so the sensor cannot be bound.
+    declared_sensor_sources: dict[str, str | None]
     declared_actuators: tuple[tuple[str, str], ...]
     deployment_posture: Posture
     profile_multiplier: float | None
@@ -255,7 +258,10 @@ class VerifierContext:
             policy=_policy(ctx.get("policy"), BINDING_POLICY),
             accepted_binding_seq=int(ctx["accepted_binding_seq"]),
             accepted_binding_hash=ctx.get("accepted_binding_hash"),
-            declared_sensor_ids=frozenset(ctx["declared_inventory"]["sensor_ids"]),
+            declared_sensor_sources=declared_sensor_sources(
+                ctx["declared_inventory"]["sensor_ids"],
+                ctx["declared_inventory"].get("sensor_sources") or {},
+            ),
             declared_actuators=tuple(
                 actuator_identity(a["kind"], a["identity"])
                 for a in ctx["declared_inventory"]["actuators"]
@@ -303,11 +309,14 @@ class AcceptedZone:
     proof_performed_at_ms: int
     control_proof_method: str | None = None
     control_proof_performed_at_ms: int | None = None
+    # None only on a row retained before the sensor bound its source: such a
+    # sensor never equals a revised one, so the revision needs fresh proofs.
+    source_sha256: str | None = None
 
     @property
     def sensor(self) -> dict[str, Any]:
         """The zone's sensor block as the document carried it."""
-        return {
+        block: dict[str, Any] = {
             "sensor_id": self.sensor_id,
             "quantity": self.quantity,
             "unit": self.unit,
@@ -317,6 +326,9 @@ class AcceptedZone:
             "noise_floor": self.noise_floor,
             "calibration_ref": self.calibration_ref,
         }
+        if self.source_sha256 is not None:
+            block["source_sha256"] = self.source_sha256
+        return block
 
     @property
     def identity_key(self) -> tuple[str, str]:
@@ -446,6 +458,25 @@ def canonical_bytes(value: Any) -> bytes:
 
 def canonical_hash(value: Any) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
+
+
+def source_digest(source: dict[str, Any] | None) -> str | None:
+    """A declared sensor's `source_sha256`, or None when it cannot be bound:
+    no source mapping, or one with no canonical bytes."""
+    if source is None:
+        return None
+    try:
+        return canonical_hash(source)
+    except BindingRefusedError:
+        return None
+
+
+def declared_sensor_sources(
+    sensor_ids: Any, sources: dict[str, Any]
+) -> dict[str, str | None]:
+    """Each declared sensor id with its source digest; an id with no declared
+    source is declared but cannot be bound."""
+    return {str(sid): source_digest(sources.get(str(sid))) for sid in sensor_ids}
 
 
 class _Spelled:
@@ -620,6 +651,8 @@ def _parse_sensor(sensor: Any) -> None:
         _text(sensor[name])
     for name in ("range_min", "range_max", "noise_floor"):
         _number(sensor[name])
+    source = sensor["source_sha256"]
+    _bad(not isinstance(source, str) or not DIGEST.match(source))
     _bad(not sensor["range_min"] < sensor["range_max"])
     _bad(sensor["noise_floor"] <= 0)
 
@@ -1002,7 +1035,9 @@ def st_disambiguation(b: dict[str, Any], ctx: VerifierContext) -> None:
 def st_inventory(b: dict[str, Any], ctx: VerifierContext) -> None:
     declared = set(ctx.declared_actuators)
     for zone in b["zones"]:
-        if zone["sensor"]["sensor_id"] not in ctx.declared_sensor_ids:
+        sensor = zone["sensor"]
+        source = ctx.declared_sensor_sources.get(sensor["sensor_id"])
+        if source is None or source != sensor["source_sha256"]:
             raise BindingRefusedError("inventory", "unknown_hardware")
         if (
             actuator_identity(zone["actuator"]["kind"], zone["actuator"]["identity"])
@@ -1077,6 +1112,7 @@ def retained_binding(b: dict[str, Any], signatures: Any) -> AcceptedBinding:
                 range_max=float(zone["sensor"]["range_max"]),
                 noise_floor=float(zone["sensor"]["noise_floor"]),
                 calibration_ref=str(zone["sensor"]["calibration_ref"]),
+                source_sha256=str(zone["sensor"]["source_sha256"]),
                 rated_capacity_parameter=str(zone["rated_capacity"]["parameter"]),
                 rated_capacity_value=float(zone["rated_capacity"]["value"]),
                 kind=str(zone["actuator"]["kind"]),

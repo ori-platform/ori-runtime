@@ -14,7 +14,6 @@ from __future__ import annotations
 import copy
 import json
 import math
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -24,7 +23,6 @@ from ori.security.commissioning.anchors import CommissioningAnchors
 from ori.security.commissioning.binding import (
     BindingRefusedError,
     actuator_identity,
-    retained_binding,
 )
 from ori.security.commissioning.loader import (
     BINDING_RELATIVE_PATH,
@@ -38,7 +36,9 @@ from tests.commissioning.signing import (
     EPHEMERAL_SEED,
     EPHEMERAL_SEED_OTHER,
     anchor_slot,
+    fixture_sensor_sources,
     restated_in_v3,
+    retained_as_v2,
 )
 from tests.golden.verify_commissioned_binding_vectors import run
 
@@ -69,10 +69,7 @@ async def _retain_v2_in_force(store: StateStore, ctx: dict[str, Any]) -> None:
     base = next(
         c for c in V2["cases"] if c["canonical_sha256"] == ctx["accepted_binding_hash"]
     )
-    retained = replace(
-        retained_binding(base["binding"], []),
-        signature="ed25519:" + base["signature_b64"],
-    )
+    retained = retained_as_v2(base["binding"], base["signature_b64"])
     assert retained.binding_seq == ctx["accepted_binding_seq"]
     await store.retain_commissioned_binding(
         binding_seq=retained.binding_seq,
@@ -107,7 +104,7 @@ async def test_the_proof_corpus_through_the_loader(
         ),
         provisioning_anchor={"ed25519": bytes.fromhex(ctx["provisioning_anchor_hex"])},
         inventory=DeclaredInventory(
-            sensor_ids=frozenset(declared["sensor_ids"]),
+            sensor_sources=fixture_sensor_sources(declared["sensor_ids"]),
             actuators=tuple(
                 actuator_identity(a["kind"], a["identity"])
                 for a in declared["actuators"]

@@ -874,6 +874,16 @@ def _commissioning_config(
     return config_path
 
 
+def _bench_source_sha256(sensor_id: str = "load-current") -> str | None:
+    """The digest of the source `_commissioning_config` declares for a sensor."""
+    import tempfile
+
+    from tests.commissioning.signing import config_source_sha256
+
+    with tempfile.TemporaryDirectory() as scratch:
+        return config_source_sha256(_commissioning_config(Path(scratch)), sensor_id)
+
+
 def _bench_envelope(**overrides):
     """A binding with both proof legs unless a test overrides one."""
     from tests.commissioning.signing import (
@@ -884,6 +894,7 @@ def _bench_envelope(**overrides):
 
     overrides.setdefault("proof_method", "actuate_and_observe")
     overrides.setdefault("control_proof_method", "commanded_and_observed")
+    overrides.setdefault("source_sha256", _bench_source_sha256())
     binding = local_gpio_binding(
         device_id="bench-01",
         sensor_id="load-current",
@@ -1136,6 +1147,60 @@ def test_cli_bridge_commissioning_deliver_refuses_by_stage_and_writes_nothing(
     assert payload["ok"] is False
     assert payload["error"]["code"] == "unknown_signer"
     assert payload["error"]["stage"] == "key_selection"
+    assert not (tmp_path / BINDING_RELATIVE_PATH).exists()
+
+
+_BENCH_SOURCE = {"protocol": "psutil", "battery_source_sensor_id": "battery_percent"}
+
+
+def _independent_digest(mapping: dict) -> str:
+    """A producer's digest, taken without the runtime's serialiser."""
+    body = json.dumps(
+        mapping, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("mapping", "accepted"),
+    [
+        (_BENCH_SOURCE, True),
+        (dict(_BENCH_SOURCE, battery_source_sensor_id="moved"), False),
+        ({"protocol": "psutil"}, False),
+    ],
+    ids=["declared", "another_source", "default_left_out"],
+)
+def test_cli_bridge_commissioning_deliver_binds_the_declared_source(
+    mapping, accepted, tmp_path, monkeypatch, capsys
+):
+    from ori.security.commissioning.loader import BINDING_RELATIVE_PATH
+
+    config_path = _commissioning_config(tmp_path)
+    _anchor(monkeypatch)
+    source = tmp_path / "binding.json"
+    envelope = _bench_envelope(source_sha256=_independent_digest(mapping))
+    source.write_text(json.dumps(envelope), encoding="utf-8")
+
+    rc = cli_bridge.main(
+        [
+            "commissioning",
+            "deliver",
+            "--path",
+            str(config_path),
+            "--binding",
+            str(source),
+        ]
+    )
+
+    payload = _read_stdout_json(capsys)
+    if accepted:
+        assert rc == 0 and payload["result"]["accepted"] is True
+        return
+    assert rc == 2
+    assert (payload["error"]["stage"], payload["error"]["code"]) == (
+        "inventory",
+        "unknown_hardware",
+    )
     assert not (tmp_path / BINDING_RELATIVE_PATH).exists()
 
 
@@ -1718,7 +1783,7 @@ def test_cli_bridge_commissioning_deliver_agrees_with_the_loader_at_startup(
                 device_id=str(config.device.id),
                 anchors=load_commissioning_anchors(),
                 provisioning_anchor=None,
-                inventory=DeclaredInventory.from_config(["load-current"], 26),
+                inventory=DeclaredInventory.from_config(config.sensor_sources, 26),
                 posture="development",
                 profiles=load_shipped_profile_set(),
                 store=store,
@@ -2073,7 +2138,7 @@ def _deliver_and_load(tmp_path, monkeypatch, capsys, envelope) -> Path:
                 device_id=str(config.device.id),
                 anchors=load_commissioning_anchors(),
                 provisioning_anchor=None,
-                inventory=DeclaredInventory.from_config(["load-current"], 26),
+                inventory=DeclaredInventory.from_config(config.sensor_sources, 26),
                 posture="development",
                 profiles=load_shipped_profile_set(),
                 store=store,
@@ -2189,6 +2254,7 @@ def _carried_revision(first: dict, **changes) -> dict:
         supersedes=canonical_hash(first["binding"]),
         proof_method="actuate_and_observe",
         control_proof_method="commanded_and_observed",
+        source_sha256=_bench_source_sha256(sensor_id),
         **{"active_high": False, **changes},
     )
     if rename is not None:

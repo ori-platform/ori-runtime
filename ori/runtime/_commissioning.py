@@ -136,7 +136,7 @@ class Commissioning(RuntimeCore):
         )
         relay_pin = config.actions.relay.get("gpio_pin")
         inventory = DeclaredInventory.from_config(
-            [str(sensor.id) for sensor in config.sensors],
+            config.sensor_sources,
             int(relay_pin) if relay_pin is not None else None,
         )
         state = await load_commissioning_state(

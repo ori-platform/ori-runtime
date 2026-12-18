@@ -1129,7 +1129,7 @@ async def _deliver_admitted(
             provisioning_anchor=prov,
             predecessor=await _in_force_binding(config, newest=True),
             inventory=DeclaredInventory.from_config(
-                [str(sensor.id) for sensor in config.sensors],
+                config.sensor_sources,
                 _declared_gpio_pin(config),
             ),
             posture=_commissioning_posture(config),  # type: ignore[arg-type]
