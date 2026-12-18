@@ -116,20 +116,28 @@ async def test_quiesce_fails_on_a_spawned_task_that_never_ends() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stall", "scale", "worker", "applies"),
+    ("stall", "scale", "waive", "worker", "applies"),
     [
-        ("", "", "", True),
-        ("20", "", "", False),
-        ("", "1000", "", False),
-        ("0", "0", "", True),
-        ("", "", "gw3", False),
+        ("", "", "", "", True),
+        ("20", "", "", "", False),
+        ("", "1000", "", "", False),
+        ("", "", "1", "", False),
+        ("0", "0", "0", "", True),
+        ("", "", "", "gw3", False),
     ],
 )
 def test_a_latency_bound_is_waived_under_a_simulation_or_a_parallel_worker(
-    monkeypatch: pytest.MonkeyPatch, stall: str, scale: str, worker: str, applies: bool
+    monkeypatch: pytest.MonkeyPatch,
+    stall: str,
+    scale: str,
+    waive: str,
+    worker: str,
+    applies: bool,
 ) -> None:
+    # Every input is set here: the whole-suite job exports the waiver itself.
     monkeypatch.setenv("ORI_TEST_STALL_MS", stall)
     monkeypatch.setenv("ORI_TEST_CLOCK_SCALE", scale)
+    monkeypatch.setenv("ORI_TEST_WAIVE_LATENCY_BUDGETS", waive)
     if worker:
         monkeypatch.setenv("PYTEST_XDIST_WORKER", worker)
     else:

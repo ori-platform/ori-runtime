@@ -61,8 +61,7 @@ def _load(tmp_path: Path, sensor_extra: str, sensor: str = MQTT_SENSOR) -> Confi
         '  operator_contact: "+2348000000000"\n'
         "  whatsapp: {enabled: false}\n  sms: {enabled: false}\n"
         "  relay: {enabled: false}\n"
-        f"skills_dir: {tmp_path / 'skills'}\n"
-        f"database:\n  path: {tmp_path / 'ori_state.db'}\n",
+        f"skills_dir: {tmp_path / 'skills'}\n",
         encoding="utf-8",
     )
     return Config.load(str(cfg))

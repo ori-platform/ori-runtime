@@ -24,7 +24,6 @@ _BASE: dict[str, Any] = {
         "location": "Lagos",
         "timezone": "UTC",
     },
-    "database": {"path": ":memory:"},
     "sensors": [],
     "skills": [],
     "reasoning": {"default_tier": "rule"},

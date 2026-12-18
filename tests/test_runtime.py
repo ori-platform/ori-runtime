@@ -1611,8 +1611,6 @@ def minimal_config(tmp_path: Path) -> Path:
                 enabled: false
 
             skills_dir: {str(tmp_path / "skills")}
-            database:
-              path: {str(tmp_path / "ori_state.db")}
         """),
         encoding="utf-8",
     )
@@ -1656,8 +1654,6 @@ async def test_the_runtime_opens_the_store_beside_its_config(tmp_path, monkeypat
               relay:
                 enabled: false
             skills_dir: {str(home / "skills")}
-            database:
-              path: ori_state.db
         """),
         encoding="utf-8",
     )
@@ -1711,8 +1707,6 @@ def _config_naming_skills(home: Path, skills_block: str) -> Path:
                 enabled: false
               relay:
                 enabled: false
-            database:
-              path: ori_state.db
         """).format(skills=skills_block),
         encoding="utf-8",
     )
@@ -1919,8 +1913,6 @@ async def test_a_relative_skills_dir_survives_a_runtime_working_directory(
               relay:
                 enabled: false
             skills_dir: skills
-            database:
-              path: ori_state.db
         """),
         encoding="utf-8",
     )
@@ -1983,8 +1975,6 @@ async def test_startup_refuses_a_dotenv_loaded_before_a_hardened_document(
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
         """),
         encoding="utf-8",
     )
@@ -2046,8 +2036,6 @@ async def test_startup_refuses_an_unusable_export_secret(
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
         """),
         encoding="utf-8",
     )
@@ -2090,8 +2078,6 @@ async def test_startup_accepts_a_dotenv_under_a_document_that_stays_development(
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
         """),
         encoding="utf-8",
     )
@@ -2141,8 +2127,6 @@ async def test_a_hardened_document_without_a_dotenv_still_starts(tmp_path, monke
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
         """),
         encoding="utf-8",
     )
@@ -2198,8 +2182,6 @@ async def test_startup_reads_the_documents_placeholders_and_escapes_its_banner(
                 enabled: false
               sms:
                 enabled: false
-            database:
-              path: ori_state.db
         """),
         encoding="utf-8",
     )
@@ -2543,7 +2525,6 @@ class TestRequiredRuntimeCapabilities:
         config.reasoning.local_model = ""
         config.reasoning.model_path = ""
         config.actions.relay = {"enabled": True, "gpio_pin": 26}
-        config.raw["database"] = {"path": str(Path(minimal_config).parent / "state.db")}
         # A hardened relay must be commissioned before it is driven, so the
         # binding is in place and the refusal under test is the backend's.
         commission_relay(

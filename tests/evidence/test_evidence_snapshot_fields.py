@@ -72,7 +72,7 @@ async def _evidence(runtime: OriRuntime) -> dict[str, Any]:
 
 
 def _registration_digest(files: Path) -> str:
-    conn = sqlite3.connect(str(files / "evidence.db"))
+    conn = sqlite3.connect(str(files / "ori_evidence.db"))
     try:
         [(digest,)] = conn.execute(
             "SELECT artifact_digest FROM evidence_registration_obligation"
@@ -197,7 +197,7 @@ async def test_another_identitys_copies_are_served_as_foreign(site_root: Path) -
         assert (await _evidence(runtime))["foreign_identity_pending_count"] == 0
     finally:
         await _stopped(runtime, task)
-    conn = sqlite3.connect(str(site_root / "evidence.db"))
+    conn = sqlite3.connect(str(site_root / "ori_evidence.db"))
     try:
         waiting_ids = [
             json.loads(artifact)["device_id"]
@@ -347,7 +347,7 @@ async def test_a_stop_is_named_and_a_replacement_identity_recovers(
 
 
 def _outbox_rows(files: Path) -> list[str]:
-    conn = sqlite3.connect(str(files / "evidence.db"))
+    conn = sqlite3.connect(str(files / "ori_evidence.db"))
     try:
         return [
             str(digest)
