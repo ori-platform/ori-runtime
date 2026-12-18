@@ -928,19 +928,30 @@ class TestASkippedHookLeavesNothingBehind:
 
         store = StateStore(db_path=str(tmp_path / "state.db"))
         await store.open()
-        runner = HookRunner(timeout_s=0.2)
+        # The hook must start inside its deadline and finish after it: it holds
+        # the thread until the deadline has fired, so neither depends on how
+        # fast a loaded runner schedules the worker.
+        runner = HookRunner(timeout_s=2.0)
         state = BufferedHookState(HookStateAdapter(store, "battery-lifecycle-observer"))
+        started = threading.Event()
+        release = threading.Event()
         returned = threading.Event()
 
         def late(_state: Any) -> None:
             _state.set("outage_active", "1")
-            time.sleep(0.5)
+            started.set()
+            release.wait(10.0)
             returned.set()
 
         try:
+            pending = asyncio.ensure_future(
+                runner.run(late, state, commit=state.commit)
+            )
+            assert await asyncio.to_thread(started.wait, 10.0)
             with pytest.raises(HookSkippedError):
-                await runner.run(late, state, commit=state.commit)
-            await asyncio.to_thread(returned.wait, 3.0)
+                await pending
+            release.set()
+            assert await asyncio.to_thread(returned.wait, 3.0)
             await wait_until(
                 lambda: runner.discarded == 1,
                 what="runner.discarded == 1",
@@ -953,6 +964,7 @@ class TestASkippedHookLeavesNothingBehind:
                 is None
             )
         finally:
+            release.set()
             await runner.close(0.5)
             await store.close()
 
