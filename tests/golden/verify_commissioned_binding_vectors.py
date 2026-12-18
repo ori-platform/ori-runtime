@@ -88,14 +88,14 @@ def run(b: dict[str, Any], ctx: dict[str, Any], *_: Any) -> AcceptedBinding:
 
 
 def without_source_comparison(
-    b: Any, ctx: dict[str, Any]
-) -> tuple[Any, dict[str, Any]]:
+    b: dict[str, Any], ctx: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """v2's corpus and the proof corpus predate `source_sha256`, and v3 runs
     their inventory stage without the source comparison. Each sensor, declared
     or retained, is given the source its id names, so only the id decides."""
     b, ctx = copy.deepcopy(b), copy.deepcopy(ctx)
 
-    def named(sensor: Any) -> None:
+    def named(sensor: object) -> None:
         if isinstance(sensor, dict) and isinstance(sensor.get("sensor_id"), str):
             sensor["source_sha256"] = source_digest({"sensor_id": sensor["sensor_id"]})
 

@@ -19,6 +19,7 @@ import binascii
 import hashlib
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -472,7 +473,7 @@ def source_digest(source: dict[str, Any] | None) -> str | None:
 
 
 def declared_sensor_sources(
-    sensor_ids: Any, sources: dict[str, Any]
+    sensor_ids: Iterable[object], sources: dict[str, Any]
 ) -> dict[str, str | None]:
     """Each declared sensor id with its source digest; an id with no declared
     source is declared but cannot be bound."""
