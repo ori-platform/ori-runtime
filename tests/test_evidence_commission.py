@@ -1308,13 +1308,9 @@ def test_a_reference_in_configuration_is_refused(tmp_path):
             skills: []
             reasoning:
               default_tier: rule
-            database:
-              path: {tmp_path / "state.db"}
             evidence:
               enabled: true
               commissioning_reference: {REFERENCE}
-              db_path: {tmp_path / "evidence.db"}
-              key_path: {tmp_path / "evidence.key"}
               device_secret_env: ORI_TEST_EVIDENCE_SECRET
             """),
         encoding="utf-8",

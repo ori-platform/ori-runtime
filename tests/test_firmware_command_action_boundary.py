@@ -1351,8 +1351,6 @@ def _write_runtime(tmp_path: Path) -> Path:
                     uri: "coap://192.0.2.10/probe"
                     method: POST
                     payload: "{{}}"
-            database:
-              path: {tmp_path / "ori_state.db"}
             logging:
               file: {tmp_path / "ori.log"}
         """),
