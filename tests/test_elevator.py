@@ -2103,6 +2103,38 @@ class TestActionsAPlanDoesNotName:
 
         assert dispatched == [("alert_whatsapp", "A")]
 
+    async def test_the_safety_notice_runs_no_physical_action_a_skill_names(self):
+        """The `sensor.invalid_value` notice reads the skill's own defaults; a
+        physical action there is refused, and the notice still goes out."""
+        from ori.reasoning.rule_engine import RuleEngineSafetyError
+
+        skill = FakeSkill(
+            actions={
+                "available": [
+                    {"name": "coap_command", "tier": "B"},
+                    {"name": "alert_whatsapp", "tier": "A"},
+                ],
+            }
+        )
+        skill._actions = {"sensor.invalid_value": ["coap_command", "alert_whatsapp"]}
+        elevator = IntelligenceElevator()
+        dispatcher = AsyncMock()
+
+        with patch.object(
+            elevator,
+            "_reason_with_rule_result",
+            side_effect=RuleEngineSafetyError("NaN in reading"),
+        ):
+            await elevator.reason_and_dispatch(
+                _event(value=5.0), skill, None, dispatcher
+            )
+
+        dispatched = [
+            (call.kwargs["action"], call.kwargs["tier"])
+            for call in dispatcher.dispatch.call_args_list
+        ]
+        assert dispatched == [("alert_whatsapp", "A")]
+
     def test_a_planned_action_runs_at_the_tier_its_plan_earned(self):
         from ori.reasoning._action_dispatch_tier import action_dispatch_tier
         from ori.reasoning.dispatch_plan import PlannedAction
