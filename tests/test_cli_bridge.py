@@ -1161,6 +1161,63 @@ def _deliver_refusal(tmp_path, monkeypatch, capsys) -> dict:
     return payload["error"]
 
 
+@pytest.mark.parametrize("retired", [False, True])
+def test_cli_bridge_commissioning_deliver_refuses_a_binding_older_than_one_retained(
+    tmp_path, monkeypatch, capsys, retired
+):
+    """A legacy row is not in force, retired or not, and is still the newest
+    binding the device retains, so a document no fresher than it is stale."""
+    config_path = _commissioning_config(tmp_path)
+    _anchor(monkeypatch)
+    asyncio.run(_retain_legacy_binding(config_path))
+    if retired:
+        asyncio.run(_retire_in_force(config_path))
+
+    error = _deliver_refusal(tmp_path, monkeypatch, capsys)
+
+    assert (error["stage"], error["code"]) == ("freshness", "stale")
+
+
+def test_cli_bridge_commissioning_deliver_reads_freshness_per_device(
+    tmp_path, monkeypatch, capsys
+):
+    """Another device's newer row is not this device's predecessor and does not
+    hide this device's retired binding."""
+    config_path = _commissioning_config(tmp_path)
+    _anchor(monkeypatch)
+    asyncio.run(_retain_legacy_binding(config_path))
+    asyncio.run(_retire_in_force(config_path))
+    asyncio.run(_retain_foreign_binding(config_path))  # binding 7, another device
+
+    error = _deliver_refusal(tmp_path, monkeypatch, capsys)
+
+    assert (error["stage"], error["code"]) == ("freshness", "stale")
+
+
+def test_cli_bridge_commissioning_deliver_refuses_when_the_newest_row_is_unreadable(
+    tmp_path, monkeypatch, capsys
+):
+    config_path = _commissioning_config(tmp_path)
+    _anchor(monkeypatch)
+    asyncio.run(_retain_legacy_binding(config_path, zones_json="not json"))
+    asyncio.run(_retire_in_force(config_path))
+
+    error = _deliver_refusal(tmp_path, monkeypatch, capsys)
+
+    assert (error["stage"], error["code"]) == ("freshness", "stale")
+
+
+async def _retire_in_force(config_path: Path) -> None:
+    from ori.config import Config
+
+    store = StateStore(db_path=Config.load(str(config_path)).database_path)
+    await store.open()
+    try:
+        await store.retire_commissioned_binding_in_force()
+    finally:
+        await store.close()
+
+
 def test_cli_bridge_commissioning_deliver_names_an_unconfigured_anchor(
     tmp_path, monkeypatch, capsys
 ):
@@ -1527,7 +1584,7 @@ def _legacy_zone() -> dict:
     }
 
 
-async def _retain_legacy_binding(config_path: Path) -> None:
+async def _retain_legacy_binding(config_path: Path, zones_json: str = "") -> None:
     """A row written before the control leg existed, bypassing the store's guard."""
     from ori.config import Config
 
@@ -1548,7 +1605,7 @@ async def _retain_legacy_binding(config_path: Path) -> None:
                     (
                         "sha256:" + "d" * 64,
                         "bench-01",
-                        json.dumps([_legacy_zone()]),
+                        zones_json or json.dumps([_legacy_zone()]),
                     ),
                 ),
                 conn.commit(),

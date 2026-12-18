@@ -936,13 +936,11 @@ def _commissioning_posture(config: Config) -> str:
     return "production" if hardened else "development"
 
 
-async def _in_force_binding(config: Config) -> AcceptedBinding | None:
-    """The accepted binding this device holds, or None.
-
-    A retained binding for another device is not in force, which is how the
-    loader reads it; reporting it here would let a producer chain a revision
-    onto a document this device never accepted.
-    """
+async def _in_force_binding(
+    config: Config, *, newest: bool = False
+) -> AcceptedBinding | None:
+    """The binding in force here, or with `newest` the newest retained, retired
+    or not; never one for another device, so no revision chains onto it."""
     db_path = Path(config.database_path)
     if not database_present(db_path):
         # A device that has never started has no store, and asking it a
@@ -954,15 +952,17 @@ async def _in_force_binding(config: Config) -> AcceptedBinding | None:
     store = _commissioning_store(config, read_only=True)
     await _open_state_store(store)
     try:
-        row = await store.get_commissioned_binding_in_force()
+        in_force = store.get_commissioned_binding_in_force
+        newest_row = store.get_newest_commissioned_binding
+        row = await (newest_row(config.device.id) if newest else in_force())
     except sqlite3.DatabaseError as exc:
         raise _read_refused(exc) from exc
     finally:
         await store.close()
     if row is None or str(row.get("device_id")) != str(config.device.id):
         return None
-    binding = accepted_from_row(row)
-    return binding if binding.in_force_eligible else None
+    binding = accepted_from_row(row, as_predecessor=newest)
+    return binding if newest or binding.in_force_eligible else None
 
 
 async def _commissioning_inventory(config_path: str) -> dict[str, Any]:
@@ -1122,20 +1122,20 @@ async def _deliver_admitted(
             ),
         }
 
-    context = verifier_context(
-        device_id=device_id,
-        anchors=anchors,
-        provisioning_anchor=prov,
-        in_force=in_force,
-        inventory=DeclaredInventory.from_config(
-            [str(sensor.id) for sensor in config.sensors],
-            _declared_gpio_pin(config),
-        ),
-        posture=_commissioning_posture(config),  # type: ignore[arg-type]
-        profiles=profiles,
-        document=document,
-    )
     try:
+        context = verifier_context(
+            device_id=device_id,
+            anchors=anchors,
+            provisioning_anchor=prov,
+            predecessor=await _in_force_binding(config, newest=True),
+            inventory=DeclaredInventory.from_config(
+                [str(sensor.id) for sensor in config.sensors],
+                _declared_gpio_pin(config),
+            ),
+            posture=_commissioning_posture(config),  # type: ignore[arg-type]
+            profiles=profiles,
+            document=document,
+        )
         accepted = verify_binding_envelope(document, context)
     except BindingRefusedError as refusal:
         raise _refused(refusal.stage, refusal.reason, anchors=anchors) from None
