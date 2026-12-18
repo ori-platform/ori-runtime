@@ -34,7 +34,10 @@ from ori.config._hal import HalConfig, parse_hal
 from ori.config._health_socket import parse_health_socket
 from ori.config._logging import LoggingConfig, parse_logging
 from ori.config._posture import validate_production_security_posture
-from ori.config._provisioning import decide_provisioning_document
+from ori.config._provisioning import (
+    ProvisioningDocument,
+    decide_provisioning_document,
+)
 from ori.config._reasoning import ReasoningConfig, parse_reasoning
 from ori.config._security import parse_security, validate_sms_webhook_source_cidrs
 from ori.config._sensors import (
@@ -192,6 +195,19 @@ def _check_gsm(sms: dict, sms_enabled: bool) -> tuple[bool, str]:
     return gsm_enabled, gsm_port
 
 
+def _sensor_section(
+    data: dict[str, Any],
+    actions: ActionChannelConfig,
+    provisioning: ProvisioningDocument,
+) -> tuple[list[SensorConfig], dict[str, dict[str, Any] | None]]:
+    """The sensors, and each one's source mapping from `sensors` as signed."""
+    external = dict(data)
+    external["actions"] = {"coap": actions.coap}
+    sensors = parse_sensors(data.get("sensors", []), external=external)
+    signed = provisioning.sensors_as_signed
+    return sensors, sensor_sources(signed, sensors, external=external)
+
+
 @dataclass
 class Config:
     device: DeviceConfig
@@ -266,12 +282,7 @@ class Config:
 
         device = parse_device(data.get("device", {}))
         actions = parse_actions(data.get("actions", {}))
-        sensor_external = dict(data)
-        sensor_external["actions"] = {"coap": actions.coap}
-        sensors = parse_sensors(data.get("sensors", []), external=sensor_external)
-        sources = sensor_sources(
-            provisioning.sensors_as_signed, sensors, external=sensor_external
-        )
+        sensors, sources = _sensor_section(data, actions, provisioning)
         skills = parse_skills(data.get("skills", []))
         reasoning = parse_reasoning(data.get("reasoning", {}))
         gateway = parse_gateway(data.get("gateway", {}))

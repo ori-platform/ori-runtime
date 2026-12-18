@@ -130,6 +130,15 @@ release is cut.
 
 ## Changed
 
+- **A commissioned binding names each zone's sensor source.** Under
+  commissioned-safety-binding/v3 a zone's `sensor` carries `source_sha256`,
+  the digest of the declared sensor's protocol and protocol configuration as
+  signed, before `${VAR}` expansion, with aliases resolved and defaults
+  applied. The runtime refuses a zone whose digest is not its declared
+  sensor's as `unknown_hardware`, so a sensor moved to another port, address or
+  protocol in `ori.yaml` no longer keeps a proof made on the old one. The
+  binding vectors are re-vendored at ori-specs 1826d19.
+
 - **The WhatsApp Tier C approval request states its expiry as the SMS does.**
   `tier_c_approval` now sends the template `ori_tier_c_approval_v3`, whose
   fifth variable is the window in whole minutes, rounded down, with the local
@@ -454,6 +463,12 @@ release is cut.
   floor. Closes #1273.
 
 ## Upgrade notes
+
+- **Re-sign each commissioned binding with its sensors' sources.** A binding
+  without `source_sha256` on every zone's sensor no longer parses. Have the
+  commissioning tool issue it again against the device's current `ori.yaml`;
+  any change to a sensor's connection settings needs a new binding, and a
+  changed source is held to fresh proof.
 
 - **Approve `ori_tier_c_approval_v3` before upgrading a WhatsApp deployment.**
   Submit the v3 body in `docs/ALERT_DELIVERY_SETUP.md` and point
