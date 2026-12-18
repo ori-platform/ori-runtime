@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, cast
 from ori.network.events import OriEvent, ReasoningResult, history_as_of
 from ori.network.producer_time import read_producer_time
 from ori.reasoning import local_llm as llm_helpers
-from ori.reasoning._unplanned_dispatch import action_dispatch_tier
+from ori.reasoning._action_dispatch_tier import action_dispatch_tier
 from ori.reasoning.capability_posture import (
     CapabilityPosture,
 )
@@ -1401,12 +1401,13 @@ class IntelligenceElevator:
                 for planned in getattr(plan, "actions", []) or []
             }
 
+            declared_tiers = self._action_tiers(skill)
             for action in actions:
                 planned = planned_by_action.get(action)
                 dispatch_tier = action_dispatch_tier(
                     action=action,
-                    declared_tier=self._action_tiers(skill).get(action, "A"),
-                    first_party=bool(getattr(skill, "first_party", False)),
+                    declared_tier=declared_tiers.get(action, "A"),
+                    plan=plan,
                     planned=planned,
                     rule_result=rule_res,
                     rejection_capped=rejection_capped,
