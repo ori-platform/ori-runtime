@@ -172,13 +172,21 @@ def test_the_whatsapp_window_is_worded_as_the_sms_words_it(
     assert expiry_window(300, None, None) == "5 min, at 17:05"
 
 
+# 2026-08-29 07:00:00 WAT (06:00:00 UTC).
+SEVEN_AM_WAT_MS = FIVE_PM_WAT_MS - 10 * 3600 * 1000
+
+
 def test_a_governed_proposal_s_expiry_is_its_row_s(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The row fixes when it ends; the minutes are the time left given."""
-    monkeypatch.setattr("ori.reasoning.approval_sms.now_ms", lambda: FIVE_PM_WAT_MS)
-    row = {"expires_at_ms": FIVE_PM_WAT_MS + 150_500}
-    assert expiry_window(150, row, "Africa/Lagos") == "2 min, at 17:02"
+    """The row fixes when it ends, in the device zone, wherever the clock is;
+    the minutes are the time left given."""
+    monkeypatch.setattr("ori.reasoning.approval_sms.now_ms", lambda: SEVEN_AM_WAT_MS)
+    row = {"expires_at_ms": SEVEN_AM_WAT_MS + 30 * 60 * 1000}
+    # Ending now + 300 s would read 07:05; the row ends at 07:30.
+    assert expiry_window(300, row, "Africa/Lagos") == "5 min, at 07:30"
+    assert expiry_window(300, row, "UTC") == "5 min, at 06:30"
+    assert expiry_window(300, None, "Africa/Lagos") == "5 min, at 07:05"
 
 
 def test_the_longest_whatsapp_window_fits_its_template_bound() -> None:
