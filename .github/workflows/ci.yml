@@ -291,6 +291,14 @@ jobs:
         if: steps.scope.outputs.run == 'true' && matrix.role == 'checks'
         run: python scripts/pyright_ratchet.py
 
+      # The stricter ruff rules (ANN401, PLR0911, PLR0912, SIM, RET, C4, PIE)
+      # are held where they stand rather than met by a rewrite: new code meets
+      # them at once, and a file sheds its recorded violations when a change
+      # touches it. Strict in both directions, as the pyright ratchet is.
+      - name: Hold the stricter ruff rules against their baseline (ratchet)
+        if: steps.scope.outputs.run == 'true' && matrix.role == 'checks'
+        run: python scripts/ruff_ratchet.py
+
       - name: Pre-commit (lint + format + hygiene)
         env:
           SKIP: no-commit-to-branch

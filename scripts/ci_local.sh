@@ -275,6 +275,7 @@ step "Type check the whole package" "$SCOPE" -- python -m mypy ori/
 step "Type check production code (pyright)" "$SCOPE" -- pyright ori/ scripts/
 step "Type check the test tree (mypy)" "$SCOPE" -- python -m mypy tests/
 step "Hold the pyright count against its baseline (ratchet)" "$SCOPE" -- python scripts/pyright_ratchet.py
+step "Hold the stricter ruff rules against their baseline (ratchet)" "$SCOPE" -- python scripts/ruff_ratchet.py
 step "Pre-commit (lint + format + hygiene)" true -- env SKIP=no-commit-to-branch pre-commit run --show-diff-on-failure --from-ref "$BASE_SHA" --to-ref HEAD
 step "Guard Capability Matrix Updated" true -- env GUARD_CAP_MATRIX_BYPASS_TEXT="${PR_BODY:-}" bash scripts/guard-capability-matrix.sh "$BASE_SHA" HEAD
 step "Guard Tier Escalation Invariants" "$SCOPE" -- pytest -q tests/test_action_dispatcher.py::TestCapabilityTierGuard tests/test_soundness_verification.py::test_tier_c_dispatch_upgrade tests/test_soundness_verification.py::test_dispatcher_never_downgrades_tier

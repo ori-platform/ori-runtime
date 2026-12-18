@@ -1,0 +1,1551 @@
+{
+  "rules": [
+    "ANN401",
+    "PLR0911",
+    "PLR0912",
+    "SIM",
+    "RET",
+    "C4",
+    "PIE"
+  ],
+  "total": 3108,
+  "files": {
+    "ori/actions/alert_failover.py": {
+      "ANN401": 3,
+      "PLR0912": 1
+    },
+    "ori/actions/coap.py": {
+      "PLR0911": 2
+    },
+    "ori/actions/executor_targets.py": {
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/actions/logger.py": {
+      "SIM105": 2
+    },
+    "ori/actions/process_manager.py": {
+      "PLR0911": 1
+    },
+    "ori/actions/sms.py": {
+      "ANN401": 3,
+      "PLR0911": 2,
+      "PLR0912": 2,
+      "SIM102": 1,
+      "SIM108": 1
+    },
+    "ori/actions/whatsapp.py": {
+      "ANN401": 1
+    },
+    "ori/cli.py": {
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/cli_bridge.py": {
+      "ANN401": 4,
+      "PIE810": 1,
+      "PLR0912": 1,
+      "SIM105": 1
+    },
+    "ori/config/_actions.py": {
+      "ANN401": 2,
+      "PLR0912": 1
+    },
+    "ori/config/_config.py": {
+      "PLR0912": 2
+    },
+    "ori/config/_database.py": {
+      "ANN401": 1
+    },
+    "ori/config/_device.py": {
+      "ANN401": 2
+    },
+    "ori/config/_device_policy.py": {
+      "ANN401": 1
+    },
+    "ori/config/_document.py": {
+      "ANN401": 18
+    },
+    "ori/config/_evidence.py": {
+      "ANN401": 1
+    },
+    "ori/config/_fields.py": {
+      "ANN401": 3
+    },
+    "ori/config/_firmware_mqtt_provisioning.py": {
+      "ANN401": 1,
+      "PLR0912": 1
+    },
+    "ori/config/_gateway.py": {
+      "ANN401": 2,
+      "PLR0912": 1
+    },
+    "ori/config/_hal.py": {
+      "ANN401": 1,
+      "PLR0912": 1
+    },
+    "ori/config/_health_socket.py": {
+      "ANN401": 1,
+      "SIM108": 1
+    },
+    "ori/config/_logging.py": {
+      "ANN401": 1
+    },
+    "ori/config/_posture.py": {
+      "PLR0912": 1
+    },
+    "ori/config/_provisioning.py": {
+      "ANN401": 1
+    },
+    "ori/config/_reasoning.py": {
+      "ANN401": 2,
+      "PLR0912": 1
+    },
+    "ori/config/_runtime_config_v2.py": {
+      "ANN401": 7,
+      "PLR0912": 1
+    },
+    "ori/config/_security.py": {
+      "ANN401": 4
+    },
+    "ori/config/_sensors.py": {
+      "ANN401": 1
+    },
+    "ori/config/_skill_entry.py": {
+      "ANN401": 1
+    },
+    "ori/config/_skills.py": {
+      "ANN401": 1
+    },
+    "ori/config/_state.py": {
+      "ANN401": 1
+    },
+    "ori/config/_telemetry_export.py": {
+      "ANN401": 1,
+      "PLR0912": 1
+    },
+    "ori/config/installer.py": {
+      "SIM105": 2
+    },
+    "ori/doctor.py": {
+      "ANN401": 1,
+      "PLR0911": 2
+    },
+    "ori/firmware_mqtt_operator.py": {
+      "ANN401": 2
+    },
+    "ori/firmware_provisioner.py": {
+      "ANN401": 1
+    },
+    "ori/gateway/alert_delivery_publisher.py": {
+      "ANN401": 8,
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/gateway/evidence_inbound.py": {
+      "ANN401": 33
+    },
+    "ori/gateway/evidence_outbound.py": {
+      "ANN401": 21,
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/gateway/export.py": {
+      "ANN401": 5
+    },
+    "ori/gateway/export_paging.py": {
+      "ANN401": 1
+    },
+    "ori/gateway/firmware_commands.py": {
+      "ANN401": 8,
+      "SIM105": 1
+    },
+    "ori/gateway/firmware_liveness_publisher.py": {
+      "ANN401": 5
+    },
+    "ori/gateway/firmware_telemetry.py": {
+      "ANN401": 5
+    },
+    "ori/gateway/heartbeat.py": {
+      "ANN401": 5
+    },
+    "ori/gateway/lan_disclosure.py": {
+      "ANN401": 1
+    },
+    "ori/gateway/lan_reply_relay.py": {
+      "ANN401": 3,
+      "SIM102": 1
+    },
+    "ori/gateway/mqtt_retry.py": {
+      "ANN401": 19
+    },
+    "ori/gateway/mqtt_security.py": {
+      "ANN401": 3
+    },
+    "ori/gateway/node_heartbeat.py": {
+      "ANN401": 10
+    },
+    "ori/gateway/posture_publisher.py": {
+      "ANN401": 3,
+      "RET501": 1
+    },
+    "ori/gateway/reasoning.py": {
+      "ANN401": 28,
+      "PLR0911": 1,
+      "PLR0912": 2,
+      "SIM105": 2
+    },
+    "ori/gateway/request_server.py": {
+      "ANN401": 6
+    },
+    "ori/gateway/route_io.py": {
+      "ANN401": 3
+    },
+    "ori/hal/base.py": {
+      "ANN401": 6
+    },
+    "ori/hal/config_schema.py": {
+      "ANN401": 14,
+      "PLR0911": 2,
+      "PLR0912": 3
+    },
+    "ori/hal/growatt_adapter.py": {
+      "ANN401": 3
+    },
+    "ori/hal/i2c_adapter.py": {
+      "ANN401": 3
+    },
+    "ori/hal/inverter_profiles/__init__.py": {
+      "PLR0912": 2
+    },
+    "ori/hal/lorawan_adapter.py": {
+      "ANN401": 6
+    },
+    "ori/hal/mqtt_adapter.py": {
+      "ANN401": 5
+    },
+    "ori/hal/mqtt_base.py": {
+      "ANN401": 12,
+      "PIE810": 1,
+      "PLR0912": 1,
+      "SIM105": 3
+    },
+    "ori/hal/mqtt_perception_adapter.py": {
+      "ANN401": 2,
+      "PLR0912": 1
+    },
+    "ori/hal/opcua_adapter.py": {
+      "ANN401": 4
+    },
+    "ori/hal/psutil_adapter.py": {
+      "PLR0911": 2,
+      "PLR0912": 1
+    },
+    "ori/hal/serial_adapter.py": {
+      "RET505": 1
+    },
+    "ori/hal/smart_adapter.py": {
+      "ANN401": 3,
+      "RET504": 1,
+      "SIM105": 1
+    },
+    "ori/hal/solarman_modbus_adapter.py": {
+      "ANN401": 2
+    },
+    "ori/hal/victron_adapter.py": {
+      "ANN401": 1
+    },
+    "ori/hal/zigbee_adapter.py": {
+      "ANN401": 5
+    },
+    "ori/hardware/led_indicator.py": {
+      "ANN401": 1,
+      "PLR0911": 1,
+      "PLR0912": 1,
+      "SIM105": 2,
+      "SIM210": 1
+    },
+    "ori/installer/activation.py": {
+      "ANN401": 2
+    },
+    "ori/installer/linux.py": {
+      "PLR0911": 3,
+      "PLR0912": 4,
+      "SIM102": 2,
+      "SIM105": 1
+    },
+    "ori/installer/service_environment.py": {
+      "PLR0912": 1
+    },
+    "ori/installer/trusted_paths.py": {
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/installer/upgrade.py": {
+      "ANN401": 1
+    },
+    "ori/integration/rule_evaluation.py": {
+      "SIM102": 1
+    },
+    "ori/inverter_profile_doctor.py": {
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/network/producer_time.py": {
+      "ANN401": 1
+    },
+    "ori/network/sms_webhook.py": {
+      "ANN401": 2,
+      "PLR0911": 2,
+      "PLR0912": 2
+    },
+    "ori/operator_socket.py": {
+      "ANN401": 2,
+      "PLR0911": 3,
+      "PLR0912": 1
+    },
+    "ori/phone_doctor.py": {
+      "ANN401": 1,
+      "PLR0912": 1,
+      "RET504": 1
+    },
+    "ori/policy/alert_classes.py": {
+      "ANN401": 3
+    },
+    "ori/policy/nerc_net_billing.py": {
+      "PLR0912": 1
+    },
+    "ori/policy/remote_fetch.py": {
+      "ANN401": 5
+    },
+    "ori/reasoning/action_dispatcher.py": {
+      "ANN401": 64,
+      "PLR0911": 3,
+      "PLR0912": 6,
+      "SIM102": 3
+    },
+    "ori/reasoning/approval_ask.py": {
+      "ANN401": 2
+    },
+    "ori/reasoning/approval_bounds.py": {
+      "ANN401": 1
+    },
+    "ori/reasoning/context_enricher.py": {
+      "ANN401": 1
+    },
+    "ori/reasoning/dispatch_coordinator.py": {
+      "ANN401": 16,
+      "PLR0912": 1
+    },
+    "ori/reasoning/dispatch_plan.py": {
+      "PLR0911": 2
+    },
+    "ori/reasoning/elevator.py": {
+      "ANN401": 82,
+      "PLR0911": 4,
+      "PLR0912": 3,
+      "SIM114": 1
+    },
+    "ori/reasoning/policy_gate.py": {
+      "ANN401": 2
+    },
+    "ori/reasoning/prompt_time.py": {
+      "ANN401": 2
+    },
+    "ori/reasoning/reasoning_authority.py": {
+      "ANN401": 11
+    },
+    "ori/reasoning/resource_gate.py": {
+      "ANN401": 2,
+      "SIM102": 1
+    },
+    "ori/reasoning/rule_engine.py": {
+      "ANN401": 7,
+      "PLR0912": 2
+    },
+    "ori/reasoning/tier_c_admission.py": {
+      "ANN401": 3
+    },
+    "ori/reasoning/tier_c_approvers.py": {
+      "ANN401": 8
+    },
+    "ori/reasoning/tier_c_decision_record.py": {
+      "ANN401": 1
+    },
+    "ori/reasoning/tier_c_settlement.py": {
+      "ANN401": 17
+    },
+    "ori/reasoning/tier_d_failure_notice.py": {
+      "ANN401": 1
+    },
+    "ori/reasoning/tier_hold.py": {
+      "ANN401": 1
+    },
+    "ori/runtime/_alert_reporting.py": {
+      "ANN401": 1
+    },
+    "ori/runtime/_alert_text.py": {
+      "ANN401": 1
+    },
+    "ori/runtime/_alerts.py": {
+      "ANN401": 2,
+      "PLR0912": 2
+    },
+    "ori/runtime/_capabilities.py": {
+      "ANN401": 3
+    },
+    "ori/runtime/_device_io.py": {
+      "ANN401": 1
+    },
+    "ori/runtime/_device_policy.py": {
+      "ANN401": 1,
+      "PLR0911": 1
+    },
+    "ori/runtime/_evidence_wiring.py": {
+      "SIM300": 1
+    },
+    "ori/runtime/_gateway_wiring.py": {
+      "ANN401": 8
+    },
+    "ori/runtime/_health.py": {
+      "PLR0912": 1
+    },
+    "ori/runtime/_health_projection.py": {
+      "ANN401": 5,
+      "PLR0911": 1
+    },
+    "ori/runtime/_loops.py": {
+      "SIM105": 6
+    },
+    "ori/runtime/_measurement.py": {
+      "C420": 1
+    },
+    "ori/runtime/_posture.py": {
+      "ANN401": 4
+    },
+    "ori/runtime/_remote_command_wiring.py": {
+      "ANN401": 1
+    },
+    "ori/runtime/_remote_commands.py": {
+      "ANN401": 2,
+      "PLR0911": 3,
+      "PLR0912": 2
+    },
+    "ori/runtime/_sensors.py": {
+      "ANN401": 2,
+      "PLR0912": 1
+    },
+    "ori/runtime/_services.py": {
+      "ANN401": 1
+    },
+    "ori/runtime/_shutdown.py": {
+      "PLR0912": 1
+    },
+    "ori/runtime/_startup.py": {
+      "ANN401": 2
+    },
+    "ori/runtime/_startup_foundation.py": {
+      "ANN401": 4,
+      "PLR0912": 1
+    },
+    "ori/runtime_health_socket.py": {
+      "PLR0912": 1
+    },
+    "ori/safety/activation.py": {
+      "ANN401": 1,
+      "PLR0911": 1
+    },
+    "ori/safety/commander.py": {
+      "ANN401": 1
+    },
+    "ori/safety/evaluation.py": {
+      "ANN401": 3,
+      "PLR0911": 1
+    },
+    "ori/safety/registry.py": {
+      "ANN401": 4,
+      "PLR0911": 1
+    },
+    "ori/safety/trip_state.py": {
+      "ANN401": 2,
+      "PLR0911": 1,
+      "SIM103": 1
+    },
+    "ori/security/android_payloads.py": {
+      "ANN401": 1,
+      "PLR0912": 2
+    },
+    "ori/security/approvers/forms.py": {
+      "ANN401": 1
+    },
+    "ori/security/approvers/lan_reply.py": {
+      "PLR0911": 1
+    },
+    "ori/security/approvers/registry.py": {
+      "ANN401": 1,
+      "PLR0911": 1,
+      "PLR0912": 2
+    },
+    "ori/security/approvers/requests.py": {
+      "ANN401": 3,
+      "PLR0912": 1
+    },
+    "ori/security/commissioning/binding.py": {
+      "ANN401": 38,
+      "SIM102": 1,
+      "SIM300": 1
+    },
+    "ori/security/commissioning/loader.py": {
+      "ANN401": 4,
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/security/commissioning/profiles.py": {
+      "ANN401": 4
+    },
+    "ori/security/commissioning/proof_operation.py": {
+      "ANN401": 1
+    },
+    "ori/security/config_signature_v2.py": {
+      "PLR0911": 1
+    },
+    "ori/security/config_signatures.py": {
+      "ANN401": 1
+    },
+    "ori/security/evidence/anchor.py": {
+      "ANN401": 1
+    },
+    "ori/security/evidence/bound.py": {
+      "ANN401": 3
+    },
+    "ori/security/evidence/canonical.py": {
+      "ANN401": 2
+    },
+    "ori/security/evidence/chain.py": {
+      "ANN401": 1,
+      "PLR0912": 1
+    },
+    "ori/security/evidence/executor.py": {
+      "ANN401": 7
+    },
+    "ori/security/evidence/first_party.py": {
+      "ANN401": 2,
+      "PLR0911": 1,
+      "PLR0912": 1,
+      "SIM102": 2
+    },
+    "ori/security/evidence/ingest.py": {
+      "ANN401": 4
+    },
+    "ori/security/evidence/ingest_service.py": {
+      "PLR0911": 1
+    },
+    "ori/security/evidence/ledger.py": {
+      "C401": 1,
+      "PLR0912": 1,
+      "SIM118": 1
+    },
+    "ori/security/firmware/commands.py": {
+      "ANN401": 3
+    },
+    "ori/security/firmware/confirmation.py": {
+      "ANN401": 2,
+      "PLR0911": 1
+    },
+    "ori/security/firmware/controller_profiles.py": {
+      "ANN401": 5,
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/security/firmware/ingest.py": {
+      "ANN401": 4
+    },
+    "ori/security/firmware/liveness.py": {
+      "ANN401": 1
+    },
+    "ori/security/firmware/mqtt_provisioning.py": {
+      "ANN401": 2,
+      "PLR0912": 2
+    },
+    "ori/security/firmware/reading_age.py": {
+      "ANN401": 3
+    },
+    "ori/security/firmware/reconciliation.py": {
+      "ANN401": 2
+    },
+    "ori/security/firmware/signature_sets.py": {
+      "ANN401": 1
+    },
+    "ori/security/firmware/signing_domains.py": {
+      "ANN401": 3
+    },
+    "ori/security/firmware/telemetry.py": {
+      "ANN401": 11,
+      "PLR0912": 2,
+      "SIM102": 1
+    },
+    "ori/security/gateway_messages.py": {
+      "ANN401": 6
+    },
+    "ori/security/offline_tokens.py": {
+      "ANN401": 2,
+      "PLR0911": 2,
+      "PLR0912": 1
+    },
+    "ori/security/payload_members.py": {
+      "PLR0912": 2
+    },
+    "ori/security/release_bundles.py": {
+      "ANN401": 1,
+      "PLR0912": 1
+    },
+    "ori/security/release_signature.py": {
+      "ANN401": 3
+    },
+    "ori/security/remote_commands/commands.py": {
+      "ANN401": 18,
+      "PLR0911": 4,
+      "PLR0912": 1,
+      "SIM102": 1,
+      "SIM300": 2
+    },
+    "ori/security/remote_commands/lockout.py": {
+      "ANN401": 2
+    },
+    "ori/security/remote_commands/throttle.py": {
+      "ANN401": 2
+    },
+    "ori/security/replay_ownership.py": {
+      "ANN401": 1
+    },
+    "ori/security/threshold_guard.py": {
+      "ANN401": 5,
+      "PLR0911": 2
+    },
+    "ori/security/webhook_signatures.py": {
+      "ANN401": 1,
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/skills/_core.py": {
+      "ANN401": 1
+    },
+    "ori/skills/_manifest.py": {
+      "ANN401": 14
+    },
+    "ori/skills/_registration.py": {
+      "ANN401": 6
+    },
+    "ori/skills/_validation.py": {
+      "ANN401": 4,
+      "PLR0912": 2,
+      "SIM102": 1
+    },
+    "ori/skills/hook_runner.py": {
+      "ANN401": 3,
+      "SIM105": 2
+    },
+    "ori/skills/hooks_api.py": {
+      "ANN401": 12
+    },
+    "ori/skills/signing.py": {
+      "ANN401": 1
+    },
+    "ori/state/_action_records.py": {
+      "ANN401": 6
+    },
+    "ori/state/_alert_reports.py": {
+      "ANN401": 2
+    },
+    "ori/state/_approvers.py": {
+      "ANN401": 3
+    },
+    "ori/state/_core.py": {
+      "ANN401": 2
+    },
+    "ori/state/_firmware.py": {
+      "ANN401": 3,
+      "SIM102": 1
+    },
+    "ori/state/_lan_replies.py": {
+      "ANN401": 3
+    },
+    "ori/state/_tier_c.py": {
+      "ANN401": 3,
+      "PLR0911": 2
+    },
+    "ori/telemetry/canonical.py": {
+      "ANN401": 1
+    },
+    "ori/telemetry/delivery.py": {
+      "PLR0911": 1,
+      "PLR0912": 1
+    },
+    "ori/telemetry/http_export.py": {
+      "ANN401": 4,
+      "PLR0912": 1,
+      "SIM117": 1
+    },
+    "ori/utils/bool_utils.py": {
+      "ANN401": 1
+    },
+    "ori/utils/mqtt_suback.py": {
+      "ANN401": 1
+    },
+    "ori/utils/sqlite_utils.py": {
+      "ANN401": 1
+    },
+    "ori/utils/strict_yaml.py": {
+      "ANN401": 2
+    },
+    "scripts/build_release_bundle.py": {
+      "SIM117": 1
+    },
+    "scripts/check_release_protections.py": {
+      "ANN401": 2
+    },
+    "scripts/check_workflows.py": {
+      "PLR0911": 1
+    },
+    "scripts/evidence_host.py": {
+      "PIE807": 1,
+      "PLR0911": 1
+    },
+    "scripts/load_proof_report.py": {
+      "PLR0912": 1
+    },
+    "scripts/pc_health_report.py": {
+      "PLR0912": 2
+    },
+    "scripts/pi_dispatch_latency_proof.py": {
+      "ANN401": 19,
+      "C416": 1,
+      "PLR0912": 1
+    },
+    "scripts/pyright_ratchet.py": {
+      "PLR0911": 1
+    },
+    "scripts/verify_published_release.py": {
+      "PIE807": 1
+    },
+    "tests/action_taken_guard.py": {
+      "ANN401": 4,
+      "SIM102": 1
+    },
+    "tests/approvers_seed.py": {
+      "ANN401": 3
+    },
+    "tests/commissioning/signing.py": {
+      "ANN401": 1
+    },
+    "tests/commissioning/test_circuit_leg_response.py": {
+      "ANN401": 3
+    },
+    "tests/commissioning/test_control_leg.py": {
+      "ANN401": 3
+    },
+    "tests/commissioning/test_loader.py": {
+      "ANN401": 8,
+      "C408": 2
+    },
+    "tests/commissioning/test_proof_operation.py": {
+      "ANN401": 18,
+      "C408": 1
+    },
+    "tests/commissioning/test_runtime_startup.py": {
+      "ANN401": 1
+    },
+    "tests/conftest.py": {
+      "ANN401": 20
+    },
+    "tests/evidence/graph_reconstruction.py": {
+      "PLR0912": 1
+    },
+    "tests/evidence/test_authority_key_registry_vectors.py": {
+      "ANN401": 2
+    },
+    "tests/evidence/test_chain_producer.py": {
+      "C416": 1,
+      "PIE808": 1,
+      "SIM300": 1
+    },
+    "tests/evidence/test_checkpoint_order.py": {
+      "ANN401": 2,
+      "SIM117": 1
+    },
+    "tests/evidence/test_delivery_ledger.py": {
+      "C416": 1,
+      "SIM300": 1
+    },
+    "tests/evidence/test_disclosure.py": {
+      "PLR0912": 1,
+      "SIM300": 1
+    },
+    "tests/evidence/test_disposition_vectors.py": {
+      "ANN401": 2,
+      "SIM300": 1
+    },
+    "tests/evidence/test_epoch_return_vectors.py": {
+      "ANN401": 4
+    },
+    "tests/evidence/test_first_party.py": {
+      "SIM300": 1
+    },
+    "tests/evidence/test_inbound_restatements.py": {
+      "ANN401": 8,
+      "SIM118": 1
+    },
+    "tests/evidence/test_inbound_route.py": {
+      "ANN401": 1
+    },
+    "tests/evidence/test_outbound_route.py": {
+      "ANN401": 3
+    },
+    "tests/evidence/test_registration.py": {
+      "C408": 1
+    },
+    "tests/evidence/test_registration_disposition.py": {
+      "ANN401": 12
+    },
+    "tests/evidence/test_registration_obligation.py": {
+      "ANN401": 9,
+      "PIE808": 1
+    },
+    "tests/evidence/test_registration_runtime.py": {
+      "ANN401": 1
+    },
+    "tests/evidence/test_restated_records_vectors.py": {
+      "ANN401": 3
+    },
+    "tests/evidence/test_startup_posture.py": {
+      "SIM300": 1
+    },
+    "tests/evidence/test_store.py": {
+      "ANN401": 1,
+      "PLR0912": 1,
+      "SIM117": 2
+    },
+    "tests/evidence/test_v2_vectors.py": {
+      "C416": 1,
+      "PLR0911": 7,
+      "PLR0912": 2,
+      "SIM102": 1
+    },
+    "tests/firmware/test_anchor_write_isolation.py": {
+      "ANN401": 5
+    },
+    "tests/firmware/test_command_authority.py": {
+      "ANN401": 2
+    },
+    "tests/firmware/test_command_egress.py": {
+      "ANN401": 2,
+      "C408": 1
+    },
+    "tests/firmware/test_command_publisher_queue.py": {
+      "ANN401": 20
+    },
+    "tests/firmware/test_commands.py": {
+      "C408": 1
+    },
+    "tests/firmware/test_confirmation_reconciliation.py": {
+      "RET501": 1
+    },
+    "tests/firmware/test_controller_profile_artifacts.py": {
+      "ANN401": 4
+    },
+    "tests/firmware/test_controller_profiles.py": {
+      "ANN401": 8
+    },
+    "tests/firmware/test_device_id_dot_segments.py": {
+      "ANN401": 2
+    },
+    "tests/firmware/test_fault_count_v3.py": {
+      "SIM300": 1
+    },
+    "tests/firmware/test_fault_durability.py": {
+      "ANN401": 3
+    },
+    "tests/firmware/test_fault_v2.py": {
+      "ANN401": 2,
+      "C416": 1,
+      "SIM300": 1
+    },
+    "tests/firmware/test_keyed_writes_touch_one_device.py": {
+      "ANN401": 2,
+      "PLR0911": 1
+    },
+    "tests/firmware/test_liveness_composition.py": {
+      "ANN401": 1
+    },
+    "tests/firmware/test_liveness_v2.py": {
+      "ANN401": 5
+    },
+    "tests/firmware/test_manifest_closed_fields.py": {
+      "ANN401": 2
+    },
+    "tests/firmware/test_manifest_device_mode.py": {
+      "ANN401": 4
+    },
+    "tests/firmware/test_mqtt.py": {
+      "SIM117": 1
+    },
+    "tests/firmware/test_prompt_time.py": {
+      "ANN401": 2
+    },
+    "tests/firmware/test_provisioning_revocation.py": {
+      "ANN401": 2
+    },
+    "tests/firmware/test_reading_age_presentation.py": {
+      "ANN401": 1
+    },
+    "tests/firmware/test_signing_domains.py": {
+      "ANN401": 1
+    },
+    "tests/firmware/test_telemetry.py": {
+      "SIM300": 1
+    },
+    "tests/firmware/test_telemetry_families.py": {
+      "ANN401": 3,
+      "SIM300": 2
+    },
+    "tests/firmware/test_uptime_freshness.py": {
+      "ANN401": 10
+    },
+    "tests/golden/build_config_surface_inventory.py": {
+      "ANN401": 3,
+      "SIM103": 1
+    },
+    "tests/golden/generate_commissioned_binding_vectors.py": {
+      "ANN401": 6
+    },
+    "tests/golden/verify_commissioned_binding_vectors.py": {
+      "ANN401": 4,
+      "PLR0912": 1
+    },
+    "tests/host_tier_c_approver.py": {
+      "ANN401": 7
+    },
+    "tests/ingress_flush.py": {
+      "ANN401": 2
+    },
+    "tests/package_layout.py": {
+      "ANN401": 11
+    },
+    "tests/remote_commands/test_commands.py": {
+      "ANN401": 2,
+      "SIM108": 1
+    },
+    "tests/remote_commands/test_exact_signing_input.py": {
+      "ANN401": 11
+    },
+    "tests/safety/test_evaluation.py": {
+      "ANN401": 6
+    },
+    "tests/safety/test_runtime_wiring.py": {
+      "ANN401": 7
+    },
+    "tests/safety/test_trip_state.py": {
+      "ANN401": 2,
+      "PLR0912": 1
+    },
+    "tests/skill_races.py": {
+      "ANN401": 1
+    },
+    "tests/supervised_process.py": {
+      "ANN401": 4
+    },
+    "tests/test_ac_measurement.py": {
+      "ANN401": 1
+    },
+    "tests/test_action_dispatcher.py": {
+      "ANN401": 3,
+      "RET501": 5,
+      "SIM117": 1
+    },
+    "tests/test_action_log_record_keys.py": {
+      "ANN401": 3
+    },
+    "tests/test_action_taken_vocabulary.py": {
+      "ANN401": 3
+    },
+    "tests/test_adapter_config_checks.py": {
+      "ANN401": 7
+    },
+    "tests/test_adapter_poll_interval.py": {
+      "ANN401": 2
+    },
+    "tests/test_adapter_source_unavailable.py": {
+      "ANN401": 23
+    },
+    "tests/test_ads1115_measurement_integrity.py": {
+      "ANN401": 6
+    },
+    "tests/test_alert_cap_accounting.py": {
+      "ANN401": 20
+    },
+    "tests/test_alert_delivery_ack_shutdown.py": {
+      "ANN401": 4
+    },
+    "tests/test_alert_delivery_reports.py": {
+      "ANN401": 25
+    },
+    "tests/test_alert_first_send_hold.py": {
+      "ANN401": 7
+    },
+    "tests/test_alert_outbox_health.py": {
+      "ANN401": 1
+    },
+    "tests/test_alert_outbox_hold.py": {
+      "ANN401": 6
+    },
+    "tests/test_alert_preferences.py": {
+      "C420": 5,
+      "SIM300": 1
+    },
+    "tests/test_alert_reports_health.py": {
+      "ANN401": 6
+    },
+    "tests/test_alert_store_reset.py": {
+      "ANN401": 4
+    },
+    "tests/test_android_payload_publication.py": {
+      "ANN401": 7
+    },
+    "tests/test_approval_decision_awaited.py": {
+      "ANN401": 31
+    },
+    "tests/test_approval_reply_routing.py": {
+      "ANN401": 10
+    },
+    "tests/test_approval_sms.py": {
+      "ANN401": 2
+    },
+    "tests/test_approval_timeout_bound.py": {
+      "ANN401": 1
+    },
+    "tests/test_approver_admission.py": {
+      "ANN401": 8
+    },
+    "tests/test_approver_phone_ingress.py": {
+      "ANN401": 11
+    },
+    "tests/test_approver_registry_engine.py": {
+      "ANN401": 13
+    },
+    "tests/test_approver_registry_socket_vectors.py": {
+      "ANN401": 2
+    },
+    "tests/test_approver_registry_transitions.py": {
+      "ANN401": 6,
+      "SIM102": 1
+    },
+    "tests/test_approver_registry_wiring.py": {
+      "ANN401": 2
+    },
+    "tests/test_aws_kms_signing_cli.py": {
+      "ANN401": 3
+    },
+    "tests/test_cached_sensor_freshness.py": {
+      "ANN401": 19
+    },
+    "tests/test_cached_source_refusal_and_breaker.py": {
+      "ANN401": 6
+    },
+    "tests/test_capability_posture_health.py": {
+      "ANN401": 2
+    },
+    "tests/test_cli_skills_validate.py": {
+      "SIM103": 2
+    },
+    "tests/test_coap_adapter.py": {
+      "ANN401": 1,
+      "SIM117": 2
+    },
+    "tests/test_commissioned_binding_vectors.py": {
+      "ANN401": 9
+    },
+    "tests/test_config_enabled_reading.py": {
+      "ANN401": 7
+    },
+    "tests/test_config_environment_redaction_guard.py": {
+      "ANN401": 5
+    },
+    "tests/test_config_numbers_at_load.py": {
+      "ANN401": 3
+    },
+    "tests/test_config_patch_targets.py": {
+      "SIM117": 1
+    },
+    "tests/test_config_provisioning_load.py": {
+      "ANN401": 5
+    },
+    "tests/test_config_signature_v2.py": {
+      "ANN401": 1
+    },
+    "tests/test_contributor_records.py": {
+      "ANN401": 13
+    },
+    "tests/test_decision_record_after_failure.py": {
+      "ANN401": 11
+    },
+    "tests/test_device_lifecycle_vectors.py": {
+      "SIM300": 1
+    },
+    "tests/test_device_policy_apply_race.py": {
+      "ANN401": 5
+    },
+    "tests/test_device_policy_gates_every_tier_b_c_action.py": {
+      "ANN401": 14
+    },
+    "tests/test_dispatch_never_waits_on_delivery.py": {
+      "ANN401": 55
+    },
+    "tests/test_dispatch_plan.py": {
+      "ANN401": 16,
+      "C408": 1,
+      "RET501": 1,
+      "RET504": 1
+    },
+    "tests/test_durable_record_failures.py": {
+      "ANN401": 4
+    },
+    "tests/test_ed25519_key_admission.py": {
+      "ANN401": 2,
+      "PIE807": 1
+    },
+    "tests/test_energy_throttle.py": {
+      "ANN401": 1
+    },
+    "tests/test_evidence_commission.py": {
+      "ANN401": 20
+    },
+    "tests/test_export_keyset_paging.py": {
+      "ANN401": 6
+    },
+    "tests/test_firmware_command_action_boundary.py": {
+      "ANN401": 46,
+      "PLR0912": 2
+    },
+    "tests/test_flake_class_guards.py": {
+      "SIM102": 2
+    },
+    "tests/test_gate_foreclosure_by_event.py": {
+      "ANN401": 11,
+      "PLR0912": 1,
+      "SIM102": 1
+    },
+    "tests/test_gateway_export_encryption.py": {
+      "SIM300": 1
+    },
+    "tests/test_gateway_floor.py": {
+      "SIM300": 1
+    },
+    "tests/test_gateway_heartbeat.py": {
+      "SIM117": 3
+    },
+    "tests/test_gateway_messages.py": {
+      "SIM117": 1
+    },
+    "tests/test_gateway_mqtt_retry.py": {
+      "ANN401": 10
+    },
+    "tests/test_gateway_payload_bounds.py": {
+      "ANN401": 43,
+      "PIE807": 1
+    },
+    "tests/test_gateway_replay_floor_faults.py": {
+      "ANN401": 8
+    },
+    "tests/test_gateway_replay_vectors.py": {
+      "ANN401": 1,
+      "PLR0912": 1
+    },
+    "tests/test_gateway_route_jobs_shutdown.py": {
+      "ANN401": 8
+    },
+    "tests/test_growatt_adapter.py": {
+      "SIM117": 1
+    },
+    "tests/test_hal_lifecycle_contract.py": {
+      "ANN401": 1
+    },
+    "tests/test_health_projection.py": {
+      "ANN401": 1
+    },
+    "tests/test_health_signing_domains_and_ingress.py": {
+      "ANN401": 4
+    },
+    "tests/test_health_status_fold.py": {
+      "ANN401": 1
+    },
+    "tests/test_health_transition_baselines.py": {
+      "ANN401": 1
+    },
+    "tests/test_history_frontier.py": {
+      "ANN401": 15
+    },
+    "tests/test_hook_producer_time.py": {
+      "ANN401": 4
+    },
+    "tests/test_host_tier_c_approvers.py": {
+      "ANN401": 3
+    },
+    "tests/test_i2c_adapter.py": {
+      "C408": 1,
+      "SIM117": 3,
+      "SIM300": 1
+    },
+    "tests/test_installer_activation.py": {
+      "ANN401": 1
+    },
+    "tests/test_installer_identity.py": {
+      "ANN401": 1
+    },
+    "tests/test_installer_prerequisites.py": {
+      "SIM300": 1
+    },
+    "tests/test_installer_service_environment.py": {
+      "ANN401": 3
+    },
+    "tests/test_integration_rule_evaluation.py": {
+      "ANN401": 1
+    },
+    "tests/test_keyed_writes_touch_one_row.py": {
+      "ANN401": 1
+    },
+    "tests/test_lan_disclosure.py": {
+      "ANN401": 20
+    },
+    "tests/test_lan_reply_admission.py": {
+      "ANN401": 7
+    },
+    "tests/test_lan_reply_relay.py": {
+      "ANN401": 8
+    },
+    "tests/test_lan_reply_vectors.py": {
+      "ANN401": 2
+    },
+    "tests/test_late_refused_approval_record.py": {
+      "ANN401": 25
+    },
+    "tests/test_lgpio_workdir.py": {
+      "SIM117": 1
+    },
+    "tests/test_linux_bootstrap.py": {
+      "PIE807": 6
+    },
+    "tests/test_linux_installer.py": {
+      "C408": 3,
+      "PLR0912": 1,
+      "SIM117": 3
+    },
+    "tests/test_linux_installer_cli.py": {
+      "SIM117": 1
+    },
+    "tests/test_local_llm.py": {
+      "SIM117": 1
+    },
+    "tests/test_mandatory_notices.py": {
+      "ANN401": 13
+    },
+    "tests/test_mqtt_abandoned_connect.py": {
+      "ANN401": 15
+    },
+    "tests/test_mqtt_adapter.py": {
+      "SIM117": 1
+    },
+    "tests/test_mqtt_broker_down_at_start.py": {
+      "ANN401": 16
+    },
+    "tests/test_mqtt_broker_startup.py": {
+      "SIM117": 2
+    },
+    "tests/test_mqtt_family_hostile_payloads.py": {
+      "ANN401": 56
+    },
+    "tests/test_mqtt_subscription_refused.py": {
+      "ANN401": 5
+    },
+    "tests/test_mqtt_wildcard_topic.py": {
+      "SIM117": 1
+    },
+    "tests/test_network_timeout_floor.py": {
+      "ANN401": 6
+    },
+    "tests/test_no_verified_policy.py": {
+      "ANN401": 2
+    },
+    "tests/test_offline_tokens_v2_vectors.py": {
+      "ANN401": 2
+    },
+    "tests/test_operator_socket.py": {
+      "ANN401": 45
+    },
+    "tests/test_operator_socket_reconcile_vectors.py": {
+      "ANN401": 13,
+      "PLR0912": 2,
+      "SIM300": 1
+    },
+    "tests/test_ori_cli.py": {
+      "C408": 1
+    },
+    "tests/test_phone_doctor.py": {
+      "PIE807": 54,
+      "SIM300": 1
+    },
+    "tests/test_pi_dispatch_latency_proof.py": {
+      "ANN401": 6
+    },
+    "tests/test_poll_interval.py": {
+      "ANN401": 11,
+      "SIM300": 1
+    },
+    "tests/test_posture_publisher.py": {
+      "ANN401": 10
+    },
+    "tests/test_posture_record.py": {
+      "ANN401": 2
+    },
+    "tests/test_producer_time.py": {
+      "ANN401": 3,
+      "PIE807": 1,
+      "PLR0911": 1
+    },
+    "tests/test_proof_observation_rebuild.py": {
+      "ANN401": 3
+    },
+    "tests/test_protocol_registry.py": {
+      "SIM300": 1
+    },
+    "tests/test_published_test_keys.py": {
+      "ANN401": 1,
+      "RET501": 1
+    },
+    "tests/test_reasoning_authority_boundaries.py": {
+      "ANN401": 9
+    },
+    "tests/test_reasoning_authority_vectors.py": {
+      "ANN401": 20,
+      "RET501": 1
+    },
+    "tests/test_receipt_polling.py": {
+      "ANN401": 1
+    },
+    "tests/test_registration_never_gates_actions.py": {
+      "ANN401": 3,
+      "PLR0912": 1,
+      "SIM300": 1
+    },
+    "tests/test_release_bundle_build.py": {
+      "PIE807": 2,
+      "SIM117": 1
+    },
+    "tests/test_release_bundles.py": {
+      "PIE807": 25
+    },
+    "tests/test_release_policy_transaction.py": {
+      "ANN401": 8
+    },
+    "tests/test_release_publication.py": {
+      "ANN401": 14,
+      "SIM300": 1
+    },
+    "tests/test_release_signature_vectors.py": {
+      "ANN401": 1,
+      "PIE807": 1
+    },
+    "tests/test_replay_cache_off_the_loop.py": {
+      "ANN401": 12,
+      "SIM105": 4
+    },
+    "tests/test_report_key_enrolment_proof.py": {
+      "ANN401": 9
+    },
+    "tests/test_revision_rule_mutation_adequacy.py": {
+      "ANN401": 7,
+      "PLR0911": 2,
+      "PLR0912": 2,
+      "SIM102": 1,
+      "SIM103": 1
+    },
+    "tests/test_runtime.py": {
+      "ANN401": 18,
+      "PIE807": 6,
+      "SIM117": 1
+    },
+    "tests/test_runtime_config_v2.py": {
+      "ANN401": 9
+    },
+    "tests/test_runtime_health_socket.py": {
+      "ANN401": 5
+    },
+    "tests/test_runtime_mobile_delivery_e2e.py": {
+      "ANN401": 1,
+      "PLR0912": 1
+    },
+    "tests/test_runtime_node_heartbeat.py": {
+      "PLR0911": 1
+    },
+    "tests/test_runtime_patch_targets.py": {
+      "ANN401": 3
+    },
+    "tests/test_safe_default_used_records_execution.py": {
+      "ANN401": 39
+    },
+    "tests/test_sensor_config_schema.py": {
+      "ANN401": 16,
+      "SIM300": 1
+    },
+    "tests/test_sensor_library_refusal.py": {
+      "ANN401": 1,
+      "PIE807": 1
+    },
+    "tests/test_sensor_metadata_reserved_keys.py": {
+      "ANN401": 4,
+      "SIM300": 1
+    },
+    "tests/test_sensor_near_floor.py": {
+      "ANN401": 8
+    },
+    "tests/test_sensor_never_reported.py": {
+      "ANN401": 3
+    },
+    "tests/test_sensor_source_late.py": {
+      "ANN401": 1
+    },
+    "tests/test_sensor_staleness_monotonic.py": {
+      "ANN401": 2
+    },
+    "tests/test_serial_adapter.py": {
+      "SIM117": 1
+    },
+    "tests/test_serial_baud_rate.py": {
+      "ANN401": 5
+    },
+    "tests/test_signing_clock.py": {
+      "ANN401": 6,
+      "RET501": 1
+    },
+    "tests/test_sigterm_during_startup.py": {
+      "ANN401": 2
+    },
+    "tests/test_skill_loader.py": {
+      "ANN401": 2,
+      "SIM117": 8
+    },
+    "tests/test_skill_loader_patch_targets.py": {
+      "ANN401": 1
+    },
+    "tests/test_skill_manifest_field_types.py": {
+      "ANN401": 9
+    },
+    "tests/test_skills_package_field_type_vectors.py": {
+      "ANN401": 1
+    },
+    "tests/test_smart_adapter.py": {
+      "SIM117": 3
+    },
+    "tests/test_sms_webhook.py": {
+      "ANN401": 2
+    },
+    "tests/test_sqlite_connections_close_on_failure.py": {
+      "ANN401": 9,
+      "PLR0912": 1,
+      "SIM102": 2,
+      "SIM114": 3
+    },
+    "tests/test_start_without_network_calls.py": {
+      "ANN401": 4
+    },
+    "tests/test_state_store_lost_file.py": {
+      "ANN401": 2,
+      "PLR0912": 1
+    },
+    "tests/test_store_failed_commit.py": {
+      "ANN401": 3
+    },
+    "tests/test_supervised_process.py": {
+      "ANN401": 3,
+      "PLR0912": 1,
+      "SIM102": 1,
+      "SIM114": 1,
+      "SIM300": 1
+    },
+    "tests/test_telemetry_action_boundary.py": {
+      "SIM102": 1
+    },
+    "tests/test_telemetry_delivery_contract.py": {
+      "C408": 1
+    },
+    "tests/test_telemetry_export_runtime_path.py": {
+      "ANN401": 3
+    },
+    "tests/test_telemetry_refusal_contract.py": {
+      "ANN401": 1,
+      "SIM300": 2
+    },
+    "tests/test_telemetry_resume_on_policy.py": {
+      "ANN401": 6
+    },
+    "tests/test_tier_c_approval_sequences.py": {
+      "ANN401": 47,
+      "PLR0912": 2,
+      "SIM102": 1,
+      "SIM300": 1
+    },
+    "tests/test_tier_c_approval_vectors.py": {
+      "ANN401": 1
+    },
+    "tests/test_tier_c_ask_resend.py": {
+      "ANN401": 41,
+      "SIM117": 1
+    },
+    "tests/test_tier_c_governed_approval.py": {
+      "ANN401": 108,
+      "C408": 1
+    },
+    "tests/test_tier_c_live_settlement.py": {
+      "ANN401": 85
+    },
+    "tests/test_tier_c_proposal_store.py": {
+      "ANN401": 34
+    },
+    "tests/test_tier_c_recovery_closes_proposals.py": {
+      "ANN401": 1
+    },
+    "tests/test_tier_d_failure_notice.py": {
+      "ANN401": 11,
+      "C416": 1
+    },
+    "tests/test_tier_d_gateway_independence.py": {
+      "ANN401": 17
+    },
+    "tests/test_tier_d_ignores_cooldown.py": {
+      "ANN401": 5
+    },
+    "tests/test_tier_d_never_waits_on_evidence.py": {
+      "ANN401": 50
+    },
+    "tests/test_tier_d_never_waits_on_hooks.py": {
+      "ANN401": 12
+    },
+    "tests/test_tls_floor.py": {
+      "ANN401": 2
+    },
+    "tests/test_url_userinfo_never_logged.py": {
+      "ANN401": 1
+    },
+    "tests/test_usb_serial_adapter.py": {
+      "SIM117": 1
+    },
+    "tests/test_vendored_contract_declarations.py": {
+      "ANN401": 2,
+      "C420": 1,
+      "PLR0912": 1
+    },
+    "tests/waiting.py": {
+      "ANN401": 1
+    }
+  },
+  "note": "Violations of the ratcheted ruff rules, per file and rule. A count may only fall: lower it with `python scripts/ruff_ratchet.py --update` when a change removes violations. A new file or a rise is fixed, not recorded."
+}
