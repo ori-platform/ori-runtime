@@ -25,6 +25,11 @@ The count is a property of the analysis environment as much as of the code, so
 `pythonPlatform` and `pythonVersion` are pinned in `pyproject.toml`. Without
 that the same tree reports a different number on macOS and Linux and no single
 committed value is correct on both.
+
+The same baseline holds `[tool.pyright] strict`, the modules checked in strict
+mode. A strict module's errors count like any other, so it cannot regress while
+it stays listed; what this adds is that it cannot leave the list. Taking one out
+needs `--allow-raise`, and a module joins with `--update` once it passes.
 """
 
 from __future__ import annotations
@@ -33,11 +38,13 @@ import argparse
 import json
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = REPO_ROOT / "pyright-baseline.json"
+PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
 
 BASELINE_NOTE = (
     "pyright error count over the trees pyright analyses (ori, tests, scripts; "
@@ -45,7 +52,9 @@ BASELINE_NOTE = (
     "Raising it needs --allow-raise and is a decision, not a step. "
     "`pyright ori/ scripts/` is separately gated at zero, so a rise there "
     "cannot be absorbed by a fall in tests/. The count depends on "
-    "pythonPlatform and pythonVersion, both pinned in pyproject.toml."
+    "pythonPlatform and pythonVersion, both pinned in pyproject.toml. "
+    "`strict` is [tool.pyright] strict as last recorded: a module may join it, "
+    "never leave it without --allow-raise."
 )
 
 
@@ -104,6 +113,28 @@ def by_area(diagnostics: list[dict]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def configured_strict() -> list[str]:
+    """The modules `pyproject.toml` holds to pyright's strict mode."""
+    config = tomllib.loads(PYPROJECT_PATH.read_text())
+    strict = config.get("tool", {}).get("pyright", {}).get("strict", [])
+    return sorted(str(module) for module in strict)
+
+
+def strict_change(
+    configured: list[str], recorded: list[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """(dropped, gone, joined) against the recorded strict list.
+
+    A module that left the list while its file remains is dropped; one whose
+    file is gone was renamed or deleted, which only needs recording.
+    """
+    left = [m for m in recorded if m not in configured]
+    dropped = [m for m in left if (REPO_ROOT / m).exists()]
+    gone = [m for m in left if not (REPO_ROOT / m).exists()]
+    joined = [m for m in configured if m not in recorded]
+    return dropped, gone, joined
+
+
 def read_baseline() -> dict:
     if not BASELINE_PATH.exists():
         sys.stderr.write(f"no baseline at {BASELINE_PATH.name}; run --update\n")
@@ -112,12 +143,13 @@ def read_baseline() -> dict:
     return baseline
 
 
-def write_baseline(diagnostics: list[dict]) -> None:
+def write_baseline(diagnostics: list[dict], strict: list[str]) -> None:
     BASELINE_PATH.write_text(
         json.dumps(
             {
                 "total": len(diagnostics),
                 "by_area": by_area(diagnostics),
+                "strict": strict,
                 "note": BASELINE_NOTE,
             },
             indent=2,
@@ -143,6 +175,33 @@ def describe_change(
     if not lines:
         lines.append("    (no area changed; the recorded breakdown may be stale)")
     return lines
+
+
+def report_strict_change(
+    dropped: list[str], gone: list[str], joined: list[str]
+) -> None:
+    """Say how [tool.pyright] strict differs from the recorded list.
+
+    A dropped module is a regression to restore; a module that joined or went
+    away with its file is a change to record with --update.
+    """
+    if dropped:
+        print(
+            "modules left pyright strict mode:",
+            *(f"    {m}" for m in dropped),
+            "  A strict module stays strict; restore it to [tool.pyright] strict.",
+            sep="\n",
+            file=sys.stderr,
+        )
+        return
+    print(
+        "[tool.pyright] strict differs from the baseline:",
+        *(f"    joined {m}" for m in joined),
+        *(f"    gone   {m}" for m in gone),
+        "  Record it: python scripts/pyright_ratchet.py --update",
+        sep="\n",
+        file=sys.stderr,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -190,8 +249,21 @@ def main(argv: list[str] | None = None) -> int:
     recorded_areas = {
         str(k): int(v) for k, v in (baseline.get("by_area") or {}).items()
     }
+    configured = configured_strict()
+    dropped, gone, joined = strict_change(
+        configured, [str(m) for m in baseline.get("strict") or []]
+    )
 
     if args.update:
+        if dropped and not args.allow_raise:
+            print(
+                "refusing to record modules leaving pyright strict mode:",
+                *(f"    {m}" for m in dropped),
+                "  Restore them to [tool.pyright] strict, or pass --allow-raise.",
+                sep="\n",
+                file=sys.stderr,
+            )
+            return 1
         if total > recorded and not args.allow_raise:
             print(
                 f"refusing to raise the baseline from {recorded} to {total}. "
@@ -206,12 +278,16 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        write_baseline(diagnostics)
+        write_baseline(diagnostics, configured)
         direction = "raised" if total > recorded else "lowered"
         if total == recorded:
             direction = "unchanged at"
         print(f"baseline {direction} {total}")
         return 0
+
+    if dropped or joined or gone:
+        report_strict_change(dropped, gone, joined)
+        return 1
 
     if total != recorded:
         verb = "rose" if total > recorded else "fell"

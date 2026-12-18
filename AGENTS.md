@@ -122,6 +122,12 @@ never `asyncio.run()` inside the running loop, and logs a clear start message.
 - While editing, run only the tests for what you changed. CI runs the full gate,
   type checks (`mypy ori/`, pyright, both at zero) and the drift checks;
   `scripts/ci_local.sh` reproduces it.
+- Two ratchets hold stricter rules where the tree stands. `scripts/ruff_ratchet.py`
+  counts `ANN401`, `PLR0911`, `PLR0912`, `SIM`, `RET`, `C4` and `PIE` per file
+  against `ruff-baseline.json`: new code meets them, and a change that removes
+  violations records the fall with `--update`. `[tool.pyright] strict` lists the
+  modules held to pyright's strict mode; one joins once it passes
+  (`scripts/pyright_ratchet.py --update`) and never leaves.
 - Mock hardware at the library boundary (for example `ori.hal.i2c_adapter.smbus2`).
 
 Before a PR: the license header is on every new Python file (`grep -rL

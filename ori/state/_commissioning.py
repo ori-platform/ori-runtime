@@ -5,6 +5,7 @@
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from typing import Any
 
 from ori.state._core import StoreCore
@@ -249,7 +250,7 @@ class CommissioningStore(StoreCore):
         return self._binding_row(row)
 
     @staticmethod
-    def _binding_row(row: Any) -> dict | None:
+    def _binding_row(row: Sequence[object] | None) -> dict | None:
         if row is None:
             return None
         keys = (

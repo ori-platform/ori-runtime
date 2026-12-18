@@ -11,6 +11,7 @@ moved, which is the thing the baseline exists to absorb.
 from __future__ import annotations
 
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,12 @@ def _report(diagnostics: list[dict]) -> dict:
 
 def _fixed(monkeypatch: pytest.MonkeyPatch, diagnostics: list[dict]) -> None:
     monkeypatch.setattr(pyright_ratchet, "run_pyright", lambda: _report(diagnostics))
+
+
+@pytest.fixture(autouse=True)
+def _no_strict_modules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The count tests' baselines record no strict list, so none is configured."""
+    monkeypatch.setattr(pyright_ratchet, "configured_strict", list)
 
 
 def _running_steps() -> list[dict]:
@@ -338,3 +345,75 @@ def test_the_analysis_environment_is_pinned() -> None:
 
     assert pyright["pythonPlatform"] == "Linux"
     assert pyright["pythonVersion"]
+
+
+# --------------------------------------------------------------------------
+# The strict-module list
+# --------------------------------------------------------------------------
+
+
+def _strict_baseline(tmp_path: Path, strict: list[str]) -> Path:
+    target = tmp_path / "baseline.json"
+    target.write_text(json.dumps({"total": 0, "by_area": {}, "strict": strict}))
+    return target
+
+
+def test_a_module_leaving_strict_mode_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = _strict_baseline(tmp_path, ["ori/__init__.py", "ori/cli.py"])
+    monkeypatch.setattr(pyright_ratchet, "BASELINE_PATH", target)
+    monkeypatch.setattr(pyright_ratchet, "configured_strict", lambda: ["ori/cli.py"])
+    _fixed(monkeypatch, [])
+
+    assert pyright_ratchet.main([]) == 1
+    assert "ori/__init__.py" in capsys.readouterr().err
+
+
+def test_update_will_not_record_a_module_leaving_strict_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The printed fix for a joined module must not be a way to drop one."""
+    target = _strict_baseline(tmp_path, ["ori/__init__.py"])
+    monkeypatch.setattr(pyright_ratchet, "BASELINE_PATH", target)
+    monkeypatch.setattr(pyright_ratchet, "configured_strict", list)
+    _fixed(monkeypatch, [])
+
+    assert pyright_ratchet.main(["--update"]) == 1
+    assert json.loads(target.read_text())["strict"] == ["ori/__init__.py"]
+    assert pyright_ratchet.main(["--update", "--allow-raise"]) == 0
+    assert json.loads(target.read_text())["strict"] == []
+
+
+def test_a_joined_module_is_recorded_with_update(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = _strict_baseline(tmp_path, [])
+    monkeypatch.setattr(pyright_ratchet, "BASELINE_PATH", target)
+    monkeypatch.setattr(pyright_ratchet, "configured_strict", lambda: ["ori/cli.py"])
+    _fixed(monkeypatch, [])
+
+    assert pyright_ratchet.main([]) == 1
+    assert "joined ori/cli.py" in capsys.readouterr().err
+    assert pyright_ratchet.main(["--update"]) == 0
+    assert pyright_ratchet.main([]) == 0
+
+
+def test_a_deleted_strict_module_only_needs_recording(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    target = _strict_baseline(tmp_path, ["ori/no_such_module.py"])
+    monkeypatch.setattr(pyright_ratchet, "BASELINE_PATH", target)
+    monkeypatch.setattr(pyright_ratchet, "configured_strict", list)
+    _fixed(monkeypatch, [])
+
+    assert pyright_ratchet.main([]) == 1
+    assert pyright_ratchet.main(["--update"]) == 0
+    assert json.loads(target.read_text())["strict"] == []
+
+
+def test_the_committed_strict_list_is_the_configured_one() -> None:
+    config = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+    configured = config["tool"]["pyright"]["strict"]
+    assert configured, "no module is held to pyright strict mode"
+    assert json.loads(BASELINE.read_text())["strict"] == sorted(configured)
