@@ -1402,32 +1402,15 @@ class IntelligenceElevator:
 
             for action in actions:
                 planned = planned_by_action.get(action)
-                if planned is not None:
-                    if planned.tier_d_granted:
-                        # Already attempted at the discovery barrier, before any
-                        # reasoning was scheduled. Dispatching it again here
-                        # would be a second physical act for one condition.
-                        continue
-                    if not planned.admitted:
-                        continue
-                    dispatch_tier = planned.dispatch_tier
-                elif not rule_res.matched:
-                    dispatch_tier = "A"  # an advisory action, at its declared tier
-                else:
-                    # No coordinator built a plan for this call. The tier is
-                    # still the action's own rather than the incident's: an
-                    # action that inherited its trigger's tier is why a Tier C
-                    # plan could not notify anyone and a Tier D plan sealed
-                    # notifications into the evidence chain as safety actions.
-                    fallback_tier = self._fallback_action_tier(
-                        skill=skill,
-                        action=action,
-                        rule_result=rule_res,
-                        incident_tier="A" if rejection_capped else rule_res.action_tier,
-                    )
-                    if fallback_tier is None:
-                        continue
-                    dispatch_tier = fallback_tier
+                dispatch_tier = self._action_dispatch_tier(
+                    skill=skill,
+                    action=action,
+                    planned=planned,
+                    rule_result=rule_res,
+                    rejection_capped=rejection_capped,
+                )
+                if dispatch_tier is None:
+                    continue
                 outcome = await dispatcher.dispatch(
                     action=action,
                     tier=dispatch_tier,
@@ -1519,6 +1502,47 @@ class IntelligenceElevator:
                 event.sensor_id,
             )
 
+    def _action_dispatch_tier(
+        self,
+        *,
+        skill: Any,
+        action: str,
+        planned: Any,
+        rule_result: Any,
+        rejection_capped: bool,
+    ) -> str | None:
+        """The tier one action of this call dispatches at, or None to skip it.
+
+        A planned action runs at the tier its plan earned, and not at all once
+        the discovery barrier attempted it at Tier D or the plan refused it. An
+        unmatched call's advisory action runs at Tier A.
+
+        The dispatch coordinator plans every default its trigger declares, so a
+        matched action reaches the fallback in two cases only:
+
+        - the rejection cap left no declared Tier A action and this call
+          substituted ``log_to_dashboard``, which the plan does not name;
+        - the call carries no plan, because it did not come through the
+          coordinator (a direct caller, as the elevator's own tests are).
+
+        Either way the tier is the action's own, never the incident's.
+        """
+        if planned is not None:
+            if planned.tier_d_granted:
+                # Already attempted at the discovery barrier, before any
+                # reasoning was scheduled. Dispatching it again here would be a
+                # second physical act for one condition.
+                return None
+            return planned.dispatch_tier if planned.admitted else None
+        if not rule_result.matched:
+            return "A"  # an advisory action, at its declared tier
+        return self._fallback_action_tier(
+            skill=skill,
+            action=action,
+            rule_result=rule_result,
+            incident_tier="A" if rejection_capped else rule_result.action_tier,
+        )
+
     def _fallback_action_tier(
         self,
         *,
@@ -1527,7 +1551,7 @@ class IntelligenceElevator:
         rule_result: Any,
         incident_tier: str,
     ) -> str | None:
-        """The authority one action runs under when no coordinator planned it.
+        """The authority one matched action runs under when its plan does not name it.
 
         The same two-axis rule the coordinator applies, minus the parts only an
         event-wide view can decide: without a discovery barrier nothing here can
