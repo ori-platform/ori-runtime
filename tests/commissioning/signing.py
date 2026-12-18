@@ -292,7 +292,8 @@ def commission_relay(
     """
     overrides.setdefault("proof_method", "actuate_and_observe")
     overrides.setdefault("control_proof_method", "commanded_and_observed")
-    overrides.setdefault("source_sha256", config_source_sha256(config_path, sensor_id))
+    if "source_sha256" not in overrides:
+        overrides["source_sha256"] = config_source_sha256(config_path, sensor_id)
     binding = local_gpio_binding(
         device_id=device_id,
         sensor_id=sensor_id,

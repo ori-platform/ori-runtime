@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import tempfile
 import textwrap
 from collections.abc import Callable
 from pathlib import Path
@@ -36,7 +37,7 @@ from ori.sensor_connection import (
     close_adapters,
     connected_late,
 )
-from tests.commissioning.signing import commission_relay
+from tests.commissioning.signing import commission_relay, config_source_sha256
 from tests.package_layout import patch_runtime
 from tests.test_mqtt_adapter import _FakeClient
 from tests.test_mqtt_subscription_refused import _adapter
@@ -671,9 +672,21 @@ async def test_a_pair_on_a_retrying_sensor_recovers_on_its_first_reading(
     patch_runtime(monkeypatch, "load_shipped_profile_set", lambda: ratified)
     patch_runtime(monkeypatch, "gpio_backend_importable", lambda: True)
     patch_runtime(monkeypatch, "gpio_backend_arbitrated", lambda: True)
+    # The binding names the sensor source of the config `_start` writes.
+    with tempfile.TemporaryDirectory() as scratch:
+        source = config_source_sha256(
+            _config(
+                Path(scratch),
+                sensor_type="current",
+                unit="ampere",
+                relay="{enabled: false, gpio_pin: 26}",
+            ),
+            SENSOR_ID,
+        )
     commission_relay(
         tmp_path / "ori.yaml",
         monkeypatch,
+        source_sha256=source,
         device_id="test-device-01",
         sensor_id=SENSOR_ID,
         proof_method="actuate_and_observe",
