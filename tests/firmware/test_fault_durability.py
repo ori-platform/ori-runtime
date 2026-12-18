@@ -443,7 +443,8 @@ def test_a_failed_epoch_rebuild_leaves_the_old_table_whole(
     try:
         schema = conn.execute(schema_sql).fetchall()
         monkeypatch.setattr(
-            "ori.state._firmware_faults.FIRMWARE_FAULT_EVENTS_DDL", "CREATE TABLE broken ("
+            "ori.state._firmware_faults.FIRMWARE_FAULT_EVENTS_DDL",
+            "CREATE TABLE broken (",
         )
         with pytest.raises(sqlite3.OperationalError):
             migrate_firmware_fault_events(conn)
