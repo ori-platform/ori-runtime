@@ -6,6 +6,7 @@
 import logging
 import re
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from ori.config._actions import ActionChannelConfig, parse_actions
 from ori.config._database import (
@@ -41,6 +42,7 @@ from ori.config._sensors import (
     parse_sensors,
     refuse_unusable_sensor_config,
     refuse_wildcard_mqtt_topic,
+    sensor_sources,
     sensor_where,
     validate_coap_sensor_allowlist,
 )
@@ -208,6 +210,8 @@ class Config:
     firmware_mqtt_provisioning: dict = field(default_factory=dict)
     state: StateConfig = field(default_factory=StateConfig)
     evidence: EvidenceConfig = field(default_factory=EvidenceConfig)
+    # Each sensor's source mapping by id; None when it cannot be bound.
+    sensor_sources: dict[str, dict[str, Any] | None] = field(default_factory=dict)
     raw: dict = field(default_factory=dict, repr=False)
 
     @classmethod
@@ -265,6 +269,9 @@ class Config:
         sensor_external = dict(data)
         sensor_external["actions"] = {"coap": actions.coap}
         sensors = parse_sensors(data.get("sensors", []), external=sensor_external)
+        sources = sensor_sources(
+            provisioning.sensors_as_signed, sensors, external=sensor_external
+        )
         skills = parse_skills(data.get("skills", []))
         reasoning = parse_reasoning(data.get("reasoning", {}))
         gateway = parse_gateway(data.get("gateway", {}))
@@ -462,6 +469,7 @@ class Config:
         return cls(
             device=device,
             sensors=sensors,
+            sensor_sources=sources,
             skills=skills,
             reasoning=reasoning,
             gateway=gateway,

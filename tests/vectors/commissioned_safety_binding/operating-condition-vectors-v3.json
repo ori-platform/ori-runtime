@@ -1415,7 +1415,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1477,7 +1478,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1542,7 +1544,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1612,7 +1615,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1682,7 +1686,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1745,7 +1750,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1808,7 +1814,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1878,7 +1885,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -1948,7 +1956,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2018,7 +2027,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2083,7 +2093,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2149,7 +2160,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2212,7 +2224,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2275,7 +2288,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2346,7 +2360,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2415,7 +2430,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2484,7 +2500,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2553,7 +2570,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2622,7 +2640,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2691,7 +2710,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2760,7 +2780,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2830,7 +2851,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2900,7 +2922,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -2970,7 +2993,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3040,7 +3064,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3110,7 +3135,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3180,7 +3206,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3250,7 +3277,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3320,7 +3348,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3390,7 +3419,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3460,7 +3490,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3530,7 +3561,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3600,7 +3632,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3663,7 +3696,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
@@ -3726,7 +3760,8 @@
           "range_max": 100.0,
           "direction": "positive_is_load_draw",
           "noise_floor": 0.05,
-          "calibration_ref": "sct013-100-2026-08-19-a"
+          "calibration_ref": "sct013-100-2026-08-19-a",
+          "source_sha256": "sha256:dd69adc6bc64d1308fdddacd0932bcfd7ec33e6cbe5c78c50dc063b66d24c70d"
         },
         "actuator": {
           "kind": "local_gpio",
