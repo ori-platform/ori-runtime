@@ -10,6 +10,7 @@ import sqlite3
 from typing import Any
 
 from ori.state._core import StoreCore
+from ori.state._firmware_faults import record_fault
 from ori.state._migrations import (
     _MIGRATION_ACTIVATION_START_UNKNOWN,
     _MIGRATION_ACTIVATION_UNPROVABLE,
@@ -2077,18 +2078,8 @@ class FirmwareStore(StoreCore):
                 conn.rollback()
                 return False
             if fault is not None:
-                # Plain INSERT: the mark is strictly monotonic within an epoch,
-                # so a collision is a defect and must refuse the advance.
-                conn.execute(
-                    """
-                    INSERT INTO firmware_fault_events
-                        (device_id, key_epoch_id, boot_id, seq, grade, posture,
-                         capability_hash, code, subject, detail, device_uptime_ms,
-                         received_at_ms, fault_json)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (device_id, anchor[_ANCHOR_KEY_EPOCH], boot_id, seq, *fault),
-                )
+                epoch = anchor[_ANCHOR_KEY_EPOCH]
+                record_fault(conn, device_id, epoch, boot_id, seq, fault)
             conn.commit()
             return True
         except BaseException:
