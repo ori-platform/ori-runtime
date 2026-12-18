@@ -1118,7 +1118,26 @@ fn config_trust_anchor_env(raw_yaml: &YamlValue) -> Result<String, String> {
 }
 
 fn yaml_to_json(value: &YamlValue) -> Result<JsonValue, String> {
+    refuse_non_finite(value)?;
     serde_json::to_value(value).map_err(|error| format!("failed to convert YAML: {error}"))
+}
+
+/// Refuse `.nan`, `.inf` and `-.inf` anywhere in `value`. serde_json turns them
+/// into `null`, so a signature over a `null` document would verify a
+/// non-finite one, which the Python producer refuses.
+fn refuse_non_finite(value: &YamlValue) -> Result<(), String> {
+    match value {
+        YamlValue::Number(number) if number.as_f64().is_some_and(|f| !f.is_finite()) => Err(
+            format!("a non-finite number ({number}) is not allowed in a config"),
+        ),
+        YamlValue::Sequence(items) => items.iter().try_for_each(refuse_non_finite),
+        YamlValue::Mapping(map) => map.iter().try_for_each(|(key, item)| {
+            refuse_non_finite(key)?;
+            refuse_non_finite(item)
+        }),
+        YamlValue::Tagged(tagged) => refuse_non_finite(&tagged.value),
+        _ => Ok(()),
+    }
 }
 
 fn yaml_string(map: &serde_yaml::Mapping, key: &str) -> Result<String, String> {
@@ -1276,6 +1295,20 @@ mod tests {
             String::from_utf8(canonical_config_signature_payload(&config).unwrap()).unwrap(),
             python
         );
+    }
+
+    #[test]
+    fn a_config_with_a_non_finite_float_is_refused() {
+        for literal in [".nan", ".inf", "-.inf", "[1.0, .NaN]", "{x: .Inf}"] {
+            let config: YamlValue = serde_yaml::from_str(&format!(
+                "device:\n  id: phone-01\n  x: {literal}\n\
+                 config_signature:\n  schema: ori.config_signature.v1\n  signer_id: test\n\
+                 \x20 signed_at_ms: 1\n  signature: \"ed25519:AAAA\"\n"
+            ))
+            .unwrap();
+            let refused = canonical_config_signature_payload(&config).unwrap_err();
+            assert!(refused.contains("non-finite"), "{literal}: {refused}");
+        }
     }
 
     // ed25519-key-admission/v1's corpus, vendored once for both admissions.

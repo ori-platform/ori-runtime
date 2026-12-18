@@ -36,27 +36,12 @@ pub fn to_python_json_vec<T: ?Sized + Serialize>(value: &T) -> serde_json::Resul
 
 /// `repr(value)` as CPython writes a finite float: the shortest digits that
 /// round-trip, positional for exponents -4 to 15, otherwise scientific with a
-/// signed exponent of at least two digits.
+/// signed exponent of at least two digits. serde_json writes a non-finite
+/// float as `null` before a formatter sees it, so `value` is always finite here.
 pub fn python_float_repr(value: f64) -> String {
-    if value.is_nan() {
-        return "NaN".to_string();
-    }
-    if value.is_infinite() {
-        return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
-    }
-    // Rust's `{:e}` gives the same shortest round-trip digits as CPython's repr,
-    // as `d[.ddd]e<exp>`.
-    let scientific = format!("{value:e}");
-    let (sign, unsigned) = match scientific.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", scientific.as_str()),
-    };
-    let (mantissa, exponent) = unsigned
-        .split_once('e')
-        .expect("`{:e}` always writes an exponent");
-    let exponent: i32 = exponent.parse().expect("`{:e}` writes an integer exponent");
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-
+    debug_assert!(value.is_finite(), "python_float_repr takes a finite float");
+    let (negative, digits, exponent) = shortest_digits(value);
+    let sign = if negative { "-" } else { "" };
     let body = if (-4..16).contains(&exponent) {
         positional(&digits, exponent)
     } else {
@@ -70,6 +55,39 @@ pub fn python_float_repr(value: f64) -> String {
         format!("{first}{fraction}e{exp_sign}{:02}", exponent.unsigned_abs())
     };
     format!("{sign}{body}")
+}
+
+/// The shortest round-trip digits of a finite `value`, as `(negative, digits,
+/// exponent)` with `value = ±d.ddd × 10^exponent`.
+///
+/// The digits are ryu's, which round an exact tie half to even as CPython's
+/// repr does; Rust's `{:e}` rounds it half up. Only the layout is ryu's own,
+/// so it is read back into digits and an exponent here.
+fn shortest_digits(value: f64) -> (bool, String, i32) {
+    let mut buffer = ryu::Buffer::new();
+    let text = buffer.format_finite(value);
+    let (negative, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (mantissa, exponent) = match unsigned.split_once('e') {
+        Some((mantissa, exponent)) => (
+            mantissa,
+            exponent
+                .parse::<i32>()
+                .expect("ryu writes an integer exponent"),
+        ),
+        None => (unsigned, 0),
+    };
+    let (int_part, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let all = format!("{int_part}{fraction}");
+    let leading = all.len() - all.trim_start_matches('0').len();
+    let digits = all.trim_matches('0');
+    if digits.is_empty() {
+        return (negative, "0".to_string(), 0);
+    }
+    let exponent = exponent + int_part.len() as i32 - 1 - leading as i32;
+    (negative, digits.to_string(), exponent)
 }
 
 fn positional(digits: &str, exponent: i32) -> String {
@@ -115,6 +133,12 @@ mod tests {
         (1.7976931348623157e308, "1.7976931348623157e+308"),
         (12.0, "12.0"),
         (100.25, "100.25"),
+        (0.001, "0.001"),
+        (123.0, "123.0"),
+        // Exact ties between two shortest candidates (written as exact sums):
+        // CPython rounds half to even.
+        (192105556288664.0 + 0.125, "192105556288664.12"),
+        (1994920829933021.0 + 0.25, "1994920829933021.2"),
     ];
 
     #[test]
