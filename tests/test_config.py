@@ -5321,6 +5321,20 @@ actions:
         assert cfg.device_policy["refresh_enabled"] is True
         assert cfg.device_policy["refresh_interval_s"] == 3600
 
+    @pytest.mark.parametrize("skew", [0, 301, 86400])
+    def test_a_clock_skew_outside_one_to_300_is_refused(self, tmp_path, skew):
+        yaml_path = _write_yaml(
+            tmp_path, self._yaml(f"device_policy:\n  max_clock_skew_s: {skew}\n")
+        )
+        with pytest.raises(ConfigValidationError, match="max_clock_skew_s"):
+            Config.load(yaml_path)
+
+    def test_a_clock_skew_of_300_is_accepted(self, tmp_path):
+        yaml_path = _write_yaml(
+            tmp_path, self._yaml("device_policy:\n  max_clock_skew_s: 300\n")
+        )
+        assert Config.load(yaml_path).device_policy["max_clock_skew_s"] == 300
+
 
 class TestTelemetryExportConfig:
     def _yaml(self, extra_block: str = "") -> str:
