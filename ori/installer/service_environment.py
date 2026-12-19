@@ -145,6 +145,14 @@ def _refused(reason: str) -> LinuxInstallError:
     )
 
 
+def systemd_assignments(content: bytes) -> dict[str, str] | None:
+    """What systemd reads from *content*, or None when releases disagree or it reads nothing."""
+    try:
+        return parse_environment_file(content)
+    except (_AmbiguousCommentError, _IgnoredFileError):
+        return None
+
+
 def parse_environment_file(content: bytes) -> dict[str, str]:
     """Parse *content* as systemd parses an `EnvironmentFile=`.
 

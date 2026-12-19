@@ -708,8 +708,63 @@ directory or sandboxing.
 - **Values stay out of output.** They reach the checks only through the
   subprocess environment, never the command line, and no refusal or report
   quotes them: a configuration error names the field and the variable.
-- **The installer does not create or fill the file.** A missing file
-  contributes nothing, as it does for the service.
+- **The installer adds at most one variable, the evidence device secret.**
+  Otherwise a missing file contributes nothing, as it does for the service.
+
+### The evidence device secret
+
+`evidence.enabled: true` needs a random install secret in the variable
+`evidence.device_secret_env` names (`ORI_EVIDENCE_DEVICE_SECRET` unless the
+deployed config names another); it seals the evidence key, and the runtime
+refuses to start without it. This installer is the route that generates it;
+`scripts/install-pi.sh` and `scripts/install-phone.sh` do not. It generates one
+whether evidence is enabled yet or not. The result reports `evidence_secret` as
+`generated` or `not_generated: <reason>`, and the summary prints the same. The
+value itself is never printed, logged or placed in `ori.yaml`.
+
+It fails an install in one case only: the secret was written but its directory
+could not be synced (`config_validation_failed`, "could not be made durable").
+The secret is in the file and a re-run keeps it; fix the storage fault, then run
+the installer again.
+
+- **Where it looks.** Only this environment file, and whether the unit has a
+  drop-in directory (`ori-runtime.service.d` beside the unit) holding any
+  `*.conf` entry. If it does, or the directory cannot be read, nothing is
+  generated (`drop_in_present`), whatever the drop-ins say: set the secret in
+  this environment file yourself. A secret given by `systemctl
+  set-environment`, `environment.d` or a dotenv file is not seen, and the
+  assignment generated here would override it, so set it in this file.
+- **How it is written.** 32 bytes from the operating system's CSPRNG, appended
+  after the file's existing content through a new owner-only (`0600`) file
+  renamed into place; the file then is `0600` and owned by the installing
+  account, and its earlier bytes are unchanged. An empty assignment counts as
+  none: no key can be sealed under an empty secret, so the generated line goes
+  after it and systemd reads the last one.
+- **What it never touches.** A file that assigns the variable a non-empty value
+  is not written at all, on install, re-install or upgrade
+  (`existing_secret`). Nothing is generated while `ori_evidence.key`, even a
+  dangling link, exists in the data directory (`key_already_sealed`): a new
+  secret could not open that key.
+- **When it writes nothing,** and why: the config does not name a variable the
+  installer can resolve, such as one taken from `${...}` (`name_unresolved`);
+  it names a process or loader variable, or another credential the runtime
+  reads (`name_not_allowed`); the file is a symlink, not a regular file, or
+  owned by another account (`env_file_unsafe`), cannot be read
+  (`env_file_unreadable`), or ends inside a value or is one systemd would read
+  differently (`unparseable_env_file`); the directory is a symlink, is owned by
+  another account, fails the system trust check, or cannot be created or opened
+  for any reason, such as `EACCES` or `ENOSPC` (`directory_unsafe`), or is
+  writable by another account (`directory_writable_by_others`); another
+  installer holds it (`locked_by_another_installer`); whether the key exists
+  cannot be checked (`key_uninspectable`); or the write failed
+  (`write_failed`). The file is left as it was, and the install continues.
+
+A run that writes first removes temporary files an interrupted run of the same
+account left beside the file.
+
+Uninstall leaves the file, and the secret in it, in place. With
+`--remove-data` the sealed key goes with the data directory, and the next
+install seals a new key under the kept secret.
 
 Re-running the same version is safe: it re-verifies, re-validates the deployed
 config, re-applies its ownership and mode and every other permission, and
