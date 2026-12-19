@@ -5,7 +5,8 @@
 
 A row is a payload applied for one recipient, a (site_id, device_id) pair. The
 floor for a pair is the highest `policy_version` among its rows, so rows are
-never removed and their key columns never change: the triggers refuse both.
+never removed and their key columns never change: the triggers refuse both,
+including the row a REPLACE conflict would delete, which fires no delete trigger.
 """
 
 import sqlite3
@@ -36,11 +37,19 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS device_policy_cache_key_immutable
 BEFORE UPDATE ON device_policy_cache
-WHEN NEW.site_id IS NOT OLD.site_id
+WHEN NEW.id IS NOT OLD.id
+  OR NEW.site_id IS NOT OLD.site_id
   OR NEW.device_id IS NOT OLD.device_id
   OR NEW.policy_version IS NOT OLD.policy_version
 BEGIN
     SELECT RAISE(ABORT, 'a device_policy_cache row keeps its recipient and version');
+END;
+
+CREATE TRIGGER IF NOT EXISTS device_policy_cache_no_id_reuse
+BEFORE INSERT ON device_policy_cache
+WHEN EXISTS (SELECT 1 FROM device_policy_cache WHERE id = NEW.id)
+BEGIN
+    SELECT RAISE(ABORT, 'a device_policy_cache row is never replaced by id');
 END;
 """
 

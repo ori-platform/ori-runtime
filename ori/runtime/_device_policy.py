@@ -348,6 +348,18 @@ class DevicePolicyRefresh(RuntimeCore):
                 payload_timestamp=exc.payload_timestamp,
             )
             return
+        except Exception:
+            logger.exception(
+                "[runtime] unexpected error deciding the stored DevicePolicy"
+            )
+            await self._audit_policy_rejection(
+                device_id=config.device.id,
+                reason_code="unexpected_error",
+                detail="unexpected exception deciding the stored policy",
+                policy_version=None,
+                payload_timestamp=None,
+            )
+            return
         logger.info(
             "[runtime] cached DevicePolicy applied — version=%s tier=%s valid_until=%s",
             cached_policy.policy_version,

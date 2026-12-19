@@ -383,6 +383,29 @@ async def test_an_unreadable_floor_at_start_holds_no_policy(
         await rt._state_store.close()
 
 
+async def test_an_unexpected_error_in_the_stored_load_holds_no_policy_and_starts(
+    tmp_path: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "p.db"
+    rt: Any = await _runtime(db)
+    try:
+        await _applied(rt, served, 5)
+    finally:
+        await rt._state_store.close()
+
+    def backend_fault(*_args: object) -> bool:
+        raise RuntimeError("no such algorithm in this backend")
+
+    monkeypatch.setattr("ori.policy.device_policy_v4.component_verifies", backend_fault)
+    rt = await _runtime(db)
+    try:
+        await rt._load_cached_device_policy(rt._config, rt._dispatcher)
+        assert rt._dispatcher.current_policy_version() is None
+        assert await _codes(rt) == ["unexpected_error"]
+    finally:
+        await rt._state_store.close()
+
+
 async def test_without_a_store_nothing_is_admitted(
     served: _Served, caplog: pytest.LogCaptureFixture
 ) -> None:

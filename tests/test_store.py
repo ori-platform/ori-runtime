@@ -1296,12 +1296,23 @@ class TestDevicePolicyCache:
             "UPDATE device_policy_cache SET policy_version = 1",
             "UPDATE device_policy_cache SET site_id = 'site-z'",
             "UPDATE device_policy_cache SET device_id = 'dev-z'",
+            "UPDATE device_policy_cache SET id = id + 100",
+            "UPDATE OR REPLACE device_policy_cache SET id ="
+            " (SELECT id FROM device_policy_cache WHERE device_id = 'dev-2')"
+            " WHERE device_id = 'dev-1'",
+            "INSERT OR REPLACE INTO device_policy_cache"
+            " (id, site_id, device_id, policy_version, tier, relay_b_enabled, relay_c_enabled, cloud_llm_enabled, valid_until, issued_at, signature, raw_payload, cached_at)"
+            " SELECT id, site_id, device_id, 1, tier, 0, 0, 0, 0, 0, '', '{}', 0 FROM device_policy_cache WHERE device_id = 'dev-1'",
+            "REPLACE INTO device_policy_cache"
+            " (id, site_id, device_id, policy_version, tier, relay_b_enabled, relay_c_enabled, cloud_llm_enabled, valid_until, issued_at, signature, raw_payload, cached_at)"
+            " SELECT id, site_id, device_id, 1, tier, 0, 0, 0, 0, 0, '', '{}', 0 FROM device_policy_cache WHERE device_id = 'dev-1'",
         ],
     )
     async def test_the_triggers_refuse_removing_or_rekeying_a_floor_row(
         self, store, statement
     ):
         await _record_policy(store, 7)
+        await _record_policy(store, 5, site="site-b", device="dev-2")
 
         def run(conn_unused) -> None:
             store._conn.execute(statement)
@@ -1309,6 +1320,7 @@ class TestDevicePolicyCache:
         with pytest.raises(sqlite3.IntegrityError):
             await store._run_write(run, None)
         assert await store.get_device_policy_floor("site-a", "dev-1") == 7
+        assert await store.get_device_policy_floor("site-b", "dev-2") == 5
 
     async def test_a_non_integer_version_is_a_corrupt_floor(self, store):
         from ori.state._device_policy_schema import DevicePolicyFloorError
