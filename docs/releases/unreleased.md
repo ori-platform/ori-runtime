@@ -130,6 +130,20 @@ release is cut.
 
 ## Changed
 
+- **Every bundled trigger has a cooldown.** Nine bundled triggers declared
+  `cooldown_seconds: 0`, so while their condition held every reading sent the
+  same notices again and wrote another action-log row. They now wait 300 s
+  (energy-anomaly-detector's `dangerous_overcurrent`, `voltage_overvoltage`
+  and its three grid triggers; hvac-refrigerant-monitor's `gas_leak_detected`;
+  battery-lifecycle-observer's `battery_emergency_cutoff`) or 900 s
+  (`compressor_overload`, `solar_output_degraded`). A cooldown never holds a
+  Tier D act: `gas_leak_detected` still attempts `close_gas_valve` on every
+  reading and only its notices wait. The other Tier D triggers and the grid
+  and compressor triggers carry notices only today, so their whole plan,
+  dashboard row included, waits out the window; a second incident inside it
+  is not notified. This supersedes v2.5.2's note that every bundled Tier D
+  trigger declares a zero cooldown. Closes ori-runtime #1362.
+
 - **A commissioned binding names each zone's sensor source.** Under
   commissioned-safety-binding/v3 a zone's `sensor` carries `source_sha256`,
   the digest of the declared sensor's protocol and protocol configuration as

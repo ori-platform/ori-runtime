@@ -43,14 +43,14 @@ triggers:
     condition: "(sensor_type == 'current_clamp' or sensor_type == 'ads1115_current' or sensor_type == 'current' or sensor_type == 'usb_current') and value > dangerous_overcurrent_threshold"
     bypass_llm: true
     action_tier: D
-    cooldown_seconds: 0
+    cooldown_seconds: 300
 
   # Tier D — Grid overvoltage: protect equipment from damaging voltage levels
   - name: voltage_overvoltage
     condition: "(sensor_type == 'voltage' or sensor_type == 'usb_voltage') and sensor_id == 'grid-main_voltage' and value > overvoltage_threshold"
     bypass_llm: true
     action_tier: D
-    cooldown_seconds: 0
+    cooldown_seconds: 300
 
   # Tier B — PHCN grid restored: switch load back from generator to grid
   # phcn_restore_active is injected by hooks when load is confirmed on generator.
@@ -59,7 +59,7 @@ triggers:
     condition: "(sensor_type == 'voltage' or sensor_type == 'usb_voltage') and sensor_id == 'grid-main_voltage' and value >= grid_restore_voltage and phcn_restore_active == 1"
     action_tier: B
     reasoning_policy: post_action
-    cooldown_seconds: 0
+    cooldown_seconds: 300
 
   # Tier B — Grid sag/outage risk: move load from unstable grid to inverter.
   # grid_to_inverter_active is injected by deployment/demo context when an
@@ -69,7 +69,7 @@ triggers:
     condition: "(sensor_type == 'voltage' or sensor_type == 'usb_voltage') and sensor_id == 'grid-main_voltage' and value > 0.0 and value < grid_sag_voltage and grid_to_inverter_active == 1"
     action_tier: B
     reasoning_policy: post_action
-    cooldown_seconds: 0
+    cooldown_seconds: 300
 
   # Tier B — Grid outage: move load from unavailable grid to generator.
   # grid_to_generator_active is injected by deployment/demo context when a
@@ -80,7 +80,7 @@ triggers:
     condition: "(sensor_type == 'voltage' or sensor_type == 'usb_voltage') and sensor_id == 'grid-main_voltage' and value >= 0.0 and value < grid_outage_voltage and grid_to_generator_active == 1"
     action_tier: B
     reasoning_policy: post_action
-    cooldown_seconds: 0
+    cooldown_seconds: 300
 
 prompts:
   sustained_overdraw: |

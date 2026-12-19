@@ -23,7 +23,7 @@ triggers:
     condition: "sensor_type == 'gas_concentration' and value > 400"
     bypass_llm: true
     action_tier: D
-    cooldown_seconds: 0
+    cooldown_seconds: 300
 
   - name: gas_concentration_elevated
     condition: "sensor_type == 'gas_concentration' and value > 200 and value <= 400"
@@ -47,7 +47,7 @@ triggers:
     action_tier: C
     requires_approval: true
     escalate_to: rule
-    cooldown_seconds: 0
+    cooldown_seconds: 900
 
 prompts:
   gas_concentration: |

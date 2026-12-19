@@ -44,7 +44,7 @@ triggers:
     condition: "(sensor_type == 'power' or sensor_type == 'growatt_pv_power' or sensor_type == 'victron_pv_power') and expected_output_watts > 0 and performance_ratio < solar_min_performance_ratio"
     action_tier: A
     escalate_to: local_slm
-    cooldown_seconds: 0
+    cooldown_seconds: 900
 
   - name: unexpected_grid_draw_with_good_sun
     condition: "(sensor_type == 'growatt_grid_power' or sensor_type == 'victron_grid_power') and quality >= min_quality and config_valid == 1 and is_daytime == 1 and pv_ratio_snapshot >= strong_sun_ratio and grid_import_watts >= grid_draw_threshold_watts"

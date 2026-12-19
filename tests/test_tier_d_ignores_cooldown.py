@@ -190,3 +190,38 @@ class TestATriggerGrantingNoTierDIsStillRateLimited:
 
         assert _calls(dispatcher, NOTICE) == ["A"]
         assert _calls(dispatcher, TRIP) == []
+
+
+class TestTheShippedGasLeakTrigger:
+    async def test_its_cooldown_holds_the_notices_and_never_the_valve(self):
+        """The shipped skill and its shipped cooldown, through the real engine."""
+        from ori.network.events import OriEvent, SensorReading
+        from ori.skills.loader import SkillLoader
+
+        skill = next(
+            s
+            for s in SkillLoader().load_all("skills")
+            if s.name == "hvac-refrigerant-monitor"
+        )
+        (trigger,) = [t for t in skill.triggers if t.name == "gas_leak_detected"]
+        assert trigger.cooldown_seconds > 0
+        dispatcher = _dispatcher_double((TRIP, NOTICE, "alert_sms", "log_to_dashboard"))
+        dispatcher.dispatch.side_effect = _dispatcher("ran").dispatch.side_effect
+        coordinator = _coordinator(skill, dispatcher)
+
+        for _ in range(3):
+            leak = SensorReading(
+                sensor_id="gas",
+                sensor_type="gas_concentration",
+                value=9999.0,
+                unit="ppm",
+                timestamp=now_ms(),
+                quality=1.0,
+            )
+            await coordinator.dispatch_event(OriEvent.from_reading(leak, "dev"))
+            await quiesce(what="the reading's scheduled work")
+            await coordinator.drain()
+
+        assert _calls(dispatcher, TRIP) == ["D"] * 3
+        assert len(_calls(dispatcher, NOTICE)) == 1
+        assert len(_calls(dispatcher, "alert_sms")) == 1
