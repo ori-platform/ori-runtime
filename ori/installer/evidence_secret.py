@@ -17,6 +17,7 @@ only when the directory cannot be synced after the secret was written.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import os
@@ -335,10 +336,8 @@ def _replace(directory: int, name: str, content: bytes) -> None:
     except OSError:
         if descriptor >= 0:
             os.close(descriptor)
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(temporary, dir_fd=directory)
-        except OSError:
-            pass
         raise _NotGeneratedError("write_failed") from None
     try:
         os.fsync(directory)

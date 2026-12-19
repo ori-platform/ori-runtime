@@ -17,7 +17,7 @@ import os
 import stat
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import cast
 
 import pytest
 
@@ -435,7 +435,7 @@ def test_a_file_owned_by_another_account_is_not_rewritten(
     real_fstat = os.fstat
     uid = os.getuid()
 
-    def fstat(descriptor: int) -> Any:
+    def fstat(descriptor: int) -> os.stat_result:
         info = real_fstat(descriptor)
         if stat.S_ISREG(info.st_mode):
             fields = list(info)
@@ -533,7 +533,7 @@ def test_the_secret_is_never_in_a_file_others_can_read(
     real_write, real_fchmod = os.write, os.fchmod
     modes: list[int] = []
 
-    def write(descriptor: int, data: Any) -> int:
+    def write(descriptor: int, data: bytes) -> int:
         modes.append(stat.S_IMODE(os.fstat(descriptor).st_mode))
         return real_write(descriptor, data)
 
@@ -581,8 +581,10 @@ def test_a_stale_temporary_of_another_account_is_kept(
     real_stat = os.stat
     uid = os.getuid()
 
-    def foreign(path: Any, *args: Any, **kwargs: Any) -> Any:
-        info = real_stat(path, *args, **kwargs)
+    def foreign(
+        path: str, *, dir_fd: int | None = None, follow_symlinks: bool = True
+    ) -> os.stat_result:
+        info = real_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
         if path == STALE:
             fields = list(info)
             fields[stat.ST_UID] = uid + 1
@@ -619,8 +621,8 @@ def _install(
     (extracted / "systemd" / "ori-runtime.service").write_text("t", encoding="utf-8")
     seen: dict[str, str] = {}
 
-    def compose(**kwargs: Any) -> object:
-        seen.update(kwargs["validator_environment"])
+    def compose(**kwargs: object) -> object:
+        seen.update(cast("dict[str, str]", kwargs["validator_environment"]))
         return SimpleNamespace(
             install=SimpleNamespace(changed=True, version="2.6.0"),
             health={"device_id": "ori-01", "critical": False},
