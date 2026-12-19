@@ -26,10 +26,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
 )
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    PublicFormat,
-)
 
 from ori.actions.alert_delivery import (
     AlertDeliveryReceipt,
@@ -105,7 +101,6 @@ from ori.skills.loader import (
     SkillSelectionError,
     SkillValidationError,
 )
-from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
 from ori.utils.time_utils import monotonic_ms
 from tests.commissioning.signing import commission_relay
@@ -114,6 +109,7 @@ from tests.conftest import (
     run_runtime_full_startup,
     run_runtime_until,
 )
+from tests.device_policy_signing import SITE_ID, policy_payload, public_b64
 from tests.empty_outbox import EmptyOutboxStore
 from tests.gateway_auth_helpers import cache_for
 from tests.package_layout import patch_runtime, patch_skill_loader, patched_runtime
@@ -6247,29 +6243,20 @@ class TestAlertOutbox:
 
 
 class TestRemoteDevicePolicy:
-    def _signed_policy_payload(self):
+    def _signed_policy_payload(self, device_id: str = "dev-01"):
         assert Ed25519PrivateKey is not None
         private_key = Ed25519PrivateKey.generate()
-        payload = {
-            "tier": "cloud",
-            "relay_b_enabled": True,
-            "relay_c_enabled": False,
-            "cloud_llm_enabled": False,
-            "valid_until": int(time.time()) + 600,
-            "policy_version": 7,
-            "issued_at": int(time.time()) - 10,
-            "timestamp": int(time.time()),
-        }
-        signature = private_key.sign(canonical_signed_payload(payload))
-        payload["signature"] = "ed25519:" + base64.b64encode(signature).decode("ascii")
-        public_key_b64 = base64.b64encode(
-            private_key.public_key().public_bytes(
-                encoding=Encoding.Raw,
-                format=PublicFormat.Raw,
-            )
-        ).decode("ascii")
+        payload = policy_payload(
+            private_key,
+            device_id=device_id,
+            relay_b_enabled=True,
+            relay_c_enabled=False,
+            cloud_llm_enabled=False,
+            valid_until=int(time.time()) + 600,
+            policy_version=7,
+        )
         raw_payload = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-        return payload, raw_payload, public_key_b64
+        return payload, raw_payload, public_b64(private_key)
 
     async def test_applies_verified_remote_policy(self, tmp_path, monkeypatch):
         runtime = OriRuntime(config_path="ori.yaml")
@@ -6288,7 +6275,7 @@ class TestRemoteDevicePolicy:
                     valid_until=int(time.time()) + 600,
                     policy_version=7,
                     issued_at=int(time.time()) - 10,
-                    signature=payload["signature"],
+                    signature=",".join(payload["signatures"]),
                 ),
                 raw_payload=raw_payload,
                 payload=payload,
@@ -6297,7 +6284,7 @@ class TestRemoteDevicePolicy:
         patch_runtime(monkeypatch, "fetch_remote_device_policy_bundle", _fake_fetch)
 
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-01"),
+            device=SimpleNamespace(id="dev-01", site_id=SITE_ID),
             device_policy={
                 "enabled": True,
                 "url": "https://example.com/device-policy",
@@ -6313,7 +6300,9 @@ class TestRemoteDevicePolicy:
             assert dispatcher.current_policy_version() == 7
             assert dispatcher._policy is not None
             assert dispatcher._policy.relay_c_enabled is False
-            cached = await runtime._state_store.get_latest_device_policy_cache()
+            cached = await runtime._state_store.get_latest_device_policy_cache(
+                SITE_ID, "dev-01"
+            )
             assert cached is not None
             assert cached["policy_version"] == 7
             assert cached["raw_payload"] == raw_payload
@@ -6328,8 +6317,8 @@ class TestRemoteDevicePolicy:
 
         async def _fake_fetch(*_args, **_kwargs):
             raise RemotePolicyFetchError(
-                "invalid_signature",
-                "signature verification failed",
+                "bad_signature",
+                "a component does not verify",
                 policy_version=5,
                 payload_timestamp=1234567890,
             )
@@ -6337,7 +6326,7 @@ class TestRemoteDevicePolicy:
         patch_runtime(monkeypatch, "fetch_remote_device_policy_bundle", _fake_fetch)
 
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-02"),
+            device=SimpleNamespace(id="dev-02", site_id=SITE_ID),
             device_policy={
                 "enabled": True,
                 "url": "https://example.com/device-policy",
@@ -6364,7 +6353,7 @@ class TestRemoteDevicePolicy:
             assert row["override_type"] == "policy_rejection"
             assert row["action"] == "refresh_device_policy"
             assert row["device_id"] == "dev-02"
-            assert '"code":"invalid_signature"' in row["reason"]
+            assert '"code":"bad_signature"' in row["reason"]
             assert '"policy_version":5' in row["reason"]
         finally:
             await runtime._state_store.close()
@@ -6374,9 +6363,13 @@ class TestRemoteDevicePolicy:
         runtime._state_store = StateStore(str(tmp_path / "policy-cache-valid.db"))
         await runtime._state_store.open()
         dispatcher = ActionDispatcher()
-        payload, raw_payload, public_key_b64 = self._signed_policy_payload()
+        payload, raw_payload, public_key_b64 = self._signed_policy_payload(
+            "dev-cache-01"
+        )
 
-        await runtime._state_store.upsert_device_policy_cache(
+        await runtime._state_store.record_device_policy(
+            site_id=SITE_ID,
+            device_id=str(payload["device_id"]),
             policy_version=int(payload["policy_version"]),
             tier=str(payload["tier"]),
             relay_b_enabled=bool(payload["relay_b_enabled"]),
@@ -6384,11 +6377,11 @@ class TestRemoteDevicePolicy:
             cloud_llm_enabled=bool(payload["cloud_llm_enabled"]),
             valid_until=int(payload["valid_until"]),
             issued_at=int(payload["issued_at"]),
-            signature=str(payload["signature"]),
+            signature=",".join(payload["signatures"]),
             raw_payload=raw_payload,
         )
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-cache-01"),
+            device=SimpleNamespace(id="dev-cache-01", site_id=SITE_ID),
             device_policy={"public_key_b64": public_key_b64},
         )
 
@@ -6405,10 +6398,14 @@ class TestRemoteDevicePolicy:
         runtime._state_store = StateStore(str(tmp_path / "policy-cache-bad.db"))
         await runtime._state_store.open()
         dispatcher = ActionDispatcher()
-        payload, raw_payload, _public_key_b64 = self._signed_policy_payload()
+        payload, raw_payload, _public_key_b64 = self._signed_policy_payload(
+            "dev-cache-02"
+        )
         _, _, wrong_public_key_b64 = self._signed_policy_payload()
 
-        await runtime._state_store.upsert_device_policy_cache(
+        await runtime._state_store.record_device_policy(
+            site_id=SITE_ID,
+            device_id=str(payload["device_id"]),
             policy_version=int(payload["policy_version"]),
             tier=str(payload["tier"]),
             relay_b_enabled=bool(payload["relay_b_enabled"]),
@@ -6416,11 +6413,11 @@ class TestRemoteDevicePolicy:
             cloud_llm_enabled=bool(payload["cloud_llm_enabled"]),
             valid_until=int(payload["valid_until"]),
             issued_at=int(payload["issued_at"]),
-            signature=str(payload["signature"]),
+            signature=",".join(payload["signatures"]),
             raw_payload=raw_payload,
         )
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-cache-02"),
+            device=SimpleNamespace(id="dev-cache-02", site_id=SITE_ID),
             device_policy={"public_key_b64": wrong_public_key_b64},
         )
 
@@ -6439,7 +6436,7 @@ class TestRemoteDevicePolicy:
             )
             assert row is not None
             assert row["override_type"] == "policy_rejection"
-            assert '"code":"cache_invalid_payload"' in row["reason"]
+            assert '"code":"bad_signature"' in row["reason"]
         finally:
             await runtime._state_store.close()
 
@@ -6450,7 +6447,9 @@ class TestRemoteDevicePolicy:
         runtime._state_store = StateStore(str(tmp_path / "policy-refresh-loop.db"))
         await runtime._state_store.open()
         dispatcher = ActionDispatcher()
-        payload, raw_payload, public_key_b64 = self._signed_policy_payload()
+        payload, raw_payload, public_key_b64 = self._signed_policy_payload(
+            "dev-refresh-01"
+        )
         calls = {"count": 0}
 
         async def _fake_fetch(*_args, **_kwargs):
@@ -6465,7 +6464,7 @@ class TestRemoteDevicePolicy:
                     valid_until=int(payload["valid_until"]),
                     policy_version=int(payload["policy_version"]),
                     issued_at=int(payload["issued_at"]),
-                    signature=str(payload["signature"]),
+                    signature=",".join(payload["signatures"]),
                 ),
                 raw_payload=raw_payload,
                 payload=payload,
@@ -6477,7 +6476,7 @@ class TestRemoteDevicePolicy:
             _fake_fetch,
         )
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-refresh-01"),
+            device=SimpleNamespace(id="dev-refresh-01", site_id=SITE_ID),
             device_policy={
                 "enabled": True,
                 "url": "https://example.com/device-policy",
@@ -6498,7 +6497,9 @@ class TestRemoteDevicePolicy:
             )
             assert calls["count"] == 1
             assert dispatcher.current_policy_version() == int(payload["policy_version"])
-            cached = await runtime._state_store.get_latest_device_policy_cache()
+            cached = await runtime._state_store.get_latest_device_policy_cache(
+                SITE_ID, "dev-refresh-01"
+            )
             assert cached is not None
             assert cached["raw_payload"] == raw_payload
         finally:
@@ -6524,7 +6525,7 @@ class TestRemoteDevicePolicy:
             _fake_fetch,
         )
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-refresh-02"),
+            device=SimpleNamespace(id="dev-refresh-02", site_id=SITE_ID),
             device_policy={
                 "enabled": True,
                 "url": "https://example.com/device-policy",

@@ -6,23 +6,33 @@
 import asyncio
 import json
 import logging
-from typing import Any
 
 from ori.config import Config
 from ori.policy.device_policy import DevicePolicy
+from ori.policy.device_policy_v4 import (
+    FloorUnavailable,
+    PolicyRefusedError,
+    Recipient,
+    VersionFloor,
+)
 from ori.policy.remote_fetch import (
-    RemotePolicyFetchError,
-    device_policy_from_payload,
+    FetchedRemotePolicy,
+    decide_stored_device_policy,
     fetch_remote_device_policy_bundle,
+    fetch_remote_device_policy_bundle_by_reference,
 )
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.runtime._constants import DEVICE_POLICY_TRANSIENT_AUDIT_SUPPRESS_MS
 from ori.runtime._core import RuntimeCore
-from ori.skills.signing import verify_signed_payload
-from ori.utils.strict_json import unique_members
+from ori.state._device_policy_schema import DevicePolicyFloorError
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger("ori.runtime")
+
+
+def policy_recipient(config: Config) -> Recipient:
+    """The recipient a policy must name: this runtime's own configured identity."""
+    return Recipient(site_id=config.device.site_id, device_id=config.device.id)
 
 
 class DevicePolicyRefresh(RuntimeCore):
@@ -59,11 +69,12 @@ class DevicePolicyRefresh(RuntimeCore):
         dispatcher: ActionDispatcher,
         suppress_transient_audit: bool,
     ) -> bool:
-        current_version = dispatcher.current_policy_version()
+        recipient = policy_recipient(config)
         try:
             fetched = await fetch_remote_device_policy_bundle(
                 config.device_policy,
-                current_policy_version=current_version,
+                recipient=recipient,
+                floor=await self._read_policy_floor(recipient),
             )
             await self._apply_fetched_remote_device_policy(
                 config=config,
@@ -71,7 +82,7 @@ class DevicePolicyRefresh(RuntimeCore):
                 dispatcher=dispatcher,
             )
             return True
-        except RemotePolicyFetchError as exc:
+        except PolicyRefusedError as exc:
             logger.warning(
                 "[runtime] remote DevicePolicy rejected code=%s detail=%s",
                 exc.code,
@@ -104,48 +115,86 @@ class DevicePolicyRefresh(RuntimeCore):
             )
             return False
 
+    async def _fetch_policy_by_reference(
+        self, config: Config, *, url: str, expected_sha256: str
+    ) -> FetchedRemotePolicy:
+        """APPLY_POLICY's fetch, decided for this runtime's recipient and floor."""
+        recipient = policy_recipient(config)
+        return await fetch_remote_device_policy_bundle_by_reference(
+            config.device_policy,
+            url=url,
+            expected_sha256=expected_sha256,
+            recipient=recipient,
+            floor=await self._read_policy_floor(recipient),
+        )
+
+    async def _read_policy_floor(self, recipient: Recipient) -> VersionFloor:
+        """The recipient's version floor; unavailable when it cannot be read."""
+        if self._state_store is None:
+            return FloorUnavailable.UNAVAILABLE
+        try:
+            return await self._state_store.get_device_policy_floor(
+                recipient.site_id, recipient.device_id
+            )
+        except Exception:
+            logger.exception("[runtime] the DevicePolicy version floor is unreadable")
+            return FloorUnavailable.UNAVAILABLE
+
     async def _apply_fetched_remote_device_policy(
         self,
         *,
         config: Config,
-        fetched: Any,
+        fetched: FetchedRemotePolicy,
         dispatcher: ActionDispatcher,
     ) -> None:
-        """Apply a previously verified remote DevicePolicy and cache it."""
-        self._admit_device_policy(
-            dispatcher,
-            fetched.policy,
-            payload_timestamp=int(fetched.payload.get("timestamp", 0)),
-        )
-        logger.info(
-            "[runtime] remote DevicePolicy applied — version=%s tier=%s valid_until=%s",
-            fetched.policy.policy_version,
-            fetched.policy.tier,
-            fetched.policy.valid_until,
-        )
-        if self._state_store is None:
-            return
+        """Commit a verified policy as its recipient's floor, then put it in force.
+
+        Raises `PolicyRefusedError` when the floor refuses it or the write
+        fails; the policy in force then stays.
+        """
+        policy = fetched.policy
+        timestamp = int(fetched.payload["timestamp"])
+        recipient = policy_recipient(config)
         try:
-            await self._state_store.upsert_device_policy_cache(
-                policy_version=fetched.policy.policy_version,
-                tier=fetched.policy.tier,
-                relay_b_enabled=fetched.policy.relay_b_enabled,
-                relay_c_enabled=fetched.policy.relay_c_enabled,
-                cloud_llm_enabled=fetched.policy.cloud_llm_enabled,
-                valid_until=fetched.policy.valid_until,
-                issued_at=fetched.policy.issued_at,
-                signature=fetched.policy.signature,
+            if self._state_store is None:
+                raise RuntimeError("no state store holds the version floor")
+            await self._state_store.record_device_policy(
+                site_id=recipient.site_id,
+                device_id=recipient.device_id,
+                policy_version=policy.policy_version,
+                tier=policy.tier,
+                relay_b_enabled=policy.relay_b_enabled,
+                relay_c_enabled=policy.relay_c_enabled,
+                cloud_llm_enabled=policy.cloud_llm_enabled,
+                valid_until=policy.valid_until,
+                issued_at=policy.issued_at,
+                signature=policy.signature,
                 raw_payload=fetched.raw_payload,
             )
+        except DevicePolicyFloorError as exc:
+            raise PolicyRefusedError(
+                exc.code,
+                str(exc),
+                stage="version",
+                policy_version=policy.policy_version,
+                payload_timestamp=timestamp,
+            ) from None
         except Exception:
-            logger.exception("[runtime] failed to persist verified DevicePolicy cache")
-            await self._audit_policy_rejection(
-                device_id=config.device.id,
-                reason_code="cache_write_failed",
-                detail="verified policy applied but cache persistence failed",
-                policy_version=fetched.policy.policy_version,
-                payload_timestamp=int(fetched.payload.get("timestamp", 0)),
-            )
+            logger.exception("[runtime] failed to persist verified DevicePolicy")
+            raise PolicyRefusedError(
+                "cache_write_failed",
+                "verified policy not applied: its version floor was not committed",
+                stage="persist",
+                policy_version=policy.policy_version,
+                payload_timestamp=timestamp,
+            ) from None
+        self._admit_device_policy(dispatcher, policy, payload_timestamp=timestamp)
+        logger.info(
+            "[runtime] remote DevicePolicy applied — version=%s tier=%s valid_until=%s",
+            policy.policy_version,
+            policy.tier,
+            policy.valid_until,
+        )
 
     def _admit_device_policy(
         self,
@@ -158,13 +207,15 @@ class DevicePolicyRefresh(RuntimeCore):
 
         The check and ``update_policy`` are one synchronous step: no await lies
         between them, so overlapping acceptances cannot apply an older version.
-        Raises ``RemotePolicyFetchError("version_downgrade")`` when refused.
+        Raises ``PolicyRefusedError("below_floor")`` when refused: the version
+        in force was committed to the floor before it was admitted.
         """
         in_force = dispatcher.current_policy_version()
         if in_force is not None and policy.policy_version < in_force:
-            raise RemotePolicyFetchError(
-                "version_downgrade",
+            raise PolicyRefusedError(
+                "below_floor",
                 "policy_version is lower than the version in force",
+                stage="version",
                 policy_version=policy.policy_version,
                 payload_timestamp=payload_timestamp,
             )
@@ -252,11 +303,18 @@ class DevicePolicyRefresh(RuntimeCore):
         config: Config,
         dispatcher: ActionDispatcher,
     ) -> None:
-        """Load and verify cached DevicePolicy from SQLite before remote fetch."""
+        """Decide the stored policy for this recipient at start, before any fetch.
+
+        Steps 1 to 4 and the version check, no skew. A refused stored policy
+        stays in the cache, so its version stays the floor.
+        """
         if self._state_store is None:
             return
+        recipient = policy_recipient(config)
         try:
-            cached = await self._state_store.get_latest_device_policy_cache()
+            cached = await self._state_store.get_latest_device_policy_cache(
+                recipient.site_id, recipient.device_id
+            )
         except Exception:
             logger.exception("[runtime] failed to read cached DevicePolicy")
             await self._audit_policy_rejection(
@@ -269,72 +327,24 @@ class DevicePolicyRefresh(RuntimeCore):
             return
         if not cached:
             return
-
-        policy_cfg = (
-            config.device_policy if isinstance(config.device_policy, dict) else {}
-        )
-        public_key_b64 = str(policy_cfg.get("public_key_b64", "")).strip()
-        if not public_key_b64:
-            logger.warning(
-                "[runtime] cached DevicePolicy exists but ORI_DEVICE_POLICY_PUBLIC_KEY_B64 is not set"
-            )
-            await self._audit_policy_rejection(
-                device_id=config.device.id,
-                reason_code="cache_verification_unavailable",
-                detail="missing ORI_DEVICE_POLICY_PUBLIC_KEY_B64 for cached policy verification",
-                policy_version=int(cached.get("policy_version", 0)),
-                payload_timestamp=None,
-            )
-            return
-
-        raw_payload = str(cached.get("raw_payload", "") or "")
-        if not raw_payload:
-            logger.warning("[runtime] cached DevicePolicy missing raw_payload")
-            await self._audit_policy_rejection(
-                device_id=config.device.id,
-                reason_code="cache_missing_raw_payload",
-                detail="device_policy_cache row has empty raw_payload",
-                policy_version=int(cached.get("policy_version", 0)),
-                payload_timestamp=None,
-            )
-            return
-
         try:
-            parsed_payload = json.loads(
-                raw_payload,
-                object_pairs_hook=unique_members(),
+            cached_policy = decide_stored_device_policy(
+                str(cached["raw_payload"]),
+                config.device_policy,
+                recipient=recipient,
+                floor=await self._read_policy_floor(recipient),
             )
-            if not isinstance(parsed_payload, dict):
-                raise ValueError("cached raw payload is not a JSON object")
-            verify_signed_payload(
-                parsed_payload,
-                public_key_b64,
-                context_label="cached device policy payload",
-            )
-            cached_policy = device_policy_from_payload(
-                parsed_payload,
-                context_label="cached device policy payload",
-            )
-        except Exception as exc:
-            logger.warning("[runtime] cached DevicePolicy rejected: %s", exc)
-            await self._audit_policy_rejection(
-                device_id=config.device.id,
-                reason_code="cache_invalid_payload",
-                detail=str(exc),
-                policy_version=int(cached.get("policy_version", 0)),
-                payload_timestamp=None,
-            )
-            return
-
-        try:
             self._admit_device_policy(dispatcher, cached_policy, payload_timestamp=None)
-        except RemotePolicyFetchError as exc:
-            logger.warning("[runtime] cached DevicePolicy refused: %s", exc)
+        except PolicyRefusedError as exc:
+            logger.warning("[runtime] stored DevicePolicy refused: %s", exc)
+            version = exc.policy_version
+            if version is None and isinstance(cached.get("policy_version"), int):
+                version = cached["policy_version"]
             await self._audit_policy_rejection(
                 device_id=config.device.id,
                 reason_code=exc.code,
-                detail=str(exc),
-                policy_version=exc.policy_version,
+                detail=f"stored policy: {exc}",
+                policy_version=version,
                 payload_timestamp=exc.payload_timestamp,
             )
             return

@@ -26,6 +26,7 @@ import pytest
 
 from ori.config import Config, ConfigValidationError
 from ori.hal.base import AdapterConnectionError, AdapterReadError
+from ori.policy.device_policy_v4 import Recipient
 from ori.utils.net_utils import split_userinfo
 
 SECRET = "hunter2"
@@ -39,6 +40,8 @@ PASSWORDS = [
     "hun%40ter2",
     "hunter2 x",
 ]
+
+_RECIPIENT = Recipient(site_id="site-1", device_id="dev-1")
 
 
 # "http://u:hunter2@h/x" as YAML !!binary, which decodes to bytes.
@@ -435,10 +438,12 @@ async def test_policy_fetch_refuses_userinfo_itself(by_reference: bool) -> None:
                 {**config, "url": "https://p.example/x"},
                 url="https://u:hunter2@p.example/x",
                 expected_sha256="0" * 64,
+                recipient=_RECIPIENT,
+                floor=None,
             )
         else:
             await remote_fetch.fetch_remote_device_policy_bundle(
-                config, current_policy_version=None
+                config, recipient=_RECIPIENT, floor=None
             )
     assert excinfo.value.code == "invalid_config"
     assert "must not carry a username or password" in str(excinfo.value)
@@ -566,7 +571,9 @@ async def test_malformed_policy_url_refusals_do_not_chain(url: str) -> None:
     with pytest.raises(
         RemotePolicyFetchError, match="not a valid URL|must not carry"
     ) as excinfo:
-        await fetch_remote_device_policy_bundle(config, current_policy_version=None)
+        await fetch_remote_device_policy_bundle(
+            config, recipient=_RECIPIENT, floor=None
+        )
     assert _secret_free(_everything(excinfo.value))
 
 

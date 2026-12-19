@@ -10,10 +10,7 @@ from typing import Any
 from ori.config import Config
 from ori.network.events import SensorReading
 from ori.network.sms_webhook import SMSWebhookServer
-from ori.policy.remote_fetch import (
-    RemotePolicyFetchError,
-    fetch_remote_device_policy_bundle_by_reference,
-)
+from ori.policy.device_policy_v4 import PolicyRefusedError
 from ori.runtime._alerts import AlertDelivery
 from ori.runtime._device_policy import DevicePolicyRefresh
 from ori.runtime._remote_command_wiring import validate_remote_policy_reference_args
@@ -254,11 +251,8 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
                 )
 
             try:
-                fetched = await fetch_remote_device_policy_bundle_by_reference(
-                    policy_cfg,
-                    url=reference_url,
-                    expected_sha256=expected_sha256,
-                    current_policy_version=self._dispatcher.current_policy_version(),
+                fetched = await self._fetch_policy_by_reference(
+                    self._config, url=reference_url, expected_sha256=expected_sha256
                 )
                 await self._apply_fetched_remote_device_policy(
                     config=self._config,
@@ -271,7 +265,7 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
                     detail="referenced DevicePolicy applied",
                     executed=True,
                 )
-            except RemotePolicyFetchError as exc:
+            except PolicyRefusedError as exc:
                 await self._audit_policy_rejection(
                     device_id=self._config.device.id,
                     reason_code=exc.code,
