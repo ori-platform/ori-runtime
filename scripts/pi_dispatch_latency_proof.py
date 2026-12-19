@@ -12,7 +12,8 @@ store is locked by another connection and the inbound route is flooded.
 * Tier D: with the state store locked too, a sensor thread publishes a normal
   reading and then a dangerous one, and each dangerous reading is timed from
   that thread's clock to every act its trigger reaches. The bundled Tier D
-  triggers carry notifications only, so the first act is a notification.
+  triggers carry notifications only, so the first act is a notification, and
+  their cooldowns are cleared so that every dangerous reading notifies.
 * Tier C: with the state store free (an approval is committed to it before
   anything acts), a governed approval is raised on a commissioned zone, the
   operator answers YES, and the act is timed twice: from the reply, and from
@@ -444,8 +445,13 @@ async def _prove(data: Path, readings: int, notice_readings: int = 3) -> dict[st
     notices: dict[str, int] = {}
     for skill in loader.load_all(str(root)):
         if skill.name in CASES:
-            loader.register(skill, bus)
             trigger = CASES[skill.name][0]
+            # Each dangerous reading is timed as its own incident; the shipped
+            # cooldown would hold the notices of every reading after the first.
+            for declared in skill.triggers:
+                if declared.name == trigger:
+                    declared.cooldown_seconds = 0
+            loader.register(skill, bus)
             notices[skill.name] = len(
                 skill.actions.get("defaults", {}).get(trigger, [])
             )
