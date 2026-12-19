@@ -653,7 +653,8 @@
         "max_clock_skew_s": {
           "type": "integer",
           "default": 300,
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 300
         },
         "refresh_enabled": {
           "type": "boolean",

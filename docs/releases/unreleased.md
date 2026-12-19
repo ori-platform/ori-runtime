@@ -144,6 +144,14 @@ release is cut.
   is not notified. This supersedes v2.5.2's note that every bundled Tier D
   trigger declares a zero cooldown. Closes ori-runtime #1362.
 
+- **A device policy's clock skew is capped at 300 s.** `device_policy.max_clock_skew_s`
+  above 300 is refused at load, on both the provisioning document and the
+  legacy `ori.yaml` path, as runtime-config/v2's schema now states
+  (ori-specs #817). A wider window let an older signed policy pass the freshness check. The
+  policy fetcher refuses a skew outside 1 to 300 on its own as well.
+  The runtime-config vectors are re-vendored from ori-specs `2b794ec`.
+  Refs ori-runtime #1317.
+
 - **A commissioned binding names each zone's sensor source.** Under
   commissioned-safety-binding/v3 a zone's `sensor` carries `source_sha256`,
   the digest of the declared sensor's protocol and protocol configuration as

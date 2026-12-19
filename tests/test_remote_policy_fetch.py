@@ -375,3 +375,16 @@ async def test_a_url_urllib_refuses_is_invalid_config_and_never_echoed(url):
     for exc in (direct.value, referenced.value):
         assert exc.code == "invalid_config"
         assert "hunter2" not in str(exc)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skew", [0, 301])
+async def test_the_fetcher_refuses_a_clock_skew_outside_one_to_300(skew: int):
+    """The fetcher holds the bound itself, not only because config load did."""
+    with pytest.raises(RemotePolicyFetchError, match="max_clock_skew_s") as exc:
+        await fetch_remote_device_policy_bundle_by_reference(
+            {**_base_config("abc"), "max_clock_skew_s": skew},
+            url="https://example.com/device-policy",
+            expected_sha256="a" * 64,
+        )
+    assert exc.value.code == "invalid_config"
