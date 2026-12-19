@@ -21,6 +21,7 @@ from ori.runtime import OriRuntime
 from ori.security.remote_commands.policy import STATUS_EXECUTED, STATUS_FAILED
 from ori.state.store import StateStore
 from ori.telemetry.http_export import HttpTelemetryExporter
+from tests.device_policy_signing import SITE_ID
 from tests.test_device_policy_apply_race import (
     REFRESH_URL,
     _PolicyServer,
@@ -53,7 +54,7 @@ async def runtime(tmp_path, monkeypatch):
     rt._state_store = StateStore(db_path=str(tmp_path / "resume.db"))
     await rt._state_store.open()
     rt._config = SimpleNamespace(
-        device=SimpleNamespace(id="dev-race"),
+        device=SimpleNamespace(id="dev-race", site_id=SITE_ID),
         device_policy={
             "enabled": True,
             "url": REFRESH_URL,
@@ -129,7 +130,7 @@ async def test_a_refused_older_policy_resumes_nothing(runtime):
     exporter = _exporter(runtime)
     await _suspend(exporter)
 
-    assert await _refresh(runtime, 4) is False  # version_downgrade
+    assert await _refresh(runtime, 4) is False  # below_floor
 
     assert exporter.export_suspended is True
     assert await _posts_once_more(exporter, _accepted(1)) == 0
@@ -234,7 +235,9 @@ async def test_an_exporter_failure_leaves_the_policy_applied_and_cached(runtime)
     exporter.device_policy_accepted = _raise  # type: ignore[method-assign]
     assert await _refresh(runtime, 3) is True
     assert runtime._dispatcher.current_policy_version() == 3
-    cached = await runtime._state_store.get_latest_device_policy_cache()
+    cached = await runtime._state_store.get_latest_device_policy_cache(
+        SITE_ID, "dev-race"
+    )
     assert cached is not None and cached["policy_version"] == 3
 
 

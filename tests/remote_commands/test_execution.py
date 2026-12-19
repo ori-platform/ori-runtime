@@ -9,6 +9,7 @@ import pytest
 
 from ori.network.events import ActionTier, SensorReading
 from ori.policy.device_policy import DevicePolicy
+from ori.policy.device_policy_v4 import Recipient
 from ori.policy.remote_fetch import FetchedRemotePolicy, RemotePolicyFetchError
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.runtime import OriRuntime
@@ -769,7 +770,7 @@ async def test_apply_policy_fetches_hash_verifies_and_applies(store, monkeypatch
     runtime: Any = OriRuntime(config_path="ori.yaml")
     runtime._state_store = store
     runtime._config = SimpleNamespace(
-        device=SimpleNamespace(id="dev-01"),
+        device=SimpleNamespace(id="dev-01", site_id="site-01"),
         device_policy={
             "enabled": True,
             "auth_token": "token",
@@ -813,10 +814,11 @@ async def test_apply_policy_fetches_hash_verifies_and_applies(store, monkeypatch
         runtime._config.device_policy,
         url="https://policy.example.com/dev-01.json",
         expected_sha256="a" * 64,
-        current_policy_version=0,
+        recipient=Recipient(site_id="site-01", device_id="dev-01"),
+        floor=None,
     )
     assert runtime._dispatcher.current_policy_version() == 12
-    cached = await store.get_latest_device_policy_cache()
+    cached = await store.get_latest_device_policy_cache("site-01", "dev-01")
     assert cached is not None
     assert cached["policy_version"] == 12
     rows = await store.get_remote_command_execution_log()
@@ -828,7 +830,7 @@ async def test_apply_policy_dry_run_does_not_fetch_or_apply(store, monkeypatch):
     runtime: Any = OriRuntime(config_path="ori.yaml")
     runtime._state_store = store
     runtime._config = SimpleNamespace(
-        device=SimpleNamespace(id="dev-01"),
+        device=SimpleNamespace(id="dev-01", site_id="site-01"),
         device_policy={
             "enabled": True,
             "auth_token": "token",
@@ -859,7 +861,7 @@ async def test_apply_policy_dry_run_does_not_fetch_or_apply(store, monkeypatch):
     assert "would fetch" in result.detail
     fetch_policy.assert_not_awaited()
     assert runtime._dispatcher.current_policy_version() == 0
-    assert await store.get_latest_device_policy_cache() is None
+    assert await store.get_latest_device_policy_cache("site-01", "dev-01") is None
     rows = await store.get_remote_command_execution_log()
     assert rows[0]["command_id"] == "apply-dry"
     assert rows[0]["status"] == STATUS_DRY_RUN
@@ -870,7 +872,7 @@ async def test_apply_policy_dry_run_validates_reference_args(store, monkeypatch)
     runtime: Any = OriRuntime(config_path="ori.yaml")
     runtime._state_store = store
     runtime._config = SimpleNamespace(
-        device=SimpleNamespace(id="dev-01"),
+        device=SimpleNamespace(id="dev-01", site_id="site-01"),
         device_policy={
             "enabled": True,
             "auth_token": "token",
@@ -910,7 +912,7 @@ async def test_apply_policy_hash_mismatch_is_rejected_and_logged(store, monkeypa
     runtime: Any = OriRuntime(config_path="ori.yaml")
     runtime._state_store = store
     runtime._config = SimpleNamespace(
-        device=SimpleNamespace(id="dev-01"),
+        device=SimpleNamespace(id="dev-01", site_id="site-01"),
         device_policy={
             "enabled": True,
             "auth_token": "token",

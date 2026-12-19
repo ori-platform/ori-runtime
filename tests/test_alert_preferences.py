@@ -22,6 +22,8 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori.actions.alert_delivery import AlertSendReceipt, OutboundAlert
 from ori.policy import alert_classes
@@ -31,9 +33,14 @@ from ori.policy.alert_classes import (
     alert_class_for_trigger,
 )
 from ori.policy.device_policy import DevicePolicy
-from ori.policy.remote_fetch import _alert_preferences
+from ori.policy.device_policy_v4 import (
+    DEVICE_POLICY_POLICY,
+    Recipient,
+    decide_device_policy,
+)
 from ori.reasoning.action_taken import SUPPRESSED
 from ori.runtime import OriRuntime
+from tests.device_policy_signing import SITE_ID, policy_payload
 from tests.package_layout import runtime_tree
 from tests.waiting import drained
 
@@ -280,9 +287,27 @@ def test_a_trigger_with_no_class_is_always_permitted() -> None:
 # --------------------------------------------------------------------------
 
 
+_KEY = Ed25519PrivateKey.generate()
+
+
+def _alerts_parsed(alerts: object) -> dict[str, bool]:
+    """`alerts` as the device-policy/v4 verifier parses it from a signed payload."""
+    payload = policy_payload(_KEY, device_id="dev-1", alerts=alerts)
+    raw = _KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    policy = decide_device_policy(
+        payload,
+        anchor={"ed25519": raw},
+        policy=DEVICE_POLICY_POLICY,
+        recipient=Recipient(site_id=SITE_ID, device_id="dev-1"),
+        floor=None,
+        freshness=None,
+    )
+    return policy.alerts
+
+
 @pytest.mark.parametrize(
     "payload",
-    [None, "", "grid_power_restored", 7, [], ["grid_power_restored"], [("a", True)]],
+    [None, "", "grid_power_restored", 7, [], ["grid_power_restored"], [["a", True]]],
 )
 def test_a_malformed_alerts_payload_yields_no_toggle(payload) -> None:
     """Malformed is not a decision to switch anything off, and not an error.
@@ -291,22 +316,18 @@ def test_a_malformed_alerts_payload_yields_no_toggle(payload) -> None:
     field that can only ever remove notices, so the payload is discarded and
     every class stays enabled.
     """
-    assert _alert_preferences(payload) == {}
+    assert _alerts_parsed(payload) == {}
 
 
 def test_the_parser_keeps_only_boolean_entries() -> None:
-    assert _alert_preferences(
+    assert _alerts_parsed(
         {"grid_power_restored": False, "battery_underperforming": "no", "x": 1}
     ) == {"grid_power_restored": False}
 
 
 def test_a_parsed_payload_survives_into_the_policy() -> None:
-    """The parser and the model agree on what a toggle is.
-
-    Asserted together because each filters, and a filter that only one applies
-    would leave the other's guarantee resting on the caller.
-    """
-    parsed = _alert_preferences({"grid_power_restored": False, "bogus": False})
+    """The verifier and the model agree on what a toggle is."""
+    parsed = _alerts_parsed({"grid_power_restored": False, "bogus": False})
     policy = dataclasses.replace(DevicePolicy.unrestricted(), alerts=parsed)
     assert policy.alerts == {"grid_power_restored": False}
     assert policy.permits_alert_class("grid_power_restored") is False

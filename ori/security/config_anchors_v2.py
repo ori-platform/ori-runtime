@@ -7,8 +7,8 @@ locations in the service environment and never from any document. The
 offline-token anchor verifies no artifact of the set; it is held so that
 `anchor_collision` and key selection compare it too. The host-level
 `ORI_CONFIG_TRUST_ANCHOR_ENV` relocates only the current provisioning slot's
-Ed25519 variable. The commercial slot reads its Ed25519 key alone, as a
-runtime under device-policy v3 does. A key refused here is refused at
+Ed25519 variable. The commercial slot is device-policy/v4's key set, its
+ML-DSA-65 key optional at step S1. A key refused here is refused at
 configuration load, and so are `anchor_collision` and `shared_key` over the
 whole set.
 """
@@ -30,6 +30,7 @@ from ori.security.commissioning.anchors import (
     decode_anchor,
     read_slot,
 )
+from ori.security.commissioning.key_sets import KeySet
 from ori.security.config_signature_v2 import Anchor, AnchorClass, collision
 from ori.security.config_signatures import current_provisioning_anchor_env
 
@@ -38,6 +39,7 @@ PROVISIONING_PREVIOUS_ML_DSA_65_ENV: Final = (
     "ORI_CONFIG_TRUST_ANCHOR_PREVIOUS_ML_DSA_65_PUBLIC_KEY_B64"
 )
 COMMERCIAL_ENV: Final = "ORI_DEVICE_POLICY_PUBLIC_KEY_B64"
+COMMERCIAL_ML_DSA_65_ENV: Final = "ORI_DEVICE_POLICY_ML_DSA_65_PUBLIC_KEY_B64"
 #: runtime-config/v2's fixed location for the key that verifies offline Tier C
 #: approval tokens.
 OFFLINE_TOKEN_ENV: Final = "ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64"
@@ -82,7 +84,14 @@ def load_config_anchors(
             PROVISIONING_PREVIOUS_ML_DSA_65_ENV,
             _PROVISIONING_FORGERY,
         ),
-        ("commercial", "entitlement", False, COMMERCIAL_ENV, None, _COMMERCIAL_FORGERY),
+        (
+            "commercial",
+            "entitlement",
+            False,
+            COMMERCIAL_ENV,
+            COMMERCIAL_ML_DSA_65_ENV,
+            _COMMERCIAL_FORGERY,
+        ),
         (
             "commissioning_current",
             "commissioning",
@@ -126,6 +135,16 @@ def load_config_anchors(
 def _label(anchor: Anchor) -> str:
     generation = "previous" if anchor.previous else "current"
     return f"{anchor.anchor_class.replace('_', ' ')} {generation}"
+
+
+def commercial_anchor(environ: Mapping[str, str]) -> KeySet | None:
+    """The commercial slot's key set, or None when its Ed25519 key is unset.
+
+    Raises `AnchorError` for a key anchor admission refuses, published ones included.
+    """
+    return read_slot(
+        environ, COMMERCIAL_ENV, COMMERCIAL_ML_DSA_65_ENV, forges=_COMMERCIAL_FORGERY
+    )
 
 
 def offline_token_anchor(environ: Mapping[str, str] | None = None) -> str:

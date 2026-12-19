@@ -553,6 +553,7 @@ def test_a_release_below_a_kept_policy_is_refused_before_the_artifact_checks(
 
 
 def test_the_operating_policies_are_the_ones_the_verifiers_build_in() -> None:
+    from ori.policy.device_policy_v4 import DEVICE_POLICY_POLICY
     from ori.security.approvers.lan_reply import LAN_REPLY_POLICY
     from ori.security.commissioning.binding import BINDING_POLICY, PROFILE_POLICY
     from ori.security.config_signature_v2 import RUNTIME_CONFIG_POLICY
@@ -564,8 +565,10 @@ def test_the_operating_policies_are_the_ones_the_verifiers_build_in() -> None:
         "commissioned_firmware_profile",
         "lan_tier_c_reply",
         "runtime_config",
+        "device_policy",
     }
     assert policies["runtime_config"] == RUNTIME_CONFIG_POLICY
+    assert policies["device_policy"] == DEVICE_POLICY_POLICY
     assert policies["lan_tier_c_reply"] == LAN_REPLY_POLICY
     assert policies["commissioned_safety_binding"] == BINDING_POLICY
     assert policies["commissioned_firmware_profile"] == PROFILE_POLICY

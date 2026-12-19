@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+from ori.policy.device_policy_v4 import DEVICE_POLICY_POLICY
+from ori.policy.device_policy_v4 import PURPOSE as DEVICE_POLICY_PURPOSE
 from ori.security.approvers.lan_reply import LAN_REPLY_POLICY
 from ori.security.approvers.lan_reply import PURPOSE as LAN_REPLY_PURPOSE
 from ori.security.commissioning.binding import BINDING_POLICY, PROFILE_POLICY
@@ -186,6 +188,7 @@ OPERATING_POLICIES: Mapping[str, Mapping[str, Any]] = {
     "commissioned_firmware_profile": policy_json(PROFILE_POLICY),
     LAN_REPLY_PURPOSE: policy_json(LAN_REPLY_POLICY),
     RUNTIME_CONFIG_PURPOSE: policy_json(RUNTIME_CONFIG_POLICY),
+    DEVICE_POLICY_PURPOSE: policy_json(DEVICE_POLICY_POLICY),
     PURPOSE: {
         "generation": 1,
         "accepted": ["ed25519", "ml-dsa-87"],

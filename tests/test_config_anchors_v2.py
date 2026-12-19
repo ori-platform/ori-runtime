@@ -90,10 +90,13 @@ def test_every_slot_is_read_with_its_class_and_generation() -> None:
     ]
 
 
-def test_the_commercial_slot_reads_its_ed25519_key_alone() -> None:
+def test_the_commercial_slot_is_device_policy_v4s_key_set() -> None:
     env = {COMMERCIAL: _ed25519(3), COMMERCIAL_ML: _ml_dsa(3)}
-    assert _labels(env) == [("entitlement", False, ("ed25519",))]
-    assert load_config_anchors({COMMERCIAL_ML: "not base64"}) == {}
+    assert _labels(env) == [("entitlement", False, ("ed25519", "ml-dsa-65"))]
+    assert _labels({COMMERCIAL: _ed25519(3)}) == [("entitlement", False, ("ed25519",))]
+    assert load_config_anchors({COMMERCIAL_ML: _ml_dsa(3)}) == {}
+    with pytest.raises(AnchorError, match="invalid_anchor"):
+        load_config_anchors({COMMERCIAL: _ed25519(3), COMMERCIAL_ML: "not base64"})
 
 
 def test_an_ml_dsa_key_without_its_ed25519_key_configures_nothing() -> None:

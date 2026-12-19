@@ -135,6 +135,11 @@ SETS=(
   # disclosure: the runtime answers the check, so its request and disclosure
   # cases are the runtime's conformance fixtures.
   "lan-app-api/vectors:tests/vectors/lan_app_api_admission"
+  # device-policy/v4: the payload's form, signature set, recipient and version
+  # floor. Every path that applies a policy decides it through the runtime's
+  # verifier, so the corpus is that verifier's conformance fixture. Its corpus
+  # sits beside the contract, so the directory's only JSON file is it.
+  "device-policy:tests/vectors/device_policy:v4"
 )
 
 if [ -n "${ORI_SPECS_DIR:-}" ]; then

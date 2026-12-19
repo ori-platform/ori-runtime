@@ -1230,56 +1230,176 @@ class TestOfflineTokens:
         assert row["reason"] == "expired"
 
 
+_CACHE_COLUMNS = (
+    "(id, site_id, device_id, policy_version, tier, relay_b_enabled,"
+    " relay_c_enabled, cloud_llm_enabled, valid_until, issued_at, signature,"
+    " raw_payload, cached_at)"
+)
+_LOWER_DEV_1 = (
+    "SELECT id, site_id, device_id, 1, tier, 0, 0, 0, 0, 0, '', '{}', 0"
+    " FROM device_policy_cache WHERE device_id = 'dev-1'"
+)
+_REPOINT_ID = (
+    "UPDATE OR REPLACE device_policy_cache SET id ="
+    " (SELECT id FROM device_policy_cache WHERE device_id = 'dev-2')"
+    " WHERE device_id = 'dev-1'"
+)
+
+
+async def _record_policy(
+    store, version: int, *, site: str = "site-a", device: str = "dev-1", **kw
+):
+    await store.record_device_policy(
+        site_id=site,
+        device_id=device,
+        policy_version=version,
+        tier=kw.get("tier", "cloud"),
+        relay_b_enabled=kw.get("relay_b_enabled", True),
+        relay_c_enabled=kw.get("relay_c_enabled", False),
+        cloud_llm_enabled=False,
+        valid_until=1_800_000_000,
+        issued_at=1_700_000_000,
+        signature=kw.get("signature", "ed25519:test"),
+        raw_payload=f'{{"policy_version":{version}}}',
+        cached_at_ms=1111,
+    )
+
+
 class TestDevicePolicyCache:
-    async def test_upsert_and_get_latest_device_policy_cache(self, store):
-        await store.upsert_device_policy_cache(
-            policy_version=4,
-            tier="cloud",
-            relay_b_enabled=True,
-            relay_c_enabled=False,
-            cloud_llm_enabled=False,
-            valid_until=1_800_000_000,
-            issued_at=1_700_000_000,
-            signature="ed25519:test",
-            raw_payload='{"policy_version":4}',
-            cached_at_ms=1111,
-        )
-        row = await store.get_latest_device_policy_cache()
+    async def test_record_and_get_latest_device_policy_cache(self, store):
+        await _record_policy(store, 4)
+        row = await store.get_latest_device_policy_cache("site-a", "dev-1")
         assert row is not None
         assert row["policy_version"] == 4
         assert row["relay_b_enabled"] is True
         assert row["relay_c_enabled"] is False
         assert row["raw_payload"] == '{"policy_version":4}'
+        assert await store.get_device_policy_floor("site-a", "dev-1") == 4
 
-    async def test_get_latest_returns_highest_policy_version(self, store):
-        await store.upsert_device_policy_cache(
-            policy_version=2,
-            tier="cloud",
-            relay_b_enabled=True,
-            relay_c_enabled=True,
-            cloud_llm_enabled=True,
-            valid_until=1_800_000_000,
-            issued_at=1_700_000_000,
-            signature="ed25519:a",
-            raw_payload='{"policy_version":2}',
-            cached_at_ms=1111,
-        )
-        await store.upsert_device_policy_cache(
-            policy_version=5,
-            tier="cloud",
-            relay_b_enabled=False,
-            relay_c_enabled=False,
-            cloud_llm_enabled=False,
-            valid_until=1_900_000_000,
-            issued_at=1_700_000_100,
-            signature="ed25519:b",
-            raw_payload='{"policy_version":5}',
-            cached_at_ms=2222,
-        )
-        row = await store.get_latest_device_policy_cache()
+    async def test_get_latest_returns_the_pairs_highest_policy_version(self, store):
+        await _record_policy(store, 2, signature="ed25519:a")
+        await _record_policy(store, 5, signature="ed25519:b")
+        await _record_policy(store, 9, device="dev-2")
+        row = await store.get_latest_device_policy_cache("site-a", "dev-1")
         assert row is not None
         assert row["policy_version"] == 5
         assert row["signature"] == "ed25519:b"
+
+    async def test_the_floor_is_per_pair_and_absent_for_a_new_pair(self, store):
+        await _record_policy(store, 7)
+        await _record_policy(store, 3, site="site-b")
+        assert await store.get_device_policy_floor("site-a", "dev-1") == 7
+        assert await store.get_device_policy_floor("site-b", "dev-1") == 3
+        assert await store.get_device_policy_floor("site-a", "dev-9") is None
+        assert await store.get_latest_device_policy_cache("site-a", "dev-9") is None
+
+    async def test_a_write_below_the_floor_is_refused_and_equal_is_kept(self, store):
+        from ori.state._device_policy_schema import DevicePolicyFloorError
+
+        await _record_policy(store, 7)
+        with pytest.raises(DevicePolicyFloorError) as exc:
+            await _record_policy(store, 6)
+        assert exc.value.code == "below_floor"
+        await _record_policy(store, 7, tier="replaced")
+        row = await store.get_latest_device_policy_cache("site-a", "dev-1")
+        assert row is not None and row["tier"] == "replaced"
+        assert await store.get_device_policy_floor("site-a", "dev-1") == 7
+
+    @pytest.mark.parametrize(
+        "statement",
+        [
+            "DELETE FROM device_policy_cache",
+            "UPDATE device_policy_cache SET policy_version = 1",
+            "UPDATE device_policy_cache SET site_id = 'site-z'",
+            "UPDATE device_policy_cache SET device_id = 'dev-z'",
+            "UPDATE device_policy_cache SET id = id + 100",
+            _REPOINT_ID,
+            f"INSERT OR REPLACE INTO device_policy_cache {_CACHE_COLUMNS} {_LOWER_DEV_1}",
+            f"REPLACE INTO device_policy_cache {_CACHE_COLUMNS} {_LOWER_DEV_1}",
+        ],
+    )
+    async def test_the_triggers_refuse_removing_or_rekeying_a_floor_row(
+        self, store, statement
+    ):
+        await _record_policy(store, 7)
+        await _record_policy(store, 5, site="site-b", device="dev-2")
+
+        def run(conn_unused) -> None:
+            store._conn.execute(statement)
+
+        with pytest.raises(sqlite3.IntegrityError):
+            await store._run_write(run, None)
+        assert await store.get_device_policy_floor("site-a", "dev-1") == 7
+        assert await store.get_device_policy_floor("site-b", "dev-2") == 5
+
+    async def test_a_non_integer_version_is_a_corrupt_floor(self, store):
+        from ori.state._device_policy_schema import DevicePolicyFloorError
+
+        await _record_policy(store, 7)
+
+        def corrupt(conn_unused) -> None:
+            conn = store._conn
+            conn.execute("PRAGMA ignore_check_constraints = 1")
+            conn.execute(
+                "INSERT INTO device_policy_cache (site_id, device_id, policy_version,"
+                " tier, relay_b_enabled, relay_c_enabled, cloud_llm_enabled,"
+                " valid_until, issued_at, signature, raw_payload, cached_at)"
+                " VALUES ('site-a', 'dev-1', '8x', 'x', 0, 0, 0, 0, 0, '', '{}', 0)"
+            )
+            conn.commit()
+            conn.execute("PRAGMA ignore_check_constraints = 0")
+
+        await store._run_write(corrupt, None)
+        with pytest.raises(DevicePolicyFloorError) as exc:
+            await store.get_device_policy_floor("site-a", "dev-1")
+        assert exc.value.code == "floor_unavailable"
+        with pytest.raises(DevicePolicyFloorError):
+            await _record_policy(store, 9)
+
+    async def test_a_check_constraint_refuses_a_non_integer_version(self, store):
+        def write(conn_unused) -> None:
+            store._conn.execute(
+                "INSERT INTO device_policy_cache (site_id, device_id, policy_version,"
+                " tier, relay_b_enabled, relay_c_enabled, cloud_llm_enabled,"
+                " valid_until, issued_at, signature, raw_payload, cached_at)"
+                " VALUES ('site-a', 'dev-1', '8x', 'x', 0, 0, 0, 0, 0, '', '{}', 0)"
+            )
+
+        with pytest.raises(sqlite3.IntegrityError):
+            await store._run_write(write, None)
+
+    async def test_a_v3_cache_is_replaced_by_the_v4_table(self, tmp_path):
+        path = tmp_path / "v3-cache.db"
+        conn = sqlite3.connect(path)
+        conn.execute(
+            "CREATE TABLE device_policy_cache (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " policy_version INTEGER NOT NULL UNIQUE, tier TEXT NOT NULL,"
+            " relay_b_enabled INTEGER NOT NULL, relay_c_enabled INTEGER NOT NULL,"
+            " cloud_llm_enabled INTEGER NOT NULL, valid_until INTEGER NOT NULL,"
+            " issued_at INTEGER NOT NULL, signature TEXT NOT NULL,"
+            " raw_payload TEXT NOT NULL, cached_at INTEGER NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO device_policy_cache (policy_version, tier, relay_b_enabled,"
+            " relay_c_enabled, cloud_llm_enabled, valid_until, issued_at, signature,"
+            " raw_payload, cached_at) VALUES (5, 'c', 1, 1, 1, 0, 0, 'ed25519:x', '{}', 0)"
+        )
+        conn.commit()
+        conn.close()
+        store = StateStore(db_path=str(path))
+        await store.open()
+        try:
+            assert await store.get_device_policy_floor("site-a", "dev-1") is None
+            await _record_policy(store, 1)
+            assert await store.get_device_policy_floor("site-a", "dev-1") == 1
+        finally:
+            await store.close()
+        reopened = StateStore(db_path=str(path))
+        await reopened.open()
+        try:
+            assert await reopened.get_device_policy_floor("site-a", "dev-1") == 1
+        finally:
+            await reopened.close()
 
 
 # ─── causal_memory ────────────────────────────────────────────────────────────

@@ -10,10 +10,8 @@ from typing import Any
 from ori.config import Config
 from ori.network.events import SensorReading
 from ori.network.sms_webhook import SMSWebhookServer
-from ori.policy.remote_fetch import (
-    RemotePolicyFetchError,
-    fetch_remote_device_policy_bundle_by_reference,
-)
+from ori.policy.device_policy_v4 import PolicyRefusedError
+from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.runtime._alerts import AlertDelivery
 from ori.runtime._device_policy import DevicePolicyRefresh
 from ori.runtime._remote_command_wiring import validate_remote_policy_reference_args
@@ -253,38 +251,13 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
                     executed=False,
                 )
 
-            try:
-                fetched = await fetch_remote_device_policy_bundle_by_reference(
-                    policy_cfg,
-                    url=reference_url,
-                    expected_sha256=expected_sha256,
-                    current_policy_version=self._dispatcher.current_policy_version(),
-                )
-                await self._apply_fetched_remote_device_policy(
-                    config=self._config,
-                    fetched=fetched,
-                    dispatcher=self._dispatcher,
-                )
-                return command_result(
-                    command,
-                    status=STATUS_EXECUTED,
-                    detail="referenced DevicePolicy applied",
-                    executed=True,
-                )
-            except RemotePolicyFetchError as exc:
-                await self._audit_policy_rejection(
-                    device_id=self._config.device.id,
-                    reason_code=exc.code,
-                    detail=str(exc),
-                    policy_version=exc.policy_version,
-                    payload_timestamp=exc.payload_timestamp,
-                )
-                return command_result(
-                    command,
-                    status=STATUS_FAILED,
-                    detail=f"referenced DevicePolicy rejected: {exc.code}",
-                    executed=False,
-                )
+            return await self._apply_policy_reference(
+                command,
+                config=self._config,
+                dispatcher=self._dispatcher,
+                url=reference_url,
+                expected_sha256=expected_sha256,
+            )
 
         if command.command == "SET_THRESHOLD":
             return await self._execute_set_threshold(command)
@@ -301,6 +274,63 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
             detail="execution policy marks command executable but no runtime handler is registered",
             executed=False,
         )
+
+    async def _apply_policy_reference(
+        self,
+        command: RemoteCommand,
+        *,
+        config: Config,
+        dispatcher: ActionDispatcher,
+        url: str,
+        expected_sha256: str,
+    ) -> RemoteCommandExecutionResult:
+        """APPLY_POLICY's act: every failure is audited and refused, nothing escapes."""
+        try:
+            fetched = await self._fetch_policy_by_reference(
+                config, url=url, expected_sha256=expected_sha256
+            )
+            await self._apply_fetched_remote_device_policy(
+                config=config,
+                fetched=fetched,
+                dispatcher=dispatcher,
+            )
+            return command_result(
+                command,
+                status=STATUS_EXECUTED,
+                detail="referenced DevicePolicy applied",
+                executed=True,
+            )
+        except PolicyRefusedError as exc:
+            await self._audit_policy_rejection(
+                device_id=config.device.id,
+                reason_code=exc.code,
+                detail=str(exc),
+                policy_version=exc.policy_version,
+                payload_timestamp=exc.payload_timestamp,
+            )
+            return command_result(
+                command,
+                status=STATUS_FAILED,
+                detail=f"referenced DevicePolicy rejected: {exc.code}",
+                executed=False,
+            )
+        except Exception:
+            logger.exception(
+                "[runtime] unexpected error applying a referenced DevicePolicy"
+            )
+            await self._audit_policy_rejection(
+                device_id=config.device.id,
+                reason_code="unexpected_error",
+                detail="unexpected exception applying a referenced policy",
+                policy_version=None,
+                payload_timestamp=None,
+            )
+            return command_result(
+                command,
+                status=STATUS_FAILED,
+                detail="referenced DevicePolicy rejected: unexpected_error",
+                executed=False,
+            )
 
     async def _execute_set_threshold(
         self, command: RemoteCommand
