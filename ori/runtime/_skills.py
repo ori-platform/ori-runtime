@@ -63,6 +63,9 @@ class SkillReload(RuntimeCore):
         - In-flight ``reason_and_dispatch`` tasks continue under the skill/config
           snapshot they started with. This avoids mutating active Tier C/Tier D
           flows mid-execution.
+        - An event planned before the swap and not yet handed to reasoning runs
+          against the skill it was planned from: its Tier D attempts and
+          informational actions; its other actions are refused and logged.
         """
         if self._skill_reload_lock is None:
             self._skill_reload_lock = asyncio.Lock()

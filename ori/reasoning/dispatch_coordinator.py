@@ -29,6 +29,7 @@ from typing import Any, Awaitable, Callable
 
 from ori.network.events import OriEvent, ReasoningResult
 from ori.reasoning.dispatch_plan import (
+    SKILL_RELOADED,
     UNBOUND_ACTUATOR,
     UNGOVERNED_ACTION,
     BindingView,
@@ -407,6 +408,7 @@ class DispatchCoordinator:
             bypass_llm=bypass_llm,
             first_party=first_party,
             cooldown_seconds=self._cooldown_for(skill, trigger_name),
+            skill=skill,
         )
         plan.rule_result = rule_result
 
@@ -491,8 +493,7 @@ class DispatchCoordinator:
         """Hand one planned action to the dispatcher at the authority it earned."""
         from ori.reasoning.elevator import SkillContext
 
-        skill = self._skill_named(plan.skill_name)
-        if skill is None or self._dispatcher is None:
+        if self._dispatcher is None:
             return None
         result = ReasoningResult(
             text=f"Rule matched: {plan.trigger_name}",
@@ -503,7 +504,7 @@ class DispatchCoordinator:
             reasoning_source="rule",
         )
         context = SkillContext(
-            skill=skill,
+            skill=plan.skill,
             event=event,
             state_store=self._state_store,
             trigger_name=plan.trigger_name,
@@ -537,9 +538,7 @@ class DispatchCoordinator:
         """
         if self._elevator is None or plan.remainder_held:
             return None
-        skill = self._skill_named(plan.skill_name)
-        if skill is None:
-            return None
+        self._narrow_overtaken(plan)
         remaining = [
             a
             for a in plan.actions
@@ -563,7 +562,7 @@ class DispatchCoordinator:
         task = asyncio.create_task(
             self._elevator.reason_and_dispatch(
                 event=dispatch_event,
-                skill=skill,
+                skill=plan.skill,
                 state_store=self._state_store,
                 dispatcher=self._dispatcher,
             ),
@@ -573,6 +572,34 @@ class DispatchCoordinator:
         task.add_done_callback(self._tasks.discard)
         task.add_done_callback(lambda _finished: self._charge_plan(plan))
         return task
+
+    def _narrow_overtaken(self, plan: TriggerPlan) -> None:
+        """Refuse what a reload has taken the authority for, and say so.
+
+        Once the skill a plan was built from is no longer loaded, nothing it
+        declares licenses a state change: only the plan's informational actions
+        still run, so a Tier D incident's notices go out. Its other remaining
+        actions are refused here, consume no cooldown, and re-raise on the next
+        reading against whatever is loaded then.
+        """
+        if any(loaded is plan.skill for loaded in self._skills):
+            return
+        for planned in plan.actions:
+            if (
+                planned.admitted
+                and planned.outcome == DispatchOutcome.PENDING
+                and not planned.informational
+            ):
+                planned.refusal = SKILL_RELOADED
+                planned.outcome = DispatchOutcome.FULLY_REFUSED
+                logger.warning(
+                    "DispatchCoordinator: refusing action=%r for skill=%r "
+                    "trigger=%r — the skill was reloaded after this event was "
+                    "planned",
+                    planned.action,
+                    plan.skill_name,
+                    plan.trigger_name,
+                )
 
     def _charge_plan(self, plan: TriggerPlan) -> None:
         """Charge one trigger's cooldown once its scheduled work has settled.
@@ -592,16 +619,22 @@ class DispatchCoordinator:
             self._release(plan)
 
     def _charge_settled_plan(self, plan: TriggerPlan) -> None:
+        for planned in plan.actions:
+            if planned.admitted and planned.outcome == DispatchOutcome.PENDING:
+                # The reasoning path records every action it dispatches, so
+                # one still pending was never attempted and is charged nothing.
+                logger.warning(
+                    "DispatchCoordinator: action=%r for skill=%r trigger=%r "
+                    "was not dispatched",
+                    planned.action,
+                    plan.skill_name,
+                    plan.trigger_name,
+                )
         engine = getattr(self._elevator, "_rule_engine", None)
         if engine is None or not hasattr(engine, "record_fire"):
             return
         if not plan.trigger_name:
             return
-        for planned in plan.actions:
-            if planned.outcome != DispatchOutcome.PENDING:
-                continue
-            # The reasoning path dispatched it and nothing recorded a refusal.
-            planned.outcome = DispatchOutcome.ATTEMPTED
         outcome = plan.cooldown_outcome
         if consumes_cooldown(outcome):
             engine.record_fire(plan.trigger_name, plan.skill_name)
@@ -638,13 +671,7 @@ class DispatchCoordinator:
             finally:
                 self._release(plan)
 
-    # ── skill lookups ────────────────────────────────────────────────────────
-
-    def _skill_named(self, name: str) -> Any:
-        for skill in self._skills:
-            if getattr(skill, "name", None) == name:
-                return skill
-        return None
+    # ── skill declarations ───────────────────────────────────────────────────
 
     @staticmethod
     def _declared_actions(skill: Any, trigger_name: str) -> list[str]:

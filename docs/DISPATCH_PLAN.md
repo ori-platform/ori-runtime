@@ -77,6 +77,16 @@ incident tier, and for each of those triggers the actions its `actions.defaults`
 names. Nothing in the plan is decided by the order triggers appear in
 `skill.yaml`.
 
+A plan runs against the skill object it was built from, never one looked up
+again by name: a skill reload can replace or remove that name while the event
+is still in flight. A reload narrows a plan it overtakes and never widens it.
+The plan's Tier D attempts still run, since their authority is the release's
+and their condition was decided on the reading. Its informational actions
+still run, so a Tier D incident's notices go out. Every other action it has not
+yet handed to reasoning is refused as `skill_reloaded` and logged; it consumes
+no cooldown, and the next reading raises it against whatever is loaded then. A
+reasoning task already scheduled continues under the skill it was handed.
+
 ## Assigning the action tier
 
 A safety condition licenses **one commissioned outcome on one resource**. It
@@ -585,6 +595,12 @@ ordering is written down so two implementations cannot disagree about a trigger
 that both acted and proposed. A trigger whose only actions were informational consumes on
 `attempted` like any other — a notice that fired is a notice the operator
 received.
+
+An outcome is recorded from what the dispatcher returned, never assumed. An
+action the plan admitted that settles without reaching dispatch was not
+attempted: it is logged and charges nothing. When the rejection cap dispatches
+its substitute in place of a trigger's actions, that act is recorded as the
+trigger's.
 
 Because consumption waits for the outcome, a trigger whose plan is still in
 flight — its reasoning running, or its operator not yet answered — has not been

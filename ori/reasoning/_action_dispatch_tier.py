@@ -191,6 +191,13 @@ class DispatchGate:
                 action_taken=REFUSED_AT_THE_GATE,
                 timestamp=now_ms(),
             )
+        if planned is None and self._plan is not None:
+            # The rejection cap's substitute takes the trigger's turn, so the
+            # plan records it: the plan's charge reads only what was recorded.
+            planned = PlannedAction(
+                action=action, dispatch_tier=tier, identity=None, tier_d_granted=False
+            )
+            self._plan.actions.append(planned)
         outcome = await self._dispatcher.dispatch(
             action=action, tier=tier, context=context, result=result
         )

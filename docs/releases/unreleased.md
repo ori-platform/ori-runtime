@@ -279,6 +279,19 @@ release is cut.
 
 ## Fixed
 
+- **A skill reload mid-event no longer loses a plan's work.** The dispatch
+  coordinator looked a plan's skill up by name again after awaiting other
+  skills' evaluation and the Tier D attempts. A reload in that window
+  dropped the plan's Tier A notices silently, a Tier D incident's included,
+  and could skip a Tier D trip while counting it attempted. An action the
+  reload removed was counted as attempted, which charged the trigger's
+  cooldown. A plan now runs against the skill it was built from. Once a
+  reload has overtaken it, its Tier D attempts and informational actions
+  still run, and each of its other actions is refused as `skill_reloaded` and
+  logged. Only an action the dispatcher returned a result for is charged; one
+  that never reached dispatch is logged and charges nothing.
+  Closes ori-runtime #1353.
+
 - **Firmware fault events are bounded.** Every accepted firmware fault added
   a row to `firmware_fault_events` and nothing deleted one, so a node that
   kept faulting grew the store without limit. Each device now keeps its
