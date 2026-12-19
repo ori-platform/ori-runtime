@@ -7,22 +7,23 @@ import os
 from typing import Any
 
 from ori.config._fields import ConfigValidationError, parse_config_url
-from ori.security.config_anchors_v2 import COMMERCIAL_ENV
+from ori.security.config_anchors_v2 import COMMERCIAL_ENV, COMMERCIAL_ML_DSA_65_ENV
 from ori.utils.bool_utils import is_truthy
 
 
 def parse_device_policy(data: Any) -> dict:
     """Parse remote DevicePolicy fetch settings.
 
-    The verifying key is the commercial anchor, read from its fixed environment
-    variable and never from this document. Without it no policy verifies, so
+    The verifying key set is the commercial anchor, read from its fixed
+    environment variables and never from this document. Without it no policy verifies, so
     the device has no paid capability.
     """
     default_policy = {
         "enabled": False,
         "url": "",
         "auth_token": "",
-        "public_key_b64": _commercial_anchor(),
+        "public_key_b64": _commercial_anchor(COMMERCIAL_ENV),
+        "ml_dsa_65_public_key_b64": _commercial_anchor(COMMERCIAL_ML_DSA_65_ENV),
         "request_timeout_ms": 3000,
         "max_clock_skew_s": 300,
         "refresh_enabled": False,
@@ -78,7 +79,8 @@ def parse_device_policy(data: Any) -> dict:
         "enabled": enabled,
         "url": url,
         "auth_token": auth_token,
-        "public_key_b64": _commercial_anchor(),
+        "public_key_b64": _commercial_anchor(COMMERCIAL_ENV),
+        "ml_dsa_65_public_key_b64": _commercial_anchor(COMMERCIAL_ML_DSA_65_ENV),
         "request_timeout_ms": request_timeout_ms,
         "max_clock_skew_s": max_clock_skew_s,
         "refresh_enabled": refresh_enabled,
@@ -87,5 +89,5 @@ def parse_device_policy(data: Any) -> dict:
     return out
 
 
-def _commercial_anchor() -> str:
-    return os.environ.get(COMMERCIAL_ENV, "").strip()
+def _commercial_anchor(name: str) -> str:
+    return os.environ.get(name, "").strip()

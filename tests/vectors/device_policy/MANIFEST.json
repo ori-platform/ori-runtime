@@ -1,0 +1,10 @@
+{
+  "source_repository": "ori-platform/ori-specs",
+  "source_path": "device-policy",
+  "source_commit": "3665c668403eda011b7bb60ee75c6f463f01cf46",
+  "contract_version": "v4",
+  "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
+  "files": {
+    "signature-set-vectors-v4.json": "472aad20035f20a202d7584ce995c042dccc2606b47b1f25d3f6f9204b3bec83"
+  }
+}

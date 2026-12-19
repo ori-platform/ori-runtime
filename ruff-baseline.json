@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3101,
+  "total": 3095,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -313,7 +313,7 @@
       "PLR0912": 1
     },
     "ori/policy/remote_fetch.py": {
-      "ANN401": 5
+      "ANN401": 1
     },
     "ori/reasoning/action_dispatcher.py": {
       "ANN401": 64,
@@ -393,10 +393,6 @@
     },
     "ori/runtime/_device_io.py": {
       "ANN401": 1
-    },
-    "ori/runtime/_device_policy.py": {
-      "ANN401": 1,
-      "PLR0911": 1
     },
     "ori/runtime/_evidence_wiring.py": {
       "SIM300": 1
