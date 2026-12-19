@@ -44,9 +44,9 @@ only by a v3 revision.
 A host that fetches a DevicePolicy also needs, in its service environment file,
 the policy signer's public key in `ORI_DEVICE_POLICY_PUBLIC_KEY_B64` (and
 `ORI_DEVICE_POLICY_ML_DSA_65_PUBLIC_KEY_B64` once the signer adds ML-DSA-65),
-and `device.site_id` in its configuration. The provisioning service returns the
-key with the provisioning session and the site kit, beside the config trust
-anchor; the operator copies it verbatim. A configuration document never
+and `device.site_id` in its configuration. The key is the device-policy
+signer's, delivered out of band beside the config trust anchor, and the
+operator copies it verbatim. A configuration document never
 supplies the key. Without both, no policy verifies, and the host refuses Tier B
 and C actions; Tier A and D do not depend on a policy.
 
