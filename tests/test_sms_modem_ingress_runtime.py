@@ -22,7 +22,7 @@ import pytest
 
 from ori.actions import sms as sms_module
 from ori.actions.alert_delivery import OutboundAlert
-from ori.actions.sms import SMSAction
+from ori.actions.sms import ALLOWLISTED_BURST, SENDER_BURST, SMSAction
 from ori.actions.sms_modem_inbox import ModemInbox
 from ori.actions.sms_pdu import ListedPdu
 from ori.config import Config
@@ -187,11 +187,12 @@ def _routed(
     store: StateStore,
     registry: ApproverRegistry,
     provider: Callable[[], object] | None = None,
+    contacts: frozenset[str] = frozenset({CONTACT}),
 ) -> OriRuntime:
     runtime = _runtime()
     runtime._approver_registry = RegistryService(store, registry)
     runtime._sms_action = SMSAction(
-        state_store=store, allowed_senders={CONTACT}, approvers=provider
+        state_store=store, allowed_senders=contacts, approvers=provider
     )
     return runtime
 
@@ -351,6 +352,7 @@ async def _dispatch_answered(
     deliver: Deliver,
     monkeypatch: pytest.MonkeyPatch,
     config: dict[str, Any] | None = None,
+    contacts: frozenset[str] = frozenset({CONTACT}),
 ) -> tuple[bool, list[str], list[bool], str | None]:
     """Dispatch host-state Tier C; the approver's answer is delivered once the
     dispatcher first listens, so it is stored after the ask. The registry
@@ -362,7 +364,7 @@ async def _dispatch_answered(
     monkeypatch.delenv("AT_API_KEY", raising=False)
     seeded = await seed_sms_approver(store)
     provider = lambda: SimpleNamespace(registry=seeded.registry)  # noqa: E731
-    runtime = _routed(store, seeded.registry, provider)
+    runtime = _routed(store, seeded.registry, provider, contacts)
     asked: list[bool] = []
     proposal: list[str] = []
 
@@ -519,6 +521,48 @@ async def test_the_same_reply_from_the_modem_approves(
         _from_modem(lambda pid: [pdu(text.format(pid=pid))]),
         monkeypatch,
         config,
+    )
+    assert approved and ran == ["terminate_process"]
+    assert heard is not None
+
+
+SECOND_CONTACT = "+2348000000001"
+
+
+@pytest.mark.parametrize(
+    "flood",
+    [
+        [APPROVER_PHONE] * SENDER_BURST,
+        [CONTACT, SECOND_CONTACT] * (ALLOWLISTED_BURST // 2),
+    ],
+    ids=["from-the-approver", "from-two-contacts"],
+)
+async def test_webhook_traffic_leaves_the_modem_reply_its_own_allowance(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch, flood: list[str]
+) -> None:
+    """Webhook texts that spend the webhook's whole allowance, from the
+    approver's number or from contacts, leave the approver's modem reply
+    stored, heard and approving: each ingress has its own rate."""
+    from tests.test_approver_phone_ingress import _deliver, _request, _verifier
+
+    async def deliver(runtime: OriRuntime, pid: str) -> None:
+        assert runtime._sms_action is not None
+        server = SMSWebhookServer(
+            sms_action=runtime._sms_action,
+            token="t",
+            signature_verifier=_verifier("hmac_required"),
+            registry_text=runtime._registry_phone_text,
+        )
+        for n, sender in enumerate(flood):
+            request = _request(f"YES-{pid}", sender=sender, nonce=f"flood-{n}")
+            assert "200 OK" in await _deliver(server, request)
+        # Every flood text was stored, so the webhook's allowance is spent.
+        assert not any(runtime._sms_action.approval_refusals.values())
+        await _poll(runtime, pdu(f"YES-{pid}"))
+        assert not any(runtime._sms_action.approval_refusals.values())
+
+    approved, ran, _asked, heard = await _dispatch_answered(
+        store, deliver, monkeypatch, contacts=frozenset({CONTACT, SECOND_CONTACT})
     )
     assert approved and ran == ["terminate_process"]
     assert heard is not None

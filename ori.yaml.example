@@ -552,6 +552,7 @@ actions:
       command_timeout_s: 3.0
       write_timeout_s: 3.0
       receive: false                 # true: read Tier C replies and enrolment texts from this modem; Tier C asks and ORI-POSSESS-V1 texts then go from it only
+                                     # true: the first read lists every message stored on the SIM (AT+CMGL=4) and deletes each; save any you need first
     incoming_webhook:
       enabled: false                 # set true when exposing a public webhook endpoint
       host: "127.0.0.1"

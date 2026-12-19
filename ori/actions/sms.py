@@ -145,7 +145,9 @@ class _ApprovalIngress:
     read when the reply arrives. Each allowlisted sender then has its own
     bucket, and one bucket over all of them backs the store; buckets exist only
     for senders that were allowlisted, so the state is bounded by the contacts
-    and the registry. Every refusal is counted by reason.
+    and the registry. Both are held per ingress, as the store's eviction is,
+    so no webhook traffic spends the modem's allowance for a Tier C reply.
+    Every refusal is counted by reason.
     """
 
     def __init__(
@@ -158,10 +160,14 @@ class _ApprovalIngress:
         self._clock = clock
         now = clock()
         self._senders = {
-            sender: _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+            (ingress, sender): _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+            for ingress in SmsIngress
             for sender in allowed
         }
-        self._all = _Bucket(ALLOWLISTED_RATE_PER_MINUTE, ALLOWLISTED_BURST, now)
+        self._all = {
+            ingress: _Bucket(ALLOWLISTED_RATE_PER_MINUTE, ALLOWLISTED_BURST, now)
+            for ingress in SmsIngress
+        }
         self.refusals: dict[str, int] = {
             "unlisted_sender": 0,
             "message_too_long": 0,
@@ -186,9 +192,14 @@ class _ApprovalIngress:
         return count
 
     def refusal(
-        self, from_number: str, message: str, approvers: frozenset[str] = frozenset()
+        self,
+        from_number: str,
+        message: str,
+        ingress: SmsIngress,
+        approvers: frozenset[str] = frozenset(),
     ) -> str | None:
-        """None when the reply may be stored; otherwise why it is refused."""
+        """None when the reply from *ingress* may be stored; otherwise why it
+        is refused."""
         if from_number not in self._allowed and from_number not in approvers:
             reason = "unlisted_sender"
         elif len(message) > MAX_APPROVAL_MESSAGE_CHARS:
@@ -196,18 +207,20 @@ class _ApprovalIngress:
         else:
             now = self._clock()
             sender = self._senders.setdefault(
-                from_number, _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+                (ingress, from_number),
+                _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now),
             )
+            shared = self._all[ingress]
             # Both are checked before either is spent, so a reply refused by
             # one bucket costs nothing from the other: an operator retrying
             # while the shared bucket is empty keeps their own allowance.
             if not sender.has_token(now):
                 reason = "sender_rate_exceeded"
-            elif not self._all.has_token(now):
+            elif not shared.has_token(now):
                 reason = "allowlisted_rate_exceeded"
             else:
                 sender.spend()
-                self._all.spend()
+                shared.spend()
                 return None
         self.refusals[reason] += 1
         return reason
@@ -942,7 +955,9 @@ class SMSAction:
             self._approval_ingress.refusals["unlisted_sender"] += 1
             refusal: str | None = "unlisted_sender"
         else:
-            refusal = self._approval_ingress.refusal(from_number, message, approvers)
+            refusal = self._approval_ingress.refusal(
+                from_number, message, ingress, approvers
+            )
         if refusal is not None:
             count = self._approval_ingress.take_log_line(refusal)
             if count:

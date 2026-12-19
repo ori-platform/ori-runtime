@@ -1835,6 +1835,16 @@ class TestInboundMessages:
         with pytest.raises(sqlite3.IntegrityError, match="fixed at write"):
             store._conn.execute("UPDATE inbound_messages SET ingress = 'modem'")
         store._conn.rollback()
+        (row_id,) = store._conn.execute("SELECT id FROM inbound_messages").fetchone()
+        for verb in ("INSERT OR REPLACE", "REPLACE"):
+            with pytest.raises(sqlite3.IntegrityError, match="fixed at write"):
+                store._conn.execute(
+                    f"{verb} INTO inbound_messages (id, channel, from_number,"
+                    " message, received_at, ingress)"
+                    " VALUES (?, 'sms', '+1', 'm', 1, 'modem')",
+                    (row_id,),
+                )
+            store._conn.rollback()
         assert [
             row[0]
             for row in store._conn.execute("SELECT ingress FROM inbound_messages")

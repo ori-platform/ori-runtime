@@ -27,6 +27,7 @@ from ori.actions.sms import SMSAction
 from ori.actions.sms_modem_inbox import (
     MAX_PARTS,
     MAX_PENDING_MESSAGES,
+    MAX_PENDING_PER_SENDER,
     PENDING_MAX_AGE_S,
     ModemInbox,
     Reassembler,
@@ -414,16 +415,36 @@ def test_more_parts_than_a_reply_can_need_are_refused_before_they_are_held() -> 
     assert parts.add(_part(1, "Y", total=MAX_PARTS)) is None
 
 
+def _stranger(n: int) -> str:
+    return f"+23490000{n:05d}"
+
+
 def test_held_messages_are_bounded_and_the_oldest_goes_first() -> None:
     now = [0.0]
     parts = Reassembler(clock=lambda: now[0])
     for ref in range(MAX_PENDING_MESSAGES + 1):
         now[0] += 1
-        parts.add(_part(1, "Y", ref=ref, total=2))
+        parts.add(_part(1, "Y", ref=ref, total=2, sender=_stranger(ref)))
     assert parts.pending == MAX_PENDING_MESSAGES
     newest = MAX_PENDING_MESSAGES
-    assert parts.add(_part(2, "Z", ref=newest, total=2)) == "YZ"
-    assert parts.add(_part(2, "Z", ref=0, total=2)) is None  # ref 0 was dropped
+    assert parts.add(_part(2, "Z", ref=newest, total=2, sender=_stranger(newest))) == (
+        "YZ"
+    )
+    # ref 0 was dropped
+    assert parts.add(_part(2, "Z", ref=0, total=2, sender=_stranger(0))) is None
+
+
+def test_one_sender_drops_only_its_own_held_messages() -> None:
+    """A sender past its share of the pool drops its own oldest, never the
+    approver's half-received reply."""
+    now = [0.0]
+    parts = Reassembler(clock=lambda: now[0])
+    parts.add(_part(1, "YES-", ref=1, total=2))
+    for ref in range(MAX_PENDING_MESSAGES * 2):
+        now[0] += 1
+        parts.add(_part(1, "x", ref=ref, total=2, sender=_stranger(1)))
+    assert parts.pending == 1 + MAX_PENDING_PER_SENDER
+    assert parts.add(_part(2, "AB12CD34", ref=1, total=2)) == "YES-AB12CD34"
 
 
 def test_an_incomplete_message_expires() -> None:

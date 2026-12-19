@@ -103,9 +103,10 @@ SETS=(
   # local operations. The runtime serves this socket, so both corpora are its
   # conformance fixtures.
   "operator-socket/vectors:tests/vectors/operator_socket:v3"
-  # tier-c-approvers/v1: the registry's state model, driven through the real
-  # store and operations.
-  "tier-c-approvers/vectors:tests/vectors/tier_c_approvers:v1"
+  # tier-c-approvers/v2: v1's state model, which v2 keeps, and v2's SMS
+  # webhook cases, both driven through the real store and operations; the
+  # webhook cases also through the real webhook and modem ingresses.
+  "tier-c-approvers/vectors:tests/vectors/tier_c_approvers:v2"
   # runtime-posture/v1: the runtime authors and signs the record, so the
   # producer cases hold its bytes to the corpus.
   "runtime-posture/vectors:tests/vectors/runtime_posture:v1"

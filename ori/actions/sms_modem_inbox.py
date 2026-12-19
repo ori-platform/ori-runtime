@@ -39,6 +39,9 @@ POLL_INTERVAL_S: Final = 5.0
 MAX_PARTS: Final = 8
 #: Incomplete messages held at once; the oldest is dropped to admit another.
 MAX_PENDING_MESSAGES: Final = 32
+#: Incomplete messages held from one sender; its own oldest is dropped first,
+#: so one sender cannot flush the pool alone.
+MAX_PENDING_PER_SENDER: Final = 4
 #: A message still incomplete after a proposal's longest life can answer
 #: nothing, so its parts are dropped.
 PENDING_MAX_AGE_S: Final = float(MAX_PROPOSAL_LIFETIME_S)
@@ -81,9 +84,11 @@ class Reassembler:
         key = (part.sender, joined.wide_reference, joined.reference)
         held = self._pending.get(key)
         if held is None:
-            if len(self._pending) >= MAX_PENDING_MESSAGES:
-                oldest = min(self._pending, key=lambda k: self._pending[k].first_at)
-                del self._pending[oldest]
+            own = [k for k in self._pending if k[0] == part.sender]
+            if len(own) >= MAX_PENDING_PER_SENDER:
+                self._drop_oldest(own)
+            elif len(self._pending) >= MAX_PENDING_MESSAGES:
+                self._drop_oldest(list(self._pending))
             held = self._pending[key] = _Pending(joined.total, now)
         if not _fits(held, joined):
             del self._pending[key]
@@ -97,6 +102,9 @@ class Reassembler:
     @property
     def pending(self) -> int:
         return len(self._pending)
+
+    def _drop_oldest(self, keys: list[_Key]) -> None:
+        del self._pending[min(keys, key=lambda k: self._pending[k].first_at)]
 
     def _expire(self, now: float) -> None:
         for key in [
@@ -113,8 +121,8 @@ class ModemInbox:
     """Polls the modem and hands each complete message to *deliver*.
 
     *read* lists and deletes what the modem holds, off the event loop, inside
-    the breaker. A message deleted and not yet delivered when the runtime
-    stops is lost, which approves and enrols nothing.
+    the breaker. A message deleted and not stored, at a stop or by a refusal
+    or failure downstream, is lost, which approves and enrols nothing.
     """
 
     def __init__(

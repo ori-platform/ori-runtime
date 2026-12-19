@@ -197,9 +197,11 @@ here proves who typed it.
   lets an `sms` candidate be issued a challenge. Otherwise, and with no modem
   receiving, an `sms` candidate is refused `channel_unauthenticated`.
 
-A site whose only SMS route is this webhook approves Tier C through the modem,
-the LAN app or an offline token. The modem receives from the carrier with no
-bridge, and this document does not apply to it.
+A site whose only SMS route is this webhook approves Tier C through the LAN
+app or an offline token, or adds the modem (`actions.sms.gsm.receive: true`).
+The modem receives from the carrier with no bridge, and this document does not
+apply to it. Each ingress has its own per-sender and shared approval rate, so
+traffic through this webhook never spends the modem's.
 
 Outside production posture, the runtime emits startup warnings when a non-loopback
 SMS webhook host uses `token_only` or omits source CIDR allowlisting. These are

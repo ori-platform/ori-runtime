@@ -17,11 +17,24 @@ release is cut.
   when it is written, and a Tier C listener reads only the modem's. While it
   is true, Tier C asks and `ORI-POSSESS-V1` texts sent by SMS go from the
   modem only, never over IP, and one the modem cannot send is sent no other
-  way. Limits: a message the modem has listed and deleted but the runtime
-  has not yet stored, and a part held while its other parts are awaited, is
-  lost when the runtime stops; it approves and enrols nothing, and the
-  approver sends it again. A stop can wait for a modem read in progress, up
-  to its 30-second bound. Host-tested; not yet run on a modem. Closes #1345.
+  way. Each ingress has its own per-sender and shared approval rate, so
+  webhook traffic never spends the modem's. The first poll lists every
+  message the SIM holds (`AT+CMGL=4`) and deletes each, including any stored before receive
+  was turned on. Limits, each failing closed (it approves and enrols nothing,
+  and the approver sends it again): a message is deleted from the modem
+  before it is judged, so it is lost when the runtime stops before storing
+  it, when its store write raises, when an allowlist, size or rate check
+  refuses it, or when it is read at startup before the approver registry is
+  prepared; a part held for its other parts is lost when the runtime stops.
+  At most 32 incomplete messages are held, at most 4 from one sender, so
+  texts from enough other numbers can still push an approver's
+  half-received multi-part reply out; a part whose sequence is already held,
+  as a carrier re-delivery makes, drops its whole message. Sends and reads
+  share one serial session, so a GSM send, a Tier D failure notice on `gsm`
+  transport included, can wait for a read in progress: normally under a
+  second, at most about 30 s plus the command timeouts; Tier D actuation
+  never waits on it. A stop can wait for a read in progress, up to the same
+  bound. Host-tested; not yet run on a modem. Closes #1345.
 - **lan-app-api/v2's reply pre-admission, not yet reachable.** A relayed
   Tier C reply is decided by the contract's twelve steps, in order: its form,
   its signature set under the kept policy, the active credential holding the
@@ -155,7 +168,9 @@ release is cut.
   authorizes nothing. The routes left are the modem, the LAN app and offline
   tokens. A possession reply through a webhook that signs every request with a
   mandatory nonce still enrols an `sms` approver, and such a webhook still
-  lets an `sms` candidate be issued a challenge. Refs ori-specs #758.
+  lets an `sms` candidate be issued a challenge. tier-c-approvers/v2's
+  webhook corpus is vendored at ori-specs 2b002db and driven through both
+  ingresses. Refs ori-specs #758.
 - **A device policy's clock skew is capped at 300 s.** `device_policy.max_clock_skew_s`
   above 300 is refused at load, on both the provisioning document and the
   legacy `ori.yaml` path, as runtime-config/v2's schema now states

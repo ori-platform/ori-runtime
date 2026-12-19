@@ -166,6 +166,11 @@ bridge is in front of it. Public Africa's Talking webhook ingress must follow
 source CIDR allowlisting, and operator sender allowlisting. Runtime sender
 checks do not prove carrier-origin identity by themselves.
 
+Tier C replies by SMS are read from the GSM modem (`actions.sms.gsm.receive:
+true`). Its first read lists every message stored on the SIM
+(`AT+CMGL=4`) and deletes each, including any stored before receive was turned on, so save
+any you need before enabling it.
+
 Then set `ORI_AUTOLOAD_DOTENV=true` before starting Ori so it picks up the `.env` file automatically:
 
 ```bash

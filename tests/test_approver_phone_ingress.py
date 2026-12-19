@@ -70,9 +70,21 @@ def test_only_a_signed_mandatory_nonce_ingress_authenticates_each_request(
     )
 
 
-def _request(text: str, *, nonce: str = "nonce-1", sign: bool = True) -> _HttpRequest:
-    body = f"from={quote(SENDER)}&text={quote(text)}".encode()
+def _request(
+    text: str,
+    *,
+    nonce: str = "nonce-1",
+    sign: bool = True,
+    sender: str = SENDER,
+    members: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
+) -> _HttpRequest:
+    """A webhook request for *text* from *sender*; *members* and *headers* are
+    further form members and headers the request carries."""
+    fields = {"from": sender, "text": text, **(members or {})}
+    body = "&".join(f"{k}={quote(v)}" for k, v in fields.items()).encode()
     headers = {
+        **(headers or {}),
         "x-ori-webhook-token": "t",
         "content-type": "application/x-www-form-urlencoded",
     }

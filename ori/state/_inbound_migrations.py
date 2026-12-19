@@ -31,9 +31,18 @@ CREATE INDEX IF NOT EXISTS idx_inbound_age
     ON inbound_messages (channel, received_at);
 """
 
+# The second refuses a write onto an existing row, which INSERT OR REPLACE
+# would otherwise make without an UPDATE.
 _INGRESS_FIXED = """
 CREATE TRIGGER IF NOT EXISTS inbound_messages_ingress_fixed
 BEFORE UPDATE OF ingress ON inbound_messages
+BEGIN
+    SELECT RAISE(ABORT, 'inbound_messages.ingress is fixed at write');
+END;
+
+CREATE TRIGGER IF NOT EXISTS inbound_messages_row_not_replaced
+BEFORE INSERT ON inbound_messages
+WHEN EXISTS (SELECT 1 FROM inbound_messages WHERE id = NEW.id)
 BEGIN
     SELECT RAISE(ABORT, 'inbound_messages.ingress is fixed at write');
 END;
