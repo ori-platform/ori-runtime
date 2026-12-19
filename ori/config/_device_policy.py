@@ -50,8 +50,10 @@ def parse_device_policy(data: Any) -> dict:
 
     if request_timeout_ms < 100:
         raise ConfigValidationError("device_policy.request_timeout_ms must be >= 100.")
-    if max_clock_skew_s < 1:
-        raise ConfigValidationError("device_policy.max_clock_skew_s must be >= 1.")
+    if not 1 <= max_clock_skew_s <= 300:
+        raise ConfigValidationError(
+            "device_policy.max_clock_skew_s must be between 1 and 300."
+        )
     if refresh_interval_s < 60:
         raise ConfigValidationError("device_policy.refresh_interval_s must be >= 60.")
 

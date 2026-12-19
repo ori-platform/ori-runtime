@@ -325,10 +325,10 @@ def _validate_fetch_config(cfg: RemotePolicyFetchConfig) -> None:
             "invalid_config",
             "device_policy.request_timeout_ms must be >= 100",
         )
-    if cfg.max_clock_skew_s < 1:
+    if not 1 <= cfg.max_clock_skew_s <= 300:
         raise RemotePolicyFetchError(
             "invalid_config",
-            "device_policy.max_clock_skew_s must be >= 1",
+            "device_policy.max_clock_skew_s must be between 1 and 300",
         )
 
 
