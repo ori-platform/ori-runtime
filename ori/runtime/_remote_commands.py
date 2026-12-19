@@ -7,6 +7,7 @@ import asyncio
 import logging
 from typing import Any
 
+from ori.actions.sms_modem_inbox import ModemInbox
 from ori.config import Config
 from ori.network.events import SensorReading
 from ori.network.sms_webhook import SMSWebhookServer
@@ -17,6 +18,7 @@ from ori.policy.remote_fetch import (
 from ori.runtime._alerts import AlertDelivery
 from ori.runtime._device_policy import DevicePolicyRefresh
 from ori.runtime._remote_command_wiring import validate_remote_policy_reference_args
+from ori.security.approvers.registry import is_registry_text
 from ori.security.remote_commands.commands import RemoteCommand
 from ori.security.remote_commands.lockout import (
     evaluate_remote_command_lockout,
@@ -692,10 +694,47 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
             name="sms-webhook",
         )
 
+    def _start_sms_modem_receive_if_enabled(self) -> asyncio.Task | None:
+        """Read SMS from the modem while ``actions.sms.gsm.receive`` is true.
+
+        Not started when the modem cannot be used this run; the modem is then
+        no ingress, and no SMS answers a Tier C proposal or authorizes an
+        enrolment.
+        """
+        sms_action = self._sms_action
+        if sms_action is None or not sms_action.modem_receive:
+            return None
+        if not sms_action.modem_ready:
+            logger.critical(
+                "[runtime] actions.sms.gsm.receive is true but the modem cannot be "
+                "used (pyserial missing or the modem not configured); no SMS is "
+                "read from it, and no Tier C ask or ORI-POSSESS-V1 text is sent by SMS"
+            )
+            return None
+        self._sms_modem_inbox = ModemInbox(
+            sms_action.read_modem_inbox, self._modem_message
+        )
+        return asyncio.create_task(
+            self._sms_modem_inbox.serve_until(self._shutdown_event),
+            name="sms-modem-receive",
+        )
+
+    async def _modem_message(self, sender: str, text: str) -> None:
+        """One whole SMS read from the modem: a registry text, else a reply.
+
+        The modem is an authenticated ingress by where the message was read
+        (tier-c-approvers/v2); nothing the message carries decides that.
+        """
+        if is_registry_text(text):
+            await self._registry_phone_text(sender, text, True)
+        elif self._sms_action is not None:
+            await self._sms_action.ingest_modem_message(sender, text)
+
     async def _registry_phone_text(
         self, sender: str, text: str, authenticated: bool
     ) -> None:
-        """One registry text from the SMS webhook.
+        """One registry text from an SMS ingress, which says whether it
+        authenticated the text.
 
         Dropped, changing nothing, when this ingress did not authenticate it or
         there is no registry. A failure to apply it is logged without the text,

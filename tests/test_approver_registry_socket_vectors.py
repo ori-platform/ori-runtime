@@ -279,7 +279,8 @@ async def test_every_case(store: StateStore, tmp_path: Path, name: str) -> None:
     run = RunContext(
         device_id=context["device_id"],
         verified_site_id=context["verified_site_id"],
-        authenticated_phone_channels=frozenset(context["authenticated_phone_channels"]),
+        possession_phone_channels=frozenset(context["authenticated_phone_channels"]),
+        authorizing_phone_channels=frozenset(context["authenticated_phone_channels"]),
         anchors=Anchors(
             current=_raw(anchors["current"]) if context["anchor_available"] else None,
             previous=_raw(anchors["previous"]),

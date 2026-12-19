@@ -2979,7 +2979,7 @@ class ActionDispatcher:
             self._governed_notify(
                 action, context, f"no approver is enrolled for proposal {proposal_id}"
             )
-        ids = (str(row["device_id"]), proposal_id)
+        ids = (str(row["device_id"]), proposal_id, True)
         alert_for = partial(self._approval_alert, context, result, action, ids, row)
         ask, console = await self._ask_operator(
             alert_for(window[0]),
@@ -2997,13 +2997,13 @@ class ActionDispatcher:
         context: SkillContext,
         result: ReasoningResult,
         action: str,
-        ids: tuple[str, str],
+        ids: tuple[str, str, bool],
         row: dict[str, Any] | None,
         seconds: int,
     ) -> OutboundAlert:
-        """The approval request for proposal *ids* (device, proposal), with
+        """The approval request for *ids* (device, proposal, whether Tier C), with
         *seconds* left; a governed proposal's *row* adds its zone and expiry."""
-        (device_id, proposal_id), tz = ids, self._config.get("device_timezone")
+        (device_id, proposal_id, tier_c), tz = ids, self._config.get("device_timezone")
         detected_at_ms = event_received_at_ms(context.event)
         message = self._format_approval_message(
             device_id=device_id,
@@ -3030,6 +3030,7 @@ class ActionDispatcher:
                 proposal_id,
                 expiry_window(seconds, row, tz),
             ),
+            tier_c_ask=tier_c,
         )
 
     async def _console_reply(
@@ -3608,13 +3609,9 @@ class ActionDispatcher:
             self._status_indicator.set_tier_c_pending(has_comms=has_comms)
         try:
             device_id = context.event.device_id if context.event else "unknown"
+            ids = (device_id, proposal_id, tier == ActionTier.HARD_PHYSICAL)
             alert_for = partial(
-                self._approval_alert,
-                context,
-                result,
-                action,
-                (device_id, proposal_id),
-                None,
+                self._approval_alert, context, result, action, ids, None
             )
 
             # Send approval request (best-effort only when comms are available).

@@ -5,6 +5,23 @@ release is cut.
 
 ## Added
 
+- **Tier C replies read from the GSM modem.** While `actions.sms.gsm.receive`
+  is true, the runtime reads SMS from its own modem as an authenticated `sms`
+  ingress (tier-c-approvers/v2, ori-specs #770): a sender that is not an
+  international E.164 address is refused at the ingress and never normalised,
+  concatenated parts are judged once every part is read, a body that is not
+  GSM 7-bit default alphabet or UCS-2 is refused, and expiry is judged when
+  the message is read. `ORI-ENROL-V1` and `ORI-POSSESS-V1` texts go to the
+  approver registry; any other text meets the webhook's allowlist, size and
+  rate checks. Each stored reply records the ingress that received it, fixed
+  when it is written, and a Tier C listener reads only the modem's. While it
+  is true, Tier C asks and `ORI-POSSESS-V1` texts sent by SMS go from the
+  modem only, never over IP, and one the modem cannot send is sent no other
+  way. Limits: a message the modem has listed and deleted but the runtime
+  has not yet stored, and a part held while its other parts are awaited, is
+  lost when the runtime stops; it approves and enrols nothing, and the
+  approver sends it again. A stop can wait for a modem read in progress, up
+  to its 30-second bound. Host-tested; not yet run on a modem. Closes #1345.
 - **lan-app-api/v2's reply pre-admission, not yet reachable.** A relayed
   Tier C reply is decided by the contract's twelve steps, in order: its form,
   its signature set under the kept policy, the active credential holding the
@@ -130,6 +147,15 @@ release is cut.
 
 ## Changed
 
+- **A webhook-only installation no longer approves Tier C or authorizes
+  enrolment over SMS** (tier-c-approvers/v2's deployment cost). A reply the
+  SMS webhook stores never answers a Tier C proposal, scoped or bare and
+  whatever the webhook's signature mode: it is not read, so it approves,
+  refuses and ends nothing. An `ORI-ENROL-V1` text through the webhook
+  authorizes nothing. The routes left are the modem, the LAN app and offline
+  tokens. A possession reply through a webhook that signs every request with a
+  mandatory nonce still enrols an `sms` approver, and such a webhook still
+  lets an `sms` candidate be issued a challenge. Refs ori-specs #758.
 - **A device policy's clock skew is capped at 300 s.** `device_policy.max_clock_skew_s`
   above 300 is refused at load, on both the provisioning document and the
   legacy `ori.yaml` path, as runtime-config/v2's schema now states
@@ -297,9 +323,8 @@ release is cut.
   (ori-specs 97ab99b). Its parser and its `ori.yaml.example` section are
   removed; a legacy `ori.yaml` that still carries it loads, with the section
   ignored. `actions.sms.gsm.receive` (ori-specs #770) is accepted only as a
-  boolean on an enabled modem with a non-empty port; reading SMS from the modem
-  follows separately. The runtime-config vectors are re-vendored at ori-specs
-  8444b52. Closes #1343.
+  boolean on an enabled modem with a non-empty port. The runtime-config
+  vectors are re-vendored at ori-specs 8444b52. Closes #1343.
 
 - **The offline-token key is an anchor of the configuration set.** A key
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` shared with the provisioning,

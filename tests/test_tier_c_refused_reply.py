@@ -44,7 +44,9 @@ async def test_a_refused_reply_is_not_an_approval_and_asks_for_none_again(
         # The same registry, no longer counting `sms` as authenticated.
         unauthenticated = ApproverRegistry(
             dataclasses.replace(
-                seeded.registry.context, authenticated_phone_channels=frozenset()
+                seeded.registry.context,
+                possession_phone_channels=frozenset(),
+                authorizing_phone_channels=frozenset(),
             ),
             clock=lambda: 1_000_000,
         )

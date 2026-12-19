@@ -15,9 +15,8 @@ from ipaddress import ip_address, ip_network
 from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
-from ori.security.approvers.registry import ENROL_TOKEN, POSSESS_TOKEN
+from ori.security.approvers.registry import POSSESS_TOKEN, registry_token
 from ori.security.webhook_signatures import WebhookSignatureVerifier
-from ori.utils.ascii_text import ASCII_WHITESPACE
 from ori.utils.path_utils import shown
 from ori.utils.strict_json import unique_members
 
@@ -41,9 +40,6 @@ _RATE_WINDOW_SECONDS: float = 60.0
 # cannot tell an operator from a stranger; SMSAction limits each allowlisted
 # sender after its allowlist, and the bridge limits senders (ori-gateway#138).
 _RATE_MAX_REQUESTS: int = 600
-# A text whose first token is one of these belongs to the approver registry and
-# never reaches the approval allowlist.
-_REGISTRY_TOKENS = frozenset({ENROL_TOKEN, POSSESS_TOKEN})
 
 #: (sender, text, authenticated) for one registry text from this SMS ingress.
 RegistryText = Callable[[str, str, bool], Awaitable[None]]
@@ -186,23 +182,22 @@ class SMSWebhookServer:
     async def _routed_to_registry(self, payload: dict[str, Any]) -> bool:
         """Hand a registry text to the registry; True when it was one.
 
-        The channel is this ingress's own, and *authenticated* is its own
-        verdict: the request passed the verifier above, and that verifier signs
-        every request with a mandatory nonce. Nothing in the payload selects
-        either.
+        The channel is this ingress's own. *authenticated* holds only for a
+        possession reply on a signing verifier; an enrolment authorization is
+        never authenticated here (tier-c-approvers/v2). Nothing in the payload
+        selects either.
         """
         text = str(payload.get("text") or payload.get("message") or "")
-        # Routed on the token the approval path would read, so a registry text
-        # never reaches it however it is padded; the registry gets the raw text
-        # and refuses any that is not exact.
-        stripped = text.strip(ASCII_WHITESPACE)
-        if stripped.split(" ", 1)[0] not in _REGISTRY_TOKENS:
+        # The registry gets the raw text and refuses any that is not exact.
+        token = registry_token(text)
+        if token is None:
             return False
         if self._registry_text is not None:
             # Raw: the registry refuses a sender that is not canonical E.164,
             # rather than this ingress coercing another channel's into one.
             sender = str(payload.get("from") or payload.get("from_number") or "")
-            await self._registry_text(sender, text, self.authenticates_each_request)
+            authenticated = token == POSSESS_TOKEN and self.authenticates_each_request
+            await self._registry_text(sender, text, authenticated)
         return True
 
     def _rate_check(self, peer_ip: str) -> bool:

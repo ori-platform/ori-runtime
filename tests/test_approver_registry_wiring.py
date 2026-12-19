@@ -126,10 +126,19 @@ def test_an_anchor_set_that_cannot_be_told_apart_is_unusable(
     assert not anchors_for(_config(), env).usable()
 
 
-def test_no_phone_channel_is_authenticated_and_each_run_is_its_own() -> None:
-    first = run_context_for(_config(), {})
-    second = run_context_for(_config(), {})
-    assert first.authenticated_phone_channels == frozenset()
+def test_each_purpose_keeps_its_own_channels_and_each_run_is_its_own() -> None:
+    sms = frozenset({"sms"})
+    first = run_context_for(
+        _config(),
+        {},
+        possession_phone_channels=sms,
+        authorizing_phone_channels=frozenset(),
+    )
+    second = run_context_for(
+        _config(), {}, possession_phone_channels=sms, authorizing_phone_channels=sms
+    )
+    assert first.possession_phone_channels == sms
+    assert first.authorizing_phone_channels == frozenset()
     assert first.run_id != second.run_id
 
 

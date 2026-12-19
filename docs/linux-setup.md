@@ -158,9 +158,10 @@ AT_USERNAME=your_username_here
 OWNER_PHONE_NUMBER=+234XXXXXXXXXX
 ```
 
-If you enable inbound SMS webhooks for Tier C approvals, keep the runtime
-listener on `127.0.0.1` unless a reverse proxy or signing bridge is in front of
-it. Public Africa's Talking webhook ingress must follow
+If you enable inbound SMS webhooks (Tier B replies, Tier C approver
+possession replies and remote commands; a webhook reply never approves Tier C),
+keep the runtime listener on `127.0.0.1` unless a reverse proxy or signing
+bridge is in front of it. Public Africa's Talking webhook ingress must follow
 [`SMS_WEBHOOK_SECURITY.md`](SMS_WEBHOOK_SECURITY.md): use raw-body HMAC,
 source CIDR allowlisting, and operator sender allowlisting. Runtime sender
 checks do not prove carrier-origin identity by themselves.

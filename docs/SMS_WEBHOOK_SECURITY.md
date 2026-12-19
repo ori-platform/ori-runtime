@@ -1,7 +1,7 @@
 # SMS Webhook Security
 
-Ori can receive inbound SMS webhooks for Tier C approvals and authenticated
-remote commands, and Africa's Talking delivery reports for outbound-message
+Ori can receive inbound SMS webhooks for Tier B approval replies, Tier C
+approver possession replies and authenticated remote commands, and Africa's Talking delivery reports for outbound-message
 reconciliation. This path is security-sensitive because a forged inbound
 message can look like an operator reply, and a forged report can invent handset
 delivery or trigger retry, if deployment controls are weak.
@@ -175,16 +175,31 @@ hosts must configure:
 
 `token_only` is forbidden for public production webhook ingress.
 
-## Tier C approver enrolment
+## Tier C approvals and approver enrolment
 
-The Tier C approver registry (`tier-c-approvers/v1`) treats `sms` as an
-authenticated phone channel only when this webhook binds and runs in
-`token_and_hmac` or `hmac_required` with `require_nonce: true` (the default):
-every request signed, and none accepted twice. Under `token_only`, with
-`require_nonce: false`, or with no webhook bound, an `sms` approver candidate is
-refused `channel_unauthenticated`, and a text starting `ORI-ENROL-V1` or
-`ORI-POSSESS-V1` changes nothing. Such a text never reaches the Tier C approval
-allowlist.
+Under `tier-c-approvers/v2` ("SMS received on the webhook") this webhook never
+approves Tier C and never authorizes an enrolment, whatever its signature mode.
+The text reaches it from a provider over the internet, so no signature check
+here proves who typed it.
+
+- **Tier C replies.** Every reply this webhook stores is marked as the
+  webhook's when it is written, and that mark never changes. A Tier C
+  listener reads only replies the runtime's own modem stored
+  (`actions.sms.gsm.receive: true`), so a webhook reply, scoped or bare,
+  approves, refuses and ends nothing: the proposal stays open until another
+  route answers it or its window ends.
+- **`ORI-ENROL-V1`.** Passed to the approver registry as unauthenticated: it
+  authorizes nothing, and an enrolment that rests on it is refused
+  `authorizer_unavailable`.
+- **`ORI-POSSESS-V1`.** Authenticated when this webhook binds and runs in
+  `token_and_hmac` or `hmac_required` with `require_nonce: true` (the
+  default): every request signed, and none accepted twice. Such a webhook also
+  lets an `sms` candidate be issued a challenge. Otherwise, and with no modem
+  receiving, an `sms` candidate is refused `channel_unauthenticated`.
+
+A site whose only SMS route is this webhook approves Tier C through the modem,
+the LAN app or an offline token. The modem receives from the carrier with no
+bridge, and this document does not apply to it.
 
 Outside production posture, the runtime emits startup warnings when a non-loopback
 SMS webhook host uses `token_only` or omits source CIDR allowlisting. These are

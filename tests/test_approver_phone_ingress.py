@@ -107,14 +107,18 @@ def _server(verifier: Any = None) -> tuple[SMSWebhookServer, AsyncMock, AsyncMoc
     return server, sms_action, registry_text
 
 
-@pytest.mark.parametrize("token", ["ORI-POSSESS-V1", "ORI-ENROL-V1"])
-async def test_a_signed_registry_text_reaches_the_registry_authenticated(
-    token: str,
+@pytest.mark.parametrize(
+    ("token", "authenticated"), [("ORI-POSSESS-V1", True), ("ORI-ENROL-V1", False)]
+)
+async def test_a_signed_webhook_authenticates_a_possession_text_only(
+    token: str, authenticated: bool
 ) -> None:
+    """tier-c-approvers/v2: however it is signed, the webhook carries no
+    enrolment authorization."""
     server, sms_action, registry_text = _server(_verifier())
     text = f"{token} abc def"
     assert "200 OK" in await _deliver(server, _request(text))
-    registry_text.assert_awaited_once_with(SENDER, text, True)
+    registry_text.assert_awaited_once_with(SENDER, text, authenticated)
     sms_action.ingest_incoming_webhook.assert_not_awaited()
 
 
@@ -217,7 +221,7 @@ async def test_a_phone_candidate_enrols_through_the_signed_webhook(
     ("verifier", "channels"),
     [(None, frozenset()), ("token_only", frozenset()), ("signed", frozenset({"sms"}))],
 )
-async def test_the_registry_takes_sms_only_from_a_webhook_that_signs_every_request(
+async def test_without_the_modem_only_a_signing_webhook_authenticates_possession(
     verifier: str | None, channels: frozenset[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from ori.runtime import OriRuntime, _services
@@ -236,7 +240,9 @@ async def test_the_registry_takes_sms_only_from_a_webhook_that_signs_every_reque
             sms_action=AsyncMock(), token="t", signature_verifier=built
         )
     await runtime._prepare_approver_registry()
-    assert captured["authenticated_phone_channels"] == channels
+    assert captured["possession_phone_channels"] == channels
+    # No webhook authenticates a Tier C reply or an enrolment authorization.
+    assert captured["authorizing_phone_channels"] == frozenset()
 
 
 async def test_the_runtime_hands_a_registry_text_to_the_registry_as_sms() -> None:
@@ -273,12 +279,14 @@ async def test_a_possession_code_goes_only_by_sms_and_a_refused_send_raises() ->
 
     runtime = OriRuntime(config_path="ori.yaml")
     runtime._sms_action = AsyncMock()
-    runtime._sms_action.send.return_value = True
+    sent = runtime._sms_action.send_awaiting_reply
+    sent.return_value = True
     await runtime._send_possession_code("sms", SENDER, "ORI-POSSESS-V1 a b")
-    runtime._sms_action.send.assert_awaited_once_with("ORI-POSSESS-V1 a b", SENDER)
+    sent.assert_awaited_once_with("ORI-POSSESS-V1 a b", SENDER)
+    runtime._sms_action.send.assert_not_awaited()
     with pytest.raises(RuntimeError, match="whatsapp"):
         await runtime._send_possession_code("whatsapp", SENDER, "ORI-POSSESS-V1 a b")
-    runtime._sms_action.send.return_value = False
+    sent.return_value = False
     with pytest.raises(RuntimeError) as refused:
         await runtime._send_possession_code("sms", SENDER, "ORI-POSSESS-V1 a SECRET")
     assert "SECRET" not in str(refused.value)
@@ -302,11 +310,13 @@ async def test_the_real_preparation_forwards_channels_and_sender(
     service = await prepare_registry_service(
         store,
         config,
-        authenticated_phone_channels=frozenset({"sms"}),
+        possession_phone_channels=frozenset({"sms"}),
+        authorizing_phone_channels=frozenset({"sms"}),
         send_possession=send,
     )
     assert service is not None
-    assert service.registry.context.authenticated_phone_channels == frozenset({"sms"})
+    assert service.registry.context.possession_phone_channels == frozenset({"sms"})
+    assert service.registry.context.authorizing_phone_channels == frozenset({"sms"})
     assert service._send_possession is send
 
 
@@ -424,7 +434,7 @@ async def test_a_message_field_registry_text_is_routed_too() -> None:
         body,
     )
     await _deliver(server, request)
-    registry_text.assert_awaited_once_with(SENDER, "ORI-ENROL-V1 a b", True)
+    registry_text.assert_awaited_once_with(SENDER, "ORI-ENROL-V1 a b", False)
     sms_action.ingest_incoming_webhook.assert_not_awaited()
 
 

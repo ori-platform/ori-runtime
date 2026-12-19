@@ -13,6 +13,7 @@ import binascii
 import hashlib
 import json
 import re
+from enum import StrEnum
 from typing import Any, Final
 
 from ori.security.ed25519_keys import key_identity
@@ -21,6 +22,19 @@ INTEGER_MAX: Final = 9007199254740991
 
 CHANNELS: Final = frozenset({"sms", "whatsapp", "lan_ed25519"})
 PHONE_CHANNELS: Final = frozenset({"sms", "whatsapp"})
+
+
+class SmsIngress(StrEnum):
+    """Which SMS ingress stored a reply, fixed by its writer at write time.
+
+    Only the modem authenticates a Tier C reply; a webhook reply never
+    approves one, whatever its signature mode (tier-c-approvers/v2).
+    """
+
+    WEBHOOK = "webhook"
+    MODEM = "modem"
+
+
 OPERATIONS: Final = frozenset({"recover", "local_seed", "enrol"})
 
 ENROL_DOMAIN: Final = b"ori.tier_c_approver.enrol.v1\x00"

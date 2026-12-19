@@ -159,27 +159,36 @@ class OperatorServices(HealthSnapshot):
         logger.info("[runtime] health socket ready at %s", shown(bound_path))
 
     async def _prepare_approver_registry(self) -> Any:
-        """The registry service, with `sms` as its authenticated phone channel
-        only when the SMS webhook that started signs every request."""
+        """The registry service, with `sms` trusted for each purpose only when
+        an ingress that started authenticates it (tier-c-approvers/v2).
+
+        Challenge issue and a possession reply: the modem, or a webhook that
+        signs every request with a mandatory nonce. A Tier C reply and an
+        enrolment authorization: the modem only, whatever the webhook signs.
+        Each message still carries its own ingress's verdict.
+        """
         webhook = self._sms_webhook_server
-        channels = (
-            frozenset({"sms"})
-            if webhook is not None and webhook.authenticates_each_request
-            else frozenset()
-        )
+        modem = self._sms_modem_inbox is not None
+        signing = webhook is not None and webhook.authenticates_each_request
+        sms = frozenset({"sms"})
         self._approver_registry = await prepare_registry_service(
             self._state_store,
             self._config,
-            authenticated_phone_channels=channels,
+            possession_phone_channels=sms if modem or signing else frozenset(),
+            authorizing_phone_channels=sms if modem else frozenset(),
             send_possession=self._send_possession_code,
         )
         return self._approver_registry
 
     async def _send_possession_code(self, channel: str, to: str, text: str) -> None:
-        """Send a possession code on its candidate's channel; `sms` only in v1."""
+        """Send a possession code on its candidate's channel; `sms` only in v1.
+
+        While `gsm.receive` is true it goes from the modem only, and is sent no
+        other way (runtime-config/v2).
+        """
         if channel != "sms" or self._sms_action is None:
             raise RuntimeError(f"no {channel} sender for a possession code")
-        if not await self._sms_action.send(text, to):
+        if not await self._sms_action.send_awaiting_reply(text, to):
             raise RuntimeError("the possession code was not accepted for sending")
 
     async def _start_operator_socket(self, deployment_profile: str) -> None:

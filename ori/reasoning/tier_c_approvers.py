@@ -4,7 +4,8 @@
 """Who is asked to approve a governed Tier C proposal, and whose reply is heard.
 
 Under tier-c-approvers/v1 only an active registry credential may approve, so
-the ask goes to every active `sms` approver and the reply is read from them,
+the ask goes to every active `sms` approver and the reply is read from them
+as the modem stored it (v2: a webhook reply answers no Tier C proposal),
 and, while the LAN relay runs, from relayed LAN replies that pass
 lan-app-api/v2's pre-admission. `operator_contact` is an alert recipient,
 never an approver. The registry, not this module, decides admission: these
@@ -20,6 +21,7 @@ from typing import Any
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.network.events import ActionTier
 from ori.reasoning.approval_replies import names_another_proposal
+from ori.security.approvers.forms import PHONE_CHANNELS, SmsIngress
 from ori.security.approvers.lan_reply import LAN_CHANNEL
 from ori.utils.time_utils import now_ms
 
@@ -72,11 +74,18 @@ def lan_reply_source(
 
 
 def channel_authenticated(provider: Callable[[], Any] | None) -> bool:
-    """Whether this run's registry counts `sms` replies as authenticated, which
-    it does only when the SMS webhook verifies every request (D1-a)."""
+    """Whether this run's registry counts an `sms` Tier C reply as
+    authenticated, which it does only while the modem receives: a webhook
+    authenticates none, whatever it signs (tier-c-approvers/v2)."""
     registry = approver_registry(provider)
     context = getattr(registry, "context", None)
-    return APPROVER_CHANNEL in getattr(context, "authenticated_phone_channels", ())
+    return APPROVER_CHANNEL in getattr(context, "authorizing_phone_channels", ())
+
+
+def from_authenticated_ingress(inbound: InboundApprovalResponse) -> bool:
+    """Whether a reply came from an ingress that may answer Tier C: any reply
+    off the phone channels, and on them only what the modem stored."""
+    return inbound.channel not in PHONE_CHANNELS or inbound.ingress is SmsIngress.MODEM
 
 
 async def approval_contacts(
@@ -106,6 +115,8 @@ async def may_approve(
         return True
     if console or inbound is None or inbound.channel != APPROVER_CHANNEL:
         return False
+    if not from_authenticated_ingress(inbound):
+        return False
     return channel_authenticated(provider) and inbound.from_number in (
         await sms_approvers(store, provider)
     )
@@ -117,12 +128,13 @@ def admitted_as(
     """What admission checks a reply against: the registry, and who sent it.
 
     Only a stored reply is attributed; anything else presents nobody, and
-    the registry refuses it unless it is an offline token.
+    the registry refuses it unless it is an offline token. A phone reply the
+    modem did not store is unauthenticated.
     """
     return {
         "registry": approver_registry(provider),
         "presented": inbound.from_number if inbound is not None else "",
-        "authenticated": inbound is not None,
+        "authenticated": inbound is not None and from_authenticated_ingress(inbound),
     }
 
 
@@ -140,8 +152,9 @@ async def next_approver_reply(
     the proposal deadline's own clock. A reply naming another proposal is left
     unread for that proposal's listener.
 
-    The SMS webhook is the only path that stores an `sms` reply, so the
-    registry's channel check is what decides whether it was authenticated.
+    Only a reply the modem stored is read: one the SMS webhook stored is left
+    unread and unchanged, so it approves, refuses and ends nothing
+    (tier-c-approvers/v2).
     While *lan_registry* gives a registry, read on every poll, a relayed LAN
     reply for *proposal_id* that passes pre-admission is heard too, as its
     scoped `YES-`/`NO-` answer; admission decides a `yes` again from its
@@ -164,7 +177,9 @@ async def next_approver_reply(
 
     while True:
         found = (
-            await reader(APPROVER_CHANNEL, approvers, since_ms, leave)
+            await reader(
+                APPROVER_CHANNEL, approvers, since_ms, leave, ingress=SmsIngress.MODEM
+            )
             if reader is not None
             else None
         )
@@ -180,12 +195,13 @@ async def next_approver_reply(
                     provider_message_id=surfaced.key,
                 )
         if found is not None:
-            sender, body, received_at_ms = found
+            sender, body, received_at_ms, ingress = found
             return InboundApprovalResponse(
                 body=body,
                 channel=APPROVER_CHANNEL,
                 from_number=sender,
                 received_at_ms=received_at_ms,
+                ingress=ingress,
             )
         remaining = deadline - clock()
         if remaining <= 0:

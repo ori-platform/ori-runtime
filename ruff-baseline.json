@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3102,
+  "total": 3099,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -30,8 +30,6 @@
     "ori/actions/sms.py": {
       "ANN401": 3,
       "PLR0911": 2,
-      "PLR0912": 2,
-      "SIM102": 1,
       "SIM108": 1
     },
     "ori/actions/whatsapp.py": {

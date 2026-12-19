@@ -26,6 +26,7 @@ from ori.actions.sms import (
     SMSAction,
     _ApprovalIngress,
 )
+from ori.security.approvers.forms import SmsIngress
 from tests.waiting import latency_bounds_apply
 
 # ── AT SDK stub ───────────────────────────────────────────────────────────────
@@ -302,6 +303,8 @@ async def test_ingest_incoming_webhook_persists_message(monkeypatch):
     assert kwargs["channel"] == "sms"
     assert kwargs["from_number"] == "+2348000000000"
     assert kwargs["message"] == "YES"
+    # The webhook marks its own rows: never one a Tier C listener reads.
+    assert kwargs["ingress"] is SmsIngress.WEBHOOK
     # Stored under the bounds: the sender's newest unread replies, and nothing
     # older than any listener can wait.
     assert kwargs["keep_unconsumed"] == MAX_UNCONSUMED_PER_SENDER
@@ -609,9 +612,14 @@ async def test_a_reply_a_listener_can_still_read_survives_and_an_older_one_goes(
             operator,
             "within",
             received_at_ms=now - MAX_PROPOSAL_LIFETIME_S * 1000,
+            ingress=SmsIngress.MODEM,
         )
         await store.store_incoming_message(
-            "sms", operator, "past", received_at_ms=now - INBOUND_RETENTION_MS - 1000
+            "sms",
+            operator,
+            "past",
+            received_at_ms=now - INBOUND_RETENTION_MS - 1000,
+            ingress=SmsIngress.MODEM,
         )
         action = SMSAction(state_store=store, allowed_senders={operator})
         assert await action.ingest_incoming_webhook({"from": operator, "text": "new"})

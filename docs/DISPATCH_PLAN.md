@@ -801,6 +801,20 @@ refused still ends `undelivered`; one accepted by a resend and unanswered ends
 as an unanswered ask. There are no reminders: an accepted ask is never sent
 again.
 
+**While `actions.sms.gsm.receive` is true**, a Tier C ask on either workflow
+goes by SMS from the modem only, so the reply returns to the modem
+(runtime-config/v2); an ask the modem cannot send is refused, not sent over
+IP, and is resent as above. A Tier B ask keeps `actions.sms.transport`.
+
+**A Tier C reply counts only as the modem stored it** (tier-c-approvers/v2).
+Each stored SMS reply records the ingress that received it, fixed when it is
+written. On both workflows the Tier C listener reads only the modem's
+replies, and admission counts an `sms` reply as authenticated only when the
+modem stored it. A reply the webhook stored, scoped or bare and whatever the
+webhook's signature mode, is never read for Tier C: it approves, refuses and
+ends nothing, and the proposal waits for another route or its window. A
+Tier B listener reads both ingresses, as before.
+
 On this workflow, the decision record (and a refusal's override) lands before
 the decision is reported. The override is begun as soon as the safe default
 returns and the decision record after it, before either is awaited, so a failure

@@ -209,7 +209,8 @@ class Site:
             RunContext(
                 device_id=self.device,
                 verified_site_id=self.site,
-                authenticated_phone_channels=frozenset({"sms"} if self.sms else ()),
+                possession_phone_channels=frozenset({"sms"} if self.sms else ()),
+                authorizing_phone_channels=frozenset({"sms"} if self.sms else ()),
                 anchors=Anchors(
                     current=base64.b64decode(
                         CORPUS["provisioning_test_public_key_b64"]

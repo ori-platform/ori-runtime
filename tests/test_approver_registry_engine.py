@@ -92,7 +92,8 @@ class Site:
             RunContext(
                 device_id=device,
                 verified_site_id="site-1",
-                authenticated_phone_channels=frozenset({"sms"}),
+                possession_phone_channels=frozenset({"sms"}),
+                authorizing_phone_channels=frozenset({"sms"}),
                 anchors=Anchors(current=anchor),
                 run_id="run",
             ),

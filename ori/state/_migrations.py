@@ -15,6 +15,7 @@ from ori.state._firmware_faults import (
     FIRMWARE_FAULT_PRUNED_DDL,
     migrate_firmware_fault_events,
 )
+from ori.state._inbound_migrations import migrate_inbound_messages
 from ori.state._outbox_migrations import migrate_alert_outbox
 from ori.state._reasoning_migrations import migrate_reasoning_records
 from ori.utils.time_utils import now_ms
@@ -296,21 +297,6 @@ CREATE TABLE IF NOT EXISTS skill_state (
     updated_at  INTEGER NOT NULL,
     UNIQUE (skill_name, key)
 );
-
-CREATE TABLE IF NOT EXISTS inbound_messages (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    channel             TEXT    NOT NULL,
-    from_number         TEXT    NOT NULL,
-    message             TEXT    NOT NULL,
-    received_at         INTEGER NOT NULL,
-    consumed_at         INTEGER
-);
-
-CREATE INDEX IF NOT EXISTS idx_inbound_lookup
-    ON inbound_messages (channel, from_number, received_at, consumed_at);
-
-CREATE INDEX IF NOT EXISTS idx_inbound_age
-    ON inbound_messages (channel, received_at);
 
 CREATE TABLE IF NOT EXISTS webhook_replay_log (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1091,6 +1077,7 @@ class StoreMigrations:
 
     def _migrate_sync(self, conn: sqlite3.Connection) -> None:
         conn.executescript(_CORE_DDL)
+        migrate_inbound_messages(conn)
         # Before the history DDL: its receipt index cannot be created over a
         # table that predates the column, so an unreceipted pyramid is rebuilt
         # first and a fresh store gets its tables from the DDL after.
@@ -1105,9 +1092,8 @@ class StoreMigrations:
         self._add_history_producer_time(conn)
         migrate_alert_outbox(conn)
         migrate_firmware_fault_events(conn)
-        # Add columns that may be missing from databases created before this
-        # migration.  SQLite does not support ALTER TABLE ADD COLUMN IF NOT EXISTS
-        # so duplicate-column errors are handled explicitly.
+        # Columns missing from databases created before them: SQLite has no ADD
+        # COLUMN IF NOT EXISTS, so duplicate-column errors are handled explicitly.
         migrate_reasoning_records(conn, self._add_column_if_missing_on_conn)
         for col, typedef in (
             ("degraded_since", "INTEGER"),

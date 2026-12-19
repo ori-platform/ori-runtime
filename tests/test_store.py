@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ori.network.events import ActionResult, OriEvent, ReasoningResult, SensorReading
+from ori.security.approvers.forms import SmsIngress
 from ori.state.store import StateStore
 from tests.empty_outbox import EmptyOutboxStore
 from tests.store_layout import freeze_store_clock, store_clock_at
@@ -1657,6 +1658,7 @@ class TestInboundMessages:
                 message=f"m{index}",
                 received_at_ms=1_000 + index,
                 keep_unconsumed=3,
+                ingress=SmsIngress.MODEM,
             )
         await store.store_incoming_message(
             channel="sms",
@@ -1664,6 +1666,7 @@ class TestInboundMessages:
             message="other",
             received_at_ms=2_000,
             keep_unconsumed=3,
+            ingress=SmsIngress.MODEM,
         )
         assert self._rows(store) == [
             ("+1", "m3", None),
@@ -1681,10 +1684,18 @@ class TestInboundMessages:
 
     async def test_a_reply_older_than_any_listener_waits_is_removed(self, store):
         await store.store_incoming_message(
-            channel="sms", from_number="+1", message="old", received_at_ms=1_000
+            channel="sms",
+            from_number="+1",
+            message="old",
+            received_at_ms=1_000,
+            ingress=SmsIngress.MODEM,
         )
         await store.store_incoming_message(
-            channel="console", from_number="+1", message="kept", received_at_ms=1_000
+            channel="console",
+            from_number="+1",
+            message="kept",
+            received_at_ms=1_000,
+            ingress=SmsIngress.MODEM,
         )
         await store.store_incoming_message(
             channel="sms",
@@ -1692,6 +1703,7 @@ class TestInboundMessages:
             message="new",
             received_at_ms=1_000 + 5_000,
             retain_ms=4_999,
+            ingress=SmsIngress.MODEM,
         )
         assert self._rows(store) == [("+2", "new", None)]
         assert self._rows(store, "console") == [("+1", "kept", None)]
@@ -1701,6 +1713,7 @@ class TestInboundMessages:
             channel="sms",
             from_number="+234800000000",
             message="YES",
+            ingress=SmsIngress.MODEM,
         )
         reply = await store.consume_incoming_message(
             channel="sms",
@@ -1715,12 +1728,14 @@ class TestInboundMessages:
             from_number="+234800000000",
             message="OLD",
             received_at_ms=1_000,
+            ingress=SmsIngress.MODEM,
         )
         await store.store_incoming_message(
             channel="sms",
             from_number="+234800000000",
             message="NEW",
             received_at_ms=2_000,
+            ingress=SmsIngress.MODEM,
         )
         reply = await store.consume_incoming_message(
             channel="sms",
@@ -1734,6 +1749,7 @@ class TestInboundMessages:
             channel="sms",
             from_number="+234800000000",
             message="NO",
+            ingress=SmsIngress.MODEM,
         )
         first = await store.consume_incoming_message(
             channel="sms",
@@ -1747,6 +1763,120 @@ class TestInboundMessages:
         )
         assert first == "NO"
         assert second is None
+
+    async def test_a_reply_reader_takes_only_its_own_ingress(self, store):
+        for ingress, message in ((SmsIngress.WEBHOOK, "W"), (SmsIngress.MODEM, "M")):
+            await store.store_incoming_message(
+                channel="sms",
+                from_number="+1",
+                message=message,
+                received_at_ms=1_000,
+                ingress=ingress,
+            )
+        assert await store.consume_incoming_reply(
+            "sms", ("+1",), 0, ingress=SmsIngress.MODEM
+        ) == ("+1", "M", 1_000, SmsIngress.MODEM)
+        assert (
+            await store.consume_incoming_reply(
+                "sms", ("+1",), 0, ingress=SmsIngress.MODEM
+            )
+            is None
+        )
+        # The webhook's reply is still unread and unchanged.
+        webhook, modem = self._rows(store)
+        assert webhook == ("+1", "W", None)
+        assert modem[:2] == ("+1", "M") and modem[2] is not None
+
+    async def test_one_ingress_never_evicts_anothers_replies(self, store):
+        await store.store_incoming_message(
+            channel="sms",
+            from_number="+1",
+            message="modem",
+            received_at_ms=1_000,
+            keep_unconsumed=1,
+            ingress=SmsIngress.MODEM,
+        )
+        for index in range(3):
+            await store.store_incoming_message(
+                channel="sms",
+                from_number="+1",
+                message=f"webhook{index}",
+                received_at_ms=2_000 + index,
+                keep_unconsumed=1,
+                ingress=SmsIngress.WEBHOOK,
+            )
+        assert self._rows(store) == [("+1", "modem", None), ("+1", "webhook2", None)]
+
+    @pytest.mark.parametrize("ingress", ["", "Modem", "lan", "gateway"])
+    async def test_the_ingress_is_a_closed_set(self, store, ingress):
+        with pytest.raises(ValueError):
+            await store.store_incoming_message(
+                channel="sms", from_number="+1", message="m", ingress=ingress
+            )
+        assert store._conn is not None
+        with pytest.raises(sqlite3.IntegrityError):
+            store._conn.execute(
+                "INSERT INTO inbound_messages (channel, from_number, message,"
+                " received_at, ingress) VALUES ('sms', '+1', 'm', 1, ?)",
+                (ingress,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            store._conn.execute(
+                "INSERT INTO inbound_messages (channel, from_number, message,"
+                " received_at) VALUES ('sms', '+1', 'm', 1)"
+            )
+        store._conn.rollback()
+
+    async def test_a_rows_ingress_never_changes_after_it_is_written(self, store):
+        await store.store_incoming_message(
+            channel="sms", from_number="+1", message="m", ingress=SmsIngress.WEBHOOK
+        )
+        assert store._conn is not None
+        with pytest.raises(sqlite3.IntegrityError, match="fixed at write"):
+            store._conn.execute("UPDATE inbound_messages SET ingress = 'modem'")
+        store._conn.rollback()
+        assert [
+            row[0]
+            for row in store._conn.execute("SELECT ingress FROM inbound_messages")
+        ] == ["webhook"]
+
+    async def test_a_reply_stored_before_the_column_is_the_webhooks(self, tmp_path):
+        path = str(tmp_path / "old.db")
+        conn = sqlite3.connect(path)
+        conn.execute(
+            "CREATE TABLE inbound_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " channel TEXT NOT NULL, from_number TEXT NOT NULL, message TEXT NOT NULL,"
+            " received_at INTEGER NOT NULL, consumed_at INTEGER)"
+        )
+        conn.execute(
+            "INSERT INTO inbound_messages (channel, from_number, message, received_at)"
+            " VALUES ('sms', '+1', 'YES-AB12CD34', 1)"
+        )
+        conn.commit()
+        conn.close()
+        upgraded = StateStore(db_path=path)
+        await upgraded.open()
+        try:
+            assert (
+                await upgraded.consume_incoming_reply(
+                    "sms", ("+1",), 0, ingress=SmsIngress.MODEM
+                )
+                is None
+            )
+            assert await upgraded.consume_incoming_reply(
+                "sms", ("+1",), 0, ingress=SmsIngress.WEBHOOK
+            ) == ("+1", "YES-AB12CD34", 1, SmsIngress.WEBHOOK)
+            assert upgraded._conn is not None
+            with pytest.raises(sqlite3.IntegrityError):
+                upgraded._conn.execute("UPDATE inbound_messages SET ingress = 'modem'")
+            with pytest.raises(sqlite3.IntegrityError):
+                upgraded._conn.execute(
+                    "INSERT INTO inbound_messages (channel, from_number, message,"
+                    " received_at, ingress) VALUES ('sms', '+1', 'm', 1, 'other')"
+                )
+            upgraded._conn.rollback()
+        finally:
+            await upgraded.close()
 
 
 # ─── remote_command_execution_log ─────────────────────────────────────────────

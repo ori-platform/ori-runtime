@@ -16,6 +16,7 @@ import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 
+from ori.security.approvers.forms import SmsIngress
 from ori.utils.time_utils import now_ms
 
 
@@ -66,13 +67,18 @@ class OutboundAlert:
 
     ``sms_body`` is the text used by SMS and the audit trail.
     ``template_variables`` is the ordered, bounded data used by WhatsApp.
+    ``tier_c_ask`` marks the ask of a Tier C proposal, whose SMS reply the
+    runtime reads (runtime-config/v2, ``actions.sms.gsm.receive``).
     """
 
     intent: AlertIntent
     sms_body: str
     template_variables: tuple[str, ...]
+    tier_c_ask: bool = False
 
     def __post_init__(self) -> None:
+        if self.tier_c_ask and self.intent != AlertIntent.TIER_C_APPROVAL:
+            raise ValueError("only an approval request can be a Tier C ask")
         limits = _VARIABLE_LIMITS[self.intent]
         if len(self.template_variables) != len(limits):
             raise ValueError(
@@ -96,6 +102,7 @@ def build_outbound_alert(
     intent: AlertIntent,
     sms_body: str,
     template_variables: tuple[object, ...],
+    tier_c_ask: bool = False,
 ) -> OutboundAlert:
     """Build an alert after compacting and bounding each template field."""
 
@@ -110,6 +117,7 @@ def build_outbound_alert(
         intent=intent,
         sms_body=str(sms_body or "").strip(),
         template_variables=bounded,
+        tier_c_ask=tier_c_ask,
     )
 
 
@@ -173,6 +181,8 @@ class InboundApprovalResponse:
     from_number: str
     received_at_ms: int
     provider_message_id: str = ""
+    #: The SMS ingress that stored it; None for a reply that is not a stored SMS.
+    ingress: SmsIngress | None = None
 
 
 @dataclass(frozen=True)

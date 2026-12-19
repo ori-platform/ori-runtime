@@ -45,6 +45,7 @@ from ori.reasoning.elevator import SkillContext
 from ori.reasoning.resource_gate import Admission
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.security import offline_tokens as offline_tokens_module
+from ori.security.approvers.forms import SmsIngress
 from ori.security.offline_tokens import V2_SIGNATURE_DOMAIN, OfflineTierCTokenVerifier
 from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
@@ -265,6 +266,7 @@ class Replay:
             channel="sms",
             from_number=APPROVER_PHONE,
             received_at_ms=self.wall_ms,
+            ingress=SmsIngress.MODEM,
         )
 
     async def await_reply(self, proposal_id: str) -> Any:

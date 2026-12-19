@@ -70,6 +70,7 @@ from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.security.approvers.forms import (
     ENROL_DOMAIN,
     POSSESSION_DOMAIN,
+    SmsIngress,
     b64,
     canonical,
     sha256_hex,
@@ -266,7 +267,8 @@ async def _enrolled_approver(store: StateStore) -> ApproverRegistry:
         RunContext(
             device_id=DEVICE,
             verified_site_id="latency-proof-site",
-            authenticated_phone_channels=frozenset({"sms"}),
+            possession_phone_channels=frozenset({"sms"}),
+            authorizing_phone_channels=frozenset({"sms"}),
             anchors=Anchors(current=_raw(Ed25519PrivateKey.generate())),
             run_id="latency-proof",
         ),
@@ -341,7 +343,10 @@ async def _relay(store: StateStore, phone: _Phone) -> None:
         )
         if reply is None:
             continue
-        await store.store_incoming_message("sms", APPROVER_PHONE, reply)
+        # Stored as the modem would store it: only the modem's replies answer Tier C.
+        await store.store_incoming_message(
+            "sms", APPROVER_PHONE, reply, ingress=SmsIngress.MODEM
+        )
         while await store._run_read(
             lambda conn: conn.execute(
                 "SELECT 1 FROM inbound_messages WHERE channel = 'sms' AND "

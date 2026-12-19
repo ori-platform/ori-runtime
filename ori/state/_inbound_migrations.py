@@ -1,0 +1,56 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""The inbound message table: each row carries the SMS ingress that wrote it."""
+
+from __future__ import annotations
+
+import sqlite3
+
+from ori.security.approvers.forms import SmsIngress
+
+_INGRESS_CHECK = "CHECK (ingress IN ({}))".format(
+    ", ".join(f"'{value.value}'" for value in SmsIngress)
+)
+
+INBOUND_DDL = f"""
+CREATE TABLE IF NOT EXISTS inbound_messages (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel             TEXT    NOT NULL,
+    from_number         TEXT    NOT NULL,
+    message             TEXT    NOT NULL,
+    received_at         INTEGER NOT NULL,
+    consumed_at         INTEGER,
+    ingress             TEXT    NOT NULL {_INGRESS_CHECK}
+);
+
+CREATE INDEX IF NOT EXISTS idx_inbound_lookup
+    ON inbound_messages (channel, from_number, received_at, consumed_at);
+
+CREATE INDEX IF NOT EXISTS idx_inbound_age
+    ON inbound_messages (channel, received_at);
+"""
+
+_INGRESS_FIXED = """
+CREATE TRIGGER IF NOT EXISTS inbound_messages_ingress_fixed
+BEFORE UPDATE OF ingress ON inbound_messages
+BEGIN
+    SELECT RAISE(ABORT, 'inbound_messages.ingress is fixed at write');
+END;
+"""
+
+
+def migrate_inbound_messages(conn: sqlite3.Connection) -> None:
+    """Create the table, or give an earlier one its ingress column.
+
+    A row written before the column is marked as the webhook's: its ingress
+    was never recorded, and a webhook reply never approves Tier C.
+    """
+    conn.executescript(INBOUND_DDL)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(inbound_messages)")}
+    if "ingress" not in columns:
+        conn.execute(
+            "ALTER TABLE inbound_messages ADD COLUMN ingress TEXT NOT NULL "
+            f"DEFAULT '{SmsIngress.WEBHOOK.value}' {_INGRESS_CHECK}"
+        )
+    conn.executescript(_INGRESS_FIXED)

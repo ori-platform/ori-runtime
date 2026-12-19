@@ -49,6 +49,7 @@ from ori.security.approvers.forms import (
     value_key,
 )
 from ori.security.ed25519_keys import admit_public_key, key_identity
+from ori.utils.ascii_text import ASCII_WHITESPACE
 from ori.utils.strict_json import unique_members
 
 #: The challenge window, and the separate phone possession window.
@@ -58,6 +59,23 @@ MAX_TARGETS: Final = 32
 
 POSSESS_TOKEN: Final = "ORI-POSSESS-V1"
 ENROL_TOKEN: Final = "ORI-ENROL-V1"
+_REGISTRY_TOKENS: Final = frozenset({ENROL_TOKEN, POSSESS_TOKEN})
+
+
+def registry_token(text: str) -> str | None:
+    """The registry token an SMS ingress routes *text* by, or None.
+
+    Decided on the first token the approval path would read, so a registry
+    text never reaches it however it is padded; the registry then refuses any
+    text that is not exact.
+    """
+    token = text.strip(ASCII_WHITESPACE).split(" ", 1)[0]
+    return token if token in _REGISTRY_TOKENS else None
+
+
+def is_registry_text(text: str) -> bool:
+    """Whether an SMS ingress hands *text* to the registry, never to approval."""
+    return registry_token(text) is not None
 
 
 class RegistryRefusedError(Exception):
@@ -160,7 +178,12 @@ class RunContext:
 
     device_id: str
     verified_site_id: str | None
-    authenticated_phone_channels: frozenset[str]
+    #: Phone channels with an authenticated ingress for challenge issue and
+    #: a possession reply: the modem, or a webhook that signs every request.
+    possession_phone_channels: frozenset[str]
+    #: Phone channels with an ingress authenticated for a Tier C reply or an
+    #: enrolment authorization: the modem only (tier-c-approvers/v2).
+    authorizing_phone_channels: frozenset[str]
     anchors: Anchors
     run_id: str
 
@@ -412,7 +435,7 @@ class ApproverRegistry:
         if (
             operation == "enrol"
             and candidate["channel"] in PHONE_CHANNELS
-            and candidate["channel"] not in self.context.authenticated_phone_channels
+            and candidate["channel"] not in self.context.possession_phone_channels
         ):
             raise RegistryRefusedError("channel_unauthenticated")
         active = self._active(conn)
@@ -905,7 +928,7 @@ class ApproverRegistry:
         """
         header = self._bound_header(conn)
         if channel in PHONE_CHANNELS:
-            if channel not in self.context.authenticated_phone_channels:
+            if channel not in self.context.authorizing_phone_channels:
                 raise RegistryRefusedError("ingress_unauthenticated")
         elif channel == "local_console" and not authenticated:
             raise RegistryRefusedError("ingress_unauthenticated")
@@ -944,25 +967,31 @@ class ApproverRegistry:
         """One text from a phone ingress: an authorization or a possession reply.
 
         *authenticated* is the ingress's own verdict on the message. A message
-        it did not authenticate, or one on a channel with no authenticated
-        ingress this run, reaches no registry state.
+        it did not authenticate, or one on a channel with no ingress this run
+        authenticated for its purpose, reaches no registry state.
         """
-        if (
-            not authenticated
-            or channel not in self.context.authenticated_phone_channels
-            or not is_e164(sender)
-        ):
+        if not authenticated or not is_e164(sender):
             return Outcome({"outcome": "ingress_unauthenticated"})
         tokens = text.split(" ")
-        if " ".join(tokens) != text or len(tokens) != 3:
+        if (
+            " ".join(tokens) != text
+            or len(tokens) != 3
+            or tokens[0] not in _REGISTRY_TOKENS
+        ):
             return Outcome({"outcome": "not_registry_text"})
-        if tokens[0] == ENROL_TOKEN:
+        authorization = tokens[0] == ENROL_TOKEN
+        trusted = (
+            self.context.authorizing_phone_channels
+            if authorization
+            else self.context.possession_phone_channels
+        )
+        if channel not in trusted:
+            return Outcome({"outcome": "ingress_unauthenticated"})
+        if authorization:
             return self._phone_authorization(
                 conn, channel, sender, tokens[1], tokens[2]
             )
-        if tokens[0] == POSSESS_TOKEN:
-            return self._phone_commit(conn, channel, sender, tokens[1], tokens[2])
-        return Outcome({"outcome": "not_registry_text"})
+        return self._phone_commit(conn, channel, sender, tokens[1], tokens[2])
 
     def _phone_authorization(
         self,

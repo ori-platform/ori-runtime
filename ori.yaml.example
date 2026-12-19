@@ -551,6 +551,7 @@ actions:
       timeout_s: 5.0
       command_timeout_s: 3.0
       write_timeout_s: 3.0
+      receive: false                 # true: read Tier C replies and enrolment texts from this modem; Tier C asks and ORI-POSSESS-V1 texts then go from it only
     incoming_webhook:
       enabled: false                 # set true when exposing a public webhook endpoint
       host: "127.0.0.1"

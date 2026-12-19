@@ -122,6 +122,7 @@ from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning.action_registry import capability
 from ori.reasoning.elevator import SkillContext
 from ori.runtime import OriRuntime
+from ori.security.approvers.forms import SmsIngress
 from ori.security.commissioning.anchors import COMMISSIONING_ANCHOR_ENV
 from ori.security.commissioning.loader import BINDING_RELATIVE_PATH
 from ori.security.evidence.ingest_service import ConfirmedEpochReader
@@ -2411,7 +2412,11 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
         if body is None:
             return None
         return InboundApprovalResponse(
-            body=body, channel="sms", from_number=seeded.sms_value, received_at_ms=0
+            body=body,
+            channel="sms",
+            from_number=seeded.sms_value,
+            received_at_ms=0,
+            ingress=SmsIngress.MODEM,
         )
 
     monkeypatch.setattr(
