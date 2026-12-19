@@ -10,8 +10,10 @@ its tier from :func:`action_dispatch_tier` or does not dispatch.
 A call that came through the dispatch coordinator carries its trigger's plan
 and runs only what the plan names, at the tier the plan earned. The one action
 it runs unnamed is ``log_to_dashboard`` when the rejection cap substituted it
-for a trigger with no declared Tier A action. Anything else is refused: a skill
-reloaded after planning can hand the call a default no plan governed.
+for a trigger with no declared Tier A action. Anything else is refused: the
+call reads its action names from the skill's declaration, and the plan is the
+only record of what was admitted and at what authority, so a name it does not
+hold was never assigned one.
 
 A call with no plan did not come through the coordinator (a direct caller, as
 the elevator's own tests are). Each action passes admission through

@@ -579,8 +579,9 @@ class DispatchCoordinator:
         Once the skill a plan was built from is no longer loaded, nothing it
         declares licenses a state change: only the plan's informational actions
         still run, so a Tier D incident's notices go out. Its other remaining
-        actions are refused here, consume no cooldown, and re-raise on the next
-        reading against whatever is loaded then.
+        actions are refused here. The trigger is still charged when one of its
+        notices was attempted, so a refused action re-raises once that window
+        lapses, or on the next reading if nothing of its trigger was attempted.
         """
         if any(loaded is plan.skill for loaded in self._skills):
             return
@@ -622,7 +623,7 @@ class DispatchCoordinator:
         for planned in plan.actions:
             if planned.admitted and planned.outcome == DispatchOutcome.PENDING:
                 # The reasoning path records every action it dispatches, so
-                # one still pending was never attempted and is charged nothing.
+                # one still pending was never attempted and adds no outcome.
                 logger.warning(
                     "DispatchCoordinator: action=%r for skill=%r trigger=%r "
                     "was not dispatched",

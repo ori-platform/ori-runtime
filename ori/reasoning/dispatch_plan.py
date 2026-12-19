@@ -481,12 +481,12 @@ class TriggerPlan:
     incident_tier: str
     bypass_llm: bool
     first_party: bool
-    actions: list[PlannedAction] = field(default_factory=list)
-    cooldown_seconds: int = 0
     # The skill object this plan was built from. Every later step dispatches
     # against it; none looks the skill up again by name, since a reload can
     # swap or remove that name while the event is in flight.
-    skill: Any = None
+    skill: Any
+    actions: list[PlannedAction] = field(default_factory=list)
+    cooldown_seconds: int = 0
     # The match this plan was built from, carried so the reasoning path uses it
     # rather than evaluating the same rules again against state the plan has
     # since changed.
@@ -505,7 +505,7 @@ class TriggerPlan:
         # A copy, as a hook's context takes of the event carrying this plan,
         # holds the plan's data and not the live skill, which does not copy.
         state = dict(self.__dict__)
-        state.pop("skill", None)
+        state["skill"] = None
         return state
 
     @property

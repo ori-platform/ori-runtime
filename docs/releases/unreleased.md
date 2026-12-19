@@ -288,8 +288,13 @@ release is cut.
   cooldown. A plan now runs against the skill it was built from. Once a
   reload has overtaken it, its Tier D attempts and informational actions
   still run, and each of its other actions is refused as `skill_reloaded` and
-  logged. Only an action the dispatcher returned a result for is charged; one
-  that never reached dispatch is logged and charges nothing.
+  logged. This holds for an event whose evaluation began before the swap, so a
+  removed skill's notices may still go out. Cooldown is charged per trigger:
+  when the trigger's notice was attempted, the trigger is charged and the
+  refused action re-raises only once the window lapses; it re-raises on the
+  next reading only when nothing else of its trigger was attempted. A
+  trigger's outcome is read only from what the dispatcher returned; an action
+  that never reached dispatch is logged and adds nothing to it.
   Closes ori-runtime #1353.
 
 - **Firmware fault events are bounded.** Every accepted firmware fault added

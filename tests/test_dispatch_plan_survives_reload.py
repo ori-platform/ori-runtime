@@ -6,8 +6,9 @@
 A plan runs against the skill it was built from. Once a reload has replaced or
 removed that skill, the plan's informational actions and its Tier D attempts
 still run; every other action it had not yet handed on is refused and logged,
-and nothing it did not attempt is charged. Reloads are injected at the awaits
-the coordinator really makes: another skill's evaluation, and the Tier D act.
+and a trigger is charged only on what the dispatcher returned. Reloads are
+injected at the awaits the coordinator really makes: another skill's
+evaluation, and the Tier D act.
 """
 
 from __future__ import annotations
@@ -220,6 +221,47 @@ class TestARemovedActionIsRefusedNotAssumed:
         ]
         assert watcher_calls[0]["context"].skill is after
         assert elevator._rule_engine.in_cooldown("notice", 600, "watcher")
+
+    async def test_a_sent_notice_charges_the_trigger_its_refused_action_waits(
+        self, caplog
+    ):
+        """Cooldown is charged per trigger on its strongest outcome. A same-name
+        reload overtakes a plan whose notice is still sent: the trigger is
+        charged, so its refused action re-raises only after the window, and the
+        reasoning call runs against the skill the plan was built from."""
+        before = _notice_skill(["alert_whatsapp", "coap_command"], cooldown=600)
+        after = _notice_skill(["alert_whatsapp", "coap_command"], cooldown=600)
+        slow = _notice_skill(["log_to_dashboard"], name="slow")
+        coordinator, dispatcher, elevator = _setup([before, slow], during="slow")
+        elevator.reload_to = (after, slow)
+
+        with caplog.at_level(logging.WARNING):
+            await coordinator.dispatch_event(_event())
+            await coordinator.drain()
+
+        watcher_calls = [
+            c.kwargs
+            for c in dispatcher.dispatch.call_args_list
+            if c.kwargs["context"].skill.name == "watcher"
+        ]
+        assert [(c["action"], c["tier"]) for c in watcher_calls] == [
+            ("alert_whatsapp", "A")
+        ]
+        assert watcher_calls[0]["context"].skill is before
+        assert any(
+            "coap_command" in r.getMessage() and "reloaded" in r.getMessage()
+            for r in caplog.records
+        )
+        assert elevator._rule_engine.in_cooldown("notice", 600, "watcher")
+
+        await coordinator.dispatch_event(_event())
+        await coordinator.drain()
+
+        assert [
+            c.kwargs["action"]
+            for c in dispatcher.dispatch.call_args_list
+            if c.kwargs["context"].skill.name == "watcher"
+        ] == ["alert_whatsapp"]
 
     async def test_a_planned_action_that_never_reached_dispatch_is_not_charged(
         self, caplog
