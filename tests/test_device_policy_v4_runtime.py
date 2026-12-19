@@ -22,8 +22,11 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ori.network.events import ActionTier
+from ori.policy.device_policy_v4 import PolicyRefusedError
+from ori.policy.remote_fetch import fetch_remote_device_policy_bundle
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.runtime import OriRuntime
+from ori.runtime._device_policy import policy_recipient
 from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
 from tests.device_policy_signing import SITE_ID, policy_payload, public_b64
@@ -404,6 +407,27 @@ async def test_an_unexpected_error_in_the_stored_load_holds_no_policy_and_starts
         assert await _codes(rt) == ["unexpected_error"]
     finally:
         await rt._state_store.close()
+
+
+async def test_applying_with_no_store_commits_no_floor_and_admits_nothing(
+    tmp_path: Path, served: _Served
+) -> None:
+    rt: Any = await _runtime(tmp_path / "p.db")
+    store = rt._state_store
+    try:
+        _serve(served, _v(4))
+        fetched = await fetch_remote_device_policy_bundle(
+            rt._config.device_policy, recipient=policy_recipient(rt._config), floor=None
+        )
+        rt._state_store = None
+        with pytest.raises(PolicyRefusedError) as exc:
+            await rt._apply_fetched_remote_device_policy(
+                config=rt._config, fetched=fetched, dispatcher=rt._dispatcher
+            )
+        assert exc.value.code == "cache_write_failed"
+        assert rt._dispatcher.current_policy_version() is None
+    finally:
+        await store.close()
 
 
 async def test_without_a_store_nothing_is_admitted(

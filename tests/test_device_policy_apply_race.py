@@ -325,3 +325,18 @@ async def test_cached_policy_never_replaces_a_newer_policy_in_force(
     assert runtime._dispatcher.current_policy_version() == 4
     refused = await _rejections(runtime)
     assert [(r["code"], r["policy_version"]) for r in refused] == [("below_floor", 3)]
+
+
+async def test_an_unexpected_error_applying_a_reference_is_audited(
+    runtime, monkeypatch
+):
+    def backend_fault(*_args: object) -> bool:
+        raise RuntimeError("no such algorithm in this backend")
+
+    monkeypatch.setattr("ori.policy.device_policy_v4.component_verifies", backend_fault)
+    command, _ = _queue_reference(runtime._test_server, 4, "apply-fault")
+    result = await runtime._handle_remote_command(command)
+    assert result.status == STATUS_FAILED
+    assert result.detail == "referenced DevicePolicy rejected: unexpected_error"
+    assert [row["code"] for row in await _rejections(runtime)] == ["unexpected_error"]
+    assert runtime._dispatcher.current_policy_version() is None

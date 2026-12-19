@@ -46,7 +46,7 @@ the policy signer's public key in `ORI_DEVICE_POLICY_PUBLIC_KEY_B64` (and
 `ORI_DEVICE_POLICY_ML_DSA_65_PUBLIC_KEY_B64` once the signer adds ML-DSA-65),
 and `device.site_id` in its configuration. A configuration document never
 supplies the key. Without both, no policy verifies, and the host refuses Tier B
-and C relay actions; Tier A and D do not depend on a policy.
+and C actions; Tier A and D do not depend on a policy.
 
 ## What the runtime does with it
 
