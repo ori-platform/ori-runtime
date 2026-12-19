@@ -17,6 +17,8 @@ import logging
 from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 from ori.network.events import ActionResult
 from ori.reasoning.dispatch_coordinator import DispatchCoordinator
 from ori.reasoning.dispatch_plan import (
@@ -322,17 +324,20 @@ class TestARemovedActionIsRefusedNotAssumed:
 
 
 class TestATierDIncidentSurvivesAReload:
-    async def test_a_reload_before_the_attempt_does_not_drop_the_trip(self):
+    @pytest.mark.parametrize("replaced", [False, True], ids=["removed", "same_name"])
+    async def test_a_reload_before_the_attempt_does_not_drop_the_trip(
+        self, replaced: bool
+    ):
         """The reload lands while a second skill's Tier D conditions are
         evaluated, before any attempt: the trip is still attempted, against the
-        planned skill, and the incident's notice still goes out."""
+        planned skill object even when a same-name skill replaces it, and the
+        incident's notice still goes out."""
         guard = _tier_d_skill()
+        slow = _notice_skill(["log_to_dashboard"], name="slow")
         coordinator, dispatcher, elevator = _setup(
-            [guard, _notice_skill(["log_to_dashboard"], name="slow")],
-            during="slow",
-            at_rest=False,
+            [guard, slow], during="slow", at_rest=False
         )
-        elevator.reload_to = ()
+        elevator.reload_to = (_tier_d_skill(), slow) if replaced else ()
 
         await coordinator.dispatch_event(_event())
         await coordinator.drain()
@@ -358,7 +363,7 @@ class TestATierDIncidentSurvivesAReload:
 
         async def act(**kwargs):
             if kwargs["action"] == "trip_relay":
-                _reload(coordinator)
+                _reload(coordinator, _tier_d_skill())
             return ActionResult(
                 action_name=kwargs["action"],
                 tier=kwargs["tier"],
@@ -378,6 +383,10 @@ class TestATierDIncidentSurvivesAReload:
         assert dispatched.count(("trip_relay", "D")) == 1
         assert ("alert_whatsapp", "A") in dispatched
         assert all(action != "coap_command" for action, _ in dispatched)
+        assert all(
+            c.kwargs["context"].skill is guard
+            for c in dispatcher.dispatch.call_args_list
+        )
         assert any(
             "coap_command" in r.getMessage() and "reloaded" in r.getMessage()
             for r in caplog.records
