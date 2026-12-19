@@ -5,6 +5,17 @@ release is cut.
 
 ## Added
 
+- **The Linux installer generates the evidence device secret.** `evidence.enabled`
+  needs the secret named by `evidence.device_secret_env`, and nothing created
+  it. `ori-install-linux install` now writes a random one into the service
+  environment file, owner-only and atomically, when that file holds no
+  non-empty value, no sealed evidence key exists, the unit has no drop-in, and
+  the name is not one the runtime reads for anything else. It never replaces a
+  secret, never fails an install over one (except when the directory cannot be
+  synced after writing it), and never prints the value: the result reports
+  `generated` or `not_generated: <reason>`. `scripts/install-pi.sh` and
+  `scripts/install-phone.sh` do not generate it. Refs ori-runtime #1359.
+
 - **lan-app-api/v2's reply pre-admission, not yet reachable.** A relayed
   Tier C reply is decided by the contract's twelve steps, in order: its form,
   its signature set under the kept policy, the active credential holding the

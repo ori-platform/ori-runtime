@@ -303,7 +303,7 @@ contract's verdict when no key can be selected.
 Pass the anchor to the command, and pass nothing else:
 
 ```bash
-anchor=$(sed -n 's/^ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64=//p' \
+anchor=$(sudo sed -n 's/^ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64=//p' \
   /etc/ori/runtime.env | tr -d "\"'")
 ORI_COMMISSIONING_ANCHOR_PUBLIC_KEY_B64="$anchor" \
   ori commissioning deliver --path /etc/ori/ori.yaml --binding ./binding.json
@@ -318,7 +318,9 @@ than as a systemd environment file, which is a different grammar: systemd
 performs no expansion, so a value containing `$` or a backtick means one thing
 to the service and another to the shell.
 
-For a user install the file is `~/.config/ori/runtime.env`.
+For a user install the file is `~/.config/ori/runtime.env`, read without
+`sudo`. A file the installer wrote or added the secret to is readable by its
+owner only; one it did not write keeps the mode you gave it.
 
 `commissioning deliver` stages the verified document beside `ori.yaml`; the
 provisional record appears when the runtime next starts. A different document
