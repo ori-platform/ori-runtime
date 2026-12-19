@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from ori.installer import cli
+from ori.installer.evidence_secret import SecretOutcome
 from ori.installer.linux import (
     InstallerConfigInput,
     InstallerInputOptions,
@@ -47,6 +48,26 @@ def _host_is_prepared(monkeypatch: pytest.MonkeyPatch) -> None:
     own suite; tests that care about the interaction opt back in.
     """
     monkeypatch.setattr(cli.prerequisites, "ensure", lambda **_kwargs: [])
+
+
+@pytest.fixture(autouse=True)
+def _secret_step_recorded(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Keep the evidence secret out of the developer's own service file.
+
+    These tests pin a uid and do not all redirect HOME, so the real step would
+    refuse or write to the account running the suite. Its behaviour is covered
+    in test_installer_evidence_secret.py; here only its call is recorded.
+    """
+    calls: list[Path] = []
+
+    def ensure(
+        env_file: Path, _unit: Path, _data_dir: Path, _scope: str
+    ) -> SecretOutcome:
+        calls.append(env_file)
+        return SecretOutcome("existing_secret")
+
+    monkeypatch.setattr(cli, "ensure_evidence_secret", ensure)
+    return calls
 
 
 def _install_args(tmp_path: Path) -> list[str]:
@@ -1009,11 +1030,23 @@ def test_the_host_is_never_changed_before_the_bundle_is_authenticated(
         "SystemdServiceManager",
         lambda **k: (_ for _ in ()).throw(RuntimeError("stop here")),
     )
+    monkeypatch.setattr(
+        cli,
+        "ensure_evidence_secret",
+        lambda *a: order.append("secret") or SecretOutcome("existing_secret"),
+    )
     with pytest.raises(RuntimeError):
         cli._install(cli.build_parser().parse_args(_install_args(tmp_path)))
     # Identity is confirmed before the host is touched, because confirmation
     # promises nothing has changed yet.
-    assert order == ["platform", "registry", "verify", "identity", "prerequisites"]
+    assert order == [
+        "platform",
+        "registry",
+        "verify",
+        "identity",
+        "prerequisites",
+        "secret",
+    ]
 
 
 def test_a_rejected_bundle_never_touches_the_package_manager(

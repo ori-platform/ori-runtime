@@ -642,7 +642,7 @@ state:
 
 evidence:
   enabled: false                     # sign Tier C/D actions into the local private evidence chain
-  device_secret_env: ORI_EVIDENCE_DEVICE_SECRET # env var name; MUST be a random install secret, not just the device serial
+  device_secret_env: ORI_EVIDENCE_DEVICE_SECRET # env var name; MUST be a random install secret, not just the device serial (the Linux installer generates one)
   # First start provisions the sealed device key and logs this device's own
   # verification anchor (public key hex). Nothing is asked of you here.
   #

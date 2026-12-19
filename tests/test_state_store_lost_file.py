@@ -203,6 +203,7 @@ _CREATES = {
     ("ori/installer/linux.py", "_rewrite_preserving_mode"),
     ("ori/installer/runtime_config.py", "restore_config"),
     ("ori/installer/linux.py", "_atomic_write"),
+    ("ori/installer/evidence_secret.py", "_replace"),  # the env file's temp
     ("ori/installer/release_policies.py", "record_kept"),
     ("ori/security/evidence/device_key.py", "load_or_create"),
     ("ori/security/replay_ownership.py", "own_replay_store"),  # the lock file
