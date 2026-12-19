@@ -29,6 +29,7 @@ from ori.actions.sms_modem_inbox import (
     MAX_PENDING_MESSAGES,
     MAX_PENDING_PER_SENDER,
     PENDING_MAX_AGE_S,
+    POLL_INTERVAL_S,
     ModemInbox,
     Reassembler,
 )
@@ -465,7 +466,7 @@ def test_a_single_part_message_and_a_one_part_concatenation_pass_at_once() -> No
 
 
 def _inbox(
-    listed: list[ListedPdu], **kw: float
+    listed: list[ListedPdu], *, interval_s: float = POLL_INTERVAL_S
 ) -> tuple[ModemInbox, list[tuple[str, str]]]:
     seen: list[tuple[str, str]] = []
 
@@ -475,7 +476,7 @@ def _inbox(
     async def read() -> list[ListedPdu]:
         return list(listed)
 
-    return ModemInbox(read, deliver, **kw), seen
+    return ModemInbox(read, deliver, interval_s=interval_s), seen
 
 
 async def test_the_inbox_delivers_each_whole_message_and_refuses_the_rest() -> None:

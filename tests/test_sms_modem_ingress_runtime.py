@@ -80,7 +80,8 @@ async def test_a_loaded_receive_switch_starts_the_inbox(tmp_path: Path) -> None:
         assert task is not None and isinstance(runtime._sms_modem_inbox, ModemInbox)
     finally:
         runtime._shutdown_event.set()
-        task.cancel()
+        if task is not None:
+            task.cancel()
 
 
 async def test_receive_off_starts_nothing(tmp_path: Path) -> None:
