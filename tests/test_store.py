@@ -1230,6 +1230,22 @@ class TestOfflineTokens:
         assert row["reason"] == "expired"
 
 
+_CACHE_COLUMNS = (
+    "(id, site_id, device_id, policy_version, tier, relay_b_enabled,"
+    " relay_c_enabled, cloud_llm_enabled, valid_until, issued_at, signature,"
+    " raw_payload, cached_at)"
+)
+_LOWER_DEV_1 = (
+    "SELECT id, site_id, device_id, 1, tier, 0, 0, 0, 0, 0, '', '{}', 0"
+    " FROM device_policy_cache WHERE device_id = 'dev-1'"
+)
+_REPOINT_ID = (
+    "UPDATE OR REPLACE device_policy_cache SET id ="
+    " (SELECT id FROM device_policy_cache WHERE device_id = 'dev-2')"
+    " WHERE device_id = 'dev-1'"
+)
+
+
 async def _record_policy(
     store, version: int, *, site: str = "site-a", device: str = "dev-1", **kw
 ):
@@ -1297,15 +1313,9 @@ class TestDevicePolicyCache:
             "UPDATE device_policy_cache SET site_id = 'site-z'",
             "UPDATE device_policy_cache SET device_id = 'dev-z'",
             "UPDATE device_policy_cache SET id = id + 100",
-            "UPDATE OR REPLACE device_policy_cache SET id ="
-            " (SELECT id FROM device_policy_cache WHERE device_id = 'dev-2')"
-            " WHERE device_id = 'dev-1'",
-            "INSERT OR REPLACE INTO device_policy_cache"
-            " (id, site_id, device_id, policy_version, tier, relay_b_enabled, relay_c_enabled, cloud_llm_enabled, valid_until, issued_at, signature, raw_payload, cached_at)"
-            " SELECT id, site_id, device_id, 1, tier, 0, 0, 0, 0, 0, '', '{}', 0 FROM device_policy_cache WHERE device_id = 'dev-1'",
-            "REPLACE INTO device_policy_cache"
-            " (id, site_id, device_id, policy_version, tier, relay_b_enabled, relay_c_enabled, cloud_llm_enabled, valid_until, issued_at, signature, raw_payload, cached_at)"
-            " SELECT id, site_id, device_id, 1, tier, 0, 0, 0, 0, 0, '', '{}', 0 FROM device_policy_cache WHERE device_id = 'dev-1'",
+            _REPOINT_ID,
+            f"INSERT OR REPLACE INTO device_policy_cache {_CACHE_COLUMNS} {_LOWER_DEV_1}",
+            f"REPLACE INTO device_policy_cache {_CACHE_COLUMNS} {_LOWER_DEV_1}",
         ],
     )
     async def test_the_triggers_refuse_removing_or_rekeying_a_floor_row(
