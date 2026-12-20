@@ -10,6 +10,7 @@ from typing import Optional
 
 from ori.state._action_log_migrations import migrate_action_log
 from ori.state._approver_schema import APPROVER_DDL, TIER_C_ADMISSION_COLUMNS
+from ori.state._device_policy_schema import migrate_device_policy_cache
 from ori.state._firmware_faults import (
     FIRMWARE_FAULT_EVENTS_DDL,
     FIRMWARE_FAULT_PRUNED_DDL,
@@ -396,23 +397,6 @@ CREATE TABLE IF NOT EXISTS safety_trip_journal (
 
 CREATE INDEX IF NOT EXISTS idx_safety_trip_journal_pair
     ON safety_trip_journal (zone_id, profile_id, seq);
-
-CREATE TABLE IF NOT EXISTS device_policy_cache (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    policy_version    INTEGER NOT NULL UNIQUE,
-    tier              TEXT    NOT NULL,
-    relay_b_enabled   INTEGER NOT NULL,
-    relay_c_enabled   INTEGER NOT NULL,
-    cloud_llm_enabled INTEGER NOT NULL,
-    valid_until       INTEGER NOT NULL,
-    issued_at         INTEGER NOT NULL,
-    signature         TEXT    NOT NULL,
-    raw_payload       TEXT    NOT NULL,
-    cached_at         INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_device_policy_cache_version
-    ON device_policy_cache (policy_version DESC, cached_at DESC);
 
 CREATE TABLE IF NOT EXISTS offline_token_consumption (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1078,9 +1062,9 @@ class StoreMigrations:
     def _migrate_sync(self, conn: sqlite3.Connection) -> None:
         conn.executescript(_CORE_DDL)
         migrate_inbound_messages(conn)
-        # Before the history DDL: its receipt index cannot be created over a
-        # table that predates the column, so an unreceipted pyramid is rebuilt
-        # first and a fresh store gets its tables from the DDL after.
+        migrate_device_policy_cache(conn)
+        # Before the history DDL, whose receipt index cannot cover a table that
+        # predates the column: an unreceipted pyramid is rebuilt first.
         self._rebuild_history_schema_if_unreceipted(conn)
         conn.executescript(_HISTORY_DDL)
         conn.executescript(APPROVER_DDL)
@@ -1092,8 +1076,8 @@ class StoreMigrations:
         self._add_history_producer_time(conn)
         migrate_alert_outbox(conn)
         migrate_firmware_fault_events(conn)
-        # Columns missing from databases created before them: SQLite has no ADD
-        # COLUMN IF NOT EXISTS, so duplicate-column errors are handled explicitly.
+        # Add columns missing from older databases. SQLite has no ADD COLUMN
+        # IF NOT EXISTS, so duplicate-column errors are handled explicitly.
         migrate_reasoning_records(conn, self._add_column_if_missing_on_conn)
         for col, typedef in (
             ("degraded_since", "INTEGER"),

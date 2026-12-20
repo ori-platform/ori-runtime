@@ -202,7 +202,9 @@ async def test_a_cached_policy_that_fails_verification_leaves_none_held(
     await runtime._state_store.open()
     dispatcher = _dispatcher(source=True)
     try:
-        await runtime._state_store.upsert_device_policy_cache(
+        await runtime._state_store.record_device_policy(
+            site_id="site-01",
+            device_id="dev-01",
             policy_version=9,
             tier="cloud",
             relay_b_enabled=True,
@@ -214,7 +216,7 @@ async def test_a_cached_policy_that_fails_verification_leaves_none_held(
             raw_payload='{"tier":"cloud","signature":"ed25519:AAAA"}',
         )
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-01"),
+            device=SimpleNamespace(id="dev-01", site_id="site-01"),
             device_policy={"enabled": True, "public_key_b64": KEY_B64},
         )
         await runtime._load_cached_device_policy(cfg, dispatcher)
@@ -230,7 +232,7 @@ async def test_a_cache_that_cannot_be_read_leaves_none_held(tmp_path: Path) -> N
     store = StateStore(str(tmp_path / "policy.db"))
     await store.open()
 
-    async def unreadable() -> Any:
+    async def unreadable(*_pair: str) -> Any:
         raise RuntimeError("simulated: the cache cannot be read")
 
     store.get_latest_device_policy_cache = unreadable  # type: ignore[method-assign]
@@ -238,7 +240,7 @@ async def test_a_cache_that_cannot_be_read_leaves_none_held(tmp_path: Path) -> N
     dispatcher = _dispatcher(source=True)
     try:
         cfg: Any = SimpleNamespace(
-            device=SimpleNamespace(id="dev-01"),
+            device=SimpleNamespace(id="dev-01", site_id="site-01"),
             device_policy={"enabled": True, "public_key_b64": KEY_B64},
         )
         await runtime._load_cached_device_policy(cfg, dispatcher)

@@ -1,27 +1,39 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""Secure remote DevicePolicy fetch and verification helpers."""
+"""Secure remote DevicePolicy fetch: the direct fetch and APPLY_POLICY by reference."""
 
 import asyncio
 import hashlib
 import http.client
-import json
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from ori.policy.device_policy import DevicePolicy
-from ori.skills.sandbox import SkillSecurityError
-from ori.skills.signing import verify_signed_payload
-from ori.utils.strict_json import unique_members
+from ori.policy.device_policy_v4 import (
+    DEVICE_POLICY_POLICY,
+    Freshness,
+    PolicyRefusedError,
+    Recipient,
+    VersionFloor,
+    decide_device_policy,
+    decode_payload,
+)
+from ori.security.commissioning.anchors import AnchorError
+from ori.security.commissioning.key_sets import KeySet
+from ori.security.config_anchors_v2 import (
+    COMMERCIAL_ENV,
+    COMMERCIAL_ML_DSA_65_ENV,
+    commercial_anchor,
+)
 
 
-class RemotePolicyFetchError(Exception):
-    """Policy fetch/verification failure with machine-readable reason code."""
+class RemotePolicyFetchError(PolicyRefusedError):
+    """A fetch refused before or around verification, with a machine-readable code."""
 
     def __init__(
         self,
@@ -31,17 +43,19 @@ class RemotePolicyFetchError(Exception):
         policy_version: int | None = None,
         payload_timestamp: int | None = None,
     ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.policy_version = policy_version
-        self.payload_timestamp = payload_timestamp
+        super().__init__(
+            code,
+            message,
+            stage="fetch",
+            policy_version=policy_version,
+            payload_timestamp=payload_timestamp,
+        )
 
 
 @dataclass(frozen=True)
 class RemotePolicyFetchConfig:
     url: str
     auth_token: str
-    public_key_b64: str
     request_timeout_ms: int = 3000
     max_clock_skew_s: int = 300
 
@@ -53,101 +67,19 @@ class FetchedRemotePolicy:
     payload: dict[str, Any]
 
 
-def _parse_bool(v: Any) -> bool:
-    if isinstance(v, bool):
-        return v
-    if isinstance(v, str):
-        return v.strip().lower() in ("1", "true", "yes", "on")
-    return bool(v)
-
-
 def _to_int(value: Any, field: str) -> int:
     try:
         return int(value)
     except (TypeError, ValueError) as exc:
         raise RemotePolicyFetchError(
-            "invalid_payload",
-            f"policy field '{field}' must be an integer",
+            "invalid_config",
+            f"device_policy.{field} must be an integer",
         ) from exc
-
-
-def _optional_int(value: Any, field: str) -> int | None:
-    if value is None:
-        return None
-    return _to_int(value, field)
-
-
-def _optional_alert_cap(value: Any, field: str) -> int | None:
-    cap = _optional_int(value, field)
-    if cap is not None and cap < -1:
-        raise RemotePolicyFetchError(
-            "invalid_payload", f"{field} must be null, -1, or non-negative"
-        )
-    return cap
-
-
-def device_policy_from_payload(
-    payload: dict[str, Any],
-    *,
-    context_label: str = "policy payload",
-) -> DevicePolicy:
-    required = (
-        "tier",
-        "relay_b_enabled",
-        "relay_c_enabled",
-        "cloud_llm_enabled",
-        "valid_until",
-        "policy_version",
-        "issued_at",
-        "signature",
-    )
-    missing = [k for k in required if k not in payload]
-    if missing:
-        raise RemotePolicyFetchError(
-            "invalid_payload",
-            f"{context_label} missing required fields: {', '.join(missing)}",
-        )
-
-    return DevicePolicy(
-        tier=str(payload.get("tier", "")),
-        relay_b_enabled=_parse_bool(payload.get("relay_b_enabled")),
-        relay_c_enabled=_parse_bool(payload.get("relay_c_enabled")),
-        cloud_llm_enabled=_parse_bool(payload.get("cloud_llm_enabled")),
-        valid_until=_to_int(payload.get("valid_until"), "valid_until"),
-        policy_version=_to_int(payload.get("policy_version"), "policy_version"),
-        issued_at=_to_int(payload.get("issued_at"), "issued_at"),
-        signature=str(payload.get("signature", "")),
-        alert_sms_monthly_cap=_optional_alert_cap(
-            payload.get("alert_sms_monthly_cap"), "alert_sms_monthly_cap"
-        ),
-        alert_whatsapp_monthly_cap=_optional_alert_cap(
-            payload.get("alert_whatsapp_monthly_cap"),
-            "alert_whatsapp_monthly_cap",
-        ),
-        alerts=_alert_preferences(payload.get("alerts")),
-    )
-
-
-def _alert_preferences(value: Any) -> dict[str, bool]:
-    """Customer alert toggles from a verified payload.
-
-    Absent, malformed, or carrying keys this runtime does not know: none of
-    those is a decision to switch a notice off, so each yields no toggle rather
-    than an error. Refusing the whole policy over an unrecognised alert key
-    would let a product-side addition strand a device on its last policy;
-    `DevicePolicy` keeps only the known boolean entries.
-    """
-    if not isinstance(value, dict):
-        return {}
-    return {
-        str(name): bool(flag) for name, flag in value.items() if isinstance(flag, bool)
-    }
 
 
 def _build_config(raw: dict[str, Any]) -> RemotePolicyFetchConfig:
     url = str(raw.get("url", "") or "").strip()
     auth_token = str(raw.get("auth_token", "") or "").strip()
-    public_key_b64 = str(raw.get("public_key_b64", "") or "").strip()
     request_timeout_ms = _to_int(
         raw.get("request_timeout_ms", 3000), "request_timeout_ms"
     )
@@ -155,15 +87,9 @@ def _build_config(raw: dict[str, Any]) -> RemotePolicyFetchConfig:
     return RemotePolicyFetchConfig(
         url=url,
         auth_token=auth_token,
-        public_key_b64=public_key_b64,
         request_timeout_ms=request_timeout_ms,
         max_clock_skew_s=max_clock_skew_s,
     )
-
-
-def _http_get_json(cfg: RemotePolicyFetchConfig) -> tuple[str, dict[str, Any]]:
-    body = _http_get_json_bytes(cfg)
-    return _decode_json_body(body)
 
 
 def _http_get_json_bytes(cfg: RemotePolicyFetchConfig) -> bytes:
@@ -209,88 +135,71 @@ def _http_get_json_bytes(cfg: RemotePolicyFetchConfig) -> bytes:
     return body
 
 
-def _decode_json_body(body: bytes) -> tuple[str, dict[str, Any]]:
+def policy_anchor(raw_config: dict[str, Any]) -> KeySet:
+    """The commercial anchor's key set from the configured texts, admitted."""
     try:
-        raw_payload = body.decode("utf-8")
-    except Exception as exc:
-        raise RemotePolicyFetchError(
-            "invalid_payload",
-            "policy endpoint returned non-UTF8 payload",
-        ) from exc
-
-    try:
-        payload = json.loads(
-            raw_payload,
-            object_pairs_hook=unique_members(),
+        anchor = commercial_anchor(
+            {
+                COMMERCIAL_ENV: str(raw_config.get("public_key_b64", "") or "").strip(),
+                COMMERCIAL_ML_DSA_65_ENV: str(
+                    raw_config.get("ml_dsa_65_public_key_b64", "") or ""
+                ).strip(),
+            }
         )
-    except Exception as exc:
+    except AnchorError as exc:
+        raise RemotePolicyFetchError("invalid_config", str(exc)) from None
+    if anchor is None:
         raise RemotePolicyFetchError(
-            "invalid_payload",
-            "policy endpoint returned non-JSON payload",
-        ) from exc
-
-    if not isinstance(payload, dict):
-        raise RemotePolicyFetchError(
-            "invalid_payload",
-            "policy payload must be a JSON object",
+            "invalid_config",
+            "ORI_DEVICE_POLICY_PUBLIC_KEY_B64 is not set in the service environment",
         )
-    return raw_payload, payload
+    return anchor
 
 
-def _verify_payload(
-    payload: dict[str, Any],
+def _verify_body(
+    body: bytes,
+    anchor: KeySet,
     cfg: RemotePolicyFetchConfig,
     *,
-    current_policy_version: int | None,
+    recipient: Recipient,
+    floor: VersionFloor,
+) -> FetchedRemotePolicy:
+    """Decide a fetched body under device-policy/v4, skew included."""
+    payload = decode_payload(body)
+    policy = decide_device_policy(
+        payload,
+        anchor=anchor,
+        policy=DEVICE_POLICY_POLICY,
+        recipient=recipient,
+        floor=floor,
+        freshness=Freshness(int(time.time()), cfg.max_clock_skew_s),
+    )
+    # decode_payload parsed these bytes as UTF-8, so this cannot fail.
+    # decide_device_policy refused anything but an object.
+    return FetchedRemotePolicy(
+        policy=policy,
+        raw_payload=body.decode("utf-8"),
+        payload=cast(dict[str, Any], payload),
+    )
+
+
+def decide_stored_device_policy(
+    raw_payload: str,
+    raw_config: dict[str, Any],
+    *,
+    recipient: Recipient,
+    floor: VersionFloor,
 ) -> DevicePolicy:
-    required = ("timestamp",)
-    missing = [k for k in required if k not in payload]
-    if missing:
-        raise RemotePolicyFetchError(
-            "invalid_payload",
-            f"policy payload missing required fields: {', '.join(missing)}",
-        )
-
-    payload_ts = _to_int(payload.get("timestamp"), "timestamp")
-    now_s = int(time.time())
-    if abs(now_s - payload_ts) > int(cfg.max_clock_skew_s):
-        raise RemotePolicyFetchError(
-            "stale_timestamp",
-            "policy payload timestamp is outside allowed skew window",
-            policy_version=_to_int(payload.get("policy_version"), "policy_version"),
-            payload_timestamp=payload_ts,
-        )
-
-    policy_version = _to_int(payload.get("policy_version"), "policy_version")
-    if current_policy_version is not None and policy_version < current_policy_version:
-        raise RemotePolicyFetchError(
-            "version_downgrade",
-            "policy_version is lower than current in-memory version",
-            policy_version=policy_version,
-            payload_timestamp=payload_ts,
-        )
-
-    try:
-        verify_signed_payload(
-            payload,
-            cfg.public_key_b64,
-            context_label="device policy payload",
-        )
-    except SkillSecurityError as exc:
-        raise RemotePolicyFetchError(
-            "invalid_signature",
-            str(exc),
-            policy_version=policy_version,
-            payload_timestamp=payload_ts,
-        ) from exc
-
-    parsed = device_policy_from_payload(payload, context_label="policy payload")
-    if parsed.policy_version != policy_version:
-        raise RemotePolicyFetchError(
-            "invalid_payload",
-            "policy_version value changed during payload parsing",
-        )
-    return parsed
+    """The stored policy at load: steps 1 to 4, then the version check, no skew."""
+    anchor = policy_anchor(raw_config)
+    return decide_device_policy(
+        decode_payload(raw_payload),
+        anchor=anchor,
+        policy=DEVICE_POLICY_POLICY,
+        recipient=recipient,
+        floor=floor,
+        freshness=None,
+    )
 
 
 def _validate_fetch_config(cfg: RemotePolicyFetchConfig) -> None:
@@ -315,11 +224,6 @@ def _validate_fetch_config(cfg: RemotePolicyFetchConfig) -> None:
         raise RemotePolicyFetchError(
             "invalid_config", "device_policy.auth_token is empty"
         )
-    if not cfg.public_key_b64:
-        raise RemotePolicyFetchError(
-            "invalid_config",
-            "ORI_DEVICE_POLICY_PUBLIC_KEY_B64 is not set in the service environment",
-        )
     if cfg.request_timeout_ms < 100:
         raise RemotePolicyFetchError(
             "invalid_config",
@@ -335,23 +239,16 @@ def _validate_fetch_config(cfg: RemotePolicyFetchConfig) -> None:
 async def fetch_remote_device_policy_bundle(
     raw_config: dict[str, Any],
     *,
-    current_policy_version: int | None = None,
+    recipient: Recipient,
+    floor: VersionFloor,
 ) -> FetchedRemotePolicy:
-    """Fetch + verify and return both parsed policy and exact raw payload JSON."""
+    """Fetch, then decide under device-policy/v4; the policy and its exact bytes."""
     cfg = _build_config(raw_config)
     _validate_fetch_config(cfg)
+    anchor = policy_anchor(raw_config)
 
-    raw_payload, payload = await asyncio.to_thread(_http_get_json, cfg)
-    verified = _verify_payload(
-        payload,
-        cfg,
-        current_policy_version=current_policy_version,
-    )
-    return FetchedRemotePolicy(
-        policy=verified,
-        raw_payload=raw_payload,
-        payload=payload,
-    )
+    body = await asyncio.to_thread(_http_get_json_bytes, cfg)
+    return _verify_body(body, anchor, cfg, recipient=recipient, floor=floor)
 
 
 async def fetch_remote_device_policy_bundle_by_reference(
@@ -359,7 +256,8 @@ async def fetch_remote_device_policy_bundle_by_reference(
     *,
     url: str,
     expected_sha256: str,
-    current_policy_version: int | None = None,
+    recipient: Recipient,
+    floor: VersionFloor,
 ) -> FetchedRemotePolicy:
     """Fetch a referenced signed DevicePolicy bundle after content-hash check."""
     ref_url = str(url or "").strip()
@@ -379,6 +277,7 @@ async def fetch_remote_device_policy_bundle_by_reference(
 
     cfg = _build_config({**raw_config, "url": ref_url})
     _validate_fetch_config(cfg)
+    anchor = policy_anchor(raw_config)
 
     body = await asyncio.to_thread(_http_get_json_bytes, cfg)
     actual_digest = hashlib.sha256(body).hexdigest()
@@ -388,14 +287,4 @@ async def fetch_remote_device_policy_bundle_by_reference(
             "policy reference content hash does not match expected sha256",
         )
 
-    raw_payload, payload = _decode_json_body(body)
-    verified = _verify_payload(
-        payload,
-        cfg,
-        current_policy_version=current_policy_version,
-    )
-    return FetchedRemotePolicy(
-        policy=verified,
-        raw_payload=raw_payload,
-        payload=payload,
-    )
+    return _verify_body(body, anchor, cfg, recipient=recipient, floor=floor)

@@ -374,14 +374,14 @@ def test_a_webhook_json_body_with_a_repeat_carries_nothing():
     assert server._decode_payload(headers, _NESTED_REPEAT.encode()) == {}
 
 
-def test_a_policy_body_with_a_repeat_is_an_invalid_payload():
+def test_a_policy_body_with_a_repeat_is_malformed():
     import pytest
 
-    from ori.policy.remote_fetch import RemotePolicyFetchError, _decode_json_body
+    from ori.policy.device_policy_v4 import PolicyRefusedError, decode_payload
 
-    with pytest.raises(RemotePolicyFetchError) as refused:
-        _decode_json_body(_NESTED_REPEAT.encode())
-    assert refused.value.code == "invalid_payload"
+    with pytest.raises(PolicyRefusedError) as refused:
+        decode_payload(_NESTED_REPEAT.encode())
+    assert (refused.value.stage, refused.value.code) == ("form", "malformed")
 
 
 def test_a_profile_set_with_a_repeat_is_malformed(tmp_path):

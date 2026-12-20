@@ -23,6 +23,7 @@ from ori.installer import (
     prerequisites,
     scope_prompt,
 )
+from ori.installer.evidence_secret import ensure_evidence_secret
 from ori.installer.linux import (
     SERVICE_USER,
     InstallerInputOptions,
@@ -263,7 +264,8 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
         profile, unattended=args.unattended, prompt=prompt, write=write
     )
     prerequisites.ensure(unattended=args.unattended, prompt=prompt, write=write)
-
+    secret = ensure_evidence_secret(env_file, unit_path, layout.data, profile.scope)
+    environment.update(secret.added)
     service_manager = SystemdServiceManager(
         profile=profile,
         unit_path=unit_path,
@@ -319,22 +321,13 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
         raise ReleaseBundleError(
             "unsafe_bundle_archive", "verified bundle workspace is unavailable"
         ) from exc
-    installed = bool(launcher_state["installed"])
-    outcome = activation.ActivationOutcome(
-        launcher_path=launcher_path,
-        launcher_installed=installed,
-        launcher_conflict=str(launcher_state["conflict"]),
-        path_guidance=(
-            launcher.path_guidance(launcher_path) or "" if installed else ""
-        ),
-        checks=checks,
-    )
+    outcome = _activation_outcome(launcher_path, launcher_state, checks)
     return {
         "schema_version": RESULT_SCHEMA_VERSION,
         "ok": True,
         "active_release": str(layout.releases / result.install.version),
         "diagnostics": checks,
-        "launcher_installed": installed,
+        "launcher_installed": outcome.launcher_installed,
         "launcher_path": str(launcher_path),
         # Persistence is rendered by the summary itself with its remedy, so
         # doctor's version of it would be a second copy of the same advice.
@@ -348,6 +341,7 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
         "config_path": str(layout.data / "ori.yaml"),
         "data_path": str(layout.data),
         "device_id": values.device_id,
+        "evidence_secret": secret.notice,
         "health": result.health,
         "health_socket": str(layout.data / "health.sock"),
         "install_root": str(layout.root),
@@ -358,6 +352,21 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
         "unit_path": str(unit_path),
         "version": result.install.version,
     }
+
+
+def _activation_outcome(
+    launcher_path: Path, state: dict[str, object], checks: list[dict[str, object]]
+) -> activation.ActivationOutcome:
+    installed = bool(state["installed"])
+    return activation.ActivationOutcome(
+        launcher_path=launcher_path,
+        launcher_installed=installed,
+        launcher_conflict=str(state["conflict"]),
+        path_guidance=(
+            launcher.path_guidance(launcher_path) or "" if installed else ""
+        ),
+        checks=checks,
+    )
 
 
 def _uninstall(args: argparse.Namespace) -> dict[str, object]:
@@ -573,6 +582,9 @@ def render_install_summary(result: dict[str, object]) -> str:
     service_user = result.get("service_user")
     if service_user:
         lines.append(f"  runs as   {service_user}")
+    notice = result.get("evidence_secret")
+    if notice:
+        lines.append(f"  evidence  secret {notice}")
 
     lines.append("")
     if persistent:

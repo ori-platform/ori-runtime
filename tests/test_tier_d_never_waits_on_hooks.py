@@ -67,7 +67,11 @@ def _reading(sensor_type: str, value: float) -> OriEvent:
 
 
 def _register(site: _Site, names: list[str]) -> tuple[EventBus, list[Any]]:
-    """Load *names* from the shipped skills and register them as the runtime does."""
+    """Load *names* from the shipped skills and register them as the runtime does.
+
+    The Tier D triggers' cooldowns are cleared: their only act here is a notice,
+    which a cooldown holds on repeat readings, and these cases time every reading.
+    """
     site.coordinator._skills = []
     site.dispatcher.register_executor(
         "alert_whatsapp", site.acts.executor("alert_whatsapp")
@@ -78,7 +82,11 @@ def _register(site: _Site, names: list[str]) -> tuple[EventBus, list[Any]]:
     bus = EventBus()
     skills = [s for s in loader.load_all(str(_SKILLS)) if s.name in names]
     assert sorted(s.name for s in skills) == sorted(names)
+    tier_d = {trigger for trigger, _, _ in _TIER_D_READINGS.values()}
     for skill in skills:
+        for trigger in skill.triggers:
+            if trigger.name in tier_d:
+                trigger.cooldown_seconds = 0
         loader.register(skill, bus)
     return bus, skills
 

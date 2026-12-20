@@ -38,6 +38,18 @@ release is cut.
   traffic can delay a modem read; the message waits on the SIM and is judged
   when read, so a reply can arrive after its proposal expired. A stop can
   wait for a read in progress, up to the same bound. Host-tested; not yet run on a modem. Closes #1345.
+
+- **The Linux installer generates the evidence device secret.** `evidence.enabled`
+  needs the secret named by `evidence.device_secret_env`, and nothing created
+  it. `ori-install-linux install` now writes a random one into the service
+  environment file, owner-only and atomically, when that file holds no
+  non-empty value, no sealed evidence key exists, the unit has no drop-in, and
+  the name is not one the runtime reads for anything else. It never replaces a
+  secret, never fails an install over one (except when the directory cannot be
+  synced after writing it), and never prints the value: the result reports
+  `generated` or `not_generated: <reason>`. `scripts/install-pi.sh` and
+  `scripts/install-phone.sh` do not generate it. Refs ori-runtime #1359.
+
 - **lan-app-api/v2's reply pre-admission, not yet reachable.** A relayed
   Tier C reply is decided by the contract's twelve steps, in order: its form,
   its signature set under the kept policy, the active credential holding the
@@ -174,12 +186,48 @@ release is cut.
   lets an `sms` candidate be issued a challenge. tier-c-approvers/v2's
   webhook corpus is vendored at ori-specs 2b002db and driven through both
   ingresses. Refs ori-specs #758.
+
+- **Every bundled trigger has a cooldown.** Nine bundled triggers declared
+  `cooldown_seconds: 0`, so while their condition held every reading sent the
+  same notices again and wrote another action-log row. They now wait 300 s
+  (energy-anomaly-detector's `dangerous_overcurrent`, `voltage_overvoltage`
+  and its three grid triggers; hvac-refrigerant-monitor's `gas_leak_detected`;
+  battery-lifecycle-observer's `battery_emergency_cutoff`) or 900 s
+  (`compressor_overload`, `solar_output_degraded`). A cooldown never holds a
+  Tier D act: `gas_leak_detected` still attempts `close_gas_valve` on every
+  reading and only its notices wait. The other Tier D triggers and the grid
+  and compressor triggers carry notices only today, so their whole plan,
+  dashboard row included, waits out the window; a second incident inside it
+  is not notified. This supersedes v2.5.2's note that every bundled Tier D
+  trigger declares a zero cooldown. Closes ori-runtime #1362.
+
 - **A device policy's clock skew is capped at 300 s.** `device_policy.max_clock_skew_s`
   above 300 is refused at load, on both the provisioning document and the
   legacy `ori.yaml` path, as runtime-config/v2's schema now states
   (ori-specs #817). A wider window let an older signed policy pass the freshness check. The
   policy fetcher refuses a skew outside 1 to 300 on its own as well.
   The runtime-config vectors are re-vendored from ori-specs `2b794ec`.
+  Refs ori-runtime #1317.
+
+- **A device policy names its recipient and never goes back (device-policy/v4).**
+  Every path that applies a policy decides it under v4: the direct fetch,
+  `APPLY_POLICY` by reference and the stored policy at start. In order: its
+  form (a v3 payload carrying `signature` is `malformed`), its signature set
+  under signature-suite/v1 at step S1 against the commercial key set
+  (`ORI_DEVICE_POLICY_PUBLIC_KEY_B64`, and
+  `ORI_DEVICE_POLICY_ML_DSA_65_PUBLIC_KEY_B64` when set), its `site_id` and
+  `device_id` against the configured `device.site_id` and `device.id`
+  (`wrong_recipient`), its skew (not for a stored policy), then its
+  `policy_version` against the version floor for that pair (`below_floor`, or
+  `floor_unavailable` while the floor cannot be read or is corrupt). The floor
+  is the highest version applied for the pair, kept in `device_policy_cache`;
+  a policy is committed there before it is put in force, so a failed write
+  leaves the policy in force and records `cache_write_failed`. Rows are never
+  removed or re-keyed, so a stored policy that no longer verifies keeps its
+  floor, across restarts and after moving to another pair and back. Every
+  refusal keeps the policy in force and is recorded as a `policy_rejection`
+  with its reason. The release carries `device_policy` among its signature
+  policies. The device-policy/v4 vectors are vendored at ori-specs `3665c66`.
   Refs ori-runtime #1317.
 
 - **A commissioned binding names each zone's sensor source.** Under
@@ -483,9 +531,9 @@ release is cut.
   suspension could be undone by the entitlement it superseded until the next
   refresh. A policy is now put in force only if its `policy_version` is at
   least the version in force at that moment, checked in the same step as the
-  apply; an older one is refused and audited as `version_downgrade`, and an
+  apply; an older one is refused and audited as `below_floor`, and an
   `APPLY_POLICY` that loses reports `referenced DevicePolicy rejected:
-  version_downgrade`. An equal version is still applied. Tier D was never
+  below_floor`. An equal version is still applied. Tier D was never
   affected. Closes #1249.
 - **A key repeated inside a YAML merge (`<<`) is refused.** `ori.yaml`,
   posture files and skill manifests loaded a short key repeated in a merged
@@ -525,6 +573,14 @@ release is cut.
   floor. Closes #1273.
 
 ## Upgrade notes
+
+- **A device needs `device.site_id` and a v4 signer before this release.**
+  The runtime verifies device-policy/v4 only: a v3 policy, fetched or stored,
+  is refused, and a runtime with no `device.site_id` refuses every policy. The
+  cached v3 policy is dropped at the first start, since v3 sets no floor. Until
+  ori-cloud serves the device a v4 policy naming its site and device, it holds
+  no verified policy, so Tier B and C are refused; Tier A and Tier D are
+  unaffected.
 
 - **Re-sign each commissioned binding with its sensors' sources.** A binding
   without `source_sha256` on every zone's sensor no longer parses. Have the

@@ -8,24 +8,21 @@ path; only the HTTP transport is replaced, so a response can be held back.
 """
 
 import asyncio
-import base64
 import hashlib
 import json
 import threading
-import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.runtime import OriRuntime
 from ori.security.remote_commands.commands import RemoteCommand
 from ori.security.remote_commands.policy import STATUS_EXECUTED, STATUS_FAILED
-from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
+from tests.device_policy_signing import SITE_ID, policy_payload, public_b64
 
 REFRESH_URL = "https://policy.example.com/current.json"
 REFERENCE_URL = "https://policy.example.com/by-reference.json"
@@ -37,28 +34,20 @@ class _PolicyServer:
 
     def __init__(self) -> None:
         self.key = Ed25519PrivateKey.generate()
-        self.public_key_b64 = base64.b64encode(
-            self.key.public_key().public_bytes(
-                encoding=Encoding.Raw, format=PublicFormat.Raw
-            )
-        ).decode("ascii")
+        self.public_key_b64 = public_b64(self.key)
         self._queues: dict[str, list[tuple[bytes, threading.Event]]] = {}
         self._lock = threading.Lock()
         self.entered: dict[int, threading.Event] = {}
 
     def body(self, version: int) -> bytes:
-        payload: dict[str, Any] = {
-            "tier": "cloud",
-            "relay_b_enabled": version % 2 == 0,
-            "relay_c_enabled": version % 2 == 0,
-            "cloud_llm_enabled": version % 2 == 0,
-            "valid_until": int(time.time()) + 3600,
-            "policy_version": version,
-            "issued_at": int(time.time()) - 10,
-            "timestamp": int(time.time()),
-        }
-        sig = self.key.sign(canonical_signed_payload(payload))
-        payload["signature"] = "ed25519:" + base64.b64encode(sig).decode("ascii")
+        payload = policy_payload(
+            self.key,
+            device_id="dev-race",
+            policy_version=version,
+            relay_b_enabled=version % 2 == 0,
+            relay_c_enabled=version % 2 == 0,
+            cloud_llm_enabled=version % 2 == 0,
+        )
         return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
     def serve(
@@ -92,7 +81,7 @@ async def runtime(tmp_path, monkeypatch):
     rt._state_store = StateStore(db_path=str(tmp_path / "policy-race.db"))
     await rt._state_store.open()
     rt._config = SimpleNamespace(
-        device=SimpleNamespace(id="dev-race"),
+        device=SimpleNamespace(id="dev-race", site_id=SITE_ID),
         device_policy={
             "enabled": True,
             "url": REFRESH_URL,
@@ -175,11 +164,11 @@ async def test_slow_refresh_v3_never_replaces_apply_policy_v4(runtime):
     assert runtime._dispatcher.current_policy_version() == 4
     assert runtime._dispatcher._policy.relay_c_enabled is True
     refused = await _rejections(runtime)
-    assert [(r["code"], r["policy_version"]) for r in refused] == [
-        ("version_downgrade", 3)
-    ]
+    assert [(r["code"], r["policy_version"]) for r in refused] == [("below_floor", 3)]
     assert await _cached_versions(runtime) == [4]
-    cached = await runtime._state_store.get_latest_device_policy_cache()
+    cached = await runtime._state_store.get_latest_device_policy_cache(
+        SITE_ID, "dev-race"
+    )
     assert cached is not None and cached["policy_version"] == 4
 
 
@@ -197,13 +186,11 @@ async def test_slow_apply_policy_v3_never_replaces_refresh_v4(runtime):
     result = await slow
     assert result.status == STATUS_FAILED
     assert result.executed is False
-    assert "version_downgrade" in result.detail
+    assert "below_floor" in result.detail
 
     assert runtime._dispatcher.current_policy_version() == 4
     refused = await _rejections(runtime)
-    assert [(r["code"], r["policy_version"]) for r in refused] == [
-        ("version_downgrade", 3)
-    ]
+    assert [(r["code"], r["policy_version"]) for r in refused] == [("below_floor", 3)]
     assert await _cached_versions(runtime) == [4]
 
 
@@ -220,9 +207,7 @@ async def test_overlapping_refreshes_older_finishing_last_is_refused(runtime):
 
     assert runtime._dispatcher.current_policy_version() == 4
     refused = await _rejections(runtime)
-    assert [(r["code"], r["policy_version"]) for r in refused] == [
-        ("version_downgrade", 3)
-    ]
+    assert [(r["code"], r["policy_version"]) for r in refused] == [("below_floor", 3)]
     assert await _cached_versions(runtime) == [4]
 
 
@@ -240,7 +225,9 @@ async def test_overlapping_refreshes_newer_finishing_last_is_applied(runtime):
 
     assert runtime._dispatcher.current_policy_version() == 4
     assert await _rejections(runtime) == []
-    cached = await runtime._state_store.get_latest_device_policy_cache()
+    cached = await runtime._state_store.get_latest_device_policy_cache(
+        SITE_ID, "dev-race"
+    )
     assert cached is not None and cached["policy_version"] == 4
 
 
@@ -265,29 +252,33 @@ async def test_delayed_cache_write_of_older_policy_never_regresses_cache(
 ):
     server = runtime._test_server
     store = runtime._state_store
-    real_upsert = store.upsert_device_policy_cache
+    real_record = store.record_device_policy
     v3_write_held = asyncio.Event()
     release_v3_write = asyncio.Event()
 
-    async def held_upsert(**kwargs: Any) -> None:
+    async def held_record(**kwargs: Any) -> None:
         if kwargs["policy_version"] == 3:
             v3_write_held.set()
             await release_v3_write.wait()
-        await real_upsert(**kwargs)
+        await real_record(**kwargs)
 
-    monkeypatch.setattr(store, "upsert_device_policy_cache", held_upsert)
+    monkeypatch.setattr(store, "record_device_policy", held_record)
     server.serve(REFRESH_URL, 3)
     server.serve(REFRESH_URL, 4)
     slow = _refresh(runtime)
     await asyncio.wait_for(v3_write_held.wait(), _WAIT_S)
+    # Persist before admit: version 3 is not in force while its write is held.
+    assert runtime._dispatcher.current_policy_version() is None
 
     assert await _refresh(runtime) is True
     release_v3_write.set()
-    assert await slow is True
+    # The write re-reads the floor in its own transaction: 3 is below 4 there.
+    assert await slow is False
 
     assert runtime._dispatcher.current_policy_version() == 4
-    cached = await store.get_latest_device_policy_cache()
-    assert cached is not None and cached["policy_version"] == 4
+    refused = await _rejections(runtime)
+    assert [(r["code"], r["policy_version"]) for r in refused] == [("below_floor", 3)]
+    assert await _cached_versions(runtime) == [4]
 
 
 async def test_cached_policy_never_replaces_a_newer_policy_in_force(
@@ -297,7 +288,9 @@ async def test_cached_policy_never_replaces_a_newer_policy_in_force(
     store = runtime._state_store
     body_v3 = server.body(3)
     payload_v3 = json.loads(body_v3)
-    await store.upsert_device_policy_cache(
+    await store.record_device_policy(
+        site_id=SITE_ID,
+        device_id="dev-race",
         policy_version=3,
         tier=payload_v3["tier"],
         relay_b_enabled=payload_v3["relay_b_enabled"],
@@ -305,15 +298,15 @@ async def test_cached_policy_never_replaces_a_newer_policy_in_force(
         cloud_llm_enabled=payload_v3["cloud_llm_enabled"],
         valid_until=payload_v3["valid_until"],
         issued_at=payload_v3["issued_at"],
-        signature=payload_v3["signature"],
+        signature=",".join(payload_v3["signatures"]),
         raw_payload=body_v3.decode("utf-8"),
     )
     real_read = store.get_latest_device_policy_cache
     read_done = asyncio.Event()
     release_read = asyncio.Event()
 
-    async def held_read() -> dict | None:
-        row = await real_read()
+    async def held_read(*pair: str) -> dict | None:
+        row = await real_read(*pair)
         read_done.set()
         await release_read.wait()
         return row
@@ -331,6 +324,19 @@ async def test_cached_policy_never_replaces_a_newer_policy_in_force(
 
     assert runtime._dispatcher.current_policy_version() == 4
     refused = await _rejections(runtime)
-    assert [(r["code"], r["policy_version"]) for r in refused] == [
-        ("version_downgrade", 3)
-    ]
+    assert [(r["code"], r["policy_version"]) for r in refused] == [("below_floor", 3)]
+
+
+async def test_an_unexpected_error_applying_a_reference_is_audited(
+    runtime, monkeypatch
+):
+    def backend_fault(*_args: object) -> bool:
+        raise RuntimeError("no such algorithm in this backend")
+
+    monkeypatch.setattr("ori.policy.device_policy_v4.component_verifies", backend_fault)
+    command, _ = _queue_reference(runtime._test_server, 4, "apply-fault")
+    result = await runtime._handle_remote_command(command)
+    assert result.status == STATUS_FAILED
+    assert result.detail == "referenced DevicePolicy rejected: unexpected_error"
+    assert [row["code"] for row in await _rejections(runtime)] == ["unexpected_error"]
+    assert runtime._dispatcher.current_policy_version() is None

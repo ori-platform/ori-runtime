@@ -31,7 +31,8 @@ device:
   name: Ikeja Office Energy Monitor
   location: Lagos, Nigeria
   site_type: office                 # business context for Tier C logs: office | pharmacy | factory | warehouse
-  # site_id: lagos-ikeja-office     # provisioning authority's site ID; binds the Tier C approver registry.
+  # site_id: lagos-ikeja-office     # provisioning authority's site ID; binds the Tier C approver registry
+  #                                 # and is the site a device policy must name (device-policy/v4).
   #                                 # Verified only from a signed config (or as-is in unsigned development).
   country_code: NG                  # ISO 3166-1 alpha-2 (e.g. NG, KE, US)
   deployment_type: pi                # pi | phone | edge_node | server
@@ -431,7 +432,9 @@ device_policy:
   url: "https://<policy-base-url>/devices/<device_id>/policy"
   auth_token: "${ORI_DEVICE_API_KEY}"
   # The verifying key is ORI_DEVICE_POLICY_PUBLIC_KEY_B64 in the service
-  # environment, never this file; without it no policy verifies.
+  # environment, never this file; without it no policy verifies. A policy
+  # must name this device's device.site_id and device.id, and is refused
+  # without device.site_id.
   request_timeout_ms: 3000
   max_clock_skew_s: 300                          # 1 to 300; above 300 is refused
   refresh_enabled: false                         # background refresh loop
@@ -641,7 +644,7 @@ state:
 
 evidence:
   enabled: false                     # sign Tier C/D actions into the local private evidence chain
-  device_secret_env: ORI_EVIDENCE_DEVICE_SECRET # env var name; MUST be a random install secret, not just the device serial
+  device_secret_env: ORI_EVIDENCE_DEVICE_SECRET # env var name; MUST be a random install secret, not just the device serial (the Linux installer generates one)
   # First start provisions the sealed device key and logs this device's own
   # verification anchor (public key hex). Nothing is asked of you here.
   #

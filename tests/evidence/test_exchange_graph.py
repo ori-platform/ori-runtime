@@ -609,6 +609,12 @@ VECTOR_CONSUMERS = {
         "test_operator_socket_reconcile_vectors.py::test_operator_socket_sequence",
         "test_operator_socket_reconcile_vectors.py::test_operator_uid_cases",
     ),
+    ("device_policy", "signature-set-vectors-v4"): (
+        "test_device_policy_v4_vectors.py::test_the_verifier_decides_each_case_at_its_step",
+        "test_device_policy_v4_vectors.py::test_the_direct_fetch_decides_each_case",
+        "test_device_policy_v4_vectors.py::test_apply_policy_by_reference_decides_each_case",
+        "test_device_policy_v4_vectors.py::test_the_load_at_start_decides_each_stored_case",
+    ),
     # runtime-config/v2's loader is dormant: nothing at startup calls it yet.
     ("runtime_config", "schema"): ("test_runtime_config_v2.py::test_document_case",),
     ("runtime_config", "schema-load"): (
