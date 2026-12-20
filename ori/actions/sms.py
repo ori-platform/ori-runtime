@@ -103,15 +103,25 @@ class _Port(Protocol):
     """The part of a pyserial port the modem sessions use."""
 
     @property
-    def in_waiting(self) -> int: ...
+    def in_waiting(self) -> int:
+        """Bytes received and not yet read."""
+        raise NotImplementedError
 
-    def read(self, size: int = 1, /) -> bytes: ...
+    def read(self, size: int = 1, /) -> bytes:
+        """Up to *size* bytes, fewer when the read timeout passes."""
+        raise NotImplementedError
 
-    def write(self, data: bytes, /) -> int | None: ...
+    def write(self, data: bytes, /) -> int | None:
+        """Queue *data* for the modem."""
+        raise NotImplementedError
 
-    def flush(self) -> None: ...
+    def flush(self) -> None:
+        """Wait until everything written has been sent."""
+        raise NotImplementedError
 
-    def reset_input_buffer(self) -> None: ...
+    def reset_input_buffer(self) -> None:
+        """Discard bytes received and not yet read."""
+        raise NotImplementedError
 
 
 class _Bucket:
