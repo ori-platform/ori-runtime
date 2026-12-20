@@ -32,6 +32,7 @@ from ori.config._document import read_config_bytes
 from ori.config._env import ENV_NAME_RE
 from ori.utils.net_utils import is_loopback_host
 from ori.utils.path_utils import shown
+from ori.utils.strict_json import unique_members
 
 # Named apart from `ori.config._MAX_CONFIG_BYTES`, which bounds the runtime's own
 # `ori.yaml` at 1 MiB. Two different documents, two different limits.
@@ -320,7 +321,7 @@ def _conflict_message(body: bytes) -> str | None:
     if len(body) > _MAX_SOURCE_CONFIG_BYTES:
         return None
     try:
-        document = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members)
+        document = json.loads(body.decode("utf-8"), object_pairs_hook=unique_members())
     except (UnicodeDecodeError, ValueError, RecursionError):
         return None
     if not isinstance(document, dict) or set(document) != {"reason", "message"}:
@@ -333,14 +334,6 @@ def _conflict_message(body: bytes) -> str | None:
     ):
         return None
     return message
-
-
-def _unique_members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """A JSON object whose repeated member makes it more than two members."""
-    names = [name for name, _ in pairs]
-    if len(set(names)) != len(names):
-        raise ValueError("repeated member")
-    return dict(pairs)
 
 
 def _check_content_type(fields: list[str]) -> None:
