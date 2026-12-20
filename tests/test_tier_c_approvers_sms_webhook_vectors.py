@@ -195,8 +195,10 @@ class IngressSite(Site):
         approvers = await sms_approvers(self.store, self._provider)
         heard = await next_approver_reply(self.store, approvers, 0, 0.0, proposal_id)
         if heard is None:
-            # Left unread: it must still be there, as its ingress stored it.
-            stored = await self._unread(value, text)
+            # Left unread: only a webhook reply may be, and it must still be
+            # there as the webhook stored it.
+            assert path == "webhook", step
+            stored = await self._unread(value, text, SmsIngress(path))
             assert stored is not None, step
             return await self._admitted(
                 step,
@@ -248,13 +250,15 @@ class IngressSite(Site):
         proposal["approved"] = True
         return "approved"
 
-    async def _unread(self, sender: str, text: str) -> SmsIngress | None:
-        """The ingress of an unread stored *text* from *sender*, or None."""
+    async def _unread(
+        self, sender: str, text: str, ingress: SmsIngress
+    ) -> SmsIngress | None:
+        """*ingress* when it holds an unread stored *text* from *sender*, or None."""
         row = await self.store._run_read(
             lambda conn: conn.execute(
                 "SELECT ingress FROM inbound_messages WHERE from_number = ?"
-                " AND message = ? AND consumed_at IS NULL",
-                (sender, text),
+                " AND message = ? AND ingress = ? AND consumed_at IS NULL",
+                (sender, text, ingress.value),
             ).fetchone()
         )
         return None if row is None else SmsIngress(row[0])

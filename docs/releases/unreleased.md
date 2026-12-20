@@ -18,7 +18,7 @@ release is cut.
   is true, Tier C asks and `ORI-POSSESS-V1` texts sent by SMS go from the
   modem only, never over IP, and one the modem cannot send is sent no other
   way. Each ingress has its own per-sender and shared approval rate, so
-  webhook traffic never spends the modem's. The first poll lists every
+  webhook traffic never spends the modem's rate. The first poll lists every
   message the SIM holds (`AT+CMGL=4`) and deletes each, including any stored before receive
   was turned on. Limits, each failing closed (it approves and enrols nothing,
   and the approver sends it again): a message is deleted from the modem
@@ -33,8 +33,11 @@ release is cut.
   share one serial session, so a GSM send, a Tier D failure notice on `gsm`
   transport included, can wait for a read in progress: normally under a
   second, at most about 30 s plus the command timeouts; Tier D actuation
-  never waits on it. A stop can wait for a read in progress, up to the same
-  bound. Host-tested; not yet run on a modem. Closes #1345.
+  never waits on it. A send the webhook causes, such as a remote command's
+  rejection feedback on `gsm` transport, holds the same session, so webhook
+  traffic can delay a modem read; the message waits on the SIM and is judged
+  when read, so a reply can arrive after its proposal expired. A stop can
+  wait for a read in progress, up to the same bound. Host-tested; not yet run on a modem. Closes #1345.
 - **lan-app-api/v2's reply pre-admission, not yet reachable.** A relayed
   Tier C reply is decided by the contract's twelve steps, in order: its form,
   its signature set under the kept policy, the active credential holding the

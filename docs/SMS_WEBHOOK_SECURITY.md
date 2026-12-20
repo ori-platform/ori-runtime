@@ -201,7 +201,11 @@ A site whose only SMS route is this webhook approves Tier C through the LAN
 app or an offline token, or adds the modem (`actions.sms.gsm.receive: true`).
 The modem receives from the carrier with no bridge, and this document does not
 apply to it. Each ingress has its own per-sender and shared approval rate, so
-traffic through this webhook never spends the modem's.
+traffic through this webhook never spends the modem's. A send this webhook
+causes, such as a remote command's rejection feedback on `gsm` transport,
+shares the modem's one serial session, so it can delay a modem read: the
+message waits on the SIM and is judged when read, possibly after its proposal
+expired.
 
 Outside production posture, the runtime emits startup warnings when a non-loopback
 SMS webhook host uses `token_only` or omits source CIDR allowlisting. These are
