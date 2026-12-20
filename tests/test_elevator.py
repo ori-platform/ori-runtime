@@ -2021,6 +2021,7 @@ class TestActionsAPlanDoesNotName:
             incident_tier="C",
             bypass_llm=False,
             first_party=False,
+            skill=skill,
             actions=[
                 PlannedAction(
                     action=action,

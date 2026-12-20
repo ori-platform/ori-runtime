@@ -351,6 +351,7 @@ def tier_d_grant(
 
 UNGOVERNED_ACTION = "ungoverned_action"
 UNBOUND_ACTUATOR = "unbound_actuator"
+SKILL_RELOADED = "skill_reloaded"
 
 
 @dataclass
@@ -480,6 +481,10 @@ class TriggerPlan:
     incident_tier: str
     bypass_llm: bool
     first_party: bool
+    # The skill object this plan was built from. Every later step dispatches
+    # against it; none looks the skill up again by name, since a reload can
+    # swap or remove that name while the event is in flight.
+    skill: Any
     actions: list[PlannedAction] = field(default_factory=list)
     cooldown_seconds: int = 0
     # The match this plan was built from, carried so the reasoning path uses it
@@ -495,6 +500,13 @@ class TriggerPlan:
     # Whether this plan's non-Tier D actions wait out the trigger's cooldown or
     # in-flight hold while its Tier D act is attempted anyway.
     remainder_held: bool = False
+
+    def __getstate__(self) -> dict[str, Any]:
+        # A copy, as a hook's context takes of the event carrying this plan,
+        # holds the plan's data and not the live skill, which does not copy.
+        state = dict(self.__dict__)
+        state["skill"] = None
+        return state
 
     @property
     def outcome(self) -> str:

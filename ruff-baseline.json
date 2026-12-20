@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3093,
+  "total": 3092,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -329,7 +329,7 @@
       "ANN401": 1
     },
     "ori/reasoning/dispatch_coordinator.py": {
-      "ANN401": 16,
+      "ANN401": 15,
       "PLR0912": 1
     },
     "ori/reasoning/dispatch_plan.py": {
