@@ -311,6 +311,25 @@ release is cut.
 
 ## Fixed
 
+- **`ori-config-install` asks for runtime-config/v2 and checks the type it is
+  served.** This release loads runtime-config/v2, yet a download listed only the
+  legacy YAML types in `Accept`, so a backend following
+  runtime-config-signing/v2 served the legacy document, and any `Content-Type`
+  was installed. `Accept` now lists `application/vnd.ori.runtime-config.v2+yaml`
+  beside them. A `2xx` response is refused, writing nothing, unless it carries
+  exactly one `Content-Type` naming a listed type (compared
+  case-insensitively) with no parameter but `charset=utf-8`; the legacy
+  document still installs under a listed legacy type. A non-`2xx` answer
+  writes nothing and reports its status alone, no longer with the server's
+  reason phrase, except that from a `409` body of exactly `reason`
+  `runtime_config_v2_required` and a one-line `message` the message is
+  printed. A malformed status line is named, not quoted. A redirect off https
+  (or off loopback `http` in loopback development) is now refused before it is
+  followed: urllib forwards the bearer token to the redirect target, and the
+  check ran only after the download. An https redirect to another host is
+  still followed, with the token. The install-negotiation corpus is vendored at ori-specs 2b002db.
+  Closes ori-runtime #1370.
+
 - **A skill reload mid-event no longer loses a plan's work.** The dispatch
   coordinator looked a plan's skill up by name again after awaiting other
   skills' evaluation and the Tier D attempts. A reload in that window

@@ -47,12 +47,6 @@ _CLAIM = re.compile(r"^v(?P<version>[1-9][0-9]*)$")
 #: Sets vendored at an earlier version of a contract another set claims later,
 #: because the runtime still conforms to both, and why.
 KEPT_EARLIER: dict[str, tuple[str, int, str]] = {
-    "runtime_config_signing": (
-        "runtime-config-signing",
-        1,
-        "v2 keeps v1's serialization and cites v1's float-spelling corpus as its "
-        "proof, and verifies a legacy document under v1 until migration step S3.",
-    ),
     "lan_app_api_admission": (
         "lan-app-api",
         1,
@@ -568,9 +562,9 @@ def test_each_untokened_misdeclaration_is_refused(
 def test_a_kept_earlier_set_with_no_later_claim_is_refused(tmp_path: Path) -> None:
     root = tmp_path / "vectors"
     shutil.copytree(VECTORS, root)
-    shutil.rmtree(root / "runtime_config_signing_v2")
+    shutil.rmtree(root / "lan_app_api")
     assert any(
-        p.startswith("runtime_config_signing: in KEPT_EARLIER, but no other set")
+        p.startswith("lan_app_api_admission: in KEPT_EARLIER, but no other set")
         for p in contract_violations(root)
     )
 
@@ -578,8 +572,8 @@ def test_a_kept_earlier_set_with_no_later_claim_is_refused(tmp_path: Path) -> No
 def test_a_kept_earlier_set_that_is_gone_is_refused(tmp_path: Path) -> None:
     root = tmp_path / "vectors"
     shutil.copytree(VECTORS, root)
-    shutil.rmtree(root / "runtime_config_signing")
+    shutil.rmtree(root / "lan_app_api_admission")
     assert (
-        "runtime_config_signing: in KEPT_EARLIER but not a vendored claim"
+        "lan_app_api_admission: in KEPT_EARLIER but not a vendored claim"
         in contract_violations(root)
     )

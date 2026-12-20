@@ -168,6 +168,13 @@ ori-config-install \
 The installer validates the config with the same `Config.load()` path the
 runtime uses, requires a verified `config_signature`, writes the destination
 atomically with `0600` permissions, and never stores the provisioning token.
+A download asks for runtime-config/v2
+(`application/vnd.ori.runtime-config.v2+yaml`) beside the legacy YAML types;
+a response whose `Content-Type` is not one of them, or a non-`2xx` answer,
+writes nothing. A device the backend has issued v2 gets a `409`, and the
+installer prints its one-line `message` only when the body is exactly
+`{"reason": "runtime_config_v2_required", "message": ...}`; otherwise it reports
+the status alone.
 
 Run the doctor before starting the runtime:
 
