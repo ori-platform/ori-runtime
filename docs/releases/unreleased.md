@@ -330,6 +330,24 @@ release is cut.
   still followed, with the token. The install-negotiation corpus is vendored at ori-specs 2b002db.
   Closes ori-runtime #1370.
 
+- **A skill reload mid-event no longer loses a plan's work.** The dispatch
+  coordinator looked a plan's skill up by name again after awaiting other
+  skills' evaluation and the Tier D attempts. A reload in that window
+  dropped the plan's Tier A notices silently, a Tier D incident's included,
+  and could skip a Tier D trip while counting it attempted. An action the
+  reload removed was counted as attempted, which charged the trigger's
+  cooldown. A plan now runs against the skill it was built from. Once a
+  reload has overtaken it, its Tier D attempts and informational actions
+  still run, and each of its other actions is refused as `skill_reloaded` and
+  logged. This holds for an event whose evaluation began before the swap, so a
+  removed skill's notices may still go out. Cooldown is charged per trigger:
+  when the trigger's notice was attempted, the trigger is charged and the
+  refused action re-raises only once the window lapses; it re-raises on the
+  next reading only when nothing else of its trigger was attempted. A
+  trigger's outcome is read only from what the dispatcher returned; an action
+  that never reached dispatch is logged and adds nothing to it.
+  Closes ori-runtime #1353.
+
 - **Firmware fault events are bounded.** Every accepted firmware fault added
   a row to `firmware_fault_events` and nothing deleted one, so a node that
   kept faulting grew the store without limit. Each device now keeps its
