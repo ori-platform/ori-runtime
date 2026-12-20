@@ -45,6 +45,7 @@ from ori.actions.sms_pdu import (
 )
 from ori.hal.base import AdapterConnectionError, AdapterTimeoutError
 from tests.approvers_seed import APPROVER_PHONE
+from tests.waiting import DEADLINE_S
 
 STRANGER = "+2348111111111"
 CONTACT = "+2348000000000"
@@ -567,7 +568,7 @@ async def test_the_inbox_stops_with_the_runtime() -> None:
     task = asyncio.create_task(inbox.serve_until(shutdown))
     await asyncio.sleep(0)
     shutdown.set()
-    await asyncio.wait_for(task, 1)
+    await asyncio.wait_for(task, DEADLINE_S)
 
 
 # ── The serial session ───────────────────────────────────────────────────────
