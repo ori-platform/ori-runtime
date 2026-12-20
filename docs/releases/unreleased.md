@@ -325,8 +325,9 @@ release is cut.
   `runtime_config_v2_required` and a one-line `message` the message is
   printed. A malformed status line is named, not quoted. A redirect off https
   (or off loopback `http` in loopback development) is now refused before it is
-  followed: urllib forwarded the bearer token to the redirect target, and the
-  check ran only after the download. The install-negotiation corpus is vendored at ori-specs 2b002db.
+  followed: urllib forwards the bearer token to the redirect target, and the
+  check ran only after the download. An https redirect to another host is
+  still followed, with the token. The install-negotiation corpus is vendored at ori-specs 2b002db.
   Closes ori-runtime #1370.
 
 - **Firmware fault events are bounded.** Every accepted firmware fault added

@@ -321,7 +321,7 @@ def _conflict_message(body: bytes) -> str | None:
         return None
     try:
         document = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members)
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None
     if not isinstance(document, dict) or set(document) != {"reason", "message"}:
         return None

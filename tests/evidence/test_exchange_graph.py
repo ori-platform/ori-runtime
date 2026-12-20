@@ -622,7 +622,6 @@ VECTOR_CONSUMERS = {
         "test_device_policy_v4_vectors.py::test_apply_policy_by_reference_decides_each_case",
         "test_device_policy_v4_vectors.py::test_the_load_at_start_decides_each_stored_case",
     ),
-    # runtime-config/v2's loader is dormant: nothing at startup calls it yet.
     ("runtime_config", "schema"): ("test_runtime_config_v2.py::test_document_case",),
     ("runtime_config", "schema-load"): (
         "test_runtime_config_v2.py::test_schema_load_case",
@@ -632,7 +631,6 @@ VECTOR_CONSUMERS = {
         "test_runtime_config_v2.py::test_document_case_through_the_file",
         "test_runtime_config_v2.py::test_migration_case",
     ),
-    # runtime-config-signing/v2's envelope verification is dormant with the loader.
     ("runtime_config_signing_v2", "signature-set-vectors-v2"): (
         "test_config_signature_v2.py::test_each_case_reaches_its_verdict",
         "test_config_signature_v2.py::test_the_signed_bytes_are_the_corpus_s",

@@ -28,6 +28,7 @@ from ori.config.installer import (
     main,
 )
 from tests.test_config_installer import _write_signed_config
+from tests.waiting import HOLD_S
 
 CORPUS = json.loads(
     (
@@ -52,6 +53,8 @@ class _Answer:
     content_types: list[str] = field(default_factory=list)
     body: bytes = b""
     raw_status_line: bytes | None = None
+    # When set, the head is sent and the body is held until it is set.
+    stall: threading.Event | None = None
 
 
 @dataclass
@@ -87,7 +90,11 @@ class _Handler(socketserver.StreamRequestHandler):
         head += (
             f"Content-Length: {len(answer.body)}\r\nConnection: close\r\n\r\n".encode()
         )
-        self.wfile.write(status_line + head + answer.body)
+        self.wfile.write(status_line + head)
+        if answer.stall is not None:
+            self.wfile.flush()
+            answer.stall.wait(HOLD_S)
+        self.wfile.write(answer.body)
 
 
 def _wire(value: str) -> bytes:
@@ -313,6 +320,60 @@ def test_an_oversized_409_reports_the_status_alone(
     assert len(body) == installer._MAX_SOURCE_CONFIG_BYTES + 1
     backend.answer = _Answer(status=409, content_types=["application/json"], body=body)
     assert str(_refused(backend, tmp_path)) == STATUS_409
+
+
+@pytest.mark.parametrize(
+    "bomb",
+    [b"[" * 100_000 + b"]" * 100_000, b'{"a":' * 50_000 + b"1" + b"}" * 50_000],
+)
+def test_a_deeply_nested_409_reports_the_status_alone(
+    bomb: bytes, backend: _Backend, tmp_path: Path
+) -> None:
+    assert len(bomb) <= installer._MAX_SOURCE_CONFIG_BYTES
+    backend.answer = _Answer(status=409, content_types=["application/json"], body=bomb)
+    assert str(_refused(backend, tmp_path)) == STATUS_409
+
+
+def _stalled_refusal(backend: _Backend, tmp_path: Path, answer: _Answer) -> str:
+    answer.stall = threading.Event()
+    answer.body = b"x"
+    backend.answer = answer
+    destination = tmp_path / "ori.yaml"
+    destination.write_bytes(PRIOR)
+    try:
+        with pytest.raises(ConfigInstallError) as refused:
+            install_signed_config(
+                source=backend.url,
+                destination=destination,
+                allow_insecure_loopback=True,
+                timeout_s=0.5,
+            )
+    finally:
+        answer.stall.set()
+    assert destination.read_bytes() == PRIOR
+    return str(refused.value)
+
+
+def test_a_409_whose_body_stalls_reports_the_status_alone(
+    backend: _Backend, tmp_path: Path
+) -> None:
+    answer = _Answer(status=409, content_types=["application/json"])
+    assert _stalled_refusal(backend, tmp_path, answer) == STATUS_409
+
+
+def test_the_type_is_refused_before_the_body_is_read(
+    backend: _Backend, tmp_path: Path
+) -> None:
+    """A body that never arrives would time the read out; the type refuses first."""
+    answer = _Answer(content_types=["text/html"])
+    assert "Content-Type is not one the installer asked for" in _stalled_refusal(
+        backend, tmp_path, answer
+    )
+
+
+def test_an_unterminated_quoted_charset_is_refused() -> None:
+    with pytest.raises(ConfigInstallError):
+        installer._check_content_type(['application/x-yaml; charset="utf-8\\"'])
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 429, 500, 502, 503])
