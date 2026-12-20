@@ -231,7 +231,13 @@ ori-config-install \
 `ori-config-install` uses the runtime's normal `Config.load()` path, requires a
 verified `config_signature`, rejects non-HTTPS remote sources except explicit
 loopback development, writes the destination atomically with `0600`
-permissions, and does not persist the provisioning token. The provisioning service still owns
+permissions, and does not persist the provisioning token. Over HTTPS it asks
+for runtime-config/v2 (`application/vnd.ori.runtime-config.v2+yaml`) beside the
+legacy YAML types, and refuses a response whose `Content-Type` is not one it
+asked for. A non-`2xx` answer writes nothing and reports its status; from a
+`409` it also prints the backend's one-line `message` when the body is exactly
+`{"reason": "runtime_config_v2_required", "message": ...}`
+(runtime-config-signing/v2). The provisioning service still owns
 account creation, payment, token issuance, profile selection, and config
 generation; this tool is only the runtime-side install boundary.
 

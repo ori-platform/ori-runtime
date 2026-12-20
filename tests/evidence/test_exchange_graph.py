@@ -479,6 +479,16 @@ VECTOR_CONSUMERS = {
         "test_config_signature_float_spelling.py"
         "::test_the_signed_payload_spells_each_float_as_the_contract_does",
     ),
+    # Only the installer cases are the runtime's; the backend cases are the
+    # provisioning backend's, and the installer's `Accept` is held to the corpus.
+    ("runtime_config_signing", "install-negotiation-v2"): (
+        "test_config_install_negotiation.py"
+        "::test_the_corpus_names_this_installer_s_accept_and_v2_type",
+        "test_config_install_negotiation.py"
+        "::test_each_installer_case_through_the_url_path",
+        "test_config_install_negotiation.py"
+        "::test_each_installer_case_through_the_content_type_check",
+    ),
     ("safety_profile", "profiles"): (
         "commissioning/test_profiles.py::test_the_shipped_profile_set_is_the_vendored_one",
     ),

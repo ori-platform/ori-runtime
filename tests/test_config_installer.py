@@ -394,7 +394,7 @@ def test_insecure_loopback_admits_loopback_and_nothing_resembling_it(
     def refuse_download(*args: object, **kwargs: object) -> None:
         raise _FetchedError
 
-    monkeypatch.setattr(installer, "urlopen", refuse_download)
+    monkeypatch.setattr(installer, "_open", refuse_download)
     with pytest.raises(installer.ConfigInstallError) as refused:
         installer._fetch_https_source(
             source=url,

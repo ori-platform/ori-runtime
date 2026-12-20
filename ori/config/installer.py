@@ -13,15 +13,19 @@ belong to the provisioning service / Android shell.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
+import re
 import sys
 import tempfile
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import IO, Any, cast
+from urllib.error import HTTPError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from ori.config import Config, ConfigValidationError
 from ori.config._document import read_config_bytes
@@ -33,6 +37,21 @@ from ori.utils.path_utils import shown
 # `ori.yaml` at 1 MiB. Two different documents, two different limits.
 _MAX_SOURCE_CONFIG_BYTES = 512 * 1024
 _DEFAULT_TIMEOUT_S = 10.0
+
+# runtime-config-signing/v2 `ori-config-install`: this release loads
+# runtime-config/v2, so `Accept` lists the v2 type; the other types name the
+# legacy document.
+_V2_CONFIG_TYPE = "application/vnd.ori.runtime-config.v2+yaml"
+_ACCEPTED_TYPES = (
+    "application/x-yaml",
+    "text/yaml",
+    "application/octet-stream",
+    _V2_CONFIG_TYPE,
+)
+_ACCEPT = ", ".join(_ACCEPTED_TYPES)
+_V2_REQUIRED_REASON = "runtime_config_v2_required"
+_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_OWS = " \t"
 
 
 class ConfigInstallError(Exception):
@@ -192,18 +211,13 @@ def _fetch_https_source(
     allow_insecure_loopback: bool,
     timeout_s: float,
 ) -> bytes:
-    parsed = urlparse(source)
-    if parsed.scheme != "https" and not (
-        allow_insecure_loopback
-        and parsed.scheme == "http"
-        and is_loopback_host(parsed.hostname)
-    ):
+    if not _admitted_url(source, allow_insecure_loopback):
         raise ConfigInstallError(
             "remote generated configs must be fetched over https "
             "(http is allowed only for explicit loopback development)"
         )
 
-    headers = {"Accept": "application/x-yaml, text/yaml, application/octet-stream"}
+    headers = {"Accept": _ACCEPT}
     if bearer_token_env:
         env_name = bearer_token_env.strip()
         if not ENV_NAME_RE.fullmatch(env_name):
@@ -215,20 +229,22 @@ def _fetch_https_source(
 
     request = Request(source, headers=headers, method="GET")
     try:
-        with urlopen(request, timeout=timeout_s) as response:
-            final_url = response.geturl()
-            final = urlparse(final_url)
-            if final.scheme != "https" and not (
-                allow_insecure_loopback
-                and final.scheme == "http"
-                and is_loopback_host(final.hostname)
-            ):
+        with _open(request, timeout_s, allow_insecure_loopback) as response:
+            if not _admitted_url(response.geturl(), allow_insecure_loopback):
                 raise ConfigInstallError(
                     "config download redirected to a non-https URL"
                 )
-            data = cast(bytes, response.read(_MAX_SOURCE_CONFIG_BYTES + 1))
+            _check_content_type(response.headers.get_all("Content-Type") or [])
+            data = response.read(_MAX_SOURCE_CONFIG_BYTES + 1)
     except ConfigInstallError:
         raise
+    except HTTPError as exc:
+        raise _status_refusal(exc) from None
+    except http.client.HTTPException as exc:
+        # Its text can quote the server's status line; name the failure only.
+        raise ConfigInstallError(
+            f"cannot fetch generated config: {type(exc).__name__}"
+        ) from exc
     except Exception as exc:
         raise ConfigInstallError(f"cannot fetch generated config: {exc}") from exc
 
@@ -237,6 +253,160 @@ def _fetch_https_source(
             f"generated config exceeds {_MAX_SOURCE_CONFIG_BYTES} bytes"
         )
     return data
+
+
+def _admitted_url(url: str, allow_insecure_loopback: bool) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme == "https" or (
+        allow_insecure_loopback
+        and parsed.scheme == "http"
+        and is_loopback_host(parsed.hostname)
+    )
+
+
+class _HttpsOnlyRedirects(HTTPRedirectHandler):
+    """Refuse a redirect off https before following it.
+
+    urllib forwards `Authorization` to the redirect target, so a check after the
+    download would already have sent the bearer token to it.
+    """
+
+    def __init__(self, allow_insecure_loopback: bool) -> None:
+        self._allow_insecure_loopback = allow_insecure_loopback
+
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> Request | None:
+        if not _admitted_url(newurl, self._allow_insecure_loopback):
+            raise ConfigInstallError("config download redirected to a non-https URL")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(
+    request: Request, timeout_s: float, allow_insecure_loopback: bool
+) -> http.client.HTTPResponse:
+    opener = build_opener(_HttpsOnlyRedirects(allow_insecure_loopback))
+    return cast(http.client.HTTPResponse, opener.open(request, timeout=timeout_s))
+
+
+def _status_refusal(error: HTTPError) -> ConfigInstallError:
+    """A non-2xx answer: the status alone, or a 409's message in the contract's form.
+
+    The reason phrase and any other body are the server's text and are never shown.
+    """
+    status = f"provisioning backend answered HTTP {error.code}"
+    if error.code != 409:
+        return ConfigInstallError(status)
+    try:
+        body = error.read(_MAX_SOURCE_CONFIG_BYTES + 1)
+    except Exception:  # noqa: BLE001 - an unreadable body reports the status alone
+        return ConfigInstallError(status)
+    finally:
+        error.close()
+    message = _conflict_message(body)
+    if message is None:
+        return ConfigInstallError(status)
+    return ConfigInstallError(f"{status}: {message}")
+
+
+def _conflict_message(body: bytes) -> str | None:
+    """`message` of a body of exactly `reason` and a one-line `message`, else None."""
+    if len(body) > _MAX_SOURCE_CONFIG_BYTES:
+        return None
+    try:
+        document = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members)
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(document, dict) or set(document) != {"reason", "message"}:
+        return None
+    message = document["message"]
+    if document["reason"] != _V2_REQUIRED_REASON or not isinstance(message, str):
+        return None
+    if any(
+        unicodedata.category(char) == "Cc" or char in "\u2028\u2029" for char in message
+    ):
+        return None
+    return message
+
+
+def _unique_members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A JSON object whose repeated member makes it more than two members."""
+    names = [name for name, _ in pairs]
+    if len(set(names)) != len(names):
+        raise ValueError("repeated member")
+    return dict(pairs)
+
+
+def _check_content_type(fields: list[str]) -> None:
+    """Refuse a 2xx response whose `Content-Type` is not one `Accept` listed.
+
+    One field, a listed type and subtype compared case-insensitively, and no
+    parameter but a single `charset` of `utf-8`; an unparseable field is refused.
+    """
+    refusal = ConfigInstallError(
+        "config download refused: its Content-Type is not one the installer asked for"
+    )
+    if len(fields) != 1:
+        raise refusal
+    parsed = _media_type(fields[0])
+    if parsed is None:
+        raise refusal
+    media_type, parameters = parsed
+    if media_type not in _ACCEPTED_TYPES:
+        raise refusal
+    if parameters and (
+        len(parameters) != 1
+        or parameters[0][0] != "charset"
+        or parameters[0][1].lower() != "utf-8"
+    ):
+        raise refusal
+
+
+def _media_type(field: str) -> tuple[str, list[tuple[str, str]]] | None:
+    """RFC 9110 `type/subtype *( OWS ";" OWS name=value )`, lowered, or None.
+
+    Splitting at every `;` ignores quoting: a quoted `;` can never form the one
+    `charset=utf-8` parameter the check admits, so the field is refused either way.
+    """
+    parts = [piece.strip(_OWS) for piece in field.split(";")]
+    halves = parts[0].split("/")
+    if len(halves) != 2 or not all(_TOKEN.fullmatch(half) for half in halves):
+        return None
+    parameters: list[tuple[str, str]] = []
+    for part in parts[1:]:
+        name, _, raw = part.partition("=")
+        value = _parameter_value(raw)
+        if not _TOKEN.fullmatch(name) or value is None:
+            return None
+        parameters.append((name.lower(), value))
+    return parts[0].lower(), parameters
+
+
+def _parameter_value(raw: str) -> str | None:
+    """A token, or a quoted-string with its quoted-pairs decoded; None otherwise."""
+    if _TOKEN.fullmatch(raw):
+        return raw
+    if len(raw) < 2 or raw[0] != '"' or raw[-1] != '"':
+        return None
+    decoded: list[str] = []
+    escaped = False
+    for char in raw[1:-1]:
+        if escaped:
+            decoded.append(char)
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == '"':
+            return None
+        else:
+            decoded.append(char)
+    return None if escaped else "".join(decoded)
 
 
 def _atomic_write(destination: Path, data: bytes) -> None:
