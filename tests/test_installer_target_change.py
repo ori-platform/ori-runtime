@@ -14,15 +14,16 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
 from ori.installer import cli
 from ori.installer.linux import (
     BootPersistence,
+    ComposedInstallResult,
     InstallerConfigInput,
     InstallLayout,
+    LinuxInstallError,
     SystemdServiceProfile,
     install_composed_release,
 )
@@ -97,8 +98,9 @@ def _install(
     tmp_path: Path,
     bundle: ExtractedReleaseBundle,
     built: list[str],
-    **overrides: Any,
-) -> Any:
+    allow_downgrade: bool = False,
+    allow_target_change: bool = False,
+) -> ComposedInstallResult:
     layout = InstallLayout.resolve(tmp_path / "ori")
     return install_composed_release(
         layout=layout,
@@ -111,7 +113,8 @@ def _install(
         validator_environment={},
         preparer=_Preparer(bundle, built),  # type: ignore[arg-type]
         health_verifier=_Health(),  # type: ignore[arg-type]
-        **overrides,
+        allow_downgrade=allow_downgrade,
+        allow_target_change=allow_target_change,
     )
 
 
@@ -206,6 +209,37 @@ def test_switching_to_a_release_already_built_for_another_target_is_refused(
     assert _active(tmp_path) == "2.6.0"
 
 
+def test_a_downgrade_to_another_target_keeps_the_downgrade_refusal(
+    tmp_path: Path,
+) -> None:
+    """The target check follows every earlier refusal, which keeps its own code."""
+    built: list[str] = []
+    _install(tmp_path, _bundle(tmp_path, "2.6.0", ELEVEN), built)
+
+    with pytest.raises(LinuxInstallError) as refused:
+        _install(tmp_path, _bundle(tmp_path, "2.5.0", THIRTEEN), built)
+
+    assert refused.value.code == "downgrade_forbidden"
+    assert built == ["2.6.0"]
+    assert _active(tmp_path) == "2.6.0"
+
+
+def test_allow_target_change_overrides_no_downgrade_refusal(tmp_path: Path) -> None:
+    built: list[str] = []
+    _install(tmp_path, _bundle(tmp_path, "2.6.0", ELEVEN), built)
+
+    with pytest.raises(LinuxInstallError) as refused:
+        _install(
+            tmp_path,
+            _bundle(tmp_path, "2.5.0", THIRTEEN),
+            built,
+            allow_target_change=True,
+        )
+
+    assert refused.value.code == "downgrade_forbidden"
+    assert _active(tmp_path) == "2.6.0"
+
+
 def test_an_active_release_without_a_manifest_compares_nothing(
     tmp_path: Path,
 ) -> None:
@@ -279,7 +313,7 @@ def test_the_installer_cli_forwards_the_flag_to_the_transaction(
     assert error["code"] == "target_changed"
 
 
-def _existing_secret(*_args: object) -> Any:
+def _existing_secret(*_args: object) -> object:
     from ori.installer.evidence_secret import SecretOutcome
 
     return SecretOutcome("existing_secret")

@@ -33,7 +33,7 @@ from ori.installer.release_policies import (
     remove_lone_kept,
     rollback_refused,
 )
-from ori.installer.release_target import admit_target
+from ori.installer.release_target import admit_upgrade
 from ori.installer.runtime_config import (
     generated_config,
     read_deployed_config,
@@ -2847,7 +2847,6 @@ def install_release(
                 created_directory = _ensure_private_directory(directory)
                 if created_directory is not None:
                     scaffolding.append(created_directory)
-            admit_target(_active_release(layout), destination, target)
             return _install_release(
                 layout=layout,
                 version=version,
@@ -2864,6 +2863,7 @@ def install_release(
                 rollback_activation=rollback_activation,
                 commit_activation=commit_activation,
                 allowed_data_sockets=allowed_data_sockets,
+                target=target,
             )
         except Exception:
             # A created root goes unless a release left more than its policies.
@@ -2892,21 +2892,15 @@ def _install_release(
     rollback_activation: Callable[[], None] | None,
     commit_activation: Callable[[Path], None] | None,
     allowed_data_sockets: Sequence[Path],
+    target: str | None,
 ) -> InstallResult:
     """Install under the lock: refuse a release below a kept policy, record its
     policies before the switch, roll back only where they admit it."""
     admit_activation(layout.root, policies)
     previous = _active_release(layout)
     refused = None if previous is None else rollback_refused(previous, policies)
-    previous_version = previous.name if previous is not None else None
     same_version = previous == destination and destination.is_dir()
-    if previous_version is not None and _version_key(version) < _version_key(
-        previous_version
-    ):
-        if not allow_downgrade:
-            raise LinuxInstallError(
-                "downgrade_forbidden", "use explicit downgrade approval"
-            )
+    admit_upgrade(version, previous, destination, allow_downgrade, target)
 
     created = False
     if not destination.exists():
@@ -3023,7 +3017,10 @@ def _install_release(
         ) from activation_error
 
     return InstallResult(
-        version, previous_version, changed=not same_version, rolled_back=False
+        version,
+        None if previous is None else previous.name,
+        changed=not same_version,
+        rolled_back=False,
     )
 
 

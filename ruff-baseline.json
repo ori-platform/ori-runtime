@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3095,
+  "total": 3094,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -268,7 +268,7 @@
     "ori/installer/linux.py": {
       "PLR0911": 3,
       "PLR0912": 4,
-      "SIM102": 2,
+      "SIM102": 1,
       "SIM105": 1
     },
     "ori/installer/service_environment.py": {
