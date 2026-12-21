@@ -868,10 +868,10 @@ class TestShippedSkillReproduction:
         """`pc-system-health` declares two triggers with byte-identical conditions.
 
         `sleep_blocked` is Tier A and declared first; the Tier C
-        `sleep_blocked_terminate_candidate` could never be proposed. Both
-        conditions read only the sensor type and value, so this reproduces the
-        shadowing with no hook-derived state — and the two triggers matching
-        together is what the old first-match selection could not survive.
+        `sleep_blocked_terminate_candidate` could never be proposed. The
+        reading names one process, so the Tier C trigger's target test holds
+        and the two triggers match together, which the old first-match
+        selection could not survive.
         """
         from ori.network.event_bus import EventBus
         from ori.reasoning.action_registry import ACTION_REGISTRY
@@ -908,10 +908,11 @@ class TestShippedSkillReproduction:
         reading = SensorReading(
             sensor_id="sleep-blockers",
             sensor_type="sleep_blocking_process",
-            value=2.0,
+            value=1.0,
             unit="count",
             timestamp=now_ms(),
             quality=1.0,
+            metadata={"processes": [{"pid": 4242, "name": "Zoom"}]},
         )
         await bus.publish(OriEvent.from_reading(reading, "bench-device"))
         await quiesce(what="the reading's dispatch")
