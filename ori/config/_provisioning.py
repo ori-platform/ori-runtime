@@ -36,6 +36,7 @@ from ori.security.config_anchors_v2 import load_config_anchors
 from ori.security.config_signature_v2 import (
     RUNTIME_CONFIG_POLICY,
     Anchor,
+    config_member_sha256,
     legacy_policy_verdict,
     verify_envelope,
 )
@@ -64,23 +65,44 @@ class ProvisioningDocument:
     # The document as signed, before `${VAR}` expansion: a sensor's source,
     # fallbacks included, is compared in this form (commissioned-safety-binding/v3).
     as_signed: Any = None
+    legacy: bool = False
+    # The canonical `config` member's digest; empty for a legacy document.
+    config_sha256: str = ""
 
 
-def decide_provisioning_document(path: str) -> ProvisioningDocument:
-    """Read, verify and classify `path`; every refusal is `ConfigValidationError`."""
+class ProvisioningRefusedError(ConfigValidationError):
+    """A refusal that names its contract verdict (`wrong_authority`, `stale`, ...)."""
+
+    def __init__(self, verdict: str, message: str) -> None:
+        super().__init__(message)
+        self.verdict = verdict
+
+
+def decide_provisioning_document(
+    path: str, *, retained_config_sha256: str = ""
+) -> ProvisioningDocument:
+    """Read, verify and classify `path`; every refusal is `ConfigValidationError`.
+
+    A v2 document whose `config` member hashes to *retained_config_sha256* is the
+    accepted one, retained: runtime-config-signing/v2 decides it by form and
+    signature set alone, so a rotated signer does not refuse it, and its
+    envelope's signer facts, never verified, are not reported.
+    """
     text = _read_config_text(path)
     try:
         anchors = load_config_anchors()
     except AnchorError as exc:
-        raise ConfigValidationError(
+        reason = str(exc).split(":", 1)[0]
+        raise ProvisioningRefusedError(
+            reason if reason in ("anchor_collision", "shared_key") else "anchor_error",
             f"Config file {shown(path)} cannot be judged: the anchor set is "
-            f"refused: {exc}"
+            f"refused: {exc}",
         ) from None
     document = parse_provisioning_text(text, path)
     _require_mapping(document, path)
     if "schema" not in document:
         return _load_legacy(text, path)
-    return _load_v2(document, text, path, anchors)
+    return _load_v2(document, text, path, anchors, retained_config_sha256)
 
 
 def _require_mapping(document: Any, path: str) -> None:
@@ -91,41 +113,60 @@ def _require_mapping(document: Any, path: str) -> None:
 
 
 def _load_v2(
-    document: dict[str, Any], text: str, path: str, anchors: dict[str, Anchor]
+    document: dict[str, Any],
+    text: str,
+    path: str,
+    anchors: dict[str, Anchor],
+    retained_config_sha256: str,
 ) -> ProvisioningDocument:
     required = _require_signed(document)
     signed = CONFIG_SIGNATURE_SECTION in document
+    config = {k: v for k, v in document.items() if k != CONFIG_SIGNATURE_SECTION}
+    try:
+        config_sha256 = config_member_sha256(config)
+    except (TypeError, ValueError, RecursionError):
+        # No canonical spelling, so never the retained one: the envelope or
+        # the schema names the verdict.
+        config_sha256 = ""
+    retained = bool(config_sha256) and config_sha256 == retained_config_sha256
     if signed:
-        envelope = document[CONFIG_SIGNATURE_SECTION]
         verdict = verify_envelope(
-            {k: v for k, v in document.items() if k != CONFIG_SIGNATURE_SECTION},
-            envelope,
+            config,
+            document[CONFIG_SIGNATURE_SECTION],
             anchors=anchors,
             policy=RUNTIME_CONFIG_POLICY,
-            retained=False,
+            retained=retained,
         )
         if verdict.result != "accepted":
-            raise ConfigValidationError(
+            raise ProvisioningRefusedError(
+                verdict.reason,
                 f"Config file {shown(path)} refused at {verdict.stage}: "
-                f"{verdict.reason}"
+                f"{verdict.reason}",
             )
     elif required:
-        raise ConfigValidationError(
+        raise ProvisioningRefusedError(
+            "malformed",
             f"Config file {shown(path)} refused at form: malformed: "
-            "require_signed is set and the document carries no config_signature"
+            "require_signed is set and the document carries no config_signature",
         )
     outcome = validate_document(document, shipped_schema())
     if isinstance(outcome, Refused):
-        raise ConfigValidationError(
+        raise ProvisioningRefusedError(
+            outcome.refusals[0].verdict.value,
             f"Config file {shown(path)} refused under {SCHEMA_MARKER}: "
-            + "; ".join(str(refusal) for refusal in outcome.refusals)
+            + "; ".join(str(refusal) for refusal in outcome.refusals),
         )
     expanded = parse_provisioning_text(text, path, expand_env=True)
     _require_mapping(expanded, path)
-    verified: dict[str, Any] = document[CONFIG_SIGNATURE_SECTION] if signed else {}
+    # A retained envelope is checked for form and signature set only, so its
+    # signer facts are not verified and are not reported.
+    verified: dict[str, Any] = (
+        document[CONFIG_SIGNATURE_SECTION] if signed and not retained else {}
+    )
     return ProvisioningDocument(
         data=_without_v2_members(expanded),
         as_signed=document,
+        config_sha256=config_sha256,
         signature=ConfigSignatureVerification(
             verified=signed,
             required=required,
@@ -176,8 +217,9 @@ def _load_legacy(text: str, path: str) -> ProvisioningDocument:
         legacy.get(CONFIG_SIGNATURE_SECTION), RUNTIME_CONFIG_POLICY
     )
     if refused is not None:
-        raise ConfigValidationError(
-            f"Config file {shown(path)} refused at {refused.stage}: {refused.reason}"
+        raise ProvisioningRefusedError(
+            refused.reason,
+            f"Config file {shown(path)} refused at {refused.stage}: {refused.reason}",
         )
     try:
         policy = config_signature_policy_from_raw_config(legacy)
@@ -186,8 +228,9 @@ def _load_legacy(text: str, path: str) -> ProvisioningDocument:
     try:
         verification = verify_config_signature_if_needed(legacy, policy)
     except (ConfigSignatureError, TypeError, ValueError, RecursionError) as exc:
-        raise ConfigValidationError(
-            f"Config file {shown(path)} refused at signature: bad_signature: {exc}"
+        raise ProvisioningRefusedError(
+            "bad_signature",
+            f"Config file {shown(path)} refused at signature: bad_signature: {exc}",
         ) from None
     expanded = _load_config_document(text, path, expand_env=True)
     _require_mapping(expanded, path)
@@ -204,4 +247,5 @@ def _load_legacy(text: str, path: str) -> ProvisioningDocument:
         data=_without_v2_members(derived),
         signature=verification,
         as_signed=legacy,
+        legacy=True,
     )

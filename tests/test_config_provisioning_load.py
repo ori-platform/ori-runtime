@@ -755,6 +755,18 @@ def test_a_legacy_document_canonical_json_cannot_hold_is_a_bad_signature(
     assert "refused at signature: bad_signature" in refused
 
 
+@pytest.mark.parametrize(
+    "value", ["2026-01-01", "!!binary aGVsbG8=", "!!set {a: null}"]
+)
+def test_a_v2_document_canonical_json_cannot_hold_is_a_bad_signature(
+    tmp_path: Path, current: _Signer, value: str
+) -> None:
+    """Its `config` digest has no spelling either; the envelope names the verdict."""
+    text = yaml.safe_dump(_sign_v2(_minimal(), current)) + f"note: {value}\n"
+    refused = _refusal(tmp_path, text)
+    assert "refused at signature: bad_signature" in refused
+
+
 def test_the_recorded_anchor_location_is_never_the_document_s(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

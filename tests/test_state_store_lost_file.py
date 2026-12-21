@@ -208,6 +208,7 @@ _CREATES = {
     ("ori/security/evidence/device_key.py", "load_or_create"),
     ("ori/security/replay_ownership.py", "own_replay_store"),  # the lock file
     ("ori/runtime/_loops.py", "_watchdog_loop"),  # the watchdog device
+    ("ori/config_set/_commit.py", "commit_record"),  # the set record's temp file
 }
 
 #: The one `StateStore` the package builds that may create its file.
