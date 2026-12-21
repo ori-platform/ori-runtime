@@ -266,8 +266,13 @@ class Config:
     raw: dict = field(default_factory=dict, repr=False)
 
     @classmethod
-    def load(cls, path: str) -> "Config":
+    def load(
+        cls, path: str, *, provisioning: ProvisioningDocument | None = None
+    ) -> "Config":
         """Load and validate a device configuration.
+
+        *provisioning* is `path`'s document as the start step already decided
+        it; every later stage of the load runs on it unchanged.
 
         Every failure is a ``ConfigValidationError``. Classifying the parse
         step alone is not enough: interpreting the parsed document converts
@@ -295,7 +300,7 @@ class Config:
         """
         with recording_supplied_values() as supplied:
             try:
-                return cls._interpret(path)
+                return cls._interpret(path, provisioning)
             except ConfigValidationError as exc:
                 # Unchained: the original message may quote an expanded value.
                 raise ConfigValidationError(
@@ -310,8 +315,8 @@ class Config:
                 ) from None
 
     @classmethod
-    def _interpret(cls, path: str) -> "Config":
-        provisioning = decide_provisioning_document(path)
+    def _interpret(cls, path: str, decided: ProvisioningDocument | None) -> "Config":
+        provisioning = decided or decide_provisioning_document(path)
         config_signature_verification = provisioning.signature
         data = provisioning.data
 

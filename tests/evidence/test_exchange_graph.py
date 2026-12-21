@@ -631,6 +631,10 @@ VECTOR_CONSUMERS = {
         "test_runtime_config_v2.py::test_document_case_through_the_file",
         "test_runtime_config_v2.py::test_migration_case",
     ),
+    ("runtime_config_orchestration", "set-transitions"): (
+        "config_set/test_set_transitions_vectors.py::test_each_case_reaches_its_verdicts_and_state",
+        "config_set/test_set_transitions_vectors.py::test_every_verdict_and_outcome_is_reached",
+    ),
     ("runtime_config_signing_v2", "signature-set-vectors-v2"): (
         "test_config_signature_v2.py::test_each_case_reaches_its_verdict",
         "test_config_signature_v2.py::test_the_signed_bytes_are_the_corpus_s",

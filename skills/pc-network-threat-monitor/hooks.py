@@ -53,6 +53,15 @@ def _state_set(context, key, value):
     context.state.set(key, str(value))
 
 
+def _within(now, start, window_ms):
+    """Whether a receipt lies in the window ending now.
+
+    Zero is no start. A start after now is a clock the runtime cannot
+    reconcile and is not recent: a negative interval is never a duration.
+    """
+    return start > 0 and 0 <= now - start <= window_ms
+
+
 def pre_trigger_eval(context):
     """Compute derived cyber anomaly metrics from current reading + state."""
     cfg = getattr(context, "config", {}) or {}
@@ -98,7 +107,9 @@ def pre_trigger_eval(context):
         context.derived["recent_user_spike"] = 0
         return
 
-    now_ts = _as_int(getattr(context, "timestamp", 0), 0)
+    # Now is the runtime's clock at receipt, never the reading's own clock: a
+    # host clock could otherwise keep a spike recent, or age it out, at will.
+    now_ts = _as_int(getattr(context, "received_at_ms", 0), 0)
     poll_count = _state_get_int(context, "poll_count", 0) + 1
     _state_set(context, "poll_count", poll_count)
     warmup_complete = 1 if poll_count > warmup_polls else 0
@@ -137,7 +148,7 @@ def pre_trigger_eval(context):
             and quality >= min_quality
             and delta >= listener_delta_threshold
         ):
-            _state_set(context, "last_listener_spike_ts", now_ts)
+            _state_set(context, "last_listener_spike_received_ms", now_ts)
 
     elif sensor_type == "net_established_connections":
         prev = _state_get_float(
@@ -163,7 +174,7 @@ def pre_trigger_eval(context):
             and quality >= min_quality
             and delta >= established_delta_threshold
         ):
-            _state_set(context, "last_established_spike_ts", now_ts)
+            _state_set(context, "last_established_spike_received_ms", now_ts)
 
     elif sensor_type == "active_terminal_users":
         sessions = []
@@ -188,15 +199,15 @@ def pre_trigger_eval(context):
         _state_set(context, "last_active_terminal_users", adjusted_users)
 
         if warmup_complete and quality >= min_quality and delta >= user_delta_threshold:
-            _state_set(context, "last_user_spike_ts", now_ts)
+            _state_set(context, "last_user_spike_received_ms", now_ts)
 
-    listener_ts = _state_get_int(context, "last_listener_spike_ts", 0)
-    user_ts = _state_get_int(context, "last_user_spike_ts", 0)
+    listener_ts = _state_get_int(context, "last_listener_spike_received_ms", 0)
+    user_ts = _state_get_int(context, "last_user_spike_received_ms", 0)
     context.derived["recent_listener_spike"] = (
-        1 if listener_ts > 0 and (now_ts - listener_ts) <= correlation_window_ms else 0
+        1 if _within(now_ts, listener_ts, correlation_window_ms) else 0
     )
     context.derived["recent_user_spike"] = (
-        1 if user_ts > 0 and (now_ts - user_ts) <= correlation_window_ms else 0
+        1 if _within(now_ts, user_ts, correlation_window_ms) else 0
     )
 
 

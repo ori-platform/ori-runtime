@@ -84,7 +84,9 @@ def _event(
         quality=quality,
         metadata=metadata or {},
     )
-    return OriEvent.from_reading(reading, "pc-cyber-01")
+    event = OriEvent.from_reading(reading, "pc-cyber-01")
+    event.received_at_ms = reading.timestamp  # received when measured
+    return event
 
 
 def _prepare_context(skill, event, store: _Store):
@@ -226,7 +228,9 @@ async def test_rule_matches_probable_c2_or_shell_foothold_when_correlated():
 
     store._set_skill_state_sync(skill.name, "poll_count", "6")
     store._set_skill_state_sync(skill.name, "last_net_established_connections", "10")
-    store._set_skill_state_sync(skill.name, "last_listener_spike_ts", "1710000000000")
+    store._set_skill_state_sync(
+        skill.name, "last_listener_spike_received_ms", "1710000000000"
+    )
 
     baseline_sensor_id = "net-established-01"
     store.add_history(
@@ -285,7 +289,7 @@ async def test_no_correlation_does_not_fire_tier_c():
     store._set_skill_state_sync(skill.name, "poll_count", "6")
     store._set_skill_state_sync(skill.name, "last_net_established_connections", "10")
     # Explicitly absent listener spike
-    store._set_skill_state_sync(skill.name, "last_listener_spike_ts", "0")
+    store._set_skill_state_sync(skill.name, "last_listener_spike_received_ms", "0")
 
     baseline_sensor_id = "net-established-01"
     store.add_history(
@@ -310,3 +314,58 @@ async def test_no_correlation_does_not_fire_tier_c():
     _, ctx = _prepare_context(skill, event, store)
     result = await RuleEngine().evaluate(event, [trigger], context=ctx)
     assert result.matched is False
+
+
+@pytest.mark.parametrize(
+    ("spike_received_ms", "recent"),
+    [
+        (1_710_000_000_123 - 600_000, 1),  # the window's last instant
+        (1_710_000_000_123 - 600_001, 0),  # just past it
+        (1_710_000_000_123 + 1, 0),  # after now: a clock stepped back
+        (0, 0),  # no spike
+    ],
+)
+def test_a_spike_is_recent_only_inside_the_window_ending_at_receipt(
+    spike_received_ms: int, recent: int
+):
+    """A spike received after now is not recent: a negative interval is no duration."""
+    skill = _load_skill()
+    store = _Store()
+    store._set_skill_state_sync(
+        skill.name, "last_listener_spike_received_ms", str(spike_received_ms)
+    )
+    event = _event(
+        sensor_id="net-established-01",
+        sensor_type="net_established_connections",
+        value=10.0,
+    )
+    hook_ctx, _ = _prepare_context(skill, event, store)
+    assert hook_ctx.derived["recent_listener_spike"] == recent
+
+
+def test_a_spike_recorded_on_the_previous_releases_clock_is_not_read_as_a_receipt():
+    """The old key held a host's clock; it is absent in the receipt domain."""
+    skill = _load_skill()
+    store = _Store()
+    store._set_skill_state_sync(skill.name, "last_listener_spike_ts", "1710000000000")
+    event = _event(
+        sensor_id="net-established-01",
+        sensor_type="net_established_connections",
+        value=10.0,
+    )
+    hook_ctx, _ = _prepare_context(skill, event, store)
+    assert hook_ctx.derived["recent_listener_spike"] == 0
+
+
+def test_no_spike_is_not_recent_on_a_clock_near_the_epoch():
+    """A Pi with no clock source boots near 1970; zero is no spike, not a recent one."""
+    skill = _load_skill()
+    store = _Store()
+    event = _event(
+        sensor_id="net-established-01",
+        sensor_type="net_established_connections",
+        value=10.0,
+        timestamp=60_000,
+    )
+    hook_ctx, _ = _prepare_context(skill, event, store)
+    assert hook_ctx.derived["recent_listener_spike"] == 0

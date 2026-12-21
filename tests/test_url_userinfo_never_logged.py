@@ -498,7 +498,7 @@ def test_config_load_catch_all_neither_echoes_nor_chains(
     path = tmp_path / "ori.yaml"
     path.write_text("device: {id: d}\n", encoding="utf-8")
 
-    def _explode(_cls: object, _path: str) -> None:
+    def _explode(_cls: object, _path: str, _decided: object) -> None:
         raise ValueError("cannot read value 'mqtt://u:hunter2@h'")
 
     monkeypatch.setattr(Config, "_interpret", classmethod(_explode))
