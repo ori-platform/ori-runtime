@@ -243,8 +243,9 @@ def post_reasoning(result, context):
         max_chars=_DIAGNOSIS_MAX_CHARS,
         fallback="Battery behavior changed in a way that needs attention.",
     )
+    # The runtime's receipt, the time the alert template shows: one clock.
     hhmm = format_event_time_hhmm(
-        timestamp_ms=as_int(getattr(context, "timestamp", 0), 0),
+        timestamp_ms=as_int(getattr(context, "received_at_ms", 0), 0),
         tz_name=tz_name,
     )
     trigger_name = str(getattr(context, "trigger_name", "") or "")

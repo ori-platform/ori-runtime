@@ -1117,6 +1117,10 @@ WALL_CLOCK_INTERVALS = (
     "low_soc_persist_minutes",
     "outage_duration_minutes",
     "observed_window_hours",
+    "recent_listener_spike",
+    "recent_user_spike",
+    "write_rate_mb_per_min",
+    "write_rate_ratio",
 )
 
 

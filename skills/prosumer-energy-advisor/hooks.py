@@ -924,8 +924,9 @@ def post_reasoning(result, context):
         max_chars=_DIAGNOSIS_MAX_CHARS,
         fallback="Ori found a better timing choice for this site.",
     )
+    # The runtime's receipt, the time the alert template shows: one clock.
     hhmm = format_event_time_hhmm(
-        timestamp_ms=int(getattr(context, "timestamp", 0) or 0),
+        timestamp_ms=int(getattr(context, "received_at_ms", 0) or 0),
         tz_name=tz_name,
     )
     trigger_name = str(getattr(context, "trigger_name", "") or "")

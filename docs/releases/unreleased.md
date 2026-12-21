@@ -311,6 +311,23 @@ release is cut.
 
 ## Fixed
 
+- **No bundled hook decides or shows a time on a producer's clock.**
+  pc-network-threat-monitor correlated a listener spike with a connection
+  surge on the hosts' own clocks, so a spike dated ahead stayed recent forever
+  and one dated behind never was. pc-system-health divided a write delta by
+  the span between two producer times. retail-occupancy-optimizer judged
+  business and off hours, which choose between its Tier C and Tier B
+  triggers, on the reading's clock. All three now use the runtime's receipt:
+  a spike is recent only within the window ending at receipt, the write rate
+  spans the previous row's receipt to this one's, and the hour is the receipt
+  in the skill's zone. A spike received after now is not recent, and a
+  previous row with no receipt, or one after now, gives no rate. Spikes
+  persisted under the old state keys, on a host's clock, are not read. The
+  operator messages composed by the battery, energy-anomaly, prosumer, retail
+  and solar hooks show the receipt, the time the alert template shows, never
+  the reading's own. Every trigger these intervals gate still resolves to
+  Tier A defaults only. Closes ori-runtime #627.
+
 - **`ori-config-install` asks for runtime-config/v2 and checks the type it is
   served.** This release loads runtime-config/v2, yet a download listed only the
   legacy YAML types in `Accept`, so a backend following

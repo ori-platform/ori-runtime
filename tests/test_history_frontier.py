@@ -23,7 +23,12 @@ import pytest
 
 from ori.gateway.reasoning import _history_points
 from ori.network.event_bus import EventBus
-from ori.network.events import OriEvent, SensorReading, history_as_of
+from ori.network.events import (
+    OriEvent,
+    SensorReading,
+    StoredReading,
+    history_as_of,
+)
 from ori.reasoning.elevator import IntelligenceElevator
 from ori.reasoning.rule_engine import RuleEngine
 from ori.runtime import OriRuntime
@@ -347,19 +352,25 @@ async def test_the_energy_spike_ratio_compares_with_the_previous_reading(
     assert ratios == [0.0, 2.0]
 
 
+@pytest.mark.parametrize("skew_ms", [0, 10 * 3_600_000, -10 * 3_600_000])
 async def test_the_disk_write_rate_is_measured_against_the_previous_reading(
-    store: StateStore,
+    store: StateStore, monkeypatch: pytest.MonkeyPatch, skew_ms: int
 ) -> None:
+    """A minute between receipts is a minute, whatever the readings' clocks say."""
     skill = SkillLoader().load_one(
         Path(__file__).resolve().parents[1] / "skills" / "pc-system-health"
     )
     rates: list[Any] = []
+    receipt = [T0]
+    monkeypatch.setattr("ori.network.events.now_ms", lambda: receipt[0])
+    monkeypatch.setattr("ori.state._history.now_ms", lambda: receipt[0])
 
     async def handler(event: OriEvent) -> None:
         await store.history_admission.drain(5.0)
         ctx = HookContext.build(event, store, skill.name, skill_config=skill.config)
         skill.hooks.pre_trigger_eval(ctx)
         rates.append(ctx.derived.get("write_rate_mb_per_min"))
+        receipt[0] += 60_000
 
     def disk(value: float, timestamp: int) -> SensorReading:
         return _reading(
@@ -372,13 +383,42 @@ async def test_the_disk_write_rate_is_measured_against_the_previous_reading(
 
     await _poll(
         store,
-        [disk(100.0, T0), disk(160.0, T0 + 60_000)],
+        # The second reading's own clock is skewed; its receipt is a minute on.
+        [disk(100.0, T0), disk(160.0, T0 + 60_000 + skew_ms)],
         handler,
         "disk_write_mb",
     )
 
     # With the reading in its own history no time had elapsed, so no rate.
     assert rates == [None, 60.0]
+
+
+@pytest.mark.parametrize("previous_received_ms", [0, T0 + 1])
+def test_no_disk_write_rate_without_a_usable_previous_receipt(
+    previous_received_ms: int,
+) -> None:
+    """No receipt, or one after now, is no span to divide by."""
+    skill = SkillLoader().load_one(
+        Path(__file__).resolve().parents[1] / "skills" / "pc-system-health"
+    )
+    previous = StoredReading(
+        sensor_id="disk_write_mb",
+        sensor_type="disk_write_mb",
+        value=100.0,
+        unit="megabyte",
+        timestamp=T0 - 60_000,
+        quality=1.0,
+        received_at_ms=previous_received_ms,
+    )
+    store = SimpleNamespace(hooks_get_history=lambda *_a, **_k: [previous])
+    reading = _reading(
+        160.0, timestamp=T0, sensor_id="disk_write_mb", sensor_type="disk_write_mb"
+    )
+    event = OriEvent.from_reading(reading, "dev-01")
+    event.received_at_ms = T0
+    ctx = HookContext.build(event, store, skill.name, skill_config=skill.config)
+    skill.hooks.pre_trigger_eval(ctx)
+    assert "write_rate_mb_per_min" not in ctx.derived
 
 
 async def test_a_reopened_store_resumes_the_frontier_past_removed_rows(

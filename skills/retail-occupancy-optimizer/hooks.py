@@ -65,11 +65,20 @@ def _event_timezone(context):
     return str(getattr(context, "config", {}).get("timezone", "")).strip() or event_tz
 
 
-def _local_hour(context):
-    hhmm = format_event_time_hhmm(
-        timestamp_ms=as_int(getattr(context, "timestamp", 0), 0),
+def _received_hhmm(context):
+    """The runtime's local time at receipt, the one clock this skill shows or judges.
+
+    Business hours decide whether an operator is asked, and a node's clock must
+    not decide that; the message shows the same time the alert template does.
+    """
+    return format_event_time_hhmm(
+        timestamp_ms=as_int(getattr(context, "received_at_ms", 0), 0),
         tz_name=_event_timezone(context),
     )
+
+
+def _local_hour(context):
+    hhmm = _received_hhmm(context)
     try:
         return int(hhmm.split(":", 1)[0])
     except Exception:
@@ -265,10 +274,7 @@ def pre_trigger_eval(context):
 
 
 def post_reasoning(result, context):
-    hhmm = format_event_time_hhmm(
-        timestamp_ms=as_int(getattr(context, "timestamp", 0), 0),
-        tz_name=_event_timezone(context),
-    )
+    hhmm = _received_hhmm(context)
     trigger_name = str(getattr(context, "trigger_name", "") or "")
     diagnosis = one_sentence_diagnosis(
         result.text,

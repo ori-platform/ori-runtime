@@ -14,11 +14,18 @@ def pre_trigger_eval(context):
     Injects derived values into context so YAML conditions can use them.
     """
     current_write_mb = context.readings.get("disk_write_mb", 0)
-    last_write_mb = context.history.last_value("disk_write_mb")
-    last_timestamp = context.history.last_timestamp("disk_write_mb")
+    previous = context.history.fetch_history("disk_write_mb", 1)
+    last_write_mb = previous[0].get("value") if previous else None
+    # The span is between two of the runtime's own receipts: two producer
+    # times need not share a clock, and a receipt is the one both ends have.
+    last_received_ms = previous[0].get("received_at_ms") if previous else None
 
-    if last_write_mb is not None and last_timestamp is not None:
-        elapsed_min = (context.timestamp - last_timestamp) / 60_000
+    if (
+        isinstance(last_write_mb, (int, float))
+        and isinstance(last_received_ms, int)
+        and last_received_ms > 0
+    ):
+        elapsed_min = (context.received_at_ms - last_received_ms) / 60_000
         if elapsed_min > 0:
             delta = current_write_mb - last_write_mb
             context.derived["write_rate_mb_per_min"] = delta / elapsed_min

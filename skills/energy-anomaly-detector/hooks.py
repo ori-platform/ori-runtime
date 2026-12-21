@@ -74,7 +74,8 @@ def _resolve_timezone(tz_name):
 
 
 def _format_event_time(context):
-    ts_ms = as_int(getattr(context, "timestamp", 0), 0)
+    # The runtime's receipt, the time the alert template shows: one clock.
+    ts_ms = as_int(getattr(context, "received_at_ms", 0), 0)
     ts_sec = max(0, ts_ms) / 1000.0
     tz_name = getattr(context, "config", {}).get("timezone")
     from datetime import datetime
