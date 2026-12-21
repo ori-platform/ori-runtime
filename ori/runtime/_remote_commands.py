@@ -560,6 +560,13 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
             )
         if self._alert_sender is None:
             return
+        if not await self._first_remote_command_incident_in_window(decision):
+            logger.warning(
+                "[runtime] remote command abuse alert already sent this window; "
+                "incident id=%s logged only",
+                decision.incident_id,
+            )
+            return
         message = (
             "ORI SECURITY ALERT: repeated rejected remote commands detected "
             f"from {decision.channel} sender {decision.from_number}. "
@@ -578,6 +585,29 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
             received_at_ms=alert_ts,
             alert_sender=self._alert_sender,
         )
+
+    async def _first_remote_command_incident_in_window(
+        self,
+        decision: RemoteCommandThrottleDecision,
+    ) -> bool:
+        """Whether *decision* is the window's first incident across all senders.
+
+        Rotating sender numbers then costs the operator one alert per window.
+        A failed lookup answers True: the alert is the security act.
+        """
+        if self._state_store is None:
+            return True
+        window = max(1, int(decision.window_ms))
+        start = (int(decision.created_at_ms) // window) * window
+        try:
+            first = await self._state_store.first_remote_command_incident_between(
+                start_ms=start,
+                end_ms=start + window,
+            )
+        except Exception:
+            logger.exception("[runtime] remote command incident window lookup failed")
+            return True
+        return first is None or first == decision.incident_id
 
     async def _load_remote_command_lockout_state(self) -> None:
         """Rebuild advisory sender risk from persisted incident history."""

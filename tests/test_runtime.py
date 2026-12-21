@@ -102,7 +102,7 @@ from ori.skills.loader import (
     SkillValidationError,
 )
 from ori.state.store import StateStore
-from ori.utils.time_utils import monotonic_ms
+from ori.utils.time_utils import monotonic_ms, now_ms
 from tests.commissioning.signing import commission_relay
 from tests.conftest import (
     logged,
@@ -5634,6 +5634,57 @@ class TestAlertOutbox:
             states = list(runtime._remote_command_lockout_states.values())
             assert states[0]["risk_level"] == "elevated"
             assert states[0]["locked_out"] is False
+        finally:
+            await runtime._state_store.close()
+
+    async def test_rotating_senders_cost_one_abuse_alert_per_window(self, tmp_path):
+        from ori.security.remote_commands.throttle import evaluate_rejection_feedback
+
+        runtime: Any = OriRuntime(config_path="ori.yaml")
+        runtime._state_store = StateStore(str(tmp_path / "remote-rotate.db"))
+        await runtime._state_store.open()
+        runtime._primary_alert_channel = "sms"
+        runtime._operator_contact = "+2340000000000"
+        runtime._alert_sender = AsyncMock()
+        runtime._send_or_queue_alert = AsyncMock(return_value=True)  # type: ignore[method-assign]
+        window = 600_000
+        base = (now_ms() // window) * window - 3 * window
+
+        async def abuse(sender: str, at_ms: int) -> None:
+            for i in range(3):
+                await runtime._state_store.log_remote_command_attempt(
+                    command_id=f"{sender}-{at_ms}-{i}",
+                    channel="sms",
+                    from_number=sender,
+                    command="reboot",
+                    accepted=False,
+                    reason="signature_invalid",
+                    received_at_ms=at_ms,
+                )
+            decision = await evaluate_rejection_feedback(
+                state_store=runtime._state_store,
+                channel="sms",
+                from_number=sender,
+                max_rejections=2,
+                window_ms=window,
+                now_ms_value=at_ms,
+            )
+            assert decision.incident_logged
+            await runtime._handle_remote_command_incident(decision)
+
+        try:
+            for n in range(5):
+                await abuse(f"+23480000000{n:02d}", base + 1_000 + n)
+            assert runtime._send_or_queue_alert.await_count == 1
+            first = runtime._send_or_queue_alert.await_args_list[0].kwargs
+            assert "+2348000000000" in first["message"]
+
+            await abuse("+2348000000099", base + window + 1_000)
+            assert runtime._send_or_queue_alert.await_count == 2
+            incidents = (
+                await runtime._state_store.get_remote_command_security_incidents()
+            )
+            assert len(incidents) == 6
         finally:
             await runtime._state_store.close()
 

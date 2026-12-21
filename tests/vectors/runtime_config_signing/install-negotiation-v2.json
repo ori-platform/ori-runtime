@@ -1,0 +1,486 @@
+{
+  "contract": "runtime-config-signing/v2",
+  "version": 1,
+  "v2_type": "application/vnd.ori.runtime-config.v2+yaml",
+  "installer_accept": "application/x-yaml, text/yaml, application/octet-stream, application/vnd.ori.runtime-config.v2+yaml",
+  "backend_cases": [
+    {
+      "name": "new_device_legacy_installer_gets_legacy",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream",
+      "served_v2_before": false,
+      "expect": "legacy"
+    },
+    {
+      "name": "new_device_v2_installer_may_get_either",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream, application/vnd.ori.runtime-config.v2+yaml",
+      "served_v2_before": false,
+      "expect": "either"
+    },
+    {
+      "name": "issued_device_v2_installer_gets_v2",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream, application/vnd.ori.runtime-config.v2+yaml",
+      "served_v2_before": true,
+      "expect": "v2"
+    },
+    {
+      "name": "issued_device_legacy_installer_is_refused",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "type_compared_case_insensitively",
+      "accept": "Application/VND.Ori.Runtime-Config.V2+YAML",
+      "served_v2_before": true,
+      "expect": "v2"
+    },
+    {
+      "name": "positive_weight_lists_the_type",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream, application/vnd.ori.runtime-config.v2+yaml;q=0.5",
+      "served_v2_before": true,
+      "expect": "v2"
+    },
+    {
+      "name": "smallest_positive_weight_lists_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml ; q=0.001",
+      "served_v2_before": true,
+      "expect": "v2"
+    },
+    {
+      "name": "zero_weight_does_not_list_the_type",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream, application/vnd.ori.runtime-config.v2+yaml;q=0",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "zero_weight_with_decimals_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q=0.000",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "zero_weight_on_a_new_device_gets_legacy",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream, application/vnd.ori.runtime-config.v2+yaml;q=0",
+      "served_v2_before": false,
+      "expect": "legacy"
+    },
+    {
+      "name": "full_wildcard_does_not_list_the_type",
+      "accept": "*/*",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "subtype_wildcard_does_not_list_the_type",
+      "accept": "application/*",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "wildcard_on_a_new_device_gets_legacy",
+      "accept": "*/*",
+      "served_v2_before": false,
+      "expect": "legacy"
+    },
+    {
+      "name": "other_parameter_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;version=3",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "other_version_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v3+yaml",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "no_accept_header_gets_legacy",
+      "accept": null,
+      "served_v2_before": false,
+      "expect": "legacy"
+    },
+    {
+      "name": "no_accept_header_on_an_issued_device_is_refused",
+      "accept": null,
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "comma_inside_a_quoted_parameter_is_not_a_range",
+      "accept": "text/plain;note=\"x, application/vnd.ori.runtime-config.v2+yaml, y\"",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "quoted_comma_before_the_v2_range_keeps_it_listed",
+      "accept": "application/x-yaml;note=\"a, b\", application/vnd.ori.runtime-config.v2+yaml",
+      "served_v2_before": true,
+      "expect": "v2"
+    },
+    {
+      "name": "unterminated_quote_lists_nothing",
+      "accept": "text/plain;note=\"x, application/vnd.ori.runtime-config.v2+yaml",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "quoted_weight_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q=\"0.5\"",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "quoted_weight_of_one_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q=\"1\"",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "whitespace_before_equals_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q =0.5",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "whitespace_after_equals_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q= 0.5",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "whitespace_around_equals_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q = 0.5",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "trailing_empty_parameter_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "empty_parameter_before_the_weight_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;;q=0.5",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "upper_case_weight_name_lists_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;Q=0.5",
+      "served_v2_before": true,
+      "expect": "v2"
+    },
+    {
+      "name": "weight_of_one_with_three_zeros_lists_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q=1.000",
+      "served_v2_before": true,
+      "expect": "v2"
+    },
+    {
+      "name": "weight_above_one_does_not_list_the_type",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml;q=1.001",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "dotless_i_spelling_does_not_list_the_type",
+      "accept": "applıcatıon/vnd.orı.runtıme-confıg.v2+yaml",
+      "served_v2_before": true,
+      "expect": "conflict"
+    },
+    {
+      "name": "dotted_capital_i_spelling_does_not_list_the_type",
+      "accept": "APPLİCATİON/VND.ORİ.RUNTİME-CONFİG.V2+YAML",
+      "served_v2_before": true,
+      "expect": "conflict"
+    }
+  ],
+  "installer_cases": [
+    {
+      "name": "v2_type_accepted_as_v2",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "v2_type_any_case",
+      "status": 200,
+      "content_type_fields": [
+        "application/VND.ori.runtime-config.v2+YAML"
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "v2_type_with_utf8_charset",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset=utf-8"
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "v2_type_with_quoted_upper_charset",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml;charset=\"UTF-8\""
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "listed_legacy_type_accepted_as_legacy",
+      "status": 200,
+      "content_type_fields": [
+        "application/x-yaml"
+      ],
+      "expect": "legacy"
+    },
+    {
+      "name": "listed_legacy_type_with_charset",
+      "status": 200,
+      "content_type_fields": [
+        "text/yaml; charset=utf-8"
+      ],
+      "expect": "legacy"
+    },
+    {
+      "name": "absent_content_type_refused",
+      "status": 200,
+      "content_type_fields": [],
+      "expect": "refused"
+    },
+    {
+      "name": "unlisted_type_refused",
+      "status": 200,
+      "content_type_fields": [
+        "text/plain"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "other_version_type_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v3+yaml"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "parameter_changing_the_type_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; version=3"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "other_charset_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset=latin1"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "wildcard_content_type_refused",
+      "status": 200,
+      "content_type_fields": [
+        "*/*"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "duplicate_content_type_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml",
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "conflicting_content_types_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml",
+        "application/x-yaml"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "duplicate_charset_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset=utf-8; charset=utf-8"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "conflict_prints_its_message",
+      "status": 409,
+      "content_type_fields": [
+        "application/json"
+      ],
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "device has accepted runtime-config v2; install a runtime that loads it"
+      },
+      "expect": "conflict_message"
+    },
+    {
+      "name": "conflict_with_an_extra_member_reports_status_only",
+      "status": 409,
+      "content_type_fields": [
+        "application/json"
+      ],
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "install a newer runtime",
+        "detail": "x"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_another_reason_reports_status_only",
+      "status": 409,
+      "content_type_fields": [
+        "application/json"
+      ],
+      "body": {
+        "reason": "conflict",
+        "message": "install a newer runtime"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_an_escape_in_its_message_reports_status_only",
+      "status": 409,
+      "content_type_fields": [
+        "application/json"
+      ],
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "install \u001b[2Ja newer runtime"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_a_line_break_reports_status_only",
+      "status": 409,
+      "content_type_fields": [
+        "application/json"
+      ],
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "line one\nline two"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_a_non_json_body_reports_status_only",
+      "status": 409,
+      "content_type_fields": [
+        "text/html"
+      ],
+      "body": "<html>Conflict</html>",
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "server_error_refused",
+      "status": 500,
+      "content_type_fields": [],
+      "expect": "refused"
+    },
+    {
+      "name": "quoted_pair_charset_decodes_to_utf8",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset=\"utf\\-8\""
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "quoted_pair_charset_decoding_to_another_value_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset=\"utf\\-16\""
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "unterminated_quoted_charset_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset=\"utf-8"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "conflict_with_a_line_separator_reports_status_only",
+      "status": 409,
+      "content_type_fields": [
+        "application/json"
+      ],
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "line one line two"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_a_paragraph_separator_reports_status_only",
+      "status": 409,
+      "content_type_fields": [
+        "application/json"
+      ],
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "line one line two"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "no_break_space_before_the_type_refused",
+      "status": 200,
+      "content_type_fields": [
+        " application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "trailing_newline_after_the_type_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml\n"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "whitespace_around_charset_equals_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset = utf-8"
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "no_break_space_after_the_charset_refused",
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml; charset=utf-8 "
+      ],
+      "expect": "refused"
+    },
+    {
+      "name": "tab_padded_charset_accepted",
+      "status": 200,
+      "content_type_fields": [
+        "\tapplication/vnd.ori.runtime-config.v2+yaml\t;\tcharset=utf-8\t"
+      ],
+      "expect": "v2"
+    }
+  ]
+}

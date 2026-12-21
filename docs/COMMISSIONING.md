@@ -209,9 +209,6 @@ and health reports the actuator's coil state and last command under
   #1248 lands. At S1 an older release accepts the same
   Ed25519-only signatures, so this is unexercised until a release requires
   ML-DSA-65.
-- Does **not** refuse a published test ML-DSA-65 key as an anchor. The
-  published-key set is Ed25519; a slot's ML-DSA-65 key verifies a component
-  only beside the required Ed25519 one at S1.
 - Holds the firmware-profile verifier (`verify_firmware_profile_bytes`, with
   the 12,288-byte bound checked before parsing) to the corpus, but has no
   production caller for it: the runtime verifies no profile.

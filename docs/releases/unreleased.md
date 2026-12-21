@@ -357,6 +357,49 @@ release is cut.
 
 ## Fixed
 
+- **A rejected SMS remote command from an unlisted sender gets no reply.**
+  Rejection feedback was texted to any sender, so texts from many numbers made
+  the runtime send SMS at the deployment's cost and, on `gsm` transport, hold
+  the modem's serial session that Tier C replies are read through. It now goes
+  only to a configured contact. The operator's abuse alert, which was sent once
+  per rotated sender number, is now sent once per throttle window across all
+  senders; every incident is still recorded and logged.
+- **Remote-command lockout windows leave out a row stamped in the future.** A
+  rejection or incident written while the clock ran ahead stayed inside every
+  window until real time passed it. Windows now end at now plus one minute, as
+  sensor-history windows do.
+- **An anchor slot refuses a published ML-DSA-65 key, as it refuses a
+  published Ed25519 key.** The refusal compared only a slot's Ed25519 key, so
+  an ML-DSA-65 key derived from a seed this repository publishes was accepted
+  beside any fresh Ed25519 key, in the provisioning, commercial and
+  commissioning slots alike. It forged nothing while every policy requires
+  Ed25519, and would have once one does not. The completeness scan now also
+  reads seeds a corpus derives from a stated recipe, which adds sixteen Ed25519
+  keys the refused set had missed, among them every LAN app reply corpus key.
+  The scan recognises the forms it is written for: a spelled seed, a field named
+  for a seed, a value written beside the key it derives, and the
+  `sha256("<domain>\0" + label)` recipe. Seed material published in any other
+  form is not detected.
+
+- **`ori-config-install` asks for runtime-config/v2 and checks the type it is
+  served.** This release loads runtime-config/v2, yet a download listed only the
+  legacy YAML types in `Accept`, so a backend following
+  runtime-config-signing/v2 served the legacy document, and any `Content-Type`
+  was installed. `Accept` now lists `application/vnd.ori.runtime-config.v2+yaml`
+  beside them. A `2xx` response is refused, writing nothing, unless it carries
+  exactly one `Content-Type` naming a listed type (compared
+  case-insensitively) with no parameter but `charset=utf-8`; the legacy
+  document still installs under a listed legacy type. A non-`2xx` answer
+  writes nothing and reports its status alone, no longer with the server's
+  reason phrase, except that from a `409` body of exactly `reason`
+  `runtime_config_v2_required` and a one-line `message` the message is
+  printed. A malformed status line is named, not quoted. A redirect off https
+  (or off loopback `http` in loopback development) is now refused before it is
+  followed: urllib forwards the bearer token to the redirect target, and the
+  check ran only after the download. An https redirect to another host is
+  still followed, with the token. The install-negotiation corpus is vendored at ori-specs 2b002db.
+  Closes ori-runtime #1370.
+
 - **A skill reload mid-event no longer loses a plan's work.** The dispatch
   coordinator looked a plan's skill up by name again after awaiting other
   skills' evaluation and the Tier D attempts. A reload in that window
@@ -704,5 +747,4 @@ release is cut.
   projection, and still sends `health_socket_path`, which the current
   encoding requires. These follow the snapshot's adoption of v4's status
   triple (ori-runtime#1265).
-- A published test ML-DSA-65 key is not refused as an anchor.
 - The firmware-profile verifier has no production caller.

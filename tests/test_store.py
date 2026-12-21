@@ -2075,6 +2075,55 @@ class TestRemoteCommandSecurityIncidentLog:
         ]
 
 
+class TestRemoteCommandWindowsEndAtNow:
+    """A row stamped while the clock ran ahead has no known age, so no
+    lockout window ending now counts it, as for sensor history."""
+
+    async def test_a_future_rejection_is_not_counted(self, store):
+        from ori.utils.time_utils import now_ms
+
+        now = now_ms()
+        for command_id, at in (("past", now - 1_000), ("ahead", now + 86_400_000)):
+            await store.log_remote_command_attempt(
+                command_id=command_id,
+                channel="sms",
+                from_number="+234800000001",
+                command="UPDATE_CONFIG",
+                accepted=False,
+                reason="missing_signature",
+                issued_at_ms=at,
+                received_at_ms=at,
+            )
+        count = await store.count_recent_remote_command_rejections(
+            channel="sms", from_number="+234800000001", since_ms=now - 600_000
+        )
+        assert count == 1
+
+    async def test_a_future_incident_is_not_counted_or_listed(self, store):
+        from ori.utils.time_utils import now_ms
+
+        now = now_ms()
+        for incident_id, at in (("past", now - 1_000), ("ahead", now + 86_400_000)):
+            await store.log_remote_command_security_incident(
+                incident_id=incident_id,
+                channel="sms",
+                from_number="+234800000001",
+                reason="remote_command_rejection_feedback_suppressed",
+                rejection_count=6,
+                threshold=5,
+                window_ms=600_000,
+                created_at_ms=at,
+            )
+        count = await store.count_recent_remote_command_security_incidents(
+            channel="sms", from_number="+234800000001", since_ms=now - 600_000
+        )
+        assert count == 1
+        senders = await store.get_recent_remote_command_incident_senders(
+            since_ms=now - 600_000
+        )
+        assert [row["incident_count"] for row in senders] == [1]
+
+
 class TestRemoteCommandExecutionLog:
     async def test_log_and_retrieve_execution_result(self, store):
         await store.log_remote_command_execution(

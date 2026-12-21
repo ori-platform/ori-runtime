@@ -168,6 +168,13 @@ ori-config-install \
 The installer validates the config with the same `Config.load()` path the
 runtime uses, requires a verified `config_signature`, writes the destination
 atomically with `0600` permissions, and never stores the provisioning token.
+A download asks for runtime-config/v2
+(`application/vnd.ori.runtime-config.v2+yaml`) beside the legacy YAML types;
+a response whose `Content-Type` is not one of them, or a non-`2xx` answer,
+writes nothing. A device the backend has issued v2 gets a `409`, and the
+installer prints its one-line `message` only when the body is exactly
+`{"reason": "runtime_config_v2_required", "message": ...}`; otherwise it reports
+the status alone.
 
 Run the doctor before starting the runtime:
 
@@ -315,6 +322,18 @@ chmod +x ~/.termux/boot/start-ori.sh
 
 For customer devices, provision secrets through the support/install flow rather
 than typing them into a reusable script.
+
+### The evidence device secret
+
+`evidence.enabled: true` needs a random install secret in the variable
+`evidence.device_secret_env` names (`ORI_EVIDENCE_DEVICE_SECRET` by default).
+It seals the evidence key, and the runtime refuses to start without it. The
+phone install does not generate it, unlike the Linux installer
+([linux-install.md](linux-install.md#the-evidence-device-secret)), because the
+phone has no persistent service environment to write it into. Set it by hand
+once, through the same support flow as the other secrets, and export it in the
+boot script. Never replace it once set: a new secret cannot unseal the existing
+evidence key.
 
 ## Verification
 
