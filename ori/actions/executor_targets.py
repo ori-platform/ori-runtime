@@ -10,78 +10,67 @@ same functions, so the act that is admitted is the act that runs.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ori.reasoning.elevator import SkillContext
 
 
-def process_target_from_context(ctx: SkillContext) -> tuple[int | None, str]:
+def _process_target(entry: Any) -> tuple[int, str] | None:
+    """*entry*'s ``(pid, name)`` when it names a process that can exist.
+
+    A pid is a positive integer, or a string of digits for one; a bool, zero
+    or a negative number (an unparsed pid) names no process.
+    """
+    if not isinstance(entry, dict):
+        return None
+    pid = entry.get("pid")
+    name = entry.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    if isinstance(pid, str) and pid.isascii() and pid.isdigit():
+        pid = int(pid)
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
+    return pid, name.strip()
+
+
+def process_target_from_context(ctx: Any) -> tuple[int | None, str]:
     """Resolve a single process target for `terminate_process`.
 
     Resolution order:
     1. Explicit event context override: `event.context["terminate_process"]`
        with `{pid, name}`.
-    2. Exactly one process in `event.reading.metadata["processes"]`.
+    2. `event.reading.metadata["recommended_process"]`.
+    3. Exactly one process in `event.reading.metadata["processes"]`.
+
+    *ctx* is anything with the event as `.event`: the dispatcher's skill
+    context, or a hook's context when a trigger asks whether a target exists.
     """
-    if not ctx or not ctx.event:
+    event = getattr(ctx, "event", None) if ctx else None
+    if not event:
         return None, ""
 
-    terminate_ctx = ctx.event.context.get("terminate_process", {})
-    if isinstance(terminate_ctx, dict):
-        pid = terminate_ctx.get("pid")
-        name = terminate_ctx.get("name")
-        if isinstance(pid, int) and isinstance(name, str) and name.strip():
-            return pid, name.strip()
-        if (
-            isinstance(pid, str)
-            and pid.isdigit()
-            and isinstance(name, str)
-            and name.strip()
-        ):
-            return int(pid), name.strip()
+    context = event.context if isinstance(event.context, dict) else {}
+    override = _process_target(context.get("terminate_process"))
+    if override is not None:
+        return override
 
-    reading = ctx.event.reading
+    reading = event.reading
     if reading is None:
         return None, ""
+    metadata = reading.metadata if isinstance(reading.metadata, dict) else {}
 
-    processes = reading.metadata.get("processes", [])
+    recommended = _process_target(metadata.get("recommended_process"))
+    if recommended is not None:
+        return recommended
+
+    processes = metadata.get("processes", [])
     if not isinstance(processes, list):
-        processes = []
-
-    recommended = reading.metadata.get("recommended_process")
-    if isinstance(recommended, dict):
-        pid = recommended.get("pid")
-        name = recommended.get("name")
-        if isinstance(pid, int) and isinstance(name, str) and name.strip():
-            return pid, name.strip()
-        if (
-            isinstance(pid, str)
-            and pid.isdigit()
-            and isinstance(name, str)
-            and name.strip()
-        ):
-            return int(pid), name.strip()
-
-    valid: list[tuple[int, str]] = []
-    for proc in processes:
-        if not isinstance(proc, dict):
-            continue
-        pid = proc.get("pid")
-        name = proc.get("name")
-        if isinstance(pid, int) and isinstance(name, str) and name.strip():
-            valid.append((pid, name.strip()))
-        elif (
-            isinstance(pid, str)
-            and pid.isdigit()
-            and isinstance(name, str)
-            and name.strip()
-        ):
-            valid.append((int(pid), name.strip()))
-
+        return None, ""
+    valid = [t for t in map(_process_target, processes) if t is not None]
     if len(valid) == 1:
         return valid[0]
-
     return None, ""
 
 

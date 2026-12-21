@@ -311,6 +311,18 @@ release is cut.
 
 ## Fixed
 
+- **`pc-system-health` proposes killing a process only when one is named.**
+  Its Tier C `sleep_blocked_terminate_candidate` trigger had the same
+  condition as the Tier A `sleep_blocked` notice, so every sleep-blocking
+  reading asked the operator to approve `terminate_process` (every 30 minutes,
+  the cooldown), even when no process target could be resolved. The trigger now
+  also requires `terminate_target_resolved`, which the skill's hook derives from
+  the executor's own target resolver, so the proposal and the executor agree.
+  The resolver also no longer accepts a pid that names no process: zero, a
+  negative pid (an unparsed `systemd-inhibit` line gives `-1`), a bool, or a
+  non-ASCII digit string. A reading without a target raises the Tier A notice
+  alone. Closes ori-runtime #587.
+
 - **`ori-config-install` asks for runtime-config/v2 and checks the type it is
   served.** This release loads runtime-config/v2, yet a download listed only the
   legacy YAML types in `Accept`, so a backend following
