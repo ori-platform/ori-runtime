@@ -393,12 +393,15 @@ def _run_event(case: Case, event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         return str(report.verdict), case.view()
     if kind == "binding":
         return case.binding(event), case.view()
-    if kind == "recover":
-        case.write_image(event["image"])
-        return "restarted", case.view()
-    if kind == "restart":
+    if kind in ("recover", "restart"):
+        if kind == "recover":
+            case.write_image(event["image"])
         return "restarted", case.view()
     assert kind == "entitlement"
+    return _run_entitlement(case, event)
+
+
+def _run_entitlement(case: Case, event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     # Entitlement is held in the store, never the record.
     record = (case.record_dir / "record.json").read_bytes()
     view = case.view()

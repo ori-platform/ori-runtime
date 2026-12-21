@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from ori.config._fields import ConfigValidationError
+from ori.config._provisioning import ProvisioningDocument
 from ori.config_set import _commit, start
 from ori.config_set import start as start_module
 from ori.config_set.record import (
@@ -418,8 +419,11 @@ def test_a_v2_document_with_no_config_digest_is_malformed(
     """The record cannot hold an accepted document with no digest; it never tries."""
     decide = start_module.decide_provisioning_document
 
-    def digestless(path: str, **kwargs: Any) -> Any:
-        return replace(decide(path, **kwargs), config_sha256="")
+    def digestless(
+        path: str, *, retained_config_sha256: str = ""
+    ) -> ProvisioningDocument:
+        document = decide(path, retained_config_sha256=retained_config_sha256)
+        return replace(document, config_sha256="")
 
     monkeypatch.setattr(start_module, "decide_provisioning_document", digestless)
     case.present(case.document(_doc(3, "c3"))[0])

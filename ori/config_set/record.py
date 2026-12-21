@@ -23,7 +23,9 @@ import stat
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NoReturn
+
+from ori.utils.strict_json import unique_members
 
 SCHEMA: Final = "ori.config-set-record.v1"
 RECORD_NAME: Final = "record.json"
@@ -196,14 +198,7 @@ def encode(record: Record) -> bytes:
     return _canonical(members) + b"\n"
 
 
-def _refuse_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    keys = [key for key, _ in pairs]
-    if len(keys) != len(set(keys)):
-        raise ValueError("a member is repeated")
-    return dict(pairs)
-
-
-def _refuse_constant(name: str) -> Any:
+def _refuse_constant(name: str) -> NoReturn:
     raise ValueError(f"{name} is not JSON")
 
 
@@ -235,7 +230,7 @@ def decode(data: bytes) -> Record:
         raise ValueError("the record is larger than any record this format writes")
     parsed = json.loads(
         data.decode("utf-8"),
-        object_pairs_hook=_refuse_duplicates,
+        object_pairs_hook=unique_members(),
         parse_constant=_refuse_constant,
     )
     top = _closed(
@@ -291,8 +286,7 @@ def open_directory(directory: Path) -> int:
     return os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 
 
-def read_at(directory_fd: int) -> ReadOutcome:
-    """Read the record inside an open record directory."""
+def _read_bytes(directory_fd: int) -> bytes | Corrupt | Missing:
     try:
         fd = os.open(
             RECORD_NAME,
@@ -314,6 +308,14 @@ def read_at(directory_fd: int) -> ReadOutcome:
         return Corrupt(f"the record cannot be read: {os.strerror(exc.errno or 0)}")
     finally:
         os.close(fd)
+    return data
+
+
+def read_at(directory_fd: int) -> ReadOutcome:
+    """Read the record inside an open record directory."""
+    data = _read_bytes(directory_fd)
+    if not isinstance(data, bytes):
+        return data
     try:
         return decode(data)
     except (ValueError, UnicodeDecodeError, RecursionError) as exc:

@@ -105,15 +105,21 @@ def decide_provisioning(state: SetState, arrival: ProvisioningArrival) -> Decisi
     accepted = AcceptedProvisioning(arrival.generation, arrival.config_sha256)
     if not isinstance(held, Latched):
         return Decision("accepted", _cross(held, arrival.device_id, accepted))
+    return _decide_latched(state, held, accepted)
+
+
+def _decide_latched(
+    state: SetState, held: Latched, accepted: AcceptedProvisioning
+) -> Decision:
     current = held.provisioning
-    if arrival.generation < current.generation:
+    if accepted.generation < current.generation:
         return Decision("stale", state)
-    if arrival.generation == current.generation:
-        if arrival.config_sha256 != current.config_sha256:
+    if accepted.generation == current.generation:
+        if accepted.config_sha256 != current.config_sha256:
             return Decision("generation_reused", state)
         return Decision("accepted", state)
     pending = held.pending
-    if pending is not None and pending.inventory_generation == arrival.generation:
+    if pending is not None and pending.inventory_generation == accepted.generation:
         return Decision(
             "accepted",
             replace(held, provisioning=accepted, accepted=pending, pending=None),

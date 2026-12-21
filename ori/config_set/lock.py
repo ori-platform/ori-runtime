@@ -17,7 +17,7 @@ import contextlib
 import fcntl
 import os
 import stat
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Final
 
@@ -76,7 +76,7 @@ def _open_controlled(directory: Path) -> int:
 @contextlib.asynccontextmanager
 async def acquire(
     directory: Path, *, wait_s: float = DEFAULT_WAIT_S
-) -> AsyncIterator[AcceptanceLock]:
+) -> AsyncGenerator[AcceptanceLock, None]:
     """Hold the acceptance lock on *directory*, waiting at most *wait_s*."""
     fd = await asyncio.to_thread(_open_controlled, directory)
     try:

@@ -34,9 +34,12 @@ def _names_an_entry_point(tree: ast.AST) -> bool:
             name = node.id if isinstance(node, ast.Name) else node.attr
             if name in ENTRY_POINTS:
                 return True
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if any(entry in node.value for entry in ENTRY_POINTS):
-                return True
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and any(entry in node.value for entry in ENTRY_POINTS)
+        ):
+            return True
     return False
 
 
@@ -57,9 +60,12 @@ def _names_the_writer(tree: ast.AST) -> bool:
             name = node.id if isinstance(node, ast.Name) else node.attr
             if name == "commit_record":
                 return True
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if "commit_record" in node.value or "config_set._commit" in node.value:
-                return True
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and ("commit_record" in node.value or "config_set._commit" in node.value)
+        ):
+            return True
     return False
 
 
