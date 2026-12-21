@@ -46,4 +46,4 @@ smbus2>=0.4
 # which is a substantial closure for a Pi image. Using the vendor's supported
 # driver is still preferable to writing a bespoke ADC driver and placing it on
 # the Tier D measurement path.
-adafruit-circuitpython-ads1x15>=2.2
+adafruit-circuitpython-ads1x15>=3.0.6

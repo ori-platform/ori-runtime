@@ -323,6 +323,18 @@ chmod +x ~/.termux/boot/start-ori.sh
 For customer devices, provision secrets through the support/install flow rather
 than typing them into a reusable script.
 
+### The evidence device secret
+
+`evidence.enabled: true` needs a random install secret in the variable
+`evidence.device_secret_env` names (`ORI_EVIDENCE_DEVICE_SECRET` by default).
+It seals the evidence key, and the runtime refuses to start without it. The
+phone install does not generate it, unlike the Linux installer
+([linux-install.md](linux-install.md#the-evidence-device-secret)), because the
+phone has no persistent service environment to write it into. Set it by hand
+once, through the same support flow as the other secrets, and export it in the
+boot script. Never replace it once set: a new secret cannot unseal the existing
+evidence key.
+
 ## Verification
 
 Run these checks before calling a phone deployment usable:
