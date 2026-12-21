@@ -340,6 +340,30 @@ release is cut.
 
 ## Fixed
 
+- **No bundled hook decides or shows a time on a producer's clock.**
+  pc-network-threat-monitor correlated a listener spike with a connection
+  surge on the hosts' own clocks, so a spike dated ahead stayed recent forever
+  and one dated behind never was. pc-system-health divided a write delta by
+  the span between two producer times. retail-occupancy-optimizer judged
+  business and off hours, which choose between its Tier C and Tier B
+  triggers, on the reading's clock. All three now use the runtime's receipt:
+  a spike is recent only within the window ending at receipt, the write rate
+  spans the previous row's receipt to this one's, and the hour is the receipt
+  in the skill's zone. A spike received after now is not recent, and a
+  previous row with no receipt, or one after now, gives no rate. Spikes
+  persisted under the old state keys, on a host's clock, are not read. The
+  operator messages composed by the battery, energy-anomaly, prosumer, retail
+  and solar hooks show the receipt, the time the alert template shows, never
+  the reading's own. solar-performance-monitor's daytime window, and
+  prosumer-energy-advisor's net-billing date and fast-loop ledger interval,
+  are on the receipt too; the ledger's stored time is renamed into the
+  receipt domain, so a value on a producer's clock is not read.
+  energy-anomaly-detector, which declares no zone, shows its time in the
+  runtime's device zone, as the other skills do. retail-occupancy-optimizer's
+  messages no longer ask for a YES reply, since neither trigger raises a
+  proposal, nor claim that Ori shed load, which no action does; they suggest
+  the act instead. Every trigger these times gate still resolves to Tier A
+  defaults only. Closes ori-runtime #627.
 - **`pc-system-health` proposes killing a process only when one is named.**
   Its Tier C `sleep_blocked_terminate_candidate` trigger had the same
   condition as the Tier A `sleep_blocked` notice, so every sleep-blocking
