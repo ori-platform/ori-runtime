@@ -1643,6 +1643,7 @@ WHOLE_DOCUMENT_AUDITS = (
 PASSAGE_AUDITS = {
     "ori.yaml.example": 1,
     "ori.linux.yaml.example": 0,
+    "docs/CONFIG_SET_RECORD.md": 0,
     "ori.yaml.phone.example": 0,
     "README.md": 1,
     "docs/linux-install.md": 0,
