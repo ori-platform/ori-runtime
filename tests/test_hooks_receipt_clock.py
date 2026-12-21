@@ -26,7 +26,7 @@ from ori.network.event_bus import EventBus
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.dispatch_coordinator import DispatchCoordinator
-from ori.reasoning.elevator import IntelligenceElevator
+from ori.reasoning.elevator import IntelligenceElevator, SkillContext
 from ori.skills.hooks_api import HookContext
 from ori.skills.loader import SkillLoader
 from ori.state.store import StateStore
@@ -107,7 +107,7 @@ async def _site(
     bus = EventBus()
     site = _Site(store, bus, coordinator, dispatcher, clock)
 
-    async def record(action: str, ctx: Any, *_a: Any, **_k: Any) -> bool:
+    async def record(action: str, ctx: SkillContext, *_a: object, **_k: object) -> bool:
         context = ctx.event.context if isinstance(ctx.event.context, dict) else {}
         site.acts.append(
             (str(ctx.trigger_name), action, str(context.get("operator_message", "")))
