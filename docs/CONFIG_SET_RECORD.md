@@ -8,7 +8,9 @@ the bindings it retains. This is the runtime's record of that set. Code:
 ## Where it lives
 
 The location comes from where the running release is installed, never from
-`--config`, a document, an environment variable or an installer argument.
+`--config`, a document or an installer argument. A managed installation's
+location reads no environment variable. An unmanaged run's is relative to the
+account's environment (`XDG_STATE_HOME`, then `HOME`), as the XDG rule says.
 
 - **Managed installation:** `<root>/data/config-set/record.json`. `<root>` is
   found by walking up from the running module to `<root>/releases/<version>`,
@@ -70,7 +72,9 @@ A missing record is read as unlatched only on a genuinely empty installation.
 The installation is occupied, and a missing record refuses the start, when
 either of these exists:
 
-- any entry in the record directory, a leftover temporary file included;
+- any entry in the record directory, except the writer's own uncommitted
+  temporary file (`.record.json.<16 hex>.tmp`), which holds nothing accepted;
+  the next commit removes it;
 - runtime state the consumer created, such as the state store or the evidence
   key.
 
@@ -84,5 +88,29 @@ holds an exclusive `flock` on the record directory from reading the record to
 the commit. The commit writes a synced temporary file in that directory,
 renames it over `record.json` and syncs the directory, so the rename is the
 one commit point. `tests/config_set/test_writer_boundary.py` refuses any other
-module that names the writer. Validation, the doctor, dry runs and candidate
-loads therefore never advance the latch or the generation.
+module that names the writer, and, for now, any module that names
+`accept_presented` or `accept_binding`. Validation, the doctor, dry runs and
+candidate loads therefore never advance the latch or the generation.
+
+The record is committed only for a presented document accepted whole: its own
+stages, freshness and the latch, a verified signature in hardened posture,
+and every rule `Config.load` applies to it, posture included. The start
+report carries that `Config`, so the runtime starts on the configuration that
+was decided rather than loading the file again. A refusal of any kind,
+including a record directory that cannot be created, locked or written, is a
+`refuse` report and commits nothing.
+
+## Open for the start-path wiring
+
+The start step is not yet called by the runtime. Wiring it in owes these:
+
+- The first commit must land before the state store or the evidence key is
+  created, or a power cut between them leaves an occupied installation with no
+  record, which refuses every start.
+- The lock refuses a record directory not owned by the effective user. A
+  managed installation's directory created by a root installer would then
+  refuse the runtime's own account; who creates it, and as whom, is open.
+- `record_directory` reads the installation's identity through
+  `resolve_identity`, which parses `data/ori.yaml`: the record's location then
+  depends on parsing the presented document. Whether it may, or must read the
+  identity without it, is open.

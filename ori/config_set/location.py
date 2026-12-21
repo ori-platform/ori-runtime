@@ -8,8 +8,10 @@ is found by walking up from this module to `<root>/releases/<version>` and the
 installation's `current` must name that same release. Anything else that sits
 under a `releases/` directory is refused, never treated as unmanaged. A run
 that is no managed installation (a source checkout, a pip install, the phone)
-keeps it per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`.
-Neither path is read from `--config`, a document or the installer's arguments.
+keeps it per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`,
+so that path is relative to the account's environment (`XDG_STATE_HOME`, then
+`HOME`). Neither path is read from `--config`, a document or the installer's
+arguments.
 """
 
 from __future__ import annotations

@@ -85,7 +85,8 @@ def decide_provisioning_document(
 
     A v2 document whose `config` member hashes to *retained_config_sha256* is the
     accepted one, retained: runtime-config-signing/v2 decides it by form and
-    signature set alone, so a rotated signer does not refuse it.
+    signature set alone, so a rotated signer does not refuse it, and its
+    envelope's signer facts, never verified, are not reported.
     """
     text = _read_config_text(path)
     try:
@@ -121,15 +122,20 @@ def _load_v2(
     required = _require_signed(document)
     signed = CONFIG_SIGNATURE_SECTION in document
     config = {k: v for k, v in document.items() if k != CONFIG_SIGNATURE_SECTION}
-    config_sha256 = config_member_sha256(config)
+    try:
+        config_sha256 = config_member_sha256(config)
+    except (TypeError, ValueError, RecursionError):
+        # No canonical spelling, so never the retained one: the envelope or
+        # the schema names the verdict.
+        config_sha256 = ""
+    retained = bool(config_sha256) and config_sha256 == retained_config_sha256
     if signed:
         verdict = verify_envelope(
             config,
             document[CONFIG_SIGNATURE_SECTION],
             anchors=anchors,
             policy=RUNTIME_CONFIG_POLICY,
-            retained=bool(retained_config_sha256)
-            and config_sha256 == retained_config_sha256,
+            retained=retained,
         )
         if verdict.result != "accepted":
             raise ProvisioningRefusedError(
@@ -152,7 +158,11 @@ def _load_v2(
         )
     expanded = parse_provisioning_text(text, path, expand_env=True)
     _require_mapping(expanded, path)
-    verified: dict[str, Any] = document[CONFIG_SIGNATURE_SECTION] if signed else {}
+    # A retained envelope is checked for form and signature set only, so its
+    # signer facts are not verified and are not reported.
+    verified: dict[str, Any] = (
+        document[CONFIG_SIGNATURE_SECTION] if signed and not retained else {}
+    )
     return ProvisioningDocument(
         data=_without_v2_members(expanded),
         as_signed=document,

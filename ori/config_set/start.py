@@ -9,7 +9,10 @@ decided as retained when its `config` member is the accepted one's and as an
 arrival otherwise, and a changed set is committed once. A refused presented
 document stops the start in every posture; the previous accepted document does
 not stay in force (runtime-config-orchestration/v1, *Application And Partial
-Failure*). This module is the record's only writer.
+Failure*). The record is committed only for a document accepted whole: its
+own stages, freshness and the latch, a verified signature in hardened posture,
+and every rule `Config.load` applies to it. This module is the record's only
+writer.
 """
 
 from __future__ import annotations
@@ -21,11 +24,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from ori.config._config import Config
 from ori.config._fields import ConfigValidationError
 from ori.config._provisioning import ProvisioningDocument, decide_provisioning_document
 from ori.config_set._commit import commit_record
-from ori.config_set.lock import DEFAULT_WAIT_S, AcceptanceLock, acquire
-from ori.config_set.record import BindingPosition, Corrupt, Latched, Missing, occupied
+from ori.config_set.lock import DEFAULT_WAIT_S, AcceptanceLock, RecordLockError, acquire
+from ori.config_set.record import (
+    AcceptedProvisioning,
+    BindingPosition,
+    Corrupt,
+    Latched,
+    Missing,
+    occupied,
+    require_device_id,
+)
 from ori.config_set.transitions import (
     BindingArrival,
     Decision,
@@ -74,6 +86,8 @@ class StartReport:
     state: SetState | None
     view: SetView | None
     document: ProvisioningDocument | None = None
+    # The configuration the start runs on: the one decided here, never reloaded.
+    config: Config | None = None
 
 
 def view_of(state: SetState) -> SetView:
@@ -145,17 +159,55 @@ def _arrival(document: ProvisioningDocument) -> ProvisioningArrival:
     )
 
 
-def _decide_document(
-    state: SetState, config_path: str
-) -> tuple[Decision | None, ProvisioningDocument | None, str]:
+def _unholdable(arrival: ProvisioningArrival) -> str | None:
+    """Why the record could not hold *arrival*, checked before any transition."""
+    try:
+        require_device_id(arrival.device_id)
+        if not arrival.legacy:
+            AcceptedProvisioning(arrival.generation, arrival.config_sha256)
+    except ValueError as exc:
+        return f"the presented document is refused: malformed: {exc}"
+    return None
+
+
+@dataclass(frozen=True)
+class _Decided:
+    verdict: str | None
+    state: SetState
+    reason: str = ""
+    document: ProvisioningDocument | None = None
+    config: Config | None = None
+
+
+def _decide_document(state: SetState, config_path: str, hardened: bool) -> _Decided:
+    """The presented document's verdict, accepted only when accepted whole."""
     retained = state.provisioning.config_sha256 if isinstance(state, Latched) else ""
     try:
         document = decide_provisioning_document(
             config_path, retained_config_sha256=retained
         )
     except ConfigValidationError as exc:
-        return Decision(getattr(exc, "verdict", "malformed"), state), None, str(exc)
-    return decide_provisioning(state, _arrival(document)), document, ""
+        return _Decided(getattr(exc, "verdict", "malformed"), state, str(exc))
+    arrival = _arrival(document)
+    unholdable = _unholdable(arrival)
+    if unholdable is not None:
+        return _Decided("malformed", state, unholdable)
+    decision = decide_provisioning(state, arrival)
+    if decision.verdict not in _PROVISIONING_ACCEPTED:
+        return _Decided(decision.verdict, state)
+    if hardened and not document.signature.verified:
+        return _Decided(
+            "malformed",
+            state,
+            "the presented document is refused: hardened posture requires a "
+            "verified config_signature",
+        )
+    try:
+        config = Config.load(config_path, provisioning=document)
+    except ConfigValidationError as exc:
+        # A refusal after the document's own stages names no contract verdict.
+        return _Decided(None, state, str(exc))
+    return _Decided(decision.verdict, decision.state, "", document, config)
 
 
 def _refused(reason: str, verdict: str | None = None) -> StartReport:
@@ -170,10 +222,29 @@ async def accept_presented(
     hardened: bool,
     wait_s: float = DEFAULT_WAIT_S,
 ) -> StartReport:
-    """Decide the presented provisioning document at start and commit the set."""
+    """Decide the presented provisioning document at start and commit the set.
+
+    Every refusal is a `refuse` report, the record directory's and the
+    commit's included; nothing is committed for a refused document.
+    """
     collided = await asyncio.to_thread(_anchor_refusal)
     if collided is not None:
         return StartReport(collided[0], None, collided[1], None, None)
+    try:
+        return await _accept_under_lock(
+            directory, config_path, runtime_state, hardened, wait_s
+        )
+    except (RecordLockError, OSError) as exc:
+        return _refused(f"the configuration record cannot be held: {exc}")
+
+
+async def _accept_under_lock(
+    directory: Path,
+    config_path: str,
+    runtime_state: tuple[Path, ...],
+    hardened: bool,
+    wait_s: float,
+) -> StartReport:
     async with acquire(directory, wait_s=wait_s) as lock:
         state = await asyncio.to_thread(_state_under, lock, runtime_state)
         if isinstance(state, str):
@@ -187,21 +258,22 @@ async def accept_presented(
                 view_of(state),
             )
         try:
-            decision, document, reason = await asyncio.to_thread(
-                _decide_document, state, config_path
+            decided = await asyncio.to_thread(
+                _decide_document, state, config_path, hardened
             )
         except RecordBoundError as exc:
             return _refused(str(exc))
-        assert decision is not None
-        if decision.verdict not in _PROVISIONING_ACCEPTED or document is None:
+        document = decided.document
+        if decided.config is None or document is None:
             return StartReport(
                 "refuse",
-                decision.verdict,
-                reason or f"the presented document is refused: {decision.verdict}",
+                decided.verdict,
+                decided.reason
+                or f"the presented document is refused: {decided.verdict}",
                 state,
                 view_of(state),
             )
-        after = decision.state
+        after = decided.state
         if after != state or isinstance(state, Fresh):
             record = as_record(after, _arrival(document).device_id)
             await asyncio.to_thread(commit_record, lock, record)
@@ -213,11 +285,12 @@ async def accept_presented(
     )
     return StartReport(
         outcome,
-        decision.verdict,
+        decided.verdict,
         "",
         after,
         view_of(after),
         document,
+        decided.config,
     )
 
 
@@ -242,14 +315,32 @@ async def accept_binding(
     """Decide a binding that passed its own stages before freshness, and commit it.
 
     *revision* is the binding contract's retained-zone revision check, given the
-    predecessor the set names; it returns that contract's verdict or None.
-    Raises `RecordBoundError` for another device's record and `ValueError` for a
-    record the start would refuse.
+    predecessor the set names; it returns that contract's verdict or None. An
+    arrival whose device id no record can hold is `malformed`. Raises
+    `RecordBoundError` for another device's record, and `ValueError` for a
+    record the start would refuse or a record directory that cannot be locked,
+    read or written.
     """
+    try:
+        return await _bind_under_lock(directory, arrival, revision, wait_s)
+    except (RecordLockError, OSError) as exc:
+        raise ValueError(f"the configuration record cannot be held: {exc}") from None
+
+
+async def _bind_under_lock(
+    directory: Path,
+    arrival: BindingArrival,
+    revision: Callable[[BindingPosition | None], str | None],
+    wait_s: float,
+) -> Decision:
     async with acquire(directory, wait_s=wait_s) as lock:
         state = await asyncio.to_thread(_state_under, lock, ())
         if isinstance(state, str):
             raise ValueError(state)
+        try:
+            require_device_id(arrival.device_id)
+        except ValueError:
+            return Decision("malformed", state)
         stale = binding_freshness(state, arrival)
         if stale is not None:
             return Decision(stale, state)

@@ -104,6 +104,36 @@ def test_every_defect_is_corrupt(edit: object, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "legacy",
+    [
+        {"generation": 1, "legacy_derived": 1},
+        {"generation": 1, "legacy_derived": 1.0},
+        {"generation": 1.0, "legacy_derived": True},
+        {"generation": True, "legacy_derived": True},
+    ],
+)
+def test_the_legacy_derived_member_is_exactly_1_and_true(
+    legacy: dict[str, object], tmp_path: Path
+) -> None:
+    members = json.loads(encode(Unlatched("edge-1", True)))
+    members["provisioning"] = legacy
+    _write(tmp_path / "set", _resigned(members))
+    assert isinstance(read_record(tmp_path / "set"), Corrupt)
+
+
+def test_a_repeated_member_is_corrupt_even_when_the_digest_matches(
+    tmp_path: Path,
+) -> None:
+    """The digest covers the de-duplicated members, so only the repetition refuses."""
+    data = encode(_latched())
+    assert data.startswith(b"{")
+    repeated = b'{"latched":true,' + data[1:]
+    assert json.loads(repeated) == json.loads(data)
+    _write(tmp_path / "set", repeated)
+    assert isinstance(read_record(tmp_path / "set"), Corrupt)
+
+
+@pytest.mark.parametrize(
     "data",
     [
         b"",
@@ -145,8 +175,21 @@ def test_occupancy(tmp_path: Path) -> None:
     (directory / ".record.json.1.tmp").write_bytes(b"")
     assert occupied(directory, (store,)), "a leftover temporary file is runtime state"
     (directory / ".record.json.1.tmp").unlink()
+    writers = directory / ".record.json.0123456789abcdef.tmp"
+    writers.write_bytes(b"")
+    assert not occupied(directory, (store,)), "the writer's own temporary is no state"
+    writers.unlink()
     store.write_bytes(b"")
     assert occupied(directory, (store,))
+
+
+def test_the_next_commit_removes_a_temporary_a_crash_left(tmp_path: Path) -> None:
+    directory = tmp_path / "set"
+    directory.mkdir(mode=0o700)
+    (directory / ".record.json.0123456789abcdef.tmp").write_bytes(b"{")
+    (directory / ".record.json.1.tmp").write_bytes(b"{")
+    _commit_under_lock(directory, Unlatched("edge-1"))
+    assert sorted(os.listdir(directory)) == [".record.json.1.tmp", "record.json"]
 
 
 def _commit_under_lock(directory: Path, state: record.Record) -> None:

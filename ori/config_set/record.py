@@ -29,6 +29,8 @@ SCHEMA: Final = "ori.config-set-record.v1"
 RECORD_NAME: Final = "record.json"
 MAX_RECORD_BYTES: Final = 64 * 1024
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+#: The writer's uncommitted temporary file (`_commit.py`): never the record.
+TEMPORARY: Final = re.compile(r"\.record\.json\.[0-9a-f]{16}\.tmp\Z")
 _MAX_DEVICE_ID = 128
 
 
@@ -73,7 +75,8 @@ class AcceptedProvisioning:
         _hex64(self.config_sha256, "config_sha256")
 
 
-def _require_device_id(device_id: object) -> None:
+def require_device_id(device_id: object) -> None:
+    """Raise `ValueError` unless *device_id* is one a record can hold."""
     if (
         not isinstance(device_id, str)
         or not device_id
@@ -101,7 +104,7 @@ class Unlatched:
     pending: BindingPosition | None = None
 
     def __post_init__(self) -> None:
-        _require_device_id(self.device_id)
+        require_device_id(self.device_id)
         _require_order(self.accepted, self.pending)
         if self.accepted is not None and not self.legacy_document:
             raise ValueError("an accepted binding with no accepted document")
@@ -118,7 +121,7 @@ class Latched:
     withdrawn: BindingPosition | None = None
 
     def __post_init__(self) -> None:
-        _require_device_id(self.device_id)
+        require_device_id(self.device_id)
         _require_order(self.withdrawn, self.accepted, self.pending)
 
 
@@ -270,8 +273,11 @@ def decode(data: bytes) -> Record:
     legacy = top["provisioning"]
     if (legacy is not None and legacy != _LEGACY_DERIVED) or withdrawn is not None:
         raise ValueError("an unlatched record holds part of the migrated set")
-    if legacy is not None and type(legacy["generation"]) is not int:
-        raise ValueError("the legacy-derived generation is not the integer 1")
+    # `==` holds for 1.0 and True too; the format writes exactly 1 and true.
+    if legacy is not None and (
+        type(legacy["generation"]) is not int or legacy["legacy_derived"] is not True
+    ):
+        raise ValueError("the legacy-derived member is not exactly 1 and true")
     return Unlatched(
         device_id=top["device_id"],
         legacy_document=legacy is not None,
@@ -335,16 +341,19 @@ def read_record(directory: Path) -> ReadOutcome:
 def occupied(directory: Path, runtime_state: Iterable[Path]) -> bool:
     """Whether runtime state exists for the installation (orchestration/v1).
 
-    Any entry in the record directory counts, a leftover temporary file
-    included, and so does any of *runtime_state* (the state store, the evidence
-    key). An empty record directory does not: creating it records nothing. A
-    directory that cannot be listed counts as occupied.
+    Any entry in the record directory counts but the writer's own uncommitted
+    temporary file, which holds nothing accepted; so does any of
+    *runtime_state* (the state store, the evidence key). An empty record
+    directory does not: creating it records nothing. A directory that cannot
+    be listed counts as occupied.
     """
     if any(os.path.lexists(path) for path in runtime_state):
         return True
     if not os.path.lexists(directory):
         return False
     try:
-        return bool(os.listdir(directory)) or os.path.islink(directory)
+        entries = os.listdir(directory)
     except OSError:
         return True
+    held = [name for name in entries if not TEMPORARY.match(name)]
+    return bool(held) or os.path.islink(directory)
