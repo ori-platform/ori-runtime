@@ -578,6 +578,13 @@ release is cut.
 
 ## Upgrade notes
 
+- **An unattended re-run that would change the interpreter target now
+  stops.** A host that has gained `python3.13` or `python3.12` since its last
+  install (a Trixie host with the old `python3.12` symlink, for example) would
+  install a bundle for another target. The installer now refuses that as
+  `target_changed`. Pass `--allow-target-change` to `ori install` or
+  `install-linux.sh` once to move to the new target.
+
 - **A device needs `device.site_id` and a v4 signer before this release.**
   The runtime verifies device-policy/v4 only: a v3 policy, fetched or stored,
   is refused, and a runtime with no `device.site_id` refuses every policy. The
