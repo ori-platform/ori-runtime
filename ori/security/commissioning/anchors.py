@@ -23,7 +23,10 @@ from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
 from ori.security.commissioning import key_sets
 from ori.security.commissioning.key_sets import KeySet
 from ori.security.ed25519_keys import refused_public_key_clause
-from ori.security.published_test_keys import PUBLISHED_TEST_KEYS
+from ori.security.published_test_keys import (
+    PUBLISHED_TEST_KEYS,
+    is_published_ml_dsa_65_key,
+)
 from ori.security.signature_suite import KEY_LENGTH, canonical_base64
 
 logger = logging.getLogger(__name__)
@@ -73,14 +76,7 @@ def decode_anchor(name: str, text: str, *, forges: str = BINDING_FORGERY) -> byt
     if base64.b64encode(raw).decode("ascii") != text:
         raise AnchorError(f"{name} is not canonically encoded")
     if raw in PUBLISHED_TEST_KEYS:
-        raise AnchorError(
-            f"{name} names a key whose private seed is published test "
-            f"material in this repository, so anyone holding a clone can forge "
-            f"{forges}. Generate a key that has never left its producer and write "
-            "its public half here instead. This is refused at every deployment "
-            "profile: a development runtime drives the same relay as a "
-            "production one."
-        )
+        raise _published_key_refusal(name, forges)
     clause = refused_public_key_clause(raw)
     if clause is not None:
         raise AnchorError(
@@ -91,8 +87,24 @@ def decode_anchor(name: str, text: str, *, forges: str = BINDING_FORGERY) -> byt
     return raw
 
 
-def decode_ml_dsa_anchor(name: str, text: str) -> bytes:
-    """Exactly one spelling of an encoded ML-DSA-65 public key."""
+def _published_key_refusal(name: str, forges: str) -> AnchorError:
+    return AnchorError(
+        f"{name} names a key whose private seed is published test "
+        f"material in this repository, so anyone holding a clone can forge "
+        f"{forges}. Generate a key that has never left its producer and write "
+        "its public half here instead. This is refused at every deployment "
+        "profile: a development runtime drives the same relay as a "
+        "production one."
+    )
+
+
+def decode_ml_dsa_anchor(
+    name: str, text: str, *, forges: str = BINDING_FORGERY
+) -> bytes:
+    """Exactly one spelling of an encoded ML-DSA-65 public key.
+
+    *forges* says what a holder of a published key could forge, for the refusal.
+    """
     raw = canonical_base64(text)
     if raw is None:
         raise AnchorError(f"invalid_anchor: {name} is not canonical base64")
@@ -106,6 +118,8 @@ def decode_ml_dsa_anchor(name: str, text: str) -> bytes:
         raise AnchorError(
             f"invalid_anchor: {name} is not an ML-DSA-65 public key"
         ) from exc
+    if is_published_ml_dsa_65_key(raw):
+        raise _published_key_refusal(name, forges)
     return raw
 
 
@@ -121,7 +135,9 @@ def read_slot(
     ed25519_text = (env.get(ed25519_name) or "").strip()
     ml_dsa_text = (env.get(ml_dsa_name) or "").strip() if ml_dsa_name else ""
     ml_dsa = (
-        decode_ml_dsa_anchor(str(ml_dsa_name), ml_dsa_text) if ml_dsa_text else None
+        decode_ml_dsa_anchor(str(ml_dsa_name), ml_dsa_text, forges=forges)
+        if ml_dsa_text
+        else None
     )
     if not ed25519_text:
         if ml_dsa is not None:
@@ -196,7 +212,7 @@ def provisioning_anchor(
     ml_dsa = _lenient_key(
         env.get(PROVISIONING_ANCHOR_ML_DSA_65_ENV), KEY_LENGTH["ml-dsa-65"]
     )
-    if ml_dsa is not None:
+    if ml_dsa is not None and not is_published_ml_dsa_65_key(ml_dsa):
         slot["ml-dsa-65"] = ml_dsa
     return slot
 
