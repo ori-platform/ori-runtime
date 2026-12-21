@@ -18,6 +18,7 @@ from urllib.parse import quote
 import pytest
 
 from ori.network.sms_webhook import SMSWebhookServer, _HttpRequest
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.approvers.registry import Outcome
 from ori.security.approvers.service import RegistryService
 from ori.security.webhook_signatures import (
@@ -119,18 +120,16 @@ def _server(verifier: Any = None) -> tuple[SMSWebhookServer, AsyncMock, AsyncMoc
     return server, sms_action, registry_text
 
 
-@pytest.mark.parametrize(
-    ("token", "authenticated"), [("ORI-POSSESS-V1", True), ("ORI-ENROL-V1", False)]
-)
-async def test_a_signed_webhook_authenticates_a_possession_text_only(
-    token: str, authenticated: bool
+@pytest.mark.parametrize("token", ["ORI-POSSESS-V1", "ORI-ENROL-V1"])
+async def test_a_signed_registry_text_reaches_the_registry_authenticated(
+    token: str,
 ) -> None:
-    """tier-c-approvers/v2: however it is signed, the webhook carries no
-    enrolment authorization."""
+    """tier-c-approvers/v2: a signed, mandatory-nonce webhook is an
+    authenticated sms ingress; the registry decides what each token may do."""
     server, sms_action, registry_text = _server(_verifier())
     text = f"{token} abc def"
     assert "200 OK" in await _deliver(server, _request(text))
-    registry_text.assert_awaited_once_with(SENDER, text, authenticated)
+    registry_text.assert_awaited_once_with(SENDER, text, True)
     sms_action.ingest_incoming_webhook.assert_not_awaited()
 
 
@@ -231,10 +230,16 @@ async def test_a_phone_candidate_enrols_through_the_signed_webhook(
 
 @pytest.mark.parametrize(
     ("verifier", "channels"),
-    [(None, frozenset()), ("token_only", frozenset()), ("signed", frozenset({"sms"}))],
+    [
+        (None, frozenset()),
+        ("token_only", frozenset()),
+        ("signed", frozenset({PhoneIngress.WEBHOOK})),
+    ],
 )
-async def test_without_the_modem_only_a_signing_webhook_authenticates_possession(
-    verifier: str | None, channels: frozenset[str], monkeypatch: pytest.MonkeyPatch
+async def test_without_the_modem_only_a_signing_webhook_is_authenticated(
+    verifier: str | None,
+    channels: frozenset[PhoneIngress],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from ori.runtime import OriRuntime, _services
 
@@ -252,9 +257,7 @@ async def test_without_the_modem_only_a_signing_webhook_authenticates_possession
             sms_action=AsyncMock(), token="t", signature_verifier=built
         )
     await runtime._prepare_approver_registry()
-    assert captured["possession_phone_channels"] == channels
-    # No webhook authenticates a Tier C reply or an enrolment authorization.
-    assert captured["authorizing_phone_channels"] == frozenset()
+    assert captured["authenticated_ingresses"] == channels
 
 
 async def test_the_runtime_hands_a_registry_text_to_the_registry_as_sms() -> None:
@@ -322,13 +325,13 @@ async def test_the_real_preparation_forwards_channels_and_sender(
     service = await prepare_registry_service(
         store,
         config,
-        possession_phone_channels=frozenset({"sms"}),
-        authorizing_phone_channels=frozenset({"sms"}),
+        authenticated_ingresses=frozenset({PhoneIngress.WEBHOOK}),
         send_possession=send,
     )
     assert service is not None
-    assert service.registry.context.possession_phone_channels == frozenset({"sms"})
-    assert service.registry.context.authorizing_phone_channels == frozenset({"sms"})
+    context = service.registry.context
+    assert context.authenticated_ingresses == frozenset({PhoneIngress.WEBHOOK})
+    assert context.authenticated_phone_channels == frozenset({"sms"})
     assert service._send_possession is send
 
 
@@ -446,7 +449,7 @@ async def test_a_message_field_registry_text_is_routed_too() -> None:
         body,
     )
     await _deliver(server, request)
-    registry_text.assert_awaited_once_with(SENDER, "ORI-ENROL-V1 a b", False)
+    registry_text.assert_awaited_once_with(SENDER, "ORI-ENROL-V1 a b", True)
     sms_action.ingest_incoming_webhook.assert_not_awaited()
 
 

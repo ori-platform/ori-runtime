@@ -13,12 +13,12 @@
   `ORI_CONFIG_TRUST_ANCHOR_PREVIOUS_PUBLIC_KEY_B64`, and every other configured
   anchor (commissioning, current and previous, and the entitlement key from
   `ORI_DEVICE_POLICY_PUBLIC_KEY_B64`) is of another class.
-- **Authenticated phone ingress, by purpose** (tier-c-approvers/v2). `sms`
-  only. For challenge issue and a possession reply: the modem read under
-  `actions.sms.gsm.receive`, or an SMS webhook that signs every request with a
-  mandatory nonce (`SMSWebhookServer.authenticates_each_request`); without
-  either, a phone candidate is refused `channel_unauthenticated`. For a Tier C
-  reply and an enrolment authorization: the modem only. WhatsApp has none.
+- **Authenticated phone ingress** (tier-c-approvers/v2). `sms` only, through
+  the modem read under `actions.sms.gsm.receive` and an SMS webhook that signs
+  every request with a mandatory nonce
+  (`SMSWebhookServer.authenticates_each_request`), each only when it started;
+  with neither, a phone candidate is refused `channel_unauthenticated`.
+  WhatsApp has none here.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final
 
-from ori.security.approvers.forms import is_device_id
+from ori.security.approvers.forms import PhoneIngress, is_device_id
 from ori.security.approvers.registry import Anchors, ApproverRegistry, RunContext
 from ori.security.approvers.service import PossessionSender, RegistryService
 from ori.security.commissioning.anchors import (
@@ -110,14 +110,12 @@ def run_context_for(
     config: Config,
     environ: Mapping[str, str] | None = None,
     *,
-    possession_phone_channels: frozenset[str],
-    authorizing_phone_channels: frozenset[str],
+    authenticated_ingresses: frozenset[PhoneIngress],
 ) -> RunContext:
     return RunContext(
         device_id=config.device.id,
         verified_site_id=verified_site_for(config),
-        possession_phone_channels=possession_phone_channels,
-        authorizing_phone_channels=authorizing_phone_channels,
+        authenticated_ingresses=authenticated_ingresses,
         anchors=anchors_for(config, environ),
         run_id=secrets.token_hex(16),
     )
@@ -127,8 +125,7 @@ async def prepare_registry_service(
     store: StateStore | None,
     config: Config | None,
     *,
-    possession_phone_channels: frozenset[str],
-    authorizing_phone_channels: frozenset[str],
+    authenticated_ingresses: frozenset[PhoneIngress],
     send_possession: PossessionSender | None = None,
 ) -> RegistryService | None:
     """The registry the operator socket serves, or None.
@@ -144,8 +141,7 @@ async def prepare_registry_service(
         return None
     context = run_context_for(
         config,
-        possession_phone_channels=possession_phone_channels,
-        authorizing_phone_channels=authorizing_phone_channels,
+        authenticated_ingresses=authenticated_ingresses,
     )
     try:
         await store.retire_approver_runs(context.run_id)

@@ -16,7 +16,7 @@ import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.utils.time_utils import now_ms
 
 
@@ -182,7 +182,7 @@ class InboundApprovalResponse:
     received_at_ms: int
     provider_message_id: str = ""
     #: The SMS ingress that stored it; None for a reply that is not a stored SMS.
-    ingress: SmsIngress | None = None
+    ingress: PhoneIngress | None = None
 
 
 @dataclass(frozen=True)

@@ -4,8 +4,8 @@
 
 A configuration the real loader accepts starts the inbox; the runtime routes
 what it reads into the real registry and store; a Tier C reply read from the
-modem approves through the real dispatcher only as a scoped reply from an
-enrolled approver to the proposal asked (tier-c-approvers/v2).
+modem approves through the real dispatcher only as a reply from an enrolled
+approver naming the ask's reply code (tier-c-approvers/v2, tier-c-approval/v2).
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from ori.config import Config
 from ori.network.events import ReasoningResult
 from ori.network.sms_webhook import SMSWebhookServer
 from ori.runtime import OriRuntime
-from ori.security.approvers.forms import SmsIngress, b64
+from ori.security.approvers.forms import PhoneIngress, b64
 from ori.security.approvers.registry import ApproverRegistry
 from ori.security.approvers.service import RegistryService
 from ori.security.webhook_signatures import (
@@ -114,32 +114,31 @@ def _verifier(mode: str) -> WebhookSignatureVerifier:
     )
 
 
-SMS = frozenset({"sms"})
-NONE: frozenset[str] = frozenset()
+MODEM = frozenset({PhoneIngress.MODEM})
+WEBHOOK = frozenset({PhoneIngress.WEBHOOK})
+NONE: frozenset[PhoneIngress] = frozenset()
 
 
 @pytest.mark.parametrize(
-    ("webhook", "modem", "possession", "authorizing"),
+    ("webhook", "modem", "authenticated"),
     [
-        (None, False, NONE, NONE),
-        (None, True, SMS, SMS),
-        ("token_only", False, NONE, NONE),
-        ("token_only", True, SMS, SMS),
-        ("hmac_required", False, SMS, NONE),
-        ("hmac_required", True, SMS, SMS),
+        (None, False, NONE),
+        (None, True, MODEM),
+        ("token_only", False, NONE),
+        ("token_only", True, MODEM),
+        ("hmac_required", False, WEBHOOK),
+        ("hmac_required", True, MODEM | WEBHOOK),
     ],
 )
-async def test_sms_is_trusted_for_each_purpose_only_by_its_ingress(
+async def test_each_ingress_is_authenticated_on_its_own(
     webhook: str | None,
     modem: bool,
-    possession: frozenset[str],
-    authorizing: frozenset[str],
+    authenticated: frozenset[PhoneIngress],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Possession and challenge issue: the modem or a signing webhook. A Tier C
-    reply and an enrolment authorization: the modem only (tier-c-approvers/v2).
-    Each stored reply carries its own ingress, so a token-only webhook beside
-    the modem no longer withdraws the modem's trust."""
+    """The modem and a webhook that signs every request with a mandatory nonce
+    are authenticated sms ingresses (tier-c-approvers/v2); a token-only webhook
+    is not, and beside the modem it withdraws nothing from it."""
     from ori.runtime import _services
 
     captured: dict[str, Any] = {}
@@ -156,8 +155,7 @@ async def test_sms_is_trusted_for_each_purpose_only_by_its_ingress(
     if modem:
         runtime._sms_modem_inbox = ModemInbox(AsyncMock(), AsyncMock())
     await runtime._prepare_approver_registry()
-    assert captured["possession_phone_channels"] == possession
-    assert captured["authorizing_phone_channels"] == authorizing
+    assert captured["authenticated_ingresses"] == authenticated
 
 
 # ── Enrolment through the modem ──────────────────────────────────────────────
@@ -286,11 +284,7 @@ async def test_without_sms_authenticated_the_modem_enrols_nothing(
 ) -> None:
     site, text = await _pending_possession(store)
     unauthenticated = ApproverRegistry(
-        dataclasses.replace(
-            site.registry.context,
-            possession_phone_channels=frozenset(),
-            authorizing_phone_channels=frozenset(),
-        ),
+        dataclasses.replace(site.registry.context, authenticated_ingresses=frozenset()),
         clock=lambda: site.now,
     )
     before = await _count_credentials(store)
@@ -355,9 +349,9 @@ async def _dispatch_answered(
     config: dict[str, Any] | None = None,
     contacts: frozenset[str] = frozenset({CONTACT}),
 ) -> tuple[bool, list[str], list[bool], str | None]:
-    """Dispatch host-state Tier C; the approver's answer is delivered once the
-    dispatcher first listens, so it is stored after the ask. The registry
-    trusts `sms` as it does while the modem receives."""
+    """Dispatch host-state Tier C; the approver's answer to the ask's reply
+    code is delivered once the dispatcher first listens, so it is stored after
+    the ask. The registry trusts the modem and a signing webhook."""
     from ori.reasoning.action_dispatcher import ActionDispatcher
     from ori.reasoning.elevator import SkillContext
     from tests.test_tier_c_governed_approval import _event, _HostSkill
@@ -384,13 +378,13 @@ async def _dispatch_answered(
         since_ms: int,
         leave: Callable[[str], bool] | None = None,
         *,
-        ingress: SmsIngress,
-    ) -> tuple[str, str, int, SmsIngress] | None:
+        ingresses: frozenset[PhoneIngress],
+    ) -> tuple[str, str, int, PhoneIngress] | None:
         nonlocal polled
         if not polled:
             polled = True
             await deliver(runtime, proposal[0])
-        return await consume(channel, senders, since_ms, leave, ingress=ingress)
+        return await consume(channel, senders, since_ms, leave, ingresses=ingresses)
 
     monkeypatch.setattr(store, "consume_incoming_reply", read_after_listening)
     dispatcher = ActionDispatcher(
@@ -445,7 +439,7 @@ async def test_a_scoped_yes_from_the_approver_read_from_the_modem_approves(
     "answer",
     [
         lambda pid: [pdu("YES")],  # unscoped
-        lambda pid: [pdu("YES-ZZ99ZZ99")],  # another proposal
+        lambda pid: [pdu("YES-ZZ99ZZ99")],  # another ask's code
         lambda pid: [pdu(f"NO-{pid}")],
         lambda pid: [pdu(f"YES-{pid}", digits="2348111111111")],  # not enrolled
         lambda pid: [pdu(f"YES-{pid}", digits=DIGITS[3:], toa=0x81)],  # national
@@ -457,7 +451,7 @@ async def test_a_scoped_yes_from_the_approver_read_from_the_modem_approves(
     ],
     ids=[
         "unscoped",
-        "wrong-proposal",
+        "wrong-code",
         "no",
         "unenrolled",
         "national",
@@ -480,51 +474,54 @@ async def test_any_other_modem_text_approves_nothing(
 LEGACY_BARE = {"approval_require_scoped_replies": False}
 
 
-@pytest.mark.parametrize("mode", ["hmac_required", "token_only"])
-@pytest.mark.parametrize(
-    ("text", "config"),
-    [("YES-{pid}", None), ("YES", LEGACY_BARE)],
-    ids=["scoped", "bare-under-the-legacy-setting"],
-)
-async def test_a_webhook_tier_c_reply_approves_nothing_and_ends_nothing(
-    store: StateStore,
-    monkeypatch: pytest.MonkeyPatch,
-    mode: str,
-    text: str,
-    config: dict[str, Any] | None,
+@pytest.mark.parametrize("via", ["modem", "hmac_required"])
+async def test_a_coded_reply_from_either_authenticated_ingress_approves(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch, via: str
 ) -> None:
-    """tier-c-approvers/v2, with the modem receiving and every check the
-    webhook makes passing: the approver's own text, stored by the webhook, is
-    never read for Tier C. The proposal hears nothing and stays open until its
-    window ends; the reply stays unread and unchanged."""
-    approved, ran, asked, heard = await _dispatch_answered(
-        store, _from_webhook(text, mode), monkeypatch, config
+    """tier-c-approvers/v2: the modem and a webhook that signs every request
+    with a mandatory nonce are both authenticated sms ingresses."""
+    deliver = (
+        _from_modem(lambda code: [pdu(f"YES-{code}")])
+        if via == "modem"
+        else _from_webhook("YES-{pid}", via)
     )
+    approved, ran, asked, heard = await _dispatch_answered(store, deliver, monkeypatch)
     assert asked == [True]
-    assert not approved and ran == []
-    assert heard is None  # no reply was heard, so none refused or ended it
-    assert await _unread(store) == 1
+    assert approved and ran == ["terminate_process"]
+    assert heard is None  # a phone reply is never recorded as operator_response
 
 
-@pytest.mark.parametrize(
-    ("text", "config"),
-    [("YES-{pid}", None), ("YES", LEGACY_BARE)],
-    ids=["scoped", "bare-under-the-legacy-setting"],
-)
-async def test_the_same_reply_from_the_modem_approves(
-    store: StateStore,
-    monkeypatch: pytest.MonkeyPatch,
-    text: str,
-    config: dict[str, Any] | None,
+async def test_a_token_only_webhook_reply_is_never_stored_or_heard(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     approved, ran, _asked, heard = await _dispatch_answered(
-        store,
-        _from_modem(lambda pid: [pdu(text.format(pid=pid))]),
-        monkeypatch,
-        config,
+        store, _from_webhook("YES-{pid}", "token_only"), monkeypatch
     )
-    assert approved and ran == ["terminate_process"]
-    assert heard is not None
+    assert not approved and ran == []
+    assert heard is None
+    assert await _unread(store) == 0
+
+
+@pytest.mark.parametrize("via", ["modem", "hmac_required"])
+@pytest.mark.parametrize("config", [None, LEGACY_BARE], ids=["scoped", "legacy"])
+async def test_a_bare_phone_reply_approves_nothing_under_either_setting(
+    store: StateStore,
+    monkeypatch: pytest.MonkeyPatch,
+    via: str,
+    config: dict[str, Any] | None,
+) -> None:
+    """tier-c-approval/v2: approval_require_scoped_replies governs the local
+    console only; a phone reply must name the reply code."""
+    deliver = (
+        _from_modem(lambda _code: [pdu("YES")])
+        if via == "modem"
+        else _from_webhook("YES", via)
+    )
+    approved, ran, _asked, heard = await _dispatch_answered(
+        store, deliver, monkeypatch, config
+    )
+    assert not approved and ran == []
+    assert heard is None
 
 
 SECOND_CONTACT = "+2348000000001"
@@ -543,7 +540,8 @@ async def test_webhook_traffic_leaves_the_modem_reply_its_own_allowance(
 ) -> None:
     """Webhook texts that spend the webhook's whole allowance, from the
     approver's number or from contacts, leave the approver's modem reply
-    stored, heard and approving: each ingress has its own rate."""
+    stored, heard and approving: each ingress has its own rate. The flood
+    names another ask's code, so it is left unread and approves nothing."""
     from tests.test_approver_phone_ingress import _deliver, _request, _verifier
 
     async def deliver(runtime: OriRuntime, pid: str) -> None:
@@ -555,7 +553,7 @@ async def test_webhook_traffic_leaves_the_modem_reply_its_own_allowance(
             registry_text=runtime._registry_phone_text,
         )
         for n, sender in enumerate(flood):
-            request = _request(f"YES-{pid}", sender=sender, nonce=f"flood-{n}")
+            request = _request("YES-ZZ99ZZ99", sender=sender, nonce=f"flood-{n}")
             assert "200 OK" in await _deliver(server, request)
         # Every flood text was stored, so the webhook's allowance is spent.
         assert not any(runtime._sms_action.approval_refusals.values())
@@ -566,7 +564,7 @@ async def test_webhook_traffic_leaves_the_modem_reply_its_own_allowance(
         store, deliver, monkeypatch, contacts=frozenset({CONTACT, SECOND_CONTACT})
     )
     assert approved and ran == ["terminate_process"]
-    assert heard is not None
+    assert heard is None
 
 
 def test_only_a_tier_c_ask_is_marked_for_the_modem() -> None:
@@ -654,10 +652,10 @@ async def test_a_modem_reply_meets_the_webhooks_checks_before_it_is_stored(
     assert await _unread(store) == int(stored)
     if stored:
         found = await store.consume_incoming_reply(
-            "sms", (sender,), 0, ingress=SmsIngress.MODEM
+            "sms", (sender,), 0, ingresses=MODEM
         )
         assert found is not None and found[1] == text.strip()
-        assert found[3] is SmsIngress.MODEM
+        assert found[3] is PhoneIngress.MODEM
 
 
 async def _governed_answered(
@@ -709,13 +707,13 @@ async def _governed_answered(
             since_ms: int,
             leave: Callable[[str], bool] | None = None,
             *,
-            ingress: SmsIngress,
-        ) -> tuple[str, str, int, SmsIngress] | None:
+            ingresses: frozenset[PhoneIngress],
+        ) -> tuple[str, str, int, PhoneIngress] | None:
             nonlocal polled
             if not polled and operator.proposals:
                 polled = True
                 await deliver(runtime, operator.proposals[-1])
-            return await consume(channel, senders, since_ms, leave, ingress=ingress)
+            return await consume(channel, senders, since_ms, leave, ingresses=ingresses)
 
         store.consume_incoming_reply = read_after_listening  # type: ignore[method-assign]
         await _propose(dispatcher, store, timeout=2)
@@ -730,7 +728,7 @@ async def _governed_answered(
 @pytest.mark.parametrize(
     ("reply", "acted"),
     [("YES-{pid}", True), ("YES", False), ("YES-ZZ99ZZ99", False), ("NO-{pid}", False)],
-    ids=["scoped-yes", "unscoped", "wrong-proposal", "no"],
+    ids=["coded-yes", "unscoped", "wrong-code", "no"],
 )
 async def test_a_governed_proposal_is_asked_for_the_modem_and_decided_from_it(
     tmp_path: Path, reply: str, acted: bool
@@ -742,69 +740,68 @@ async def test_a_governed_proposal_is_asked_for_the_modem_and_decided_from_it(
     assert ("act:trip_relay" in journal) is acted
 
 
-@pytest.mark.parametrize("mode", ["hmac_required", "token_only"])
-@pytest.mark.parametrize(
-    ("text", "scoped"),
-    [("YES-{pid}", True), ("YES", False)],
-    ids=["scoped", "bare-under-the-legacy-setting"],
-)
-async def test_a_webhook_reply_neither_decides_nor_ends_a_governed_proposal(
-    tmp_path: Path, mode: str, text: str, scoped: bool
+async def test_a_token_only_webhook_reply_neither_decides_nor_ends_a_governed_proposal(
+    tmp_path: Path,
 ) -> None:
-    """The approver's text through the webhook, every check passing, with the
-    modem receiving: nothing is admitted or refused, nothing acts, and the
-    proposal ends only when its window does, to its safe default."""
+    """A token-only webhook authenticates nothing: the reply is not stored,
+    nothing is admitted or acts, and the proposal ends only when its window
+    does, to its safe default."""
     journal, marks, unread = await _governed_answered(
-        tmp_path, _from_webhook(text, mode), scoped=scoped
+        tmp_path, _from_webhook("YES-{pid}", "token_only")
     )
     assert marks == [True]
     assert "write:admit_tier_c_approval" not in journal
     assert "act:trip_relay" not in journal
     assert "act:log_to_dashboard" in journal
-    assert unread == 1
+    assert unread == 0
 
 
+@pytest.mark.parametrize("via", ["modem", "hmac_required"])
 @pytest.mark.parametrize(
-    ("text", "scoped"),
-    [("YES-{pid}", True), ("YES", False)],
-    ids=["scoped", "bare-under-the-legacy-setting"],
+    ("text", "scoped", "admitted"),
+    [("YES-{pid}", True, True), ("YES", False, False)],
+    ids=["coded", "bare-under-the-legacy-setting"],
 )
-async def test_the_same_governed_reply_from_the_modem_is_admitted(
-    tmp_path: Path, text: str, scoped: bool
+async def test_a_governed_phone_reply_is_admitted_only_by_its_code(
+    tmp_path: Path, via: str, text: str, scoped: bool, admitted: bool
 ) -> None:
-    journal, _marks, _unread_left = await _governed_answered(
-        tmp_path, _from_modem(lambda pid: [pdu(text.format(pid=pid))]), scoped=scoped
+    deliver = (
+        _from_modem(lambda code: [pdu(text.format(pid=code))])
+        if via == "modem"
+        else _from_webhook(text, via)
     )
-    assert "write:admit_tier_c_approval" in journal
-    assert "act:trip_relay" in journal
+    journal, _marks, _unread_left = await _governed_answered(
+        tmp_path, deliver, scoped=scoped
+    )
+    assert ("write:admit_tier_c_approval" in journal) is admitted
+    assert ("act:trip_relay" in journal) is admitted
 
 
 def _trusting(site: Site, *, modem: bool, signing_webhook: bool = True) -> None:
-    """Trust `sms` for each purpose as a run with these ingresses started does."""
-    sms = frozenset({"sms"})
+    """Authenticate the ingresses a run with these started does."""
     site.registry.context = dataclasses.replace(
         site.registry.context,
-        possession_phone_channels=sms if modem or signing_webhook else frozenset(),
-        authorizing_phone_channels=sms if modem else frozenset(),
+        authenticated_ingresses=(MODEM if modem else NONE)
+        | (WEBHOOK if signing_webhook else NONE),
     )
 
 
 @pytest.mark.parametrize(
     ("via", "modem", "enrolled"),
     [
-        ("modem", True, True),
+        ("modem", True, False),
         ("hmac_required", True, False),
         ("token_only", True, False),
         ("hmac_required", False, False),
         ("token_only", False, False),
     ],
 )
-async def test_an_enrolment_authorization_counts_only_from_the_modem(
+async def test_a_phone_enrolment_authorization_counts_from_no_ingress(
     store: StateStore, via: str, modem: bool, enrolled: bool
 ) -> None:
-    """tier-c-approvers/v2: a webhook text authorizes nothing in any signature
-    mode, with or without the modem, so the enrolment resting on it is refused
-    authorizer_unavailable; the same text read from the modem authorizes it."""
+    """tier-c-approvers/v2: ORI-ENROL-V1 authorizes nothing, read from the
+    modem or from a webhook in any signature mode, so the enrolment resting on
+    it is refused authorizer_unavailable."""
     from ori.security.approvers.forms import canonical, sha256_hex
     from ori.security.approvers.registry import RegistryRefusedError
     from tests.approvers_seed import _enrol_sms
@@ -894,11 +891,11 @@ async def test_a_phone_candidate_is_issued_a_challenge_only_with_a_possession_ro
 
 
 @pytest.mark.parametrize("modem", [False, True])
-async def test_the_modem_alone_carries_an_authorization_beside_a_signing_webhook(
+async def test_a_phone_enrolment_text_authorizes_nothing_and_records_nothing(
     store: StateStore, modem: bool
 ) -> None:
-    """The registry's own check: a text an ingress authenticated still
-    authorizes nothing on a channel without the modem."""
+    """The registry's own check: an authenticated ORI-ENROL-V1 text from an
+    enrolled approver authorizes nothing, whichever ingresses are trusted."""
     from ori.security.approvers.forms import canonical, sha256_hex
     from tests.approvers_seed import _enrol_sms
     from tests.test_approver_registry_engine import _lan
@@ -916,6 +913,16 @@ async def test_the_modem_alone_carries_an_authorization_beside_a_signing_webhook
     outcome = await site.store.run_approver_operation(
         site.registry, "phone_text", "sms", APPROVER_PHONE, text, True
     )
-    assert outcome.result["outcome"] == (
-        "recorded" if modem else "ingress_unauthenticated"
-    )
+    assert outcome.result["outcome"] == "authorizes_nothing"
+    assert await _phone_authorizations(store) == 0
+
+
+async def _phone_authorizations(store: StateStore) -> int:
+    def count() -> int:
+        assert store._conn is not None
+        row = store._conn.execute(
+            "SELECT COUNT(*) FROM approver_phone_authorizations"
+        ).fetchone()
+        return int(row[0])
+
+    return await store._run_write(count)

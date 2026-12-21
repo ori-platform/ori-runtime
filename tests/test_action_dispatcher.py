@@ -32,7 +32,7 @@ from ori.reasoning.action_taken import NO_EXECUTOR
 from ori.reasoning.approval_replies import classify_approval_response
 from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.elevator import SkillContext
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.offline_tokens import TokenVerificationResult
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import APPROVER, install
@@ -1124,7 +1124,7 @@ class TestTierC:
             from_number=APPROVER,
             received_at_ms=12_345,
             provider_message_id="SM" + "c" * 32,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
 
         with (
@@ -1267,21 +1267,21 @@ class TestTierC:
                 from_number=operator,
                 message=_structured_remote_command_text("local-ignored-command"),
                 received_at_ms=10_000,
-                ingress=SmsIngress.MODEM,
+                ingress=PhoneIngress.MODEM,
             )
             await store.store_incoming_message(
                 channel="local_console",
                 from_number=operator,
                 message="maybe",
                 received_at_ms=10_001,
-                ingress=SmsIngress.MODEM,
+                ingress=PhoneIngress.MODEM,
             )
             await store.store_incoming_message(
                 channel="local_console",
                 from_number=operator,
                 message="YES-AB12CD34",
                 received_at_ms=10_002,
-                ingress=SmsIngress.MODEM,
+                ingress=PhoneIngress.MODEM,
             )
 
             d = ActionDispatcher(
@@ -1336,7 +1336,7 @@ class TestTierC:
                 from_number=operator,
                 message=f"ORI_COMMAND {_structured_remote_command_text('local-only-command')}",
                 received_at_ms=10_000,
-                ingress=SmsIngress.MODEM,
+                ingress=PhoneIngress.MODEM,
             )
 
             d = ActionDispatcher(
@@ -2635,7 +2635,7 @@ class TestOfflineTokenApproval:
             "from_number": APPROVER,
             "received_at_ms": 1,
             "provider_message_id": "m1",
-            "ingress": SmsIngress.MODEM,
+            "ingress": PhoneIngress.MODEM,
         } | overrides
         theirs = not ({"from_number", "channel"} & set(overrides))
         result, action, _, decisions = await self._remote_dispatch(

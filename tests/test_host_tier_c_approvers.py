@@ -24,7 +24,7 @@ from ori.reasoning.tier_c_approvers import (
     approval_contacts,
     may_approve,
 )
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.approvers.registry import ApproverRegistry
 from ori.state.store import StateStore
 from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
@@ -37,7 +37,7 @@ B = ActionTier.SOFT_PHYSICAL
 
 
 def _reply(
-    sender: str, channel: str = "sms", ingress: SmsIngress | None = SmsIngress.MODEM
+    sender: str, channel: str = "sms", ingress: PhoneIngress | None = PhoneIngress.MODEM
 ) -> InboundApprovalResponse:
     return InboundApprovalResponse(
         body="YES",
@@ -73,19 +73,15 @@ async def test_the_enrolled_approver_approves_tier_c(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_possession_route_alone_approves_no_host_tier_c(
+async def test_no_authenticated_ingress_approves_no_host_tier_c(
     tmp_path: Path,
 ) -> None:
-    """A signing webhook with no modem trusts `sms` for possession only, so
-    even a modem-marked reply approves nothing (tier-c-approvers/v2)."""
+    """With no authenticated ingress this run, even a modem-marked reply
+    approves nothing (tier-c-approvers/v2)."""
     store, provider = await _seeded(tmp_path)
     registry = provider().registry
     webhook_only = ApproverRegistry(
-        dataclasses.replace(
-            registry.context,
-            possession_phone_channels=frozenset({"sms"}),
-            authorizing_phone_channels=frozenset(),
-        ),
+        dataclasses.replace(registry.context, authenticated_ingresses=frozenset()),
         clock=lambda: 1_000_000,
     )
     try:
@@ -101,13 +97,22 @@ async def test_a_possession_route_alone_approves_no_host_tier_c(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ingress", [SmsIngress.WEBHOOK, None])
-async def test_a_reply_the_modem_did_not_store_is_never_authenticated(
-    tmp_path: Path, ingress: SmsIngress | None
+@pytest.mark.parametrize("ingress", [PhoneIngress.WEBHOOK, None])
+async def test_a_reply_no_authenticated_ingress_stored_is_never_authenticated(
+    tmp_path: Path, ingress: PhoneIngress | None
 ) -> None:
-    """The admission boundary on its own, whatever read the reply: an
-    enrolled approver's text approves only as the modem stored it."""
-    store, provider = await _seeded(tmp_path)
+    """The admission boundary on its own, whatever read the reply: with only
+    the modem authenticated, an enrolled approver's text approves only as the
+    modem stored it."""
+    store, seeded = await _seeded(tmp_path)
+    registry = seeded().registry
+    modem_only = ApproverRegistry(
+        dataclasses.replace(
+            registry.context, authenticated_ingresses=frozenset({PhoneIngress.MODEM})
+        ),
+        clock=lambda: 1_000_000,
+    )
+    provider = lambda: SimpleNamespace(registry=modem_only)  # noqa: E731
     reply = _reply(APPROVER_PHONE, ingress=ingress)
     try:
         assert not await may_approve(C, False, reply, provider, store)
@@ -156,8 +161,7 @@ async def test_an_unauthenticated_channel_approves_nobody(tmp_path: Path) -> Non
     unauthenticated_registry = ApproverRegistry(
         dataclasses.replace(
             registry.context,
-            possession_phone_channels=frozenset(),
-            authorizing_phone_channels=frozenset(),
+            authenticated_ingresses=frozenset(),
         ),
         clock=lambda: 1_000_000,
     )
@@ -220,18 +224,18 @@ async def test_sms_ingress_stores_an_enrolled_approvers_reply(
             state_store=store, allowed_senders={CONTACT}, approvers=provider
         )
         ok = await action.ingest_incoming_webhook(
-            {"from": sender, "text": "YES-AB12CD34"}
+            {"from": sender, "text": "YES-AB12CD34"}, authenticated=True
         )
-        # Stored as the webhook's: a Tier C listener, which reads the modem's
-        # replies only, never sees it.
+        # Stored as the webhook's: a listener reading the modem's replies only
+        # never sees it.
         assert (
             await store.consume_incoming_reply(
-                "sms", (sender,), 0, ingress=SmsIngress.MODEM
+                "sms", (sender,), 0, ingresses=frozenset({PhoneIngress.MODEM})
             )
             is None
         )
         found = await store.consume_incoming_reply(
-            "sms", (sender,), 0, ingress=SmsIngress.WEBHOOK
+            "sms", (sender,), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
         )
     finally:
         await store.close()
@@ -292,10 +296,10 @@ async def test_an_approvers_number_counts_only_as_sent(
             state_store=store, allowed_senders=allowed, approvers=provider
         )
         ok = await action.ingest_incoming_webhook(
-            {"from": sent_as, "text": "YES-AB12CD34"}
+            {"from": sent_as, "text": "YES-AB12CD34"}, authenticated=True
         )
         found = await store.consume_incoming_reply(
-            "sms", (APPROVER_PHONE,), 0, ingress=SmsIngress.WEBHOOK
+            "sms", (APPROVER_PHONE,), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
         )
     finally:
         await store.close()

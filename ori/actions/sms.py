@@ -15,10 +15,11 @@ Approval workflow note
 Inbound SMS reach StateStore through the Africa's Talking webhook
 (:meth:`ingest_incoming_webhook`) and, while ``actions.sms.gsm.receive`` is
 true, through the modem (:meth:`read_modem_inbox`, then
-:meth:`ingest_modem_message`). Each stored reply is marked with its ingress,
-and only the modem's answers Tier C (tier-c-approvers/v2). While it is true, a
-text whose reply returns to the modem goes from the modem only
-(runtime-config/v2).
+:meth:`ingest_modem_message`). Each stored reply is marked with its ingress.
+The modem's are authenticated, and the webhook's only while it signs every
+request with a mandatory nonce; it stores no other (tier-c-approvers/v2).
+While receive is true, a text whose reply returns to the modem goes from the
+modem only (runtime-config/v2).
 
 Usage
 -----
@@ -41,7 +42,7 @@ from ori.hal.base import AdapterConnectionError, AdapterTimeoutError
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.approval_replies import names_another_proposal
 from ori.reasoning.tier_c_approvers import approver_registry
-from ori.security.approvers.forms import SmsIngress, is_e164
+from ori.security.approvers.forms import PhoneIngress, is_e164
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -171,14 +172,15 @@ class _ApprovalIngress:
         now = clock()
         self._senders = {
             (ingress, sender): _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
-            for ingress in SmsIngress
+            for ingress in PhoneIngress
             for sender in allowed
         }
         self._all = {
             ingress: _Bucket(ALLOWLISTED_RATE_PER_MINUTE, ALLOWLISTED_BURST, now)
-            for ingress in SmsIngress
+            for ingress in PhoneIngress
         }
         self.refusals: dict[str, int] = {
+            "ingress_unauthenticated": 0,
             "unlisted_sender": 0,
             "message_too_long": 0,
             "sender_rate_exceeded": 0,
@@ -205,7 +207,7 @@ class _ApprovalIngress:
         self,
         from_number: str,
         message: str,
-        ingress: SmsIngress,
+        ingress: PhoneIngress,
         approvers: frozenset[str] = frozenset(),
     ) -> str | None:
         """None when the reply from *ingress* may be stored; otherwise why it
@@ -847,12 +849,18 @@ class SMSAction:
         """
         return dict(self._approval_ingress.refusals)
 
-    async def ingest_incoming_webhook(self, payload: dict[str, Any]) -> bool:
-        """Apply one authenticated Africa's Talking callback in StateStore.
+    async def ingest_incoming_webhook(
+        self, payload: dict[str, Any], *, authenticated: bool = False
+    ) -> bool:
+        """Apply one Africa's Talking callback in StateStore.
 
         Delivery reports carry ``id`` and ``status``. Inbound messages carry:
             - ``from`` (or ``from_number``)
             - ``text`` (or ``message``)
+
+        *authenticated* is the webhook's own verdict: true only while it signs
+        every request with a mandatory nonce. A reply it did not authenticate
+        is never stored, so it answers no ask (tier-c-approvers/v2).
 
         Returns ``True`` when the message is persisted, otherwise ``False``.
         """
@@ -874,10 +882,12 @@ class SMSAction:
         from_number = _normalize_phone(raw_from)
         message = raw_text.strip(ASCII_WHITESPACE)
         if not from_number or not message:
+            # Never the text: a reply can carry an ask's reply code.
             logger.warning(
-                "SMSAction.ingest_incoming_webhook: invalid payload (from=%r text=%r)",
-                raw_from,
-                raw_text,
+                "SMSAction.ingest_incoming_webhook: invalid payload (sender %s, "
+                "text %s)",
+                "present" if from_number else "absent or not a number",
+                "present" if message else "empty",
             )
             return False
 
@@ -930,8 +940,12 @@ class SMSAction:
                     )
                 return True
 
+            if not authenticated:
+                self._approval_ingress.refusals["ingress_unauthenticated"] += 1
+                self._report_refusal("ingress_unauthenticated", from_number)
+                return False
             return await self._store_approval_reply(
-                from_number, raw_from, message, SmsIngress.WEBHOOK
+                from_number, raw_from, message, PhoneIngress.WEBHOOK
             )
         except Exception:
             logger.exception(
@@ -951,14 +965,14 @@ class SMSAction:
             return False
         try:
             return await self._store_approval_reply(
-                sender, sender, message, SmsIngress.MODEM
+                sender, sender, message, PhoneIngress.MODEM
             )
         except Exception:
             logger.exception("SMSAction.ingest_modem_message: failed to store SMS")
             return False
 
     async def _store_approval_reply(
-        self, from_number: str, raw_from: str, message: str, ingress: SmsIngress
+        self, from_number: str, raw_from: str, message: str, ingress: PhoneIngress
     ) -> bool:
         """Store *message* for an approval listener, marked with the *ingress*
         that received it, or refuse it; True if stored."""
@@ -974,18 +988,7 @@ class SMSAction:
                 from_number, message, ingress, approvers
             )
         if refusal is not None:
-            count = self._approval_ingress.take_log_line(refusal)
-            if count:
-                # The sender is named only once it is a configured contact.
-                logger.warning(
-                    "SMSAction: %d approval message(s) refused (%s) since the "
-                    "last report%s",
-                    count,
-                    refusal,
-                    f", latest from {from_number!r}"
-                    if refusal != "unlisted_sender"
-                    else "",
-                )
+            self._report_refusal(refusal, from_number)
             return False
         await self._state_store.store_incoming_message(
             channel="sms",
@@ -996,6 +999,21 @@ class SMSAction:
             retain_ms=INBOUND_RETENTION_MS,
         )
         return True
+
+    def _report_refusal(self, reason: str, from_number: str) -> None:
+        """Report a counted refusal of a reply before storage, rate-limited."""
+        count = self._approval_ingress.take_log_line(reason)
+        if count:
+            # The sender is named only once it is a configured contact.
+            logger.warning(
+                "SMSAction: %d approval message(s) refused (%s) since the "
+                "last report%s",
+                count,
+                reason,
+                f", latest from {from_number!r}"
+                if reason not in ("unlisted_sender", "ingress_unauthenticated")
+                else "",
+            )
 
     async def _enrolled_approvers(self) -> frozenset[str]:
         """The active `sms` approvers, whose replies may be stored; none when
@@ -1016,7 +1034,10 @@ class SMSAction:
         proposal_id: str | None = None,
     ) -> str | None:
         """Poll StateStore for inbound SMS approval responses. A reply naming
-        a proposal other than *proposal_id* is left unread for its own listener.
+        an identifier other than *proposal_id*, which for a phone ask is its
+        reply code, is left unread for its own listener. Every stored reply
+        came from an authenticated ingress: the webhook stores none it did not
+        authenticate (tier-c-approvers/v2).
 
         Returns:
             The first matching SMS body, or ``None`` on timeout / misconfig.

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ori.network.events import ActionResult, OriEvent, ReasoningResult, SensorReading
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.state.store import StateStore
 from tests.empty_outbox import EmptyOutboxStore
 from tests.store_layout import freeze_store_clock, store_clock_at
@@ -1778,7 +1778,7 @@ class TestInboundMessages:
                 message=f"m{index}",
                 received_at_ms=1_000 + index,
                 keep_unconsumed=3,
-                ingress=SmsIngress.MODEM,
+                ingress=PhoneIngress.MODEM,
             )
         await store.store_incoming_message(
             channel="sms",
@@ -1786,7 +1786,7 @@ class TestInboundMessages:
             message="other",
             received_at_ms=2_000,
             keep_unconsumed=3,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         assert self._rows(store) == [
             ("+1", "m3", None),
@@ -1808,14 +1808,14 @@ class TestInboundMessages:
             from_number="+1",
             message="old",
             received_at_ms=1_000,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         await store.store_incoming_message(
             channel="console",
             from_number="+1",
             message="kept",
             received_at_ms=1_000,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         await store.store_incoming_message(
             channel="sms",
@@ -1823,7 +1823,7 @@ class TestInboundMessages:
             message="new",
             received_at_ms=1_000 + 5_000,
             retain_ms=4_999,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         assert self._rows(store) == [("+2", "new", None)]
         assert self._rows(store, "console") == [("+1", "kept", None)]
@@ -1833,7 +1833,7 @@ class TestInboundMessages:
             channel="sms",
             from_number="+234800000000",
             message="YES",
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         reply = await store.consume_incoming_message(
             channel="sms",
@@ -1848,14 +1848,14 @@ class TestInboundMessages:
             from_number="+234800000000",
             message="OLD",
             received_at_ms=1_000,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         await store.store_incoming_message(
             channel="sms",
             from_number="+234800000000",
             message="NEW",
             received_at_ms=2_000,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         reply = await store.consume_incoming_message(
             channel="sms",
@@ -1869,7 +1869,7 @@ class TestInboundMessages:
             channel="sms",
             from_number="+234800000000",
             message="NO",
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         first = await store.consume_incoming_message(
             channel="sms",
@@ -1885,7 +1885,7 @@ class TestInboundMessages:
         assert second is None
 
     async def test_a_reply_reader_takes_only_its_own_ingress(self, store):
-        for ingress, message in ((SmsIngress.WEBHOOK, "W"), (SmsIngress.MODEM, "M")):
+        for ingress, message in ((PhoneIngress.WEBHOOK, "W"), (PhoneIngress.MODEM, "M")):
             await store.store_incoming_message(
                 channel="sms",
                 from_number="+1",
@@ -1894,11 +1894,11 @@ class TestInboundMessages:
                 ingress=ingress,
             )
         assert await store.consume_incoming_reply(
-            "sms", ("+1",), 0, ingress=SmsIngress.MODEM
-        ) == ("+1", "M", 1_000, SmsIngress.MODEM)
+            "sms", ("+1",), 0, ingress=PhoneIngress.MODEM
+        ) == ("+1", "M", 1_000, PhoneIngress.MODEM)
         assert (
             await store.consume_incoming_reply(
-                "sms", ("+1",), 0, ingress=SmsIngress.MODEM
+                "sms", ("+1",), 0, ingress=PhoneIngress.MODEM
             )
             is None
         )
@@ -1914,7 +1914,7 @@ class TestInboundMessages:
             message="modem",
             received_at_ms=1_000,
             keep_unconsumed=1,
-            ingress=SmsIngress.MODEM,
+            ingress=PhoneIngress.MODEM,
         )
         for index in range(3):
             await store.store_incoming_message(
@@ -1923,7 +1923,7 @@ class TestInboundMessages:
                 message=f"webhook{index}",
                 received_at_ms=2_000 + index,
                 keep_unconsumed=1,
-                ingress=SmsIngress.WEBHOOK,
+                ingress=PhoneIngress.WEBHOOK,
             )
         assert self._rows(store) == [("+1", "modem", None), ("+1", "webhook2", None)]
 
@@ -1949,7 +1949,7 @@ class TestInboundMessages:
 
     async def test_a_rows_ingress_never_changes_after_it_is_written(self, store):
         await store.store_incoming_message(
-            channel="sms", from_number="+1", message="m", ingress=SmsIngress.WEBHOOK
+            channel="sms", from_number="+1", message="m", ingress=PhoneIngress.WEBHOOK
         )
         assert store._conn is not None
         with pytest.raises(sqlite3.IntegrityError, match="fixed at write"):
@@ -1989,13 +1989,13 @@ class TestInboundMessages:
         try:
             assert (
                 await upgraded.consume_incoming_reply(
-                    "sms", ("+1",), 0, ingress=SmsIngress.MODEM
+                    "sms", ("+1",), 0, ingress=PhoneIngress.MODEM
                 )
                 is None
             )
             assert await upgraded.consume_incoming_reply(
-                "sms", ("+1",), 0, ingress=SmsIngress.WEBHOOK
-            ) == ("+1", "YES-AB12CD34", 1, SmsIngress.WEBHOOK)
+                "sms", ("+1",), 0, ingress=PhoneIngress.WEBHOOK
+            ) == ("+1", "YES-AB12CD34", 1, PhoneIngress.WEBHOOK)
             assert upgraded._conn is not None
             with pytest.raises(sqlite3.IntegrityError):
                 upgraded._conn.execute("UPDATE inbound_messages SET ingress = 'modem'")

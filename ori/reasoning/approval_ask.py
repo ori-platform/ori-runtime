@@ -39,14 +39,23 @@ def _as_tuple(recipients: str | tuple[str, ...]) -> tuple[str, ...]:
 async def submit_ask(
     sender: Any, alert: Any, to: tuple[str, ...], channel: str, action: str
 ) -> AlertSendReceipt:
-    """Send the ask to each recipient; accepted if any provider accepted it."""
+    """Send the ask to each recipient; accepted if any provider accepted it.
+
+    A Tier C ask goes to `sms` approvers on `sms` alone, never failing over
+    to another channel: no reply could come back there, and its reply code
+    would travel a path the approver never chose (tier-c-approvers/v2).
+    """
     receipt = AlertSendReceipt.refused(channel=channel, error="approval_not_submitted")
     if sender is None:
         return receipt
+    tier_c = getattr(alert, "tier_c_ask", False) is True
+    exact = getattr(sender, "send_exact", None) if tier_c else None
     for to_number in to:
         try:
             sent = coerce_alert_send_receipt(
-                await sender.send(alert=alert, to_number=to_number),
+                await exact(alert=alert, to_number=to_number, channel="sms")
+                if exact is not None
+                else await sender.send(alert=alert, to_number=to_number),
                 fallback_channel=channel,
             )
         except Exception:

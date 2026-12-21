@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.state.store import StateStore, TripJournal
 
 DEVICE = "energy-monitor-ikeja-01"
@@ -160,10 +160,10 @@ async def test_the_unread_cap_on_one_channel_keeps_another_channels_message(
 ) -> None:
     sender = "+2340000000001"
     await store.store_incoming_message(
-        "whatsapp", sender, "W", received_at_ms=1, ingress=SmsIngress.MODEM
+        "whatsapp", sender, "W", received_at_ms=1, ingress=PhoneIngress.MODEM
     )
     await store.store_incoming_message(
-        "sms", sender, "S1", received_at_ms=2, ingress=SmsIngress.MODEM
+        "sms", sender, "S1", received_at_ms=2, ingress=PhoneIngress.MODEM
     )
     await store.store_incoming_message(
         "sms",
@@ -171,7 +171,7 @@ async def test_the_unread_cap_on_one_channel_keeps_another_channels_message(
         "S2",
         received_at_ms=3,
         keep_unconsumed=1,
-        ingress=SmsIngress.MODEM,
+        ingress=PhoneIngress.MODEM,
     )
 
     kept = _rows(

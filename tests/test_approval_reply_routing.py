@@ -34,7 +34,7 @@ from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.approval_replies import names_another_proposal
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_approvers import listen_for_reply, next_approver_reply
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.approvers_seed import (
@@ -131,14 +131,14 @@ async def test_a_tier_c_listener_leaves_another_proposals_reply_for_it(
     try:
         since = now_ms() - 1
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
         mine = await next_approver_reply(store, (APPROVER_PHONE,), since, 0.3, MINE)
         assert mine is None
         assert await _unread(store) == [f"YES-{THEIRS}"]
 
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=PhoneIngress.MODEM
         )
         mine = await next_approver_reply(store, (APPROVER_PHONE,), since, 0.3, MINE)
         theirs = await next_approver_reply(store, (APPROVER_PHONE,), since, 0.3, THEIRS)
@@ -160,7 +160,7 @@ async def test_noise_and_bare_replies_are_still_heard_by_the_listener(
         since = now_ms() - 1
         for body in ("hello", "YES"):
             await store.store_incoming_message(
-                "sms", APPROVER_PHONE, body, ingress=SmsIngress.MODEM
+                "sms", APPROVER_PHONE, body, ingress=PhoneIngress.MODEM
             )
             heard = await next_approver_reply(
                 store, (APPROVER_PHONE,), since, 0.3, MINE
@@ -182,10 +182,10 @@ async def test_the_sms_listener_leaves_another_proposals_reply(
         )
         await asyncio.sleep(0.05)
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{MINE}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{MINE}", ingress=PhoneIngress.MODEM
         )
         assert await asyncio.wait_for(listening, 5) == f"YES-{MINE}"
         assert await _unread(store) == [f"YES-{THEIRS}"]
@@ -214,10 +214,10 @@ async def test_the_local_console_leaves_another_proposals_reply(
         )
         await asyncio.sleep(0.05)
         await store.store_incoming_message(
-            channel, "local-operator", f"YES-{THEIRS}", ingress=SmsIngress.MODEM
+            channel, "local-operator", f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
         await store.store_incoming_message(
-            channel, "local-operator", f"NO-{MINE}", ingress=SmsIngress.MODEM
+            channel, "local-operator", f"NO-{MINE}", ingress=PhoneIngress.MODEM
         )
         assert await asyncio.wait_for(listening, 5) == f"NO-{MINE}"
         assert await _unread(store) == [f"YES-{THEIRS}"]
@@ -248,10 +248,10 @@ async def test_the_local_console_leaves_another_proposals_token(
         )
         await asyncio.sleep(0.05)
         await store.store_incoming_message(
-            channel, "local-operator", theirs, ingress=SmsIngress.MODEM
+            channel, "local-operator", theirs, ingress=PhoneIngress.MODEM
         )
         await store.store_incoming_message(
-            channel, "local-operator", mine, ingress=SmsIngress.MODEM
+            channel, "local-operator", mine, ingress=PhoneIngress.MODEM
         )
         assert await asyncio.wait_for(listening, 5) == mine
         assert await _unread(store) == [theirs]
@@ -386,14 +386,14 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
             second = propose()
             await wait_until(lambda: THEIRS in asker.proposals, what="the second ask")
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
         stored.set()
         approved = await asyncio.wait_for(second, 10)
         assert f"approval:{MINE}" in polled_after
 
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=PhoneIngress.MODEM
         )
         rejected = await asyncio.wait_for(first, 10)
         await drained(dispatcher)
@@ -420,10 +420,10 @@ async def test_the_failover_sender_hands_each_listener_the_proposal(
         )
         await asyncio.sleep(0.05)
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{MINE}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{MINE}", ingress=PhoneIngress.MODEM
         )
         assert await asyncio.wait_for(listening, 5) == f"YES-{MINE}"
         assert await _unread(store) == [f"YES-{THEIRS}"]
@@ -447,10 +447,10 @@ async def test_a_legacy_ask_hears_only_its_own_proposals_reply(
         )
         await asyncio.sleep(0.05)
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=PhoneIngress.MODEM
         )
         heard = await asyncio.wait_for(listening, 5)
         body = heard.body if isinstance(heard, InboundApprovalResponse) else heard
@@ -479,7 +479,7 @@ async def test_the_test_relay_is_not_held_by_a_reply_left_for_another_proposal(
     store = await _store(tmp_path)
     try:
         await store.store_incoming_message(
-            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=SmsIngress.MODEM
+            "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
         await answering_approver(store, Twice())
         since = now_ms() - 60_000

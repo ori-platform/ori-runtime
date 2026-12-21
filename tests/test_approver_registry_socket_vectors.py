@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from ori.operator_socket import OperatorSocketServer, PeerCredentials
-from ori.security.approvers.forms import canonical, value_key
+from ori.security.approvers.forms import PhoneIngress, canonical, value_key
 from ori.security.approvers.registry import Anchors, ApproverRegistry, RunContext
 from ori.security.approvers.service import REGISTRY_ERRORS, RegistryService
 from ori.state.store import StateStore
@@ -279,8 +279,10 @@ async def test_every_case(store: StateStore, tmp_path: Path, name: str) -> None:
     run = RunContext(
         device_id=context["device_id"],
         verified_site_id=context["verified_site_id"],
-        possession_phone_channels=frozenset(context["authenticated_phone_channels"]),
-        authorizing_phone_channels=frozenset(context["authenticated_phone_channels"]),
+        authenticated_ingresses=frozenset(
+            PhoneIngress.WEBHOOK for channel in context["authenticated_phone_channels"]
+            if channel == "sms"
+        ),
         anchors=Anchors(
             current=_raw(anchors["current"]) if context["anchor_available"] else None,
             previous=_raw(anchors["previous"]),

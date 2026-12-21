@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ori.config import ConfigValidationError
 from ori.config._device import parse_device as _parse_device
-from ori.security.approvers.forms import spki_sha256
+from ori.security.approvers.forms import PhoneIngress, spki_sha256
 from ori.security.approvers.wiring import (
     PREVIOUS_PROVISIONING_ANCHOR_ENV,
     anchors_for,
@@ -131,14 +131,13 @@ def test_each_purpose_keeps_its_own_channels_and_each_run_is_its_own() -> None:
     first = run_context_for(
         _config(),
         {},
-        possession_phone_channels=sms,
-        authorizing_phone_channels=frozenset(),
+        authenticated_ingresses=frozenset({PhoneIngress.MODEM}),
     )
     second = run_context_for(
-        _config(), {}, possession_phone_channels=sms, authorizing_phone_channels=sms
+        _config(), {}, authenticated_ingresses=frozenset({PhoneIngress.WEBHOOK})
     )
-    assert first.possession_phone_channels == sms
-    assert first.authorizing_phone_channels == frozenset()
+    assert first.authenticated_ingresses == frozenset({PhoneIngress.MODEM})
+    assert first.authenticated_phone_channels == sms
     assert first.run_id != second.run_id
 
 

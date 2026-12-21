@@ -33,6 +33,7 @@ from ori.security.approvers.forms import (
     PHONE_CHANNELS,
     POSSESSION_DOMAIN,
     REVOKE_DOMAIN,
+    PhoneIngress,
     b64,
     canonical,
     canonical_b64,
@@ -62,20 +63,14 @@ ENROL_TOKEN: Final = "ORI-ENROL-V1"
 _REGISTRY_TOKENS: Final = frozenset({ENROL_TOKEN, POSSESS_TOKEN})
 
 
-def registry_token(text: str) -> str | None:
-    """The registry token an SMS ingress routes *text* by, or None.
+def is_registry_text(text: str) -> bool:
+    """Whether an SMS ingress hands *text* to the registry, never to approval.
 
     Decided on the first token the approval path would read, so a registry
     text never reaches it however it is padded; the registry then refuses any
     text that is not exact.
     """
-    token = text.strip(ASCII_WHITESPACE).split(" ", 1)[0]
-    return token if token in _REGISTRY_TOKENS else None
-
-
-def is_registry_text(text: str) -> bool:
-    """Whether an SMS ingress hands *text* to the registry, never to approval."""
-    return registry_token(text) is not None
+    return text.strip(ASCII_WHITESPACE).split(" ", 1)[0] in _REGISTRY_TOKENS
 
 
 class RegistryRefusedError(Exception):
@@ -178,14 +173,17 @@ class RunContext:
 
     device_id: str
     verified_site_id: str | None
-    #: Phone channels with an authenticated ingress for challenge issue and
-    #: a possession reply: the modem, or a webhook that signs every request.
-    possession_phone_channels: frozenset[str]
-    #: Phone channels with an ingress authenticated for a Tier C reply or an
-    #: enrolment authorization: the modem only (tier-c-approvers/v2).
-    authorizing_phone_channels: frozenset[str]
+    #: The phone ingresses that started this run and authenticate what they
+    #: receive: the modem, and an SMS webhook that signs every request with a
+    #: mandatory nonce (tier-c-approvers/v2).
+    authenticated_ingresses: frozenset[PhoneIngress]
     anchors: Anchors
     run_id: str
+
+    @property
+    def authenticated_phone_channels(self) -> frozenset[str]:
+        """The phone channels with an authenticated ingress this run."""
+        return frozenset(ingress.channel for ingress in self.authenticated_ingresses)
 
 
 @dataclass
@@ -435,7 +433,7 @@ class ApproverRegistry:
         if (
             operation == "enrol"
             and candidate["channel"] in PHONE_CHANNELS
-            and candidate["channel"] not in self.context.possession_phone_channels
+            and candidate["channel"] not in self.context.authenticated_phone_channels
         ):
             raise RegistryRefusedError("channel_unauthenticated")
         active = self._active(conn)
@@ -692,41 +690,28 @@ class ApproverRegistry:
         challenge_sha256 = sha256_hex(held["canonical"])
         active = {c["credential_id"]: c for c in self._active(conn)}
 
+        # No phone text authorizes an enrolment (tier-c-approvers/v2), so an
+        # absent authorization is one that never arrived.
         authorization = request["authorization"]
-        if authorization is not None:
-            authorizer = active.get(authorization["authorizer_credential_id"])
-            if authorizer is None or authorizer["channel"] != "lan_ed25519":
-                raise _ConsumedError("authorizer_unavailable", cid)
-        else:
-            first = conn.execute(
-                "SELECT challenge_sha256, authorizer_credential_id"
-                " FROM approver_phone_authorizations"
-                " WHERE challenge_id = ? AND run_id = ? ORDER BY arrival LIMIT 1",
-                (cid, self.context.run_id),
-            ).fetchone()
-            authorizer = None if first is None else active.get(first[1])
-            if (
-                first is None
-                or authorizer is None
-                or authorizer["channel"] not in PHONE_CHANNELS
-                or first[0] != challenge_sha256
-            ):
-                raise _ConsumedError("authorizer_unavailable", cid)
+        if authorization is None:
+            raise _ConsumedError("authorizer_unavailable", cid)
+        authorizer = active.get(authorization["authorizer_credential_id"])
+        if authorizer is None or authorizer["channel"] != "lan_ed25519":
+            raise _ConsumedError("authorizer_unavailable", cid)
         if authorizer["sequence"] > held["credential_sequence_at_issue"]:
             raise _ConsumedError("authorizer_not_preexisting", cid)
-        if authorization is not None:
-            authorizer_key = lan_key(authorizer["value"])
-            assert authorizer_key is not None
-            if (
-                authorization["challenge_id"] != cid
-                or authorization["challenge_sha256"] != challenge_sha256
-                or not _verify(
-                    authorizer_key,
-                    authorization["signature"],
-                    signed_preimage(ENROL_DOMAIN, authorization),
-                )
-            ):
-                raise _ConsumedError("signature_invalid", cid)
+        authorizer_key = lan_key(authorizer["value"])
+        assert authorizer_key is not None
+        if (
+            authorization["challenge_id"] != cid
+            or authorization["challenge_sha256"] != challenge_sha256
+            or not _verify(
+                authorizer_key,
+                authorization["signature"],
+                signed_preimage(ENROL_DOMAIN, authorization),
+            )
+        ):
+            raise _ConsumedError("signature_invalid", cid)
         owners = {c["approver_id"] for c in active.values()}
         if (
             candidate["approver_id"] in owners
@@ -928,7 +913,7 @@ class ApproverRegistry:
         """
         header = self._bound_header(conn)
         if channel in PHONE_CHANNELS:
-            if channel not in self.context.authorizing_phone_channels:
+            if channel not in self.context.authenticated_phone_channels:
                 raise RegistryRefusedError("ingress_unauthenticated")
         elif channel == "local_console" and not authenticated:
             raise RegistryRefusedError("ingress_unauthenticated")
@@ -964,67 +949,28 @@ class ApproverRegistry:
         text: str,
         authenticated: bool,
     ) -> Outcome:
-        """One text from a phone ingress: an authorization or a possession reply.
+        """One text from a phone ingress: a possession reply, or nothing.
 
         *authenticated* is the ingress's own verdict on the message. A message
-        it did not authenticate, or one on a channel with no ingress this run
-        authenticated for its purpose, reaches no registry state.
+        it did not authenticate, or one on a channel with no authenticated
+        ingress this run, reaches no registry state. An `ORI-ENROL-V1` text
+        authorizes nothing and nothing it carries is recorded
+        (tier-c-approvers/v2, Phone authorization of an enrolment).
         """
-        if not authenticated or not is_e164(sender):
+        if (
+            not authenticated
+            or channel not in self.context.authenticated_phone_channels
+            or not is_e164(sender)
+        ):
             return Outcome({"outcome": "ingress_unauthenticated"})
         tokens = text.split(" ")
-        if (
-            " ".join(tokens) != text
-            or len(tokens) != 3
-            or tokens[0] not in _REGISTRY_TOKENS
-        ):
+        if " ".join(tokens) != text or len(tokens) != 3:
             return Outcome({"outcome": "not_registry_text"})
-        authorization = tokens[0] == ENROL_TOKEN
-        trusted = (
-            self.context.authorizing_phone_channels
-            if authorization
-            else self.context.possession_phone_channels
-        )
-        if channel not in trusted:
-            return Outcome({"outcome": "ingress_unauthenticated"})
-        if authorization:
-            return self._phone_authorization(
-                conn, channel, sender, tokens[1], tokens[2]
-            )
+        if tokens[0] == ENROL_TOKEN:
+            return Outcome({"outcome": "authorizes_nothing"})
+        if tokens[0] != POSSESS_TOKEN:
+            return Outcome({"outcome": "not_registry_text"})
         return self._phone_commit(conn, channel, sender, tokens[1], tokens[2])
-
-    def _phone_authorization(
-        self,
-        conn: sqlite3.Connection,
-        channel: str,
-        sender: str,
-        challenge_id: str,
-        challenge_sha256: str,
-    ) -> Outcome:
-        if canonical_b64(challenge_id, 16) is None or not is_sha256_hex(
-            challenge_sha256
-        ):
-            return Outcome({"outcome": "not_registry_text"})
-        held = self._challenge(conn, challenge_id)
-        if held is None or held["used"] or held["object"]["operation"] != "enrol":
-            return Outcome({"outcome": "challenge_unavailable"})
-        first = conn.execute(
-            "SELECT 1 FROM approver_phone_authorizations"
-            " WHERE challenge_id = ? AND run_id = ?",
-            (challenge_id, self.context.run_id),
-        ).fetchone()
-        if first is not None:
-            return Outcome({"outcome": "ignored"})
-        attributed = None
-        for credential in self._active(conn):
-            if credential["channel"] == channel and credential["value"] == sender:
-                attributed = credential["credential_id"]
-        conn.execute(
-            "INSERT INTO approver_phone_authorizations (run_id, challenge_id,"
-            " challenge_sha256, authorizer_credential_id) VALUES (?, ?, ?, ?)",
-            (self.context.run_id, challenge_id, challenge_sha256, attributed),
-        )
-        return Outcome({"outcome": "recorded"})
 
     def _phone_commit(
         self,

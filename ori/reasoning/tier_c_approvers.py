@@ -5,8 +5,8 @@
 
 Under tier-c-approvers/v1 only an active registry credential may approve, so
 the ask goes to every active `sms` approver and the reply is read from them
-as the modem stored it (v2: a webhook reply answers no Tier C proposal),
-and, while the LAN relay runs, from relayed LAN replies that pass
+as an authenticated SMS ingress stored it (tier-c-approvers/v2), and, while
+the LAN relay runs, from relayed LAN replies that pass
 lan-app-api/v2's pre-admission. `operator_contact` is an alert recipient,
 never an approver. The registry, not this module, decides admission: these
 helpers only route.
@@ -21,7 +21,7 @@ from typing import Any
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.network.events import ActionTier
 from ori.reasoning.approval_replies import names_another_proposal
-from ori.security.approvers.forms import PHONE_CHANNELS, SmsIngress
+from ori.security.approvers.forms import PHONE_CHANNELS, PhoneIngress
 from ori.security.approvers.lan_reply import LAN_CHANNEL
 from ori.utils.time_utils import now_ms
 
@@ -73,19 +73,29 @@ def lan_reply_source(
     return registry
 
 
+def authenticated_ingresses(
+    provider: Callable[[], Any] | None,
+) -> frozenset[PhoneIngress]:
+    """The phone ingresses this run's registry counts as authenticated: the
+    modem, and an SMS webhook that signs every request (tier-c-approvers/v2)."""
+    context = getattr(approver_registry(provider), "context", None)
+    return frozenset(getattr(context, "authenticated_ingresses", ()))
+
+
 def channel_authenticated(provider: Callable[[], Any] | None) -> bool:
-    """Whether this run's registry counts an `sms` Tier C reply as
-    authenticated, which it does only while the modem receives: a webhook
-    authenticates none, whatever it signs (tier-c-approvers/v2)."""
-    registry = approver_registry(provider)
-    context = getattr(registry, "context", None)
-    return APPROVER_CHANNEL in getattr(context, "authorizing_phone_channels", ())
+    """Whether this run's registry counts an `sms` reply as authenticated."""
+    return any(i.channel == APPROVER_CHANNEL for i in authenticated_ingresses(provider))
 
 
-def from_authenticated_ingress(inbound: InboundApprovalResponse) -> bool:
-    """Whether a reply came from an ingress that may answer Tier C: any reply
-    off the phone channels, and on them only what the modem stored."""
-    return inbound.channel not in PHONE_CHANNELS or inbound.ingress is SmsIngress.MODEM
+def from_authenticated_ingress(
+    inbound: InboundApprovalResponse, provider: Callable[[], Any] | None
+) -> bool:
+    """Whether a reply came from an ingress that may answer an ask: any reply
+    off the phone channels, and on them only what an ingress this run
+    authenticates stored."""
+    if inbound.channel not in PHONE_CHANNELS:
+        return True
+    return inbound.ingress in authenticated_ingresses(provider)
 
 
 async def approval_contacts(
@@ -115,7 +125,7 @@ async def may_approve(
         return True
     if console or inbound is None or inbound.channel != APPROVER_CHANNEL:
         return False
-    if not from_authenticated_ingress(inbound):
+    if not from_authenticated_ingress(inbound, provider):
         return False
     return channel_authenticated(provider) and inbound.from_number in (
         await sms_approvers(store, provider)
@@ -128,13 +138,14 @@ def admitted_as(
     """What admission checks a reply against: the registry, and who sent it.
 
     Only a stored reply is attributed; anything else presents nobody, and
-    the registry refuses it unless it is an offline token. A phone reply the
-    modem did not store is unauthenticated.
+    the registry refuses it unless it is an offline token. A phone reply no
+    authenticated ingress stored is unauthenticated.
     """
     return {
         "registry": approver_registry(provider),
         "presented": inbound.from_number if inbound is not None else "",
-        "authenticated": inbound is not None and from_authenticated_ingress(inbound),
+        "authenticated": inbound is not None
+        and from_authenticated_ingress(inbound, provider),
     }
 
 
@@ -146,15 +157,18 @@ async def next_approver_reply(
     proposal_id: str,
     clock: Callable[[], float] = time.monotonic,
     lan_registry: Callable[[], Any] | None = None,
+    *,
+    reply_code: str,
+    ingresses: frozenset[PhoneIngress],
 ) -> InboundApprovalResponse | None:
-    """The earliest reply from an approver since *since_ms* that names no other
-    proposal than *proposal_id*, or None once *timeout_s* has passed on *clock*,
-    the proposal deadline's own clock. A reply naming another proposal is left
-    unread for that proposal's listener.
+    """The earliest reply from an approver since *since_ms*, or None once
+    *timeout_s* has passed on *clock*, the proposal deadline's own clock.
 
-    Only a reply the modem stored is read: one the SMS webhook stored is left
-    unread and unchanged, so it approves, refuses and ends nothing
-    (tier-c-approvers/v2).
+    An SMS reply is read only as one of *ingresses*, the ones this run
+    authenticates, stored it; another stays unread and unchanged, so it
+    approves, refuses and ends nothing (tier-c-approvers/v2). One naming a
+    code other than the ask's *reply_code* is left unread for its own ask
+    (tier-c-approval/v2, Admission).
     While *lan_registry* gives a registry, read on every poll, a relayed LAN
     reply for *proposal_id* that passes pre-admission is heard too, as its
     scoped `YES-`/`NO-` answer; admission decides a `yes` again from its
@@ -173,12 +187,12 @@ async def next_approver_reply(
     deadline = clock() + max(0.0, timeout_s)
 
     def leave(reply: str) -> bool:
-        return names_another_proposal(reply, proposal_id)
+        return names_another_proposal(reply, reply_code)
 
     while True:
         found = (
             await reader(
-                APPROVER_CHANNEL, approvers, since_ms, leave, ingress=SmsIngress.MODEM
+                APPROVER_CHANNEL, approvers, since_ms, leave, ingresses=ingresses
             )
             if reader is not None
             else None
@@ -210,27 +224,39 @@ async def next_approver_reply(
 
 
 async def listen_for_reply(
-    asked: tuple[str | tuple[str, ...], str],
+    asked: tuple[str | tuple[str, ...], str, str],
     timeout_s: int,
     store: Any,
     sender: Any,
     clock: Callable[[], float],
+    ingresses: frozenset[PhoneIngress] = frozenset(),
 ) -> str | InboundApprovalResponse | None:
-    """A reply to a legacy-workflow ask, naming no proposal but the one asked
-    about, or None: from the enrolled approvers when the contacts in *asked*
-    are theirs (a Tier C ask), else through the alert *sender*."""
-    contacts, proposal_id = asked
+    """A reply to a legacy-workflow ask, or None. *asked* is (contacts,
+    proposal_id, reply_code): from the enrolled approvers when the contacts
+    are theirs (a Tier C ask), read as *ingresses* stored it, else through
+    the alert *sender*. Either way a reply naming a code other than the ask's
+    is left for its own ask."""
+    contacts, proposal_id, reply_code = asked
     if isinstance(contacts, tuple):
         return await next_approver_reply(
-            store, contacts, now_ms(), timeout_s, proposal_id, clock
+            store,
+            contacts,
+            now_ms(),
+            timeout_s,
+            proposal_id,
+            clock,
+            reply_code=reply_code,
+            ingresses=ingresses,
         )
     listener = getattr(sender, "listen_for_response", None)
     if not contacts or listener is None:
         return None
     try:
         try:
+            # A phone listener passes over a reply naming another identifier
+            # than the one given: on a phone ask, that is the reply code.
             response = await listener(
-                from_number=contacts, timeout_seconds=timeout_s, proposal_id=proposal_id
+                from_number=contacts, timeout_seconds=timeout_s, proposal_id=reply_code
             )
         except TypeError:  # a listener taking positional arguments only
             response = await listener(contacts, timeout_s)

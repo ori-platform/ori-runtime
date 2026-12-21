@@ -19,7 +19,7 @@ import pytest
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning import tier_c_approvers
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 
 APPROVER = "+2348012345678"
 
@@ -47,7 +47,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
                 channel="sms",
                 from_number=APPROVER,
                 received_at_ms=0,
-                ingress=SmsIngress.MODEM,
+                ingress=PhoneIngress.MODEM,
             )
         return await real(tier, console, inbound, provider, store)
 

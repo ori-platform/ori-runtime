@@ -22,7 +22,7 @@ from ori.gateway.export import GatewayExportResponder
 from ori.network.events import ActionTier, OriEvent, ReasoningResult, SensorReading
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.state._tier_c import (
     _EXPORTED_RECEIPT_MEMBERS,
     _EXPORTED_RESULT_MEMBERS,
@@ -101,7 +101,7 @@ async def _approved_decision(
         from_number=FROM_NUMBER,
         received_at_ms=12_345,
         provider_message_id=REPLY_PROVIDER_ID,
-        ingress=SmsIngress.MODEM,
+        ingress=PhoneIngress.MODEM,
     )
     with (
         patch(

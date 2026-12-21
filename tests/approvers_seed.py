@@ -13,7 +13,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-from ori.security.approvers.forms import SmsIngress, b64
+from ori.security.approvers.forms import PhoneIngress, b64
 from ori.security.approvers.registry import ApproverRegistry
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
@@ -117,7 +117,7 @@ async def _relay(store: StateStore, operator: Any, value: str) -> None:
             body = reply.body if hasattr(reply, "body") else str(reply)
             stored_at = now_ms()
             await store.store_incoming_message(
-                "sms", value, body, stored_at, ingress=SmsIngress.MODEM
+                "sms", value, body, stored_at, ingress=PhoneIngress.MODEM
             )
             while await _unread(store, value, body, stored_at):
                 await asyncio.sleep(0.01)

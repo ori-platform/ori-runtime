@@ -596,9 +596,6 @@ VECTOR_CONSUMERS = {
     ("tier_c_approvers", "transitions"): (
         "test_approver_registry_transitions.py::test_every_scenario",
     ),
-    ("tier_c_approvers", "sms-webhook-v2"): (
-        "test_tier_c_approvers_sms_webhook_vectors.py::test_every_scenario",
-    ),
     ("lan_app_api", "reply-vectors-v2"): (
         "test_lan_reply_vectors.py::test_every_corpus_case_is_decided_at_its_step",
     ),

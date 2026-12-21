@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import sqlite3
 
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 
 _INGRESS_CHECK = "CHECK (ingress IN ({}))".format(
-    ", ".join(f"'{value.value}'" for value in SmsIngress)
+    ", ".join(f"'{value.value}'" for value in PhoneIngress)
 )
 
 INBOUND_DDL = f"""
@@ -52,14 +52,15 @@ END;
 def migrate_inbound_messages(conn: sqlite3.Connection) -> None:
     """Create the table, or give an earlier one its ingress column.
 
-    A row written before the column is marked as the webhook's: its ingress
-    was never recorded, and a webhook reply never approves Tier C.
+    A row written before the column is marked as the webhook's, the only SMS
+    ingress that wrote one then. An earlier run wrote it, so it answers no
+    ask: every listener reads only what arrived after its own ask opened.
     """
     conn.executescript(INBOUND_DDL)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(inbound_messages)")}
     if "ingress" not in columns:
         conn.execute(
             "ALTER TABLE inbound_messages ADD COLUMN ingress TEXT NOT NULL "
-            f"DEFAULT '{SmsIngress.WEBHOOK.value}' {_INGRESS_CHECK}"
+            f"DEFAULT '{PhoneIngress.WEBHOOK.value}' {_INGRESS_CHECK}"
         )
     conn.executescript(_INGRESS_FIXED)

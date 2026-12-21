@@ -24,15 +24,28 @@ CHANNELS: Final = frozenset({"sms", "whatsapp", "lan_ed25519"})
 PHONE_CHANNELS: Final = frozenset({"sms", "whatsapp"})
 
 
-class SmsIngress(StrEnum):
-    """Which SMS ingress stored a reply, fixed by its writer at write time.
+class PhoneIngress(StrEnum):
+    """Which phone ingress received a message, fixed by its writer at write
+    time; never by anything the message carries.
 
-    Only the modem authenticates a Tier C reply; a webhook reply never
-    approves one, whatever its signature mode (tier-c-approvers/v2).
+    The modem authenticates what it reads, and the SMS webhook only while it
+    signs every request with a mandatory nonce (tier-c-approvers/v2). A run
+    holds the ones that authenticate as data, never as a fixed check.
     """
 
     WEBHOOK = "webhook"
     MODEM = "modem"
+
+    @property
+    def channel(self) -> str:
+        """The one channel this ingress is bound to by configuration."""
+        return _INGRESS_CHANNEL[self]
+
+
+_INGRESS_CHANNEL: Final[dict[PhoneIngress, str]] = {
+    PhoneIngress.WEBHOOK: "sms",
+    PhoneIngress.MODEM: "sms",
+}
 
 
 OPERATIONS: Final = frozenset({"recover", "local_seed", "enrol"})

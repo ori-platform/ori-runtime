@@ -39,6 +39,7 @@ from ori.runtime._gateway_wiring import (
 from ori.runtime._health import HealthSnapshot
 from ori.runtime._posture import posture_key_readback, report_key_enrolment_proof
 from ori.runtime_health_socket import RuntimeHealthSocketServer
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.approvers.wiring import prepare_registry_service
 from ori.security.evidence.first_party import RegistrationUnreadableError
 from ori.security.evidence.registration import status_after_recording
@@ -159,23 +160,21 @@ class OperatorServices(HealthSnapshot):
         logger.info("[runtime] health socket ready at %s", shown(bound_path))
 
     async def _prepare_approver_registry(self) -> Any:
-        """The registry service, with `sms` trusted for each purpose only when
-        an ingress that started authenticates it (tier-c-approvers/v2).
-
-        Challenge issue and a possession reply: the modem, or a webhook that
-        signs every request with a mandatory nonce. A Tier C reply and an
-        enrolment authorization: the modem only, whatever the webhook signs.
-        Each message still carries its own ingress's verdict.
-        """
+        """The registry service, with `sms` authenticated through each SMS
+        ingress that started and authenticates what it receives: the modem,
+        and a webhook that signs every request with a mandatory nonce
+        (tier-c-approvers/v2). Each message still carries its own ingress's
+        verdict."""
         webhook = self._sms_webhook_server
-        modem = self._sms_modem_inbox is not None
-        signing = webhook is not None and webhook.authenticates_each_request
-        sms = frozenset({"sms"})
+        ingresses: set[PhoneIngress] = set()
+        if self._sms_modem_inbox is not None:
+            ingresses.add(PhoneIngress.MODEM)
+        if webhook is not None and webhook.authenticates_each_request:
+            ingresses.add(PhoneIngress.WEBHOOK)
         self._approver_registry = await prepare_registry_service(
             self._state_store,
             self._config,
-            possession_phone_channels=sms if modem or signing else frozenset(),
-            authorizing_phone_channels=sms if modem else frozenset(),
+            authenticated_ingresses=frozenset(ingresses),
             send_possession=self._send_possession_code,
         )
         return self._approver_registry

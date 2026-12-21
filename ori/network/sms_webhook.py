@@ -15,7 +15,7 @@ from ipaddress import ip_address, ip_network
 from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
-from ori.security.approvers.registry import POSSESS_TOKEN, registry_token
+from ori.security.approvers.registry import is_registry_text
 from ori.security.webhook_signatures import WebhookSignatureVerifier
 from ori.utils.path_utils import shown
 from ori.utils.strict_json import unique_members
@@ -182,22 +182,20 @@ class SMSWebhookServer:
     async def _routed_to_registry(self, payload: dict[str, Any]) -> bool:
         """Hand a registry text to the registry; True when it was one.
 
-        The channel is this ingress's own. *authenticated* holds only for a
-        possession reply on a signing verifier; an enrolment authorization is
-        never authenticated here (tier-c-approvers/v2). Nothing in the payload
-        selects either.
+        The channel is this ingress's own, and *authenticated* is its own
+        verdict: the request passed the verifier above, and that verifier signs
+        every request with a mandatory nonce (tier-c-approvers/v2). Nothing in
+        the payload selects either.
         """
         text = str(payload.get("text") or payload.get("message") or "")
         # The registry gets the raw text and refuses any that is not exact.
-        token = registry_token(text)
-        if token is None:
+        if not is_registry_text(text):
             return False
         if self._registry_text is not None:
             # Raw: the registry refuses a sender that is not canonical E.164,
             # rather than this ingress coercing another channel's into one.
             sender = str(payload.get("from") or payload.get("from_number") or "")
-            authenticated = token == POSSESS_TOKEN and self.authenticates_each_request
-            await self._registry_text(sender, text, authenticated)
+            await self._registry_text(sender, text, self.authenticates_each_request)
         return True
 
     def _rate_check(self, peer_ip: str) -> bool:
@@ -286,7 +284,9 @@ class SMSWebhookServer:
             if await self._routed_to_registry(payload):
                 await self._respond(writer, 200, "ok")
                 return
-            ok = await self._sms_action.ingest_incoming_webhook(payload)
+            ok = await self._sms_action.ingest_incoming_webhook(
+                payload, authenticated=self.authenticates_each_request
+            )
             if ok:
                 await self._respond(writer, 200, "ok")
                 return

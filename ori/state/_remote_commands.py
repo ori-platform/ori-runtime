@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any, Optional
 
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.state._core import (
     StoreCore,
     _audit_bindable,
@@ -28,7 +28,7 @@ class RemoteCommandStore(StoreCore):
         message: str,
         received_at_ms: int | None = None,
         *,
-        ingress: SmsIngress,
+        ingress: PhoneIngress,
         keep_unconsumed: int | None = None,
         retain_ms: int | None = None,
     ) -> None:
@@ -47,7 +47,7 @@ class RemoteCommandStore(StoreCore):
             from_number,
             message,
             received_at_ms if received_at_ms is not None else now_ms(),
-            SmsIngress(ingress),
+            PhoneIngress(ingress),
             keep_unconsumed,
             retain_ms,
         )
@@ -58,7 +58,7 @@ class RemoteCommandStore(StoreCore):
         from_number: str,
         message: str,
         received_at_ms: int,
-        ingress: SmsIngress,
+        ingress: PhoneIngress,
         keep_unconsumed: int | None = None,
         retain_ms: int | None = None,
     ) -> None:
@@ -116,24 +116,26 @@ class RemoteCommandStore(StoreCore):
         since_ms: int,
         leave: Callable[[str], bool] | None = None,
         *,
-        ingress: SmsIngress,
-    ) -> Optional[tuple[str, str, int, SmsIngress]]:
-        """The earliest unread reply *ingress* stored from any of *senders*
-        since *since_ms*, consumed, as (sender, message, received_at_ms,
-        ingress); None when there is none. A reply from another ingress, or one
-        *leave* matches, stays unread and unchanged."""
-        if not senders:
+        ingresses: frozenset[PhoneIngress],
+    ) -> Optional[tuple[str, str, int, PhoneIngress]]:
+        """The earliest unread reply one of *ingresses* stored from any of
+        *senders* since *since_ms*, consumed, as (sender, message,
+        received_at_ms, ingress); None when there is none. A reply from another
+        ingress, or one *leave* matches, stays unread and unchanged."""
+        if not senders or not ingresses:
             return None
         marks = ",".join("?" for _ in senders)
+        kinds = sorted(PhoneIngress(ingress).value for ingress in ingresses)
         found = await self._run_write(
             self._consume_first,
-            f"channel = ? AND from_number IN ({marks}) AND ingress = ?",
-            (channel, *senders, SmsIngress(ingress).value, since_ms),
+            f"channel = ? AND from_number IN ({marks}) AND ingress IN "
+            f"({','.join('?' for _ in kinds)})",
+            (channel, *senders, *kinds, since_ms),
             leave,
         )
         if found is None:
             return None
-        return found[0], found[1], found[2], SmsIngress(found[3])
+        return found[0], found[1], found[2], PhoneIngress(found[3])
 
     def _consume_first(
         self,

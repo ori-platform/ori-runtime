@@ -1503,8 +1503,7 @@ async def test_registry_operations_are_served_over_the_socket(
         context = RunContext(
             device_id="edge-1",
             verified_site_id="site-1",
-            possession_phone_channels=frozenset(),
-            authorizing_phone_channels=frozenset(),
+            authenticated_ingresses=frozenset(),
             anchors=Anchors(current=None),
             run_id="run",
         )
@@ -1557,8 +1556,7 @@ async def test_a_store_fault_preparing_the_registry_leaves_the_socket_serving(
             await prepare_registry_service(
                 runtime._state_store,
                 runtime._config,
-                possession_phone_channels=frozenset(),
-                authorizing_phone_channels=frozenset(),
+                authenticated_ingresses=frozenset(),
             )
             is None
         )

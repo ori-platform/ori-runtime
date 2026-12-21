@@ -2245,3 +2245,39 @@ decision gives a model authority the tier framework reserves for declarations
 and the registry. Deterministic escalation signals (missing baseline, history
 failure, calibrated-range breach, related-sensor conflict) also selected a tier
 above what a trigger requested, which the contract forbids; they are removed.
+
+## 2026-12-21 — A phone reply names its ask's reply code, and each SMS ingress authenticates on its own
+
+**Status:** Accepted
+
+Contracts: tier-c-approvers/v2 (SMS received on the webhook, the modem) and
+tier-c-approval/v2 (Admission).
+
+- **Two authenticated SMS ingresses.** The GSM modem, and an SMS webhook that
+  signs every request (`hmac_required` or `token_and_hmac`) with a mandatory
+  nonce, are both authenticated `sms` ingresses: for a Tier C reply, a Tier B
+  `requires_approval` reply and an `ORI-POSSESS-V1` possession text. A
+  token-only or nonce-optional webhook authenticates nothing, and the runtime
+  stores none of its approval replies. Each stored reply carries the ingress
+  that received it, and the set of authenticated ingresses is data the run
+  fixes at start (`PhoneIngress`, a closed enum a WhatsApp poll can join).
+- **One reply code per phone ask.** Each proposal asked on a phone draws an
+  8-character code (`A`–`Z`, `0`–`9`, CSPRNG), redrawn against live
+  proposal IDs and live codes. The ask carries it (SMS body, WhatsApp template
+  slot); a phone reply is decided only as `YES-<code>` or `NO-<code>`.
+  A bare reply, or one naming `proposal_id`, is refused before admission,
+  whatever `approval_require_scoped_replies` says: that setting governs the
+  local console only. A refused reply changes no state and the ask stays open.
+- **The code is a credential.** It never appears on the LAN, in exports, in
+  logs or in `reasoning_log`; a phone decision records `operator_response` as
+  null, and log lines about a reply never carry its text.
+- **Phone `ORI-ENROL-V1` authorizes nothing** on any ingress until the
+  operator-socket/v4 enrolment ask is adopted; nothing about it is recorded.
+- **A Tier C ask goes as SMS only.** It is never failed over to WhatsApp, and
+  while `gsm.receive` is true it goes from the modem only.
+
+Why: `proposal_id` is public on the LAN (`lan_proposal`), so a reply naming it
+proves nothing about who saw the ask; a code only the ask carries does. A
+signed, nonce-checked webhook is as strong an ingress as the modem for what it
+carries; refusing it would have removed the deployed Tier C route without a
+contract asking for it.

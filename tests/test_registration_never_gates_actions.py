@@ -28,7 +28,7 @@ from ori.network.events import ActionTier, OriEvent, ReasoningResult, SensorRead
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
-from ori.security.approvers.forms import SmsIngress
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.evidence import _ledger_schema as ledger_schema
 from ori.security.evidence import first_party, ledger
 from ori.security.evidence.authority_keys import (
@@ -318,7 +318,7 @@ async def _dispatch(state: str, tier: str, tmp_path: Path) -> dict[str, Any]:
                         channel="sms",
                         from_number=seeded.sms_value,
                         received_at_ms=0,
-                        ingress=SmsIngress.MODEM,
+                        ingress=PhoneIngress.MODEM,
                     )
                 ),
             ),
