@@ -322,6 +322,20 @@ release is cut.
   negative pid (an unparsed `systemd-inhibit` line gives `-1`), a bool, or a
   non-ASCII digit string. A reading without a target raises the Tier A notice
   alone. Closes ori-runtime #587.
+- **`ori-config-install` follows a redirect only on the origin it was given.**
+  It followed any https redirect and forwarded its bearer token there. It now
+  resolves each `Location` against the URL that answered and refuses the
+  download, writing nothing and sending no request, when the scheme, host or
+  effective port differs, or when `Location` is absent, empty, unresolvable or
+  holds a backslash, a space or a control character (runtime-config-signing/v2).
+  A plain-http loopback development download no longer goes through a proxy
+  from the environment, which would have received the bearer token in clear.
+  A 409 `message` holding a format, line-separator, paragraph-separator or
+  surrogate character is no longer printed; the status is reported alone.
+- **The two optional WhatsApp enrolment templates are admitted and checked.**
+  `actions.whatsapp.templates.enrolment_possession` and `enrolment_ask` are
+  accepted, and when present with WhatsApp enabled each must be a Content SID
+  (`HX` and 32 hexadecimal characters), as the four required ones are.
 - **A rejected SMS remote command from an unlisted sender gets no reply.**
   Rejection feedback was texted to any sender, so texts from many numbers made
   the runtime send SMS at the deployment's cost and, on `gsm` transport, hold
