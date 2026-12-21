@@ -651,9 +651,7 @@ async def test_a_modem_reply_meets_the_webhooks_checks_before_it_is_stored(
     assert await action.ingest_modem_message(sender, text) is stored
     assert await _unread(store) == int(stored)
     if stored:
-        found = await store.consume_incoming_reply(
-            "sms", (sender,), 0, ingresses=MODEM
-        )
+        found = await store.consume_incoming_reply("sms", (sender,), 0, ingresses=MODEM)
         assert found is not None and found[1] == text.strip()
         assert found[3] is PhoneIngress.MODEM
 
@@ -712,7 +710,7 @@ async def _governed_answered(
             nonlocal polled
             if not polled and operator.proposals:
                 polled = True
-                await deliver(runtime, operator.proposals[-1])
+                await deliver(runtime, operator.codes[operator.proposals[-1]])
             return await consume(channel, senders, since_ms, leave, ingresses=ingresses)
 
         store.consume_incoming_reply = read_after_listening  # type: ignore[method-assign]

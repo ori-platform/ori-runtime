@@ -172,7 +172,10 @@ class _Operator:
 
     async def send(self, *, alert: Any, to_number: str) -> bool:
         if alert.intent.value == "tier_c_approval":
-            self._h.proposed.add(str(alert.template_variables[3]))
+            # The ask carries the reply code; the harness tracks proposal ids.
+            code = str(alert.template_variables[3])
+            held = self._h.dispatcher._reply_codes._codes if self._h.dispatcher else {}
+            self._h.proposed.add(next((p for p, c in held.items() if c == code), code))
         else:
             self.notices.append(alert.sms_body)
         return True
@@ -808,7 +811,8 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             if step["path"] == "offline_token":
                 reply = replay.token_text(step["token"])
             else:
-                reply = f"{decision}-{target}"
+                codes = replay.dispatcher._reply_codes._codes
+                reply = f"{decision}-{codes.get(target, target)}"
             state_before = await replay.state_of(target)
             task = replay.tasks.get(target)
             listening = (

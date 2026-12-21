@@ -96,7 +96,7 @@ async def _approved_decision(
     )
     dispatcher.register_executor("terminate_process", AsyncMock(return_value=True))
     reply = InboundApprovalResponse(
-        body="YES-AB12CD34",
+        body="YES-RC12CD34",
         channel="sms",
         from_number=FROM_NUMBER,
         received_at_ms=12_345,
@@ -108,6 +108,7 @@ async def _approved_decision(
             "ori.reasoning.action_dispatcher._generate_proposal_id",
             return_value="AB12CD34",
         ),
+        patch("ori.reasoning.phone_replies.draw_reply_code", return_value="RC12CD34"),
         patch.object(
             dispatcher, "_listen_for_response", new=AsyncMock(return_value=reply)
         ),
