@@ -233,8 +233,10 @@ release is cut.
   so the commissioning bridge reports it as `config_validation_error` where it
   reported `anchor_error`. Refs ori-runtime #332.
   **Release hold:** no release ships this without:
-  - the latch and the installer's `Accept` negotiation, which
-    runtime-config-signing/v2 requires in the same release as the v2 loader;
+  - the latch, which runtime-config-orchestration/v1 requires of the v2
+    loader (the installer's `Accept` negotiation, which
+    runtime-config-signing/v2 requires in the same release, is in this
+    release: ori-runtime #1370);
   - the decision on retained documents: every load is decided as arriving,
     so once its signer is rotated out the device's own accepted document is
     refused at restart, until the accepted record (#332 D1) lands;
