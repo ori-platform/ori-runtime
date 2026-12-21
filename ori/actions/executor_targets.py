@@ -10,13 +10,13 @@ same functions, so the act that is admitted is the act that runs.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ori.reasoning.elevator import SkillContext
 
 
-def _process_target(entry: Any) -> tuple[int, str] | None:
+def _process_target(entry: object) -> tuple[int, str] | None:
     """*entry*'s ``(pid, name)`` when it names a process that can exist.
 
     A pid is a positive integer, or a string of digits for one; a bool, zero
@@ -35,7 +35,7 @@ def _process_target(entry: Any) -> tuple[int, str] | None:
     return pid, name.strip()
 
 
-def process_target_from_context(ctx: Any) -> tuple[int | None, str]:
+def process_target_from_context(ctx: object) -> tuple[int | None, str]:
     """Resolve a single process target for `terminate_process`.
 
     Resolution order:

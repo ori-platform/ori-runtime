@@ -34,8 +34,8 @@ async def _dispatched_for(
     )
     dispatched: list[tuple[str, str]] = []
 
-    async def record(**kwargs: Any) -> None:
-        dispatched.append((kwargs["action"], kwargs["tier"]))
+    async def record(**kwargs: object) -> None:
+        dispatched.append((str(kwargs["action"]), str(kwargs["tier"])))
 
     dispatcher = AsyncMock()
     dispatcher.dispatch.side_effect = record
