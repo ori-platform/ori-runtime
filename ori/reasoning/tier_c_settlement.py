@@ -211,7 +211,7 @@ async def admit_reply(
             executed=False,
             approved=True if committed else None,
             action_taken=NOT_PERFORMED if committed else "",
-            operator_response=reply,
+            operator_response=operator_response,
             safe_default_used=False,
         )
         setattr(exc, "ori_acted", acted)  # noqa: B010
