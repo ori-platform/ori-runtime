@@ -515,7 +515,7 @@ def _replied_by_field_ok(field: str, value: object) -> bool:
         return re.fullmatch(r"[A-Za-z0-9._-]{1,64}", value) is not None
     if field == "identity_epoch":
         return re.fullmatch(r"[A-Za-z0-9+/]{21}[AQgw]==", value) is not None
-    return value in {"sms", "lan_ed25519"}
+    return value in {"sms", "whatsapp", "lan_ed25519"}
 
 
 def _declined_rule_violated(event_type: object, payload: object) -> int | None:
@@ -889,7 +889,8 @@ _ABSENT = object()
         (("replied_by", "registry_revision"), True, 22),
         (("replied_by", "registry_revision"), 0, 22),
         (("replied_by", "registry_revision"), INTEGER_MAX + 1, 22),
-        (("replied_by", "channel"), "whatsapp", 22),
+        (("replied_by", "channel"), "email", 22),
+        (("replied_by", "channel"), "SMS", 22),
         (("replied_by", "kind"), "operator", 22),
         (("replied_by",), "cred-7f3a", 22),
         (("replied_by",), {"kind": "offline_token"}, 23),

@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request
 
 import pytest
@@ -44,6 +45,7 @@ INSTALLER_CASES = {case["name"]: case for case in CORPUS["installer_cases"]}
 NOT_ON_THE_WIRE = {"trailing_newline_after_the_type_refused"}
 PRIOR = b"device:\n  id: prior\n"
 STATUS_409 = "provisioning backend answered HTTP 409"
+REDIRECT_REFUSED = installer._REDIRECT_REFUSED
 
 
 @dataclass
@@ -53,6 +55,8 @@ class _Answer:
     content_types: list[str] = field(default_factory=list)
     body: bytes = b""
     raw_status_line: bytes | None = None
+    # Each field is sent as a `Location` line, verbatim.
+    locations: list[str] = field(default_factory=list)
     # When set, the head is sent and the body is held until it is set.
     stall: threading.Event | None = None
 
@@ -86,6 +90,9 @@ class _Handler(socketserver.StreamRequestHandler):
         )
         head = b"".join(
             b"Content-Type: " + _wire(value) + b"\r\n" for value in answer.content_types
+        )
+        head += b"".join(
+            b"Location: " + _wire(value) + b"\r\n" for value in answer.locations
         )
         head += (
             f"Content-Length: {len(answer.body)}\r\nConnection: close\r\n\r\n".encode()
@@ -175,18 +182,35 @@ def test_the_request_asks_for_v2_by_name_with_no_parameter(
     assert installer._V2_CONFIG_TYPE in ranges
 
 
+def _on_the_backend(location: str, backend: _Backend) -> str:
+    """A followed absolute `Location` moved to the loopback origin, its userinfo kept."""
+    parts = urlsplit(location)
+    if not parts.scheme:
+        return location
+    served = urlsplit(backend.url)
+    userinfo = parts.netloc.rpartition("@")[0]
+    netloc = f"{userinfo}@{served.netloc}" if userinfo else served.netloc
+    return urlunsplit((served.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
 @pytest.mark.parametrize("name", sorted(INSTALLER_CASES))
 def test_each_installer_case_through_the_url_path(
     name: str, backend: _Backend, signed: bytes, tmp_path: Path
 ) -> None:
+    """A refused `Location` is sent as written; a followed one on the loopback origin."""
     if name in NOT_ON_THE_WIRE:
         pytest.skip("not representable in HTTP framing; decided by the parser test")
     case = INSTALLER_CASES[name]
     expect = case["expect"]
+    redirects = case.get("redirects", [])
+    for location in redirects:
+        if expect != "redirect_refused":
+            location = _on_the_backend(location, backend)
+        backend.queue.append(_Answer(status=302, reason="Found", locations=[location]))
     backend.answer = _Answer(
         status=case["status"],
         reason="Reason",
-        content_types=case["content_type_fields"],
+        content_types=case.get("content_type_fields", ["application/json"]),
         body=signed if expect in ("v2", "legacy") else _body(case),
     )
     if expect in ("v2", "legacy"):
@@ -197,7 +221,10 @@ def test_each_installer_case_through_the_url_path(
         assert result.device_id == "phone-01"
         return
     refused = str(_refused(backend, tmp_path))
-    if expect == "conflict_message":
+    if expect == "redirect_refused":
+        assert refused == REDIRECT_REFUSED
+        assert len(backend.requests) == len(redirects)
+    elif expect == "conflict_message":
         assert refused == f"{STATUS_409}: {case['body']['message']}"
     elif expect == "conflict_status_only":
         assert refused == STATUS_409
@@ -212,6 +239,8 @@ def test_each_installer_case_through_the_content_type_check(name: str) -> None:
     case = INSTALLER_CASES[name]
     if case["status"] != 200:
         pytest.skip("a non-2xx answer is decided by its status")
+    if case["expect"] == "redirect_refused":
+        pytest.skip("decided by the redirect check")
     fields = case["content_type_fields"]
     if case["expect"] == "refused":
         with pytest.raises(ConfigInstallError):
@@ -436,18 +465,36 @@ def test_a_dry_run_checks_the_type_too(
         )
 
 
+REDIRECT_CASES = [case for case in CORPUS["installer_cases"] if "redirects" in case]
+
+
+@pytest.mark.parametrize("case", REDIRECT_CASES, ids=lambda case: case["name"])
+def test_each_redirect_case_against_the_corpus_s_configured_url(
+    case: dict[str, Any],
+) -> None:
+    """Every hop as the corpus writes it, resolved against the URL that answered."""
+    configured = CORPUS["configured_url"]
+    origin = installer._origin(configured)
+    assert origin is not None
+    answering: str | None = configured
+    for location in case["redirects"]:
+        assert answering is not None
+        answering = installer._redirect_target(location, answering, origin)
+    assert (answering is None) is (case["expect"] == "redirect_refused")
+
+
 @pytest.mark.parametrize(
-    ("location", "refusal"),
+    "location",
     [
-        ("http://192.0.2.1/c", "redirected to a non-https URL"),
-        ("ftp://192.0.2.1/c", "redirected to a non-https URL"),
-        # urllib refuses this scheme itself, as an HTTPError reported by status.
-        ("file:///etc/passwd", "answered HTTP 302$"),
+        "http://192.0.2.1/c",
+        "ftp://192.0.2.1/c",
+        "file:///etc/passwd",
+        "http://127.0.0.2/runtime-config/t",
+        "/ok\x01/c",
     ],
 )
-def test_a_redirect_off_https_is_refused_before_it_is_followed(
+def test_a_redirect_off_its_origin_is_refused_before_it_is_followed(
     location: str,
-    refusal: str,
     backend: _Backend,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -459,14 +506,14 @@ def test_a_redirect_off_https_is_refused_before_it_is_followed(
         followed.append(request.full_url)
         raise AssertionError("followed a redirect off https")
 
-    monkeypatch.setattr(installer.HTTPRedirectHandler, "redirect_request", record)
+    monkeypatch.setattr(installer._SameOriginRedirects, "redirect_request", record)
     monkeypatch.setenv("ORI_TEST_TOKEN", "token-value")
     backend.answer = _Answer(
         raw_status_line=f"HTTP/1.1 302 Found\r\nLocation: {location}\r\n".encode()
     )
     root = tmp_path / "root"
     root.mkdir()
-    with pytest.raises(ConfigInstallError, match=refusal):
+    with pytest.raises(ConfigInstallError) as refused:
         install_signed_config(
             source=backend.url,
             destination=root / "ori.yaml",
@@ -474,8 +521,21 @@ def test_a_redirect_off_https_is_refused_before_it_is_followed(
             allow_insecure_loopback=True,
             timeout_s=5.0,
         )
+    assert str(refused.value) == REDIRECT_REFUSED
     assert followed == []
     assert list(root.iterdir()) == []
+    assert len(backend.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "header", [b"", b"URI: /runtime-config/t/next\r\n"], ids=["none", "uri_only"]
+)
+def test_a_redirect_with_no_location_is_refused(
+    header: bytes, backend: _Backend, tmp_path: Path
+) -> None:
+    backend.answer = _Answer(raw_status_line=b"HTTP/1.1 302 Found\r\n" + header)
+    assert str(_refused(backend, tmp_path)) == REDIRECT_REFUSED
+    assert len(backend.requests) == 1
 
 
 def test_a_loopback_redirect_is_followed_when_loopback_is_allowed(
@@ -512,8 +572,79 @@ def test_a_response_from_a_non_https_url_is_refused_on_its_own(
             return "http://192.0.2.1/c"
 
     monkeypatch.setattr(installer, "_open", lambda *args: Landed())
-    with pytest.raises(ConfigInstallError, match="redirected to a non-https URL"):
+    with pytest.raises(ConfigInstallError, match=REDIRECT_REFUSED):
         install_signed_config(
             source="https://provisioning.invalid/c", destination=tmp_path / "ori.yaml"
         )
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "newurl",
+    [
+        "https://attacker.test/c",
+        "http://provisioning.invalid/c",
+        "https://provisioning.invalid:8443/c",
+    ],
+)
+def test_the_follow_step_refuses_another_origin_on_its_own(newurl: str) -> None:
+    """urllib's own resolution of `Location` is checked again before the request."""
+    origin = installer._origin("https://provisioning.invalid/c")
+    assert origin is not None
+    handler = installer._SameOriginRedirects(origin)
+    request = Request("https://provisioning.invalid/c")
+    with pytest.raises(ConfigInstallError, match=REDIRECT_REFUSED):
+        handler.redirect_request(request, None, 302, "Found", None, newurl)  # type: ignore[arg-type]
+
+
+def test_a_response_landing_on_another_https_origin_is_refused_on_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Landed:
+        headers = {"Content-Type": "application/x-yaml"}
+
+        def __enter__(self) -> Landed:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return "https://attacker.test/c"
+
+    monkeypatch.setattr(installer, "_open", lambda *args: Landed())
+    with pytest.raises(ConfigInstallError, match=REDIRECT_REFUSED):
+        install_signed_config(
+            source="https://provisioning.invalid/c", destination=tmp_path / "ori.yaml"
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_every_redirect_status_is_checked_before_it_is_followed(
+    status: int, backend: _Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def record(self: object, *args: object, **kwargs: object) -> None:
+        raise AssertionError("reached the follow step")
+
+    monkeypatch.setattr(installer._SameOriginRedirects, "redirect_request", record)
+    backend.answer = _Answer(
+        status=status, reason="Moved", locations=["https://attacker.test/c"]
+    )
+    assert str(_refused(backend, tmp_path)) == REDIRECT_REFUSED
+    assert len(backend.requests) == 1
+
+
+def test_a_loopback_http_download_ignores_a_proxy(
+    backend: _Backend, signed: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The token would cross to the proxy in plain text, so http goes direct."""
+    monkeypatch.setenv("http_proxy", "http://192.0.2.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://192.0.2.1:9")
+    monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setenv("NO_PROXY", "")
+    backend.answer = _Answer(content_types=["application/x-yaml"], body=signed)
+    destination = tmp_path / "ori.yaml"
+    _install(backend, destination)
+    assert destination.read_bytes() == signed
+    assert len(backend.requests) == 1
