@@ -68,9 +68,10 @@ symlink under a root-owned prefix satisfies the system-scope trust check.
 **That step is no longer needed.** It remains valid, and an installation made
 that way keeps working, but a fresh Trixie install should simply use the stock
 `python3`. If you set up such a symlink, note that re-running the installer now
-selects `python3.13` ahead of it, which installs the 3.13 bundle rather than
-the 3.12 one — a normal interpreter change, not a fault, and identity and data
-are preserved across it.
+selects `python3.13` ahead of it, which would install the 3.13 bundle rather
+than the 3.12 one. The installer refuses that as `target_changed` (see
+[Upgrading](#upgrading)); pass `--allow-target-change` to move to 3.13.
+Identity and data are preserved across the switch.
 
 **System scope additionally requires that interpreter to be one only root can
 change.** The release's environment is built from it and links back to it, so a
@@ -639,6 +640,14 @@ once the new one is healthy.
 Downgrades are refused unless you pass `--allow-downgrade`, so a stale command
 cannot quietly roll a fleet backwards.
 
+The installer picks its bundle target from the interpreter it runs under, and
+the bootstrap prefers the newest supported one, so a host that has gained
+`python3.12` or `python3.13` since the last install would detect a different
+target. Activating a release built for another target than the active one's
+verified manifest names is refused as `target_changed`, before anything is
+built, unless you pass `--allow-target-change`. A same-version re-run keeps
+the release it has, and an active release with no manifest is not compared.
+
 The installer keeps the signature policies each release declares
 (`release-policies.json` at the install root) and refuses a release below them
 as `release_policy_rollback`; `--allow-downgrade` never overrides that.
@@ -903,6 +912,7 @@ stable and defined by `ori-specs/runtime-release-bundle/v3`.
 | `bundle_manifest_mismatch` | Extracted files do not match the signed manifest |
 | `invalid_release_version` | The requested version is malformed |
 | `downgrade_forbidden` | Older than what is installed; pass `--allow-downgrade` if intended |
+| `target_changed` | The release would run on another interpreter or architecture than the active one was installed for; pass `--allow-target-change` if intended |
 | `unsafe_install_root` | The install root or a path within it is unsafe |
 | `offline_install_failed` | The offline environment could not be built from the wheelhouse |
 | `prerequisite_install_failed` | A required OS prerequisite is missing and was not installed |

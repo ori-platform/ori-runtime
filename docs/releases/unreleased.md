@@ -340,6 +340,17 @@ release is cut.
 
 ## Fixed
 
+- **A re-run under another supported interpreter no longer switches target
+  silently.** The installer derives the bundle target from the interpreter it
+  runs under, and the bootstrap prefers the newest supported one. A host that
+  gained `python3.12` or `python3.13` therefore installed a bundle for another
+  target over the existing installation, with no notice. `ori install` and
+  `ori-install-linux install` now refuse, as `target_changed`, to activate a release built for another target than the
+  one in the active release's verified manifest. The refusal names both
+  targets and comes before anything is built. `--allow-target-change` permits
+  the switch. A same-version re-run keeps the release it has and is not
+  refused, and an active release with no manifest is not compared. Closes
+  ori-runtime #361.
 - **No bundled hook decides or shows a time on a producer's clock.**
   pc-network-threat-monitor correlated a listener spike with a connection
   surge on the hosts' own clocks, so a spike dated ahead stayed recent forever
@@ -667,6 +678,13 @@ release is cut.
   floor. Closes #1273.
 
 ## Upgrade notes
+
+- **An unattended re-run that would change the interpreter target now
+  stops.** A host that has gained `python3.13` or `python3.12` since its last
+  install (a Trixie host with the old `python3.12` symlink, for example) would
+  install a bundle for another target. The installer now refuses that as
+  `target_changed`. Pass `--allow-target-change` to `ori install` or
+  `install-linux.sh` once to move to the new target.
 
 - **A device needs `device.site_id` and a v4 signer before this release.**
   The runtime verifies device-policy/v4 only: a v3 policy, fetched or stored,

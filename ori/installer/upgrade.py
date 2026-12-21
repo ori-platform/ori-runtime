@@ -186,6 +186,7 @@ def _run_installer(
         ("--unattended", "unattended"),
         ("--generate-device-id", "generate_device_id"),
         ("--allow-downgrade", "allow_downgrade"),
+        ("--allow-target-change", "allow_target_change"),
     ):
         if getattr(args, flag, False):
             command.append(option)

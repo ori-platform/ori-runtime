@@ -213,10 +213,9 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
     # repeat rather than having a privilege boundary crossed on their behalf.
     scope_prompt.require_privilege(scope, sys.argv)
     profile = _profile(scope, args.service_user)
-    # Read-only, so it costs nothing and can be answered before the operator is
-    # asked anything: a system install whose interpreter is not root-controlled
-    # cannot succeed, and finding that out after building an environment is the
-    # expensive way to learn it.
+    # Read-only, so answered before the operator is asked anything: a system
+    # install whose interpreter is not root-controlled cannot succeed, and
+    # learning that after building an environment is the expensive way.
     require_trusted_base_interpreter(profile)
     layout, unit_path, env_file = _paths(
         scope,
@@ -315,6 +314,7 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
                 env_file=env_file,
                 validator_environment=environment,
                 allow_downgrade=args.allow_downgrade,
+                allow_target_change=args.allow_target_change,
                 post_activation=after_activation,
             )
     except OSError as exc:
@@ -486,6 +486,7 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--signature", required=True, type=Path)
     install.add_argument("--expected-version")
     install.add_argument("--allow-downgrade", action="store_true")
+    install.add_argument("--allow-target-change", action="store_true")
     install.add_argument("--unattended", action="store_true")
     install.add_argument("--device-id")
     install.add_argument(

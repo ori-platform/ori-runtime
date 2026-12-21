@@ -33,6 +33,7 @@ from ori.installer.release_policies import (
     remove_lone_kept,
     rollback_refused,
 )
+from ori.installer.release_target import admit_upgrade
 from ori.installer.runtime_config import (
     generated_config,
     read_deployed_config,
@@ -2509,6 +2510,7 @@ def install_composed_release(
     env_file: Path,
     validator_environment: Mapping[str, str],
     allow_downgrade: bool = False,
+    allow_target_change: bool = False,
     preparer: OfflineReleasePreparer | None = None,
     health_verifier: RuntimeHealthVerifier | None = None,
     post_activation: PostActivation | None = None,
@@ -2593,6 +2595,7 @@ def install_composed_release(
         stop_service=service_manager.stop,
         check_health=check_health,
         allow_downgrade=allow_downgrade,
+        target=None if allow_target_change else bundle.target,
         service_profile=service_profile,
         prepare_activation=prepare_assets,
         rollback_activation=rollback_assets,
@@ -2826,6 +2829,7 @@ def install_release(
     stop_service: Callable[[], None],
     check_health: Callable[[Path], None],
     allow_downgrade: bool = False,
+    target: str | None = None,
     service_profile: SystemdServiceProfile | None = None,
     prepare_activation: Callable[[Path], None] | None = None,
     rollback_activation: Callable[[], None] | None = None,
@@ -2833,18 +2837,12 @@ def install_release(
     allowed_data_sockets: Sequence[Path] = (),
 ) -> InstallResult:
     """Prepare, activate, and health-gate one already-authenticated release
-    whose envelope declared *policies*."""
+    whose envelope declared *policies*, holding *target* to the active one's."""
     with release_lifecycle_lock(layout):
         destination = layout.release(version)
         scaffolding: list[_CreatedDirectory] = []
         try:
-            # The parent is host-governed; entries below it are made one by one.
-            try:
-                layout.root.parent.mkdir(parents=True, exist_ok=True)
-            except OSError as exc:
-                raise LinuxInstallError(
-                    "unsafe_install_root", "install root parent could not be prepared"
-                ) from exc
+            # The lock made the parent; entries below it are made one by one.
             for directory in (layout.root, layout.releases, layout.data):
                 created_directory = _ensure_private_directory(directory)
                 if created_directory is not None:
@@ -2865,6 +2863,7 @@ def install_release(
                 rollback_activation=rollback_activation,
                 commit_activation=commit_activation,
                 allowed_data_sockets=allowed_data_sockets,
+                target=target,
             )
         except Exception:
             # A created root goes unless a release left more than its policies.
@@ -2893,21 +2892,15 @@ def _install_release(
     rollback_activation: Callable[[], None] | None,
     commit_activation: Callable[[Path], None] | None,
     allowed_data_sockets: Sequence[Path],
+    target: str | None,
 ) -> InstallResult:
     """Install under the lock: refuse a release below a kept policy, record its
     policies before the switch, roll back only where they admit it."""
     admit_activation(layout.root, policies)
     previous = _active_release(layout)
     refused = None if previous is None else rollback_refused(previous, policies)
-    previous_version = previous.name if previous is not None else None
     same_version = previous == destination and destination.is_dir()
-    if previous_version is not None and _version_key(version) < _version_key(
-        previous_version
-    ):
-        if not allow_downgrade:
-            raise LinuxInstallError(
-                "downgrade_forbidden", "use explicit downgrade approval"
-            )
+    admit_upgrade(version, previous, destination, allow_downgrade, target)
 
     created = False
     if not destination.exists():
@@ -3024,7 +3017,10 @@ def _install_release(
         ) from activation_error
 
     return InstallResult(
-        version, previous_version, changed=not same_version, rolled_back=False
+        version,
+        None if previous is None else previous.name,
+        changed=not same_version,
+        rolled_back=False,
     )
 
 
