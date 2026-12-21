@@ -3,12 +3,34 @@
   "version": 1,
   "v2_type": "application/vnd.ori.runtime-config.v2+yaml",
   "installer_accept": "application/x-yaml, text/yaml, application/octet-stream, application/vnd.ori.runtime-config.v2+yaml",
+  "configured_url": "https://provision.example/v1/config",
   "backend_cases": [
     {
       "name": "new_device_legacy_installer_gets_legacy",
       "accept": "application/x-yaml, text/yaml, application/octet-stream",
       "served_v2_before": false,
       "expect": "legacy"
+    },
+    {
+      "name": "new_device_needing_v2_legacy_installer_may_be_refused",
+      "accept": "application/x-yaml, text/yaml, application/octet-stream",
+      "served_v2_before": false,
+      "requires_v2": true,
+      "expect": "legacy_or_conflict"
+    },
+    {
+      "name": "new_device_needing_v2_v2_installer_gets_either",
+      "accept": "application/vnd.ori.runtime-config.v2+yaml, application/x-yaml",
+      "served_v2_before": false,
+      "requires_v2": true,
+      "expect": "either"
+    },
+    {
+      "name": "device_needing_v2_served_v2_before_legacy_installer_conflict",
+      "accept": "application/x-yaml",
+      "served_v2_before": true,
+      "requires_v2": true,
+      "expect": "conflict"
     },
     {
       "name": "new_device_v2_installer_may_get_either",
@@ -479,6 +501,232 @@
       "status": 200,
       "content_type_fields": [
         "\tapplication/vnd.ori.runtime-config.v2+yaml\t;\tcharset=utf-8\t"
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "redirect_to_a_path_on_its_origin_followed",
+      "redirects": [
+        "/v1/config/current"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "redirect_naming_the_default_port_followed",
+      "redirects": [
+        "https://provision.example:443/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "redirect_to_its_host_in_another_case_followed",
+      "redirects": [
+        "HTTPS://Provision.Example/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "v2"
+    },
+    {
+      "name": "redirect_to_another_host_refused",
+      "redirects": [
+        "https://provision.example.attacker.test/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_to_plain_http_on_its_host_refused",
+      "redirects": [
+        "http://provision.example/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_to_another_port_on_its_host_refused",
+      "redirects": [
+        "https://provision.example:8443/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_with_userinfo_to_another_host_refused",
+      "redirects": [
+        "https://provision.example@attacker.test/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "scheme_relative_redirect_to_another_host_refused",
+      "redirects": [
+        "//attacker.test/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "second_redirect_to_another_host_refused",
+      "redirects": [
+        "/v1/config/current",
+        "https://attacker.test/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_with_an_unparseable_port_refused",
+      "redirects": [
+        "https://provision.example:443x/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_without_a_location_refused",
+      "redirects": [
+        ""
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "conflict_after_a_redirect_on_its_origin_prints_its_message",
+      "redirects": [
+        "/v1/config/current"
+      ],
+      "status": 409,
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "this device needs runtime-config v2; install a runtime that loads it"
+      },
+      "expect": "conflict_message"
+    },
+    {
+      "name": "conflict_after_a_redirect_to_another_host_refused",
+      "redirects": [
+        "https://attacker.test/v1/config"
+      ],
+      "status": 409,
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "this device needs runtime-config v2; install a runtime that loads it"
+      },
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "conflict_with_a_bidirectional_override_reports_status_only",
+      "status": 409,
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "install ‮nur a newer runtime"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_a_zero_width_space_reports_status_only",
+      "status": 409,
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "install a​newer runtime"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_a_lone_surrogate_reports_status_only",
+      "status": 409,
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "install a newer \ud800runtime"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "conflict_with_a_next_line_reports_status_only",
+      "status": 409,
+      "body": {
+        "reason": "runtime_config_v2_required",
+        "message": "line oneline two"
+      },
+      "expect": "conflict_status_only"
+    },
+    {
+      "name": "redirect_with_a_backslash_refused",
+      "redirects": [
+        "/\\attacker.test/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_with_a_leading_tab_refused",
+      "redirects": [
+        "\t//attacker.test/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_of_a_space_refused",
+      "redirects": [
+        " "
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
+      ],
+      "expect": "redirect_refused"
+    },
+    {
+      "name": "redirect_with_userinfo_on_its_origin_followed",
+      "redirects": [
+        "https://user@provision.example/v1/config"
+      ],
+      "status": 200,
+      "content_type_fields": [
+        "application/vnd.ori.runtime-config.v2+yaml"
       ],
       "expect": "v2"
     }

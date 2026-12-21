@@ -995,9 +995,17 @@
                 "tier_c_escalation": {
                   "type": "string",
                   "default": ""
+                },
+                "enrolment_possession": {
+                  "type": "string",
+                  "description": "Not required. When present and WhatsApp is enabled it must expand to HX followed by 32 hexadecimal characters. The only intent a whatsapp candidate's possession code is sent under."
+                },
+                "enrolment_ask": {
+                  "type": "string",
+                  "description": "Not required. When present and WhatsApp is enabled it must expand to HX followed by 32 hexadecimal characters. The only intent an enrolment ask to a whatsapp authorizer is sent under."
                 }
               },
-              "description": "Approved WhatsApp business template Content SIDs, one per intent. When WhatsApp is enabled each must expand to HX followed by 32 hexadecimal characters; the consumer checks that after environment expansion."
+              "description": "Approved WhatsApp business template Content SIDs, one per intent. When WhatsApp is enabled each must expand to HX followed by 32 hexadecimal characters; the consumer checks that after environment expansion. The runtime sends on WhatsApp only under these templates, never as free-form or session-window text."
             }
           }
         },

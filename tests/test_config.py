@@ -4741,6 +4741,41 @@ actions:
             "tier_c_escalation": "HX" + "4" * 32,
         }
 
+    def _whatsapp_with(self, tmp_path, extra: str):
+        return _write_yaml(
+            tmp_path,
+            self._yaml(
+                "  primary_alert_channel: whatsapp\n"
+                "  whatsapp:\n"
+                "    enabled: true\n"
+                "    TWILIO_ACCOUNT_SID: 'sid'\n"
+                "    TWILIO_AUTH_TOKEN: 'token'\n"
+                "    TWILIO_WHATSAPP_FROM: 'whatsapp:+14155238886'\n"
+                f"{self._whatsapp_templates()}{extra}"
+            ),
+        )
+
+    @pytest.mark.parametrize("intent", ["enrolment_possession", "enrolment_ask"])
+    def test_whatsapp_accepts_an_optional_enrolment_template(self, tmp_path, intent):
+        sid = "HX" + "a" * 32
+        config = Config.load(
+            self._whatsapp_with(tmp_path, f"      {intent}: '{sid}'\n")
+        )
+        assert config.actions.whatsapp["templates"][intent] == sid
+
+    @pytest.mark.parametrize("intent", ["enrolment_possession", "enrolment_ask"])
+    @pytest.mark.parametrize(
+        "value", ["'not-a-content-sid'", "''", "null", f"'HX{'a' * 31}'"]
+    )
+    def test_whatsapp_refuses_a_present_malformed_enrolment_template(
+        self, tmp_path, intent, value
+    ):
+        path = self._whatsapp_with(tmp_path, f"      {intent}: {value}\n")
+        with pytest.raises(
+            ConfigValidationError, match=f"actions.whatsapp.templates.{intent}"
+        ):
+            Config.load(path)
+
     def test_whatsapp_section_must_be_a_mapping(self, tmp_path):
         yaml_path = _write_yaml(
             tmp_path,
