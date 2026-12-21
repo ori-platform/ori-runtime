@@ -810,6 +810,9 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             decision = "YES" if step["decision"] == "yes" else "NO"
             if step["path"] == "offline_token":
                 reply = replay.token_text(step["token"])
+            elif step["path"] == "console":
+                # The console is no phone channel: it names the proposal ID.
+                reply = f"{decision}-{target}"
             else:
                 codes = replay.dispatcher._reply_codes._codes
                 reply = f"{decision}-{codes.get(target, target)}"

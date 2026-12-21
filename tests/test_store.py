@@ -1885,7 +1885,10 @@ class TestInboundMessages:
         assert second is None
 
     async def test_a_reply_reader_takes_only_its_own_ingress(self, store):
-        for ingress, message in ((PhoneIngress.WEBHOOK, "W"), (PhoneIngress.MODEM, "M")):
+        for ingress, message in (
+            (PhoneIngress.WEBHOOK, "W"),
+            (PhoneIngress.MODEM, "M"),
+        ):
             await store.store_incoming_message(
                 channel="sms",
                 from_number="+1",
