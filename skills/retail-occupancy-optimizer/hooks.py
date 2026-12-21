@@ -114,12 +114,12 @@ def _compose_message(trigger_name, hhmm, diagnosis, context):
     if trigger_name == "empty_business_hours_high_power":
         msg = (
             f"At {hhmm}, the facility looked empty while power stayed high. "
-            f"{diagnosis}{cost_part} Reply YES to approve eco mode."
+            f"Consider eco mode. {diagnosis}{cost_part}"
         )
     elif trigger_name == "empty_off_hours_load_shed":
         msg = (
-            f"At {hhmm}, Ori found the facility empty after hours and shed "
-            f"non-critical load. {diagnosis}{cost_part}"
+            f"At {hhmm}, the facility looked empty after hours while power stayed "
+            f"high. Consider shedding non-critical load. {diagnosis}{cost_part}"
         )
     else:
         msg = (

@@ -88,7 +88,9 @@ def _event(
         quality=quality,
         metadata=metadata or {},
     )
-    return OriEvent.from_reading(reading, "solar-site-01")
+    event = OriEvent.from_reading(reading, "solar-site-01")
+    event.received_at_ms = reading.timestamp  # received when measured
+    return event
 
 
 def _ctx(skill, event, store):
@@ -311,3 +313,24 @@ def test_post_reasoning_uses_plain_language_sms_bounded_text():
     lower = updated.text.lower()
     for token in ("anomaly", "threshold", "voltage"):
         assert token not in lower
+
+
+@pytest.mark.parametrize("skew_ms", [0, 10 * 3_600_000, -10 * 3_600_000])
+@pytest.mark.parametrize(("receipt_hour", "daytime"), [(12, 1), (2, 0)])
+def test_daytime_is_judged_on_the_runtime_clock_at_receipt(
+    skew_ms: int, receipt_hour: int, daytime: int
+):
+    """A node's clock ten hours off neither opens nor closes the daytime window."""
+    skill = _load_skill()
+    skill.config["timezone"] = "UTC"
+    received = _ts_utc(2024, 3, 9, receipt_hour)
+    event = _event(
+        sensor_id="pv-1",
+        sensor_type="growatt_pv_power",
+        value=300.0,
+        quality=0.95,
+        timestamp=received + skew_ms,
+    )
+    event.received_at_ms = received
+    _, context = _ctx(skill, event, _Store())
+    assert context["is_daytime"] == daytime

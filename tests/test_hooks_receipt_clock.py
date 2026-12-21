@@ -261,3 +261,57 @@ def test_a_composed_message_shows_the_receipt_and_no_other_clock(
     """The time a bundled message shows is the receipt the alert template shows."""
     text = _post_reasoning_text(skill_name, trigger, skew_ms=skew_ms)
     assert _HHMM.findall(text) == ["09:50"], text
+
+
+def test_a_skill_with_no_zone_shows_the_receipt_in_the_runtimes_zone() -> None:
+    """energy-anomaly declares no zone; it takes the device zone, as the others do."""
+    skill = SkillLoader().load_one(_SKILLS / "energy-anomaly-detector")
+    assert not skill.config.get("timezone")
+    received = _utc(8, 50)
+    reading = SensorReading(
+        sensor_id="s",
+        sensor_type="current_clamp",
+        value=1.0,
+        unit="ampere",
+        timestamp=received + 10 * _HOURS,
+        quality=1.0,
+        producer_time="reported",
+    )
+    event = OriEvent.from_reading(reading, "site-01")
+    event.received_at_ms = received
+    event.context = {"device_timezone": "Asia/Tokyo"}  # UTC+9, never the host's
+    ctx = HookContext.build(event, None, skill.name, skill_config=skill.config)
+    ctx.trigger_name = "sustained_overdraw"
+    result = ReasoningResult(
+        text="Something changed.",
+        tier="rule",
+        reasoning_source="rule",
+        model="",
+        tokens_used=0,
+        latency_ms=0,
+    )
+    assert _HHMM.findall(skill.hooks.post_reasoning(result, ctx).text) == ["17:50"]
+
+
+_CLAIMS = re.compile(
+    r"\breply\b|\bapprov|\byes\b|\bshed\b|\breduced\b|\bswitched\b|\bturned off\b",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.parametrize(
+    "trigger", ["empty_business_hours_high_power", "empty_off_hours_load_shed", ""]
+)
+def test_retail_messages_carry_no_approval_prompt_and_claim_no_act(
+    trigger: str,
+) -> None:
+    """Both triggers' defaults are Tier A: there is no proposal and no act to report."""
+    text = _post_reasoning_text(
+        "retail-occupancy-optimizer", trigger or "other", skew_ms=0
+    )
+    assert not _CLAIMS.search(text), text
+    skill = SkillLoader().load_one(_SKILLS / "retail-occupancy-optimizer")
+    for name, prompt in skill.prompts.items():
+        lowered = prompt.lower()
+        assert "approval" not in lowered, name
+        assert "were reduced" not in lowered and "and shed" not in lowered, name

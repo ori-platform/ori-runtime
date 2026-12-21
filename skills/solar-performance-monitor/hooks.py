@@ -35,8 +35,10 @@ def _local_hour(context):
     tz_name = (
         str(getattr(context, "config", {}).get("timezone", "")).strip() or event_tz
     )
+    # Daytime is judged on the runtime's clock at receipt, as the message
+    # shows it; a node's clock must not decide which triggers can fire.
     hhmm = format_event_time_hhmm(
-        timestamp_ms=as_int(getattr(context, "timestamp", 0), 0),
+        timestamp_ms=as_int(getattr(context, "received_at_ms", 0), 0),
         tz_name=tz_name,
     )
     try:

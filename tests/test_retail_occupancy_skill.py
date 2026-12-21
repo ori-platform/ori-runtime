@@ -293,7 +293,7 @@ def test_post_reasoning_returns_plain_operator_message():
     updated = skill.hooks.post_reasoning(result, hook_ctx)
 
     assert updated.text.startswith("At 22:30,")
-    assert "shed non-critical load" in updated.text
+    assert "Consider shedding non-critical load." in updated.text
     assert len(updated.text) <= 160
     assert "baseline" not in updated.text.lower()
 

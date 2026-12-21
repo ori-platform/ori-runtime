@@ -325,8 +325,16 @@ release is cut.
   persisted under the old state keys, on a host's clock, are not read. The
   operator messages composed by the battery, energy-anomaly, prosumer, retail
   and solar hooks show the receipt, the time the alert template shows, never
-  the reading's own. Every trigger these intervals gate still resolves to
-  Tier A defaults only. Closes ori-runtime #627.
+  the reading's own. solar-performance-monitor's daytime window, and
+  prosumer-energy-advisor's net-billing date and fast-loop ledger interval,
+  are on the receipt too; the ledger's stored time is renamed into the
+  receipt domain, so a value on a producer's clock is not read.
+  energy-anomaly-detector, which declares no zone, shows its time in the
+  runtime's device zone, as the other skills do. retail-occupancy-optimizer's
+  messages no longer ask for a YES reply, since neither trigger raises a
+  proposal, nor claim that Ori shed load, which no action does; they suggest
+  the act instead. Every trigger these times gate still resolves to Tier A
+  defaults only. Closes ori-runtime #627.
 
 - **`ori-config-install` asks for runtime-config/v2 and checks the type it is
   served.** This release loads runtime-config/v2, yet a download listed only the
