@@ -12,6 +12,7 @@ alone. Nothing of the document is read before its envelope passes.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -123,6 +124,20 @@ def collision(anchors: Iterable[Anchor]) -> tuple[str, Anchor, Anchor] | None:
     return None
 
 
+def _canonical(value: object) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+
+
+def config_member_sha256(config: Mapping[str, Any]) -> str:
+    """SHA-256 of the signed payload's `config` member in its canonical bytes.
+
+    Freshness compares this at an equal generation (runtime-config-orchestration/v1).
+    """
+    return hashlib.sha256(_canonical(config)).hexdigest()
+
+
 def message(config: Mapping[str, Any], envelope: Mapping[str, Any]) -> bytes:
     """`ori.config_signature.v2 NUL` and the canonical signed payload."""
     payload = {
@@ -132,10 +147,7 @@ def message(config: Mapping[str, Any], envelope: Mapping[str, Any]) -> bytes:
         "signer_id": envelope["signer_id"],
         "signing_keys": envelope["signing_keys"],
     }
-    canonical = json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-    return SCHEMA.encode("ascii") + b"\0" + canonical
+    return SCHEMA.encode("ascii") + b"\0" + _canonical(payload)
 
 
 def verify_envelope(

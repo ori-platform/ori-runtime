@@ -100,6 +100,29 @@ release is cut.
   `916550dfc1a7a1c4528a16b469573b70a53a58b0`, and
   `firmware-commands/signature-set-vectors-v3.json` is vendored there.
 
+- **The configuration set's record and its transitions, not yet wired
+  (runtime-config-orchestration/v1).** `ori/config_set/` holds the latch, the
+  accepted provisioning generation with its `config` member digest, and the
+  positions of the accepted, pending and withdrawn bindings. The record lives
+  where the running release is installed (`<root>/data/config-set/`), or per
+  account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/` when the
+  runtime is not a managed install, and never where `--config` points. The
+  start step decides the presented document over it:
+  - as retained when its `config` member is the accepted one's, so a rotated
+    signer no longer refuses it;
+  - as an arrival otherwise, under freshness (`stale`, `generation_reused`)
+    and the latch (`legacy_refused`). The first v2 document withdraws the
+    binding held and applies a pending one at its generation.
+
+  A corrupt record, a missing one on an occupied installation, or a record
+  bound to another device refuses the start in every posture, and so does a
+  refused presented document. The runtime's start step is the record's only
+  writer. All 56 set-transitions cases pass through it, the corpus vendored at
+  ori-specs f37de4f. Nothing calls it yet: the runtime start, the binding
+  loader and `ori-config-install` are wired in later changes, so no device
+  holds a record and the release hold below stands. Format:
+  `docs/CONFIG_SET_RECORD.md`. Refs ori-runtime #332.
+
 ## Reasoning grants no authority (reasoning-authority/v1)
 
 - **A trigger's `escalate_to` is a request.** The runtime selects the highest
@@ -239,7 +262,8 @@ release is cut.
     release: ori-runtime #1370);
   - the decision on retained documents: every load is decided as arriving,
     so once its signer is rotated out the device's own accepted document is
-    refused at restart, until the accepted record (#332 D1) lands;
+    refused at restart, until the runtime start reads the accepted record
+    (#332 D1; the record and its retained decision are built, not yet wired);
   - the installer's migration step-3 obligations (ori-runtime #645):
     provisioning the anchor values into their fixed environment variables,
     and reporting the dropped paths at upgrade.
