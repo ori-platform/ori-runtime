@@ -13,9 +13,9 @@ adafruit-blinka==9.2.0 \
     #   adafruit-circuitpython-connectionmanager
     #   adafruit-circuitpython-requests
     #   adafruit-circuitpython-typing
-adafruit-circuitpython-ads1x15==3.0.5 \
-    --hash=sha256:5042b06be6516a2e5f1a230f03b03e6c9749ff1d2e9252a2708dd906839a1478 \
-    --hash=sha256:8ed46aba3765c4222aafcdbcfef5731d29e29b0cd1d17706086350d84a66ac6c
+adafruit-circuitpython-ads1x15==3.0.6 \
+    --hash=sha256:0d4fbeedd0cafa9bb36c2a83ca5bedfc0851ce8370ec27ae9f7f5660e0dd42e4 \
+    --hash=sha256:a8ae14cd78ab14bd9d85c8564fb349985209c0ef890a36776532027f1072c6c7
     # via -r pi.in
 adafruit-circuitpython-busdevice==5.2.17 \
     --hash=sha256:01887ba0056d3635536f0bf1e580a2969c67fc2c4c7b42a4093bcf7a3308bc9b \
