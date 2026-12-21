@@ -11,6 +11,7 @@ from ori.state._core import (
     StoreCore,
     _audit_bindable,
 )
+from ori.state._history import RECEIPT_READ_TOLERANCE_MS
 from ori.utils.time_utils import now_ms
 
 
@@ -331,9 +332,14 @@ class RemoteCommandStore(StoreCore):
             WHERE channel = ?
               AND from_number = ?
               AND accepted = 0
-              AND received_at_ms >= ?
+              AND received_at_ms BETWEEN ? AND ?
             """,
-            (str(channel or ""), str(from_number or ""), int(since_ms)),
+            (
+                str(channel or ""),
+                str(from_number or ""),
+                int(since_ms),
+                _window_end_ms(),
+            ),
         ).fetchone()
         return int(row["n"] if row is not None else 0)
 
@@ -447,11 +453,47 @@ class RemoteCommandStore(StoreCore):
             FROM remote_command_security_incident_log
             WHERE channel = ?
               AND from_number = ?
-              AND created_at_ms >= ?
+              AND created_at_ms BETWEEN ? AND ?
             """,
-            (str(channel or ""), str(from_number or ""), int(since_ms)),
+            (
+                str(channel or ""),
+                str(from_number or ""),
+                int(since_ms),
+                _window_end_ms(),
+            ),
         ).fetchone()
         return int(row["n"] if row is not None else 0)
+
+    async def first_remote_command_incident_between(
+        self,
+        *,
+        start_ms: int,
+        end_ms: int,
+    ) -> str | None:
+        """The earliest logged incident id in ``[start_ms, end_ms)``, any sender."""
+        return await self._run_read(
+            self._first_remote_command_incident_between_sync,
+            start_ms,
+            end_ms,
+        )
+
+    def _first_remote_command_incident_between_sync(
+        self,
+        conn: sqlite3.Connection,
+        start_ms: int,
+        end_ms: int,
+    ) -> str | None:
+        row = conn.execute(
+            """
+            SELECT incident_id
+            FROM remote_command_security_incident_log
+            WHERE created_at_ms >= ? AND created_at_ms < ?
+            ORDER BY id ASC
+            LIMIT 1
+            """,
+            (int(start_ms), int(end_ms)),
+        ).fetchone()
+        return str(row["incident_id"]) if row is not None else None
 
     async def get_recent_remote_command_incident_senders(
         self,
@@ -476,12 +518,12 @@ class RemoteCommandStore(StoreCore):
             SELECT channel, from_number, MAX(created_at_ms) AS last_incident_at_ms,
                    COUNT(*) AS incident_count
             FROM remote_command_security_incident_log
-            WHERE created_at_ms >= ?
+            WHERE created_at_ms BETWEEN ? AND ?
             GROUP BY channel, from_number
             ORDER BY last_incident_at_ms DESC
             LIMIT ?
             """,
-            (int(since_ms), max(1, int(limit))),
+            (int(since_ms), _window_end_ms(), max(1, int(limit))),
         ).fetchall()
         return [dict(row) for row in rows]
 
@@ -634,3 +676,9 @@ class RemoteCommandStore(StoreCore):
             (token_id, device_id, action, int(bool(approved)), reason, attempted_at_ms),
         )
         self._conn.commit()
+
+
+def _window_end_ms() -> int:
+    """The latest stamp a window ending now counts: a row written while the
+    clock ran ahead has no known age, as for sensor history."""
+    return now_ms() + RECEIPT_READ_TOLERANCE_MS

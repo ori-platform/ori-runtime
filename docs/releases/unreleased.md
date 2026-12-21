@@ -335,6 +335,17 @@ release is cut.
   proposal, nor claim that Ori shed load, which no action does; they suggest
   the act instead. Every trigger these times gate still resolves to Tier A
   defaults only. Closes ori-runtime #627.
+- **A rejected SMS remote command from an unlisted sender gets no reply.**
+  Rejection feedback was texted to any sender, so texts from many numbers made
+  the runtime send SMS at the deployment's cost and, on `gsm` transport, hold
+  the modem's serial session that Tier C replies are read through. It now goes
+  only to a configured contact. The operator's abuse alert, which was sent once
+  per rotated sender number, is now sent once per throttle window across all
+  senders; every incident is still recorded and logged.
+- **Remote-command lockout windows leave out a row stamped in the future.** A
+  rejection or incident written while the clock ran ahead stayed inside every
+  window until real time passed it. Windows now end at now plus one minute, as
+  sensor-history windows do.
 - **An anchor slot refuses a published ML-DSA-65 key, as it refuses a
   published Ed25519 key.** The refusal compared only a slot's Ed25519 key, so
   an ML-DSA-65 key derived from a seed this repository publishes was accepted
