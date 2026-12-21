@@ -6,13 +6,20 @@ Hooks for pc-system-health skill.
 Computes derived metrics that cannot be expressed in YAML conditions alone.
 """
 
+from ori.actions.executor_targets import process_target_from_context
+
 
 def pre_trigger_eval(context):
     """
     Called before trigger condition evaluation.
     Computes write_rate_mb_per_min from cumulative disk_write_mb delta.
     Injects derived values into context so YAML conditions can use them.
+    Sets terminate_target_resolved from the executor's own target resolution,
+    so the Tier C trigger proposes only a termination that names a process.
     """
+    pid, _name = process_target_from_context(context)
+    context.derived["terminate_target_resolved"] = pid is not None
+
     current_write_mb = context.readings.get("disk_write_mb", 0)
     previous = context.history.fetch_history("disk_write_mb", 1)
     last_write_mb = previous[0].get("value") if previous else None
