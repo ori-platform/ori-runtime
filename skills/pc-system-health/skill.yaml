@@ -74,10 +74,10 @@ triggers:
     action_tier: A
 
   # ── Tier C: Optional operator-approved process termination ─────────────
-  # Fires only when sleep is blocked and a single process target can be
-  # resolved from event metadata/context.
+  # Fires only when sleep is blocked and the executor's resolver names one
+  # process target; hooks.py derives terminate_target_resolved from it.
   - name: sleep_blocked_terminate_candidate
-    condition: "sensor_type == 'sleep_blocking_process' and value > 0"
+    condition: "sensor_type == 'sleep_blocking_process' and value > 0 and terminate_target_resolved"
     cooldown_seconds: 1800
     escalate_to: rule
     action_tier: C

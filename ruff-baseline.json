@@ -18,8 +18,7 @@
       "PLR0911": 2
     },
     "ori/actions/executor_targets.py": {
-      "PLR0911": 1,
-      "PLR0912": 1
+      "PLR0911": 1
     },
     "ori/actions/logger.py": {
       "SIM105": 2
