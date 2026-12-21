@@ -393,11 +393,12 @@ async def test_the_disk_write_rate_is_measured_against_the_previous_reading(
     assert rates == [None, 60.0]
 
 
-@pytest.mark.parametrize("previous_received_ms", [0, T0 + 1])
+@pytest.mark.parametrize("after_now", [False, True], ids=["zero", "after-now"])
 def test_no_disk_write_rate_without_a_usable_previous_receipt(
-    previous_received_ms: int,
+    after_now: bool,
 ) -> None:
     """No receipt, or one after now, is no span to divide by."""
+    previous_received_ms = T0 + 1 if after_now else 0
     skill = SkillLoader().load_one(
         Path(__file__).resolve().parents[1] / "skills" / "pc-system-health"
     )
