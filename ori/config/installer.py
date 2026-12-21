@@ -24,8 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, cast
 from urllib.error import HTTPError
-from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urljoin, urlparse, urlsplit, urlunsplit
+from urllib.request import (
+    BaseHandler,
+    HTTPRedirectHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 from ori.config import Config, ConfigValidationError
 from ori.config._document import read_config_bytes
@@ -53,6 +59,12 @@ _ACCEPT = ", ".join(_ACCEPTED_TYPES)
 _V2_REQUIRED_REASON = "runtime_config_v2_required"
 _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _OWS = " \t"
+# A 409 `message` holding any of these is not one operator line.
+_UNPRINTABLE_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs"})
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_REDIRECT_REFUSED = (
+    "config download redirect refused: it does not stay on the configured origin"
+)
 
 
 class ConfigInstallError(Exception):
@@ -228,13 +240,14 @@ def _fetch_https_source(
             raise ConfigInstallError(f"bearer token env {env_name!r} is not set")
         headers["Authorization"] = f"Bearer {token}"
 
+    origin = _origin(source)
+    if origin is None:
+        raise ConfigInstallError("generated config URL names no host")
     request = Request(source, headers=headers, method="GET")
     try:
-        with _open(request, timeout_s, allow_insecure_loopback) as response:
-            if not _admitted_url(response.geturl(), allow_insecure_loopback):
-                raise ConfigInstallError(
-                    "config download redirected to a non-https URL"
-                )
+        with _open(request, timeout_s, origin) as response:
+            if _origin(response.geturl()) != origin:
+                raise ConfigInstallError(_REDIRECT_REFUSED)
             _check_content_type(response.headers.get_all("Content-Type") or [])
             data = response.read(_MAX_SOURCE_CONFIG_BYTES + 1)
     except ConfigInstallError:
@@ -265,15 +278,71 @@ def _admitted_url(url: str, allow_insecure_loopback: bool) -> bool:
     )
 
 
-class _HttpsOnlyRedirects(HTTPRedirectHandler):
-    """Refuse a redirect off https before following it.
+_Origin = tuple[str, str, int]
+
+
+def _origin(url: str) -> _Origin | None:
+    """Scheme, host and effective port; userinfo is no part of it.
+
+    `urlsplit` lowers the scheme and host, so both compare case-insensitively.
+    """
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme
+    if scheme not in _DEFAULT_PORTS or not parsed.hostname:
+        return None
+    return (
+        scheme,
+        parsed.hostname,
+        _DEFAULT_PORTS[scheme] if port is None else port,
+    )
+
+
+def _redirect_target(
+    location: str | None, answering_url: str, origin: _Origin
+) -> str | None:
+    """`Location` resolved against the URL that answered, if it stays on `origin`."""
+    if not location or any(
+        char in "\\ " or unicodedata.category(char) == "Cc" for char in location
+    ):
+        return None
+    try:
+        resolved = urljoin(answering_url, location)
+    except ValueError:
+        return None
+    return resolved if _origin(resolved) == origin else None
+
+
+class _SameOriginRedirects(HTTPRedirectHandler):
+    """Follow a redirect only on the configured origin, checked before it is followed.
 
     urllib forwards `Authorization` to the redirect target, so a check after the
     download would already have sent the bearer token to it.
     """
 
-    def __init__(self, allow_insecure_loopback: bool) -> None:
-        self._allow_insecure_loopback = allow_insecure_loopback
+    def __init__(self, origin: _Origin) -> None:
+        self._origin = origin
+
+    def http_error_302(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+    ) -> IO[bytes] | None:
+        if (
+            _redirect_target(headers.get("Location"), req.full_url, self._origin)
+            is None
+        ):
+            fp.close()
+            raise ConfigInstallError(_REDIRECT_REFUSED)
+        return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
     def redirect_request(
         self,
@@ -284,15 +353,22 @@ class _HttpsOnlyRedirects(HTTPRedirectHandler):
         headers: http.client.HTTPMessage,
         newurl: str,
     ) -> Request | None:
-        if not _admitted_url(newurl, self._allow_insecure_loopback):
-            raise ConfigInstallError("config download redirected to a non-https URL")
+        if _origin(newurl) != self._origin:
+            raise ConfigInstallError(_REDIRECT_REFUSED)
+        # Userinfo is no part of the origin, and urllib cannot open a URL that has it.
+        parts = urlsplit(newurl)
+        newurl = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _open(
-    request: Request, timeout_s: float, allow_insecure_loopback: bool
+    request: Request, timeout_s: float, origin: _Origin
 ) -> http.client.HTTPResponse:
-    opener = build_opener(_HttpsOnlyRedirects(allow_insecure_loopback))
+    handlers: list[BaseHandler] = [_SameOriginRedirects(origin)]
+    if origin[0] == "http":
+        # A proxy would receive the bearer token in plain text; https tunnels it.
+        handlers.append(ProxyHandler({}))
+    opener = build_opener(*handlers)
     return cast(http.client.HTTPResponse, opener.open(request, timeout=timeout_s))
 
 
@@ -329,9 +405,7 @@ def _conflict_message(body: bytes) -> str | None:
     message = document["message"]
     if document["reason"] != _V2_REQUIRED_REASON or not isinstance(message, str):
         return None
-    if any(
-        unicodedata.category(char) == "Cc" or char in "\u2028\u2029" for char in message
-    ):
+    if any(unicodedata.category(char) in _UNPRINTABLE_CATEGORIES for char in message):
         return None
     return message
 

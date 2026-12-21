@@ -67,6 +67,28 @@ _WHATSAPP_TEMPLATE_INTENTS = (
     "tier_c_approval",
     "tier_c_escalation",
 )
+# Not required; each is checked like the others when present.
+_OPTIONAL_WHATSAPP_TEMPLATE_INTENTS = ("enrolment_possession", "enrolment_ask")
+
+
+def _validate_whatsapp_templates(templates: object) -> None:
+    """Each required intent, and each optional one present, names a Content SID."""
+    if not isinstance(templates, dict):
+        raise ConfigValidationError(
+            "actions.whatsapp.templates must configure approved Content SIDs "
+            "for startup, tier_a_alert, tier_c_approval, and tier_c_escalation."
+        )
+    for intent in (
+        *_WHATSAPP_TEMPLATE_INTENTS,
+        *(i for i in _OPTIONAL_WHATSAPP_TEMPLATE_INTENTS if i in templates),
+    ):
+        content_sid = str(templates.get(intent, "") or "").strip()
+        if not _TWILIO_CONTENT_SID_RE.fullmatch(content_sid):
+            raise ConfigValidationError(
+                f"actions.whatsapp.templates.{intent} must be an approved "
+                "Twilio Content SID in the form HX followed by 32 hexadecimal "
+                "characters."
+            )
 
 
 def _validate_sms_incoming_webhook(sms: dict) -> None:
@@ -405,20 +427,7 @@ class Config:
                     "actions.whatsapp.TWILIO_WHATSAPP_FROM must start with 'whatsapp:+' "
                     "(example: 'whatsapp:+14155238886')."
                 )
-            templates = actions.whatsapp.get("templates")
-            if not isinstance(templates, dict):
-                raise ConfigValidationError(
-                    "actions.whatsapp.templates must configure approved Content SIDs "
-                    "for startup, tier_a_alert, tier_c_approval, and tier_c_escalation."
-                )
-            for intent in _WHATSAPP_TEMPLATE_INTENTS:
-                content_sid = str(templates.get(intent, "") or "").strip()
-                if not _TWILIO_CONTENT_SID_RE.fullmatch(content_sid):
-                    raise ConfigValidationError(
-                        f"actions.whatsapp.templates.{intent} must be an approved "
-                        "Twilio Content SID in the form HX followed by 32 hexadecimal "
-                        "characters."
-                    )
+            _validate_whatsapp_templates(actions.whatsapp.get("templates"))
 
         sms_enabled = read_flag(actions.sms, "enabled")
         gsm_enabled, gsm_port = _check_gsm(actions.sms, sms_enabled)
