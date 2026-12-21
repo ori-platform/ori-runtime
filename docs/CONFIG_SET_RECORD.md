@@ -93,8 +93,8 @@ module that names the writer, and, for now, any module that names
 candidate loads therefore never advance the latch or the generation.
 
 The record is committed only for a presented document accepted whole: its own
-stages, freshness and the latch, a verified signature in hardened posture,
-and every rule `Config.load` applies to it, posture included. The start
+stages, freshness and the latch, and every rule `Config.load` applies to it,
+posture included, so a production document must carry a verified signature. The start
 report carries that `Config`, so the runtime starts on the configuration that
 was decided rather than loading the file again. A refusal of any kind,
 including a record directory that cannot be created, locked or written, is a

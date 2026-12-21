@@ -110,3 +110,40 @@ def test_the_entry_point_scan_sees_each_spelling() -> None:
         "getattr(start, 'accept_presented')",
     ):
         assert _names_an_entry_point(ast.parse(source)), source
+
+
+#: Who may hand `Config.load` an already-decided document, skipping its own
+#: verification of the file: only the start step, which decided it.
+DECIDED_LOADERS = {"ori/config_set/start.py"}
+
+
+def _passes_a_decided_document(tree: ast.AST) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "load"
+        and any(keyword.arg == "provisioning" for keyword in node.keywords)
+        for node in ast.walk(tree)
+    )
+
+
+def test_only_the_start_step_loads_a_decided_document() -> None:
+    offenders = sorted(
+        str(path.relative_to(ROOT))
+        for top in ("ori", "scripts")
+        for path in (ROOT / top).rglob("*.py")
+        if str(path.relative_to(ROOT)) not in DECIDED_LOADERS
+        and _passes_a_decided_document(ast.parse(path.read_text(encoding="utf-8")))
+    )
+    assert offenders == [], (
+        f"only {sorted(DECIDED_LOADERS)} may pass provisioning= to a .load call, since "
+        f"that skips the file's own verification: {offenders}. The limit: "
+        "this sees a provisioning= keyword on an attribute call named load, never "
+        "one passed through **kwargs or an alias of Config.load"
+    )
+
+
+def test_the_decided_document_scan_sees_the_keyword() -> None:
+    assert _passes_a_decided_document(ast.parse("Config.load(p, provisioning=d)"))
+    assert not _passes_a_decided_document(ast.parse("Config.load(p)"))
+    assert not _passes_a_decided_document(ast.parse("Record(provisioning=d)"))

@@ -10,8 +10,8 @@ arrival otherwise, and a changed set is committed once. A refused presented
 document stops the start in every posture; the previous accepted document does
 not stay in force (runtime-config-orchestration/v1, *Application And Partial
 Failure*). The record is committed only for a document accepted whole: its
-own stages, freshness and the latch, a verified signature in hardened posture,
-and every rule `Config.load` applies to it. This module is the record's only
+own stages, freshness and the latch, and every rule `Config.load` applies to
+it, production posture's verified signature included. This module is the record's only
 writer.
 """
 
@@ -179,7 +179,7 @@ class _Decided:
     config: Config | None = None
 
 
-def _decide_document(state: SetState, config_path: str, hardened: bool) -> _Decided:
+def _decide_document(state: SetState, config_path: str) -> _Decided:
     """The presented document's verdict, accepted only when accepted whole."""
     retained = state.provisioning.config_sha256 if isinstance(state, Latched) else ""
     try:
@@ -195,13 +195,6 @@ def _decide_document(state: SetState, config_path: str, hardened: bool) -> _Deci
     decision = decide_provisioning(state, arrival)
     if decision.verdict not in _PROVISIONING_ACCEPTED:
         return _Decided(decision.verdict, state)
-    if hardened and not document.signature.verified:
-        return _Decided(
-            "malformed",
-            state,
-            "the presented document is refused: hardened posture requires a "
-            "verified config_signature",
-        )
     try:
         config = Config.load(config_path, provisioning=document)
     except ConfigValidationError as exc:
@@ -258,9 +251,7 @@ async def _accept_under_lock(
                 view_of(state),
             )
         try:
-            decided = await asyncio.to_thread(
-                _decide_document, state, config_path, hardened
-            )
+            decided = await asyncio.to_thread(_decide_document, state, config_path)
         except RecordBoundError as exc:
             return _refused(str(exc))
         document = decided.document

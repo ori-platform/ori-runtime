@@ -218,11 +218,8 @@ def test_an_unsigned_document_full_acceptance_refuses_commits_nothing(
     case.present(_unsigned_production(case, 999_999_999))
     report = _start(case, hardened=hardened)
     assert report.outcome == "refuse" and report.config is None
-    if hardened:
-        assert report.verdict == "malformed" and "hardened" in report.reason
-    else:
-        # Refused by production posture in `Config.load`, after the schema.
-        assert "production posture" in report.reason
+    # The document's own production posture decides, whatever the caller says.
+    assert "production posture" in report.reason
     assert (case.record_dir / "record.json").read_bytes() == before
     # The legitimately signed next generation is still fresh.
     case.present(case.document(_doc(4, "c4"))[0])

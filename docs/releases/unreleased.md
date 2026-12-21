@@ -117,8 +117,8 @@ release is cut.
   A corrupt record, a missing one on an occupied installation, or a record
   bound to another device refuses the start in every posture, and so does a
   refused presented document. The record is committed only for a document
-  accepted whole, `Config.load` and its posture rules included, and a
-  hardened start refuses an unverified signature; a retained document's
+  accepted whole, `Config.load` and its posture rules included, so a
+  production document must carry a verified signature; a retained document's
   envelope is not re-verified, so its signer is not reported. The runtime's
   start step is the record's only writer. All 56 set-transitions cases pass through it, the corpus vendored at
   ori-specs f37de4f. Nothing calls it yet: the runtime start, the binding
