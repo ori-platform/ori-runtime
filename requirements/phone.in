@@ -4,10 +4,10 @@
 # telemetry, backend export, runtime envelope crypto, and optional alert
 # transports. Gateway MQTT, industrial protocols, Pi GPIO, and PC
 # process-control packages stay out of the phone wheelhouse.
-pyyaml>=6.0.4
+pyyaml>=6.0.5
 pyserial>=3.5
 tzdata>=2026.6
 httpx>=0.29.0
 cryptography>=51.0.1
-twilio>=9.14.0
+twilio>=9.14.1
 africastalking>=2.0.3
