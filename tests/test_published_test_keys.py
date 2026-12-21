@@ -8,11 +8,17 @@ literal are all equally readable by anyone with a clone. It also covers seeds
 nobody committed but everybody can guess -- a single hex digit repeated, and the
 first thirty-two integers -- because those are forgeable whether or not this
 repository happens to spell them today.
+
+It recognises the forms written here: spelled seeds, seed-named JSON fields,
+values beside the Ed25519 or ML-DSA-65 key they derive, and the
+`sha256("<domain>\\0" + label)` recipe. Seed material in another form is not
+detected, so a new form needs its own reader here.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 import subprocess
@@ -22,9 +28,13 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from ori.security.published_test_keys import PUBLISHED_TEST_KEYS
+from ori.security.published_test_keys import (
+    PUBLISHED_TEST_KEYS,
+    is_published_ml_dsa_65_key,
+)
 
 _ROOT = Path(__file__).resolve().parent.parent
 _HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -33,6 +43,8 @@ _REPEATED_HEX = re.compile(r"""["']([0-9a-fA-F])["'] ?\* ?64""")
 _REPEATED_BYTE = re.compile(r'b["\']\\x([0-9a-fA-F]{2})["\'] ?\* ?32')
 _FROM_HEX = re.compile(r'bytes\.fromhex\(\s*["\']([0-9a-fA-F]{64})["\']\s*\)')
 _RANGE_32 = re.compile(r"bytes\(range\(32\)\)")
+_RECIPE = re.compile(r'sha256\("([^"]*)\\0" \+ label\), label <set>/<identifier>')
+_ANY_ML_DSA_65_B64 = re.compile(r"[A-Za-z0-9+/]{2600,2604}={0,2}")
 
 
 def _tracked_files() -> list[Path]:
@@ -86,6 +98,44 @@ def _seeds_in_json(text: str) -> set[bytes]:
     return found
 
 
+def _seeds_from_recipe(text: str) -> set[bytes]:
+    """Seeds a corpus derives from its published recipe rather than spelling.
+
+    A recipe of the form `sha256("<domain>\\0" + label)` with labels
+    `<set>/<identifier>` publishes every `key_sets` seed as surely as writing it.
+    """
+    try:
+        document = json.loads(text)
+    except ValueError:
+        return set()
+    if not isinstance(document, dict):
+        return set()
+    match = _RECIPE.search(str(document.get("seed_derivation") or ""))
+    key_sets = document.get("key_sets")
+    if match is None or not isinstance(key_sets, dict):
+        return set()
+    domain = match.group(1).encode("utf-8") + b"\0"
+    return {
+        hashlib.sha256(domain + f"{name}/{identifier}".encode()).digest()
+        for name, keys in key_sets.items()
+        if isinstance(keys, dict)
+        for identifier in keys
+    }
+
+
+def _ml_dsa_65_keys(text: str) -> set[bytes]:
+    """Every ML-DSA-65 public key spelled in base64 in this text."""
+    found: set[bytes] = set()
+    for token in _ANY_ML_DSA_65_B64.findall(text):
+        try:
+            raw = base64.b64decode(token, validate=True)
+        except ValueError:
+            continue
+        if len(raw) == 1952:
+            found.add(raw)
+    return found
+
+
 def _seeds_in_source(text: str) -> set[bytes]:
     """The literal forms this repository actually uses to spell a seed."""
     found: set[bytes] = set()
@@ -135,6 +185,7 @@ def published_seeds() -> frozenset[bytes]:
     seeds: set[bytes] = {bytes.fromhex(digit * 64) for digit in "0123456789abcdef"}
     seeds.add(bytes(range(32)))
     material: set[bytes] = set()
+    ml_dsa_keys: set[bytes] = set()
     for path in _tracked_files():
         try:
             text = path.read_text(encoding="utf-8")
@@ -144,12 +195,15 @@ def published_seeds() -> frozenset[bytes]:
             continue
         seeds |= _seeds_in_source(text)
         seeds |= _seeds_in_json(text)
+        seeds |= _seeds_from_recipe(text)
         material |= _key_material(text)
+        ml_dsa_keys |= _ml_dsa_65_keys(text)
     # Any 32-byte value whose derived public key is also written down here was
     # published to be verified against, whatever field or format spelled it.
     # A digest derives a key that appears nowhere, so this admits seeds without
     # sweeping in every sha256 in the tree.
     seeds |= _paired_seeds(material)
+    seeds |= {seed for seed in material if ml_dsa_65_public_key(seed) in ml_dsa_keys}
     return frozenset(seeds)
 
 
@@ -159,6 +213,10 @@ def public_key(seed: bytes) -> bytes:
         .public_key()
         .public_bytes(Encoding.Raw, PublicFormat.Raw)
     )
+
+
+def ml_dsa_65_public_key(seed: bytes) -> bytes:
+    return MLDSA65PrivateKey.from_seed_bytes(seed).public_key().public_bytes_raw()
 
 
 GUESSABLE = {bytes.fromhex(digit * 64) for digit in "0123456789abcdef"} | {
@@ -196,6 +254,48 @@ def test_every_published_seed_derives_a_refused_key() -> None:
         f"accepted as trust anchors: {missing}. Add them to "
         "PUBLISHED_TEST_KEYS_B64 in ori/security/published_test_keys.py."
     )
+
+
+def test_every_published_seed_derives_a_refused_ml_dsa_65_key() -> None:
+    """An anchor slot holds an ML-DSA-65 key beside its Ed25519 key, and the
+    same 32-byte seed derives either; each must be refused on its own."""
+    missing = sorted(
+        hashlib.sha256(ml_dsa_65_public_key(seed)).hexdigest()
+        for seed in published_seeds()
+        if not is_published_ml_dsa_65_key(ml_dsa_65_public_key(seed))
+    )
+    assert not missing, (
+        "these ML-DSA-65 keys have published or guessable private seeds and "
+        f"would be accepted in an anchor slot: {missing}. Add them to "
+        "PUBLISHED_ML_DSA_65_KEY_SHA256 in ori/security/published_test_keys.py."
+    )
+
+
+def test_a_recipe_corpus_publishes_every_key_set_seed() -> None:
+    """Proven against synthetic text: a corpus that derives its seeds from a
+    stated recipe publishes them as surely as one that spells them."""
+    corpus = json.dumps(
+        {
+            "seed_derivation": 'sha256("ori.example.vectors\\0" + label), '
+            "label <set>/<identifier>",
+            "key_sets": {"alice": {"ed25519": "x", "ml-dsa-65": "y"}},
+        }
+    )
+    expected = {
+        hashlib.sha256(b"ori.example.vectors\0alice/" + alg).digest()
+        for alg in (b"ed25519", b"ml-dsa-65")
+    }
+    assert _seeds_from_recipe(corpus) == expected
+    assert _seeds_from_recipe(json.dumps({"key_sets": {}})) == set()
+
+
+def test_an_ml_dsa_seed_is_found_by_its_derived_key() -> None:
+    seed = bytes.fromhex("5e" * 32)
+    text = (
+        f"seed {seed.hex()} key {base64.b64encode(ml_dsa_65_public_key(seed)).decode()}"
+    )
+    assert ml_dsa_65_public_key(seed) in _ml_dsa_65_keys(text)
+    assert seed in _key_material(text)
 
 
 def test_the_refused_set_carries_only_thirty_two_byte_keys() -> None:
@@ -289,3 +389,84 @@ def test_a_lone_value_with_no_matching_key_is_not_treated_as_a_seed() -> None:
     material = _key_material(f"sha256:{digest.hex()}")
     assert digest in material
     assert _paired_seeds(material) == set()
+
+
+def _fresh_ed25519_b64() -> str:
+    return base64.b64encode(
+        Ed25519PrivateKey.generate()
+        .public_key()
+        .public_bytes(Encoding.Raw, PublicFormat.Raw)
+    ).decode("ascii")
+
+
+_PUBLISHED_ML_DSA_65_B64 = base64.b64encode(
+    ml_dsa_65_public_key(bytes.fromhex("7" * 64))
+).decode("ascii")
+
+
+def test_a_published_ml_dsa_key_is_refused_beside_a_fresh_ed25519_key() -> None:
+    """The reproduction: the commercial slot accepted a published ML-DSA-65 key
+    whenever its Ed25519 key was fresh."""
+    from ori.security.commissioning.anchors import AnchorError
+    from ori.security.config_anchors_v2 import (
+        COMMERCIAL_ENV,
+        COMMERCIAL_ML_DSA_65_ENV,
+        commercial_anchor,
+    )
+
+    env = {
+        COMMERCIAL_ENV: _fresh_ed25519_b64(),
+        COMMERCIAL_ML_DSA_65_ENV: _PUBLISHED_ML_DSA_65_B64,
+    }
+    with pytest.raises(AnchorError, match="private seed is published"):
+        commercial_anchor(env)
+
+
+def test_a_published_ml_dsa_key_is_refused_in_the_commissioning_slot() -> None:
+    from ori.security.commissioning.anchors import (
+        COMMISSIONING_ANCHOR_ENV,
+        COMMISSIONING_ANCHOR_ML_DSA_65_ENV,
+        AnchorError,
+        load_commissioning_anchors,
+    )
+
+    env = {
+        COMMISSIONING_ANCHOR_ENV: _fresh_ed25519_b64(),
+        COMMISSIONING_ANCHOR_ML_DSA_65_ENV: _PUBLISHED_ML_DSA_65_B64,
+    }
+    with pytest.raises(AnchorError, match="private seed is published"):
+        load_commissioning_anchors(env)
+
+
+def test_a_published_ml_dsa_key_is_not_read_into_the_provisioning_anchor() -> None:
+    from ori.security.commissioning.anchors import (
+        PROVISIONING_ANCHOR_ML_DSA_65_ENV,
+        provisioning_anchor,
+    )
+
+    security = {"config_signature": {"trust_anchor_env": "ORI_TEST_PROV_ANCHOR"}}
+    slot = provisioning_anchor(
+        security,
+        {
+            "ORI_TEST_PROV_ANCHOR": _fresh_ed25519_b64(),
+            PROVISIONING_ANCHOR_ML_DSA_65_ENV: _PUBLISHED_ML_DSA_65_B64,
+        },
+    )
+    assert slot is not None and "ml-dsa-65" not in slot
+
+
+def test_a_fresh_ml_dsa_key_is_still_accepted() -> None:
+    from ori.security.config_anchors_v2 import (
+        COMMERCIAL_ENV,
+        COMMERCIAL_ML_DSA_65_ENV,
+        commercial_anchor,
+    )
+
+    fresh = MLDSA65PrivateKey.generate().public_key().public_bytes_raw()
+    slot = commercial_anchor(
+        {
+            COMMERCIAL_ENV: _fresh_ed25519_b64(),
+            COMMERCIAL_ML_DSA_65_ENV: base64.b64encode(fresh).decode("ascii"),
+        }
+    )
+    assert slot is not None and slot["ml-dsa-65"] == fresh

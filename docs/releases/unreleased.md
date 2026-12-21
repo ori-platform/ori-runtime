@@ -335,6 +335,18 @@ release is cut.
   proposal, nor claim that Ori shed load, which no action does; they suggest
   the act instead. Every trigger these times gate still resolves to Tier A
   defaults only. Closes ori-runtime #627.
+- **An anchor slot refuses a published ML-DSA-65 key, as it refuses a
+  published Ed25519 key.** The refusal compared only a slot's Ed25519 key, so
+  an ML-DSA-65 key derived from a seed this repository publishes was accepted
+  beside any fresh Ed25519 key, in the provisioning, commercial and
+  commissioning slots alike. It forged nothing while every policy requires
+  Ed25519, and would have once one does not. The completeness scan now also
+  reads seeds a corpus derives from a stated recipe, which adds sixteen Ed25519
+  keys the refused set had missed, among them every LAN app reply corpus key.
+  The scan recognises the forms it is written for: a spelled seed, a field named
+  for a seed, a value written beside the key it derives, and the
+  `sha256("<domain>\0" + label)` recipe. Seed material published in any other
+  form is not detected.
 
 - **`ori-config-install` asks for runtime-config/v2 and checks the type it is
   served.** This release loads runtime-config/v2, yet a download listed only the
@@ -703,5 +715,4 @@ release is cut.
   projection, and still sends `health_socket_path`, which the current
   encoding requires. These follow the snapshot's adoption of v4's status
   triple (ori-runtime#1265).
-- A published test ML-DSA-65 key is not refused as an anchor.
 - The firmware-profile verifier has no production caller.
