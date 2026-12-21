@@ -89,6 +89,8 @@ async def _approved_decision(
             accepted=True, channel="sms", provider_message_id=APPROVAL_PROVIDER_ID
         )
     )
+    # A Tier C ask goes by SMS alone, through the sender's exact-channel send.
+    sender.send_exact = sender.send
     dispatcher = ActionDispatcher(
         state_store=store,
         alert_sender=sender,

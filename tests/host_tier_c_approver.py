@@ -32,6 +32,11 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(tier_c_approvers, "sms_approvers", enrolled)
     monkeypatch.setattr(tier_c_approvers, "channel_authenticated", lambda _p: True)
+    monkeypatch.setattr(
+        tier_c_approvers,
+        "authenticated_ingresses",
+        lambda _p: frozenset({PhoneIngress.MODEM}),
+    )
     real = tier_c_approvers.may_approve
 
     async def as_approver(
