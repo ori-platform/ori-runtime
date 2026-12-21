@@ -311,6 +311,18 @@ release is cut.
 
 ## Fixed
 
+- **A re-run under another supported interpreter no longer switches target
+  silently.** The installer derives the bundle target from the interpreter it
+  runs under, and the bootstrap prefers the newest supported one. A host that
+  gained `python3.12` or `python3.13` therefore installed a bundle for another
+  target over the existing installation, with no notice. `ori install` and
+  `ori-install-linux install` now refuse, as `target_changed`, to activate a release built for another target than the
+  one in the active release's verified manifest. The refusal names both
+  targets and comes before anything is built. `--allow-target-change` permits
+  the switch. A same-version re-run keeps the release it has and is not
+  refused, and an active release with no manifest is not compared. Closes
+  ori-runtime #361.
+
 - **`ori-config-install` asks for runtime-config/v2 and checks the type it is
   served.** This release loads runtime-config/v2, yet a download listed only the
   legacy YAML types in `Accept`, so a backend following

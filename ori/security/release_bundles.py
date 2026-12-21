@@ -116,19 +116,35 @@ def installed_release_version(release: Path) -> str | None:
     Never the running code's own report: a dev, editable or pip install has no
     such manifest and has no version here.
     """
+    version = _installed_manifest(release).get("runtime_version")
+    if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
+        return None
+    return version if release.name == version else None
+
+
+def installed_release_target(release: Path) -> str | None:
+    """The `target` of the verified manifest the installer left in *release*,
+    or None when there is none, it is malformed, or it does not name *release*."""
+    manifest = _installed_manifest(release)
+    target = manifest.get("target")
+    if manifest.get("runtime_version") != release.name or not isinstance(target, str):
+        return None
+    return target if _TARGET_RE.fullmatch(target) else None
+
+
+def _installed_manifest(release: Path) -> dict[str, object]:
+    """The manifest left in *release*, or an empty mapping when there is none
+    or it is not one of this schema."""
     try:
         manifest = json.loads(
             (release / RELEASE_MANIFEST).read_bytes(),
             object_pairs_hook=unique_members(),
         )
     except (OSError, ValueError):
-        return None
+        return {}
     if not isinstance(manifest, dict) or manifest.get("schema") != MANIFEST_SCHEMA:
-        return None
-    version = manifest.get("runtime_version")
-    if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
-        return None
-    return version if release.name == version else None
+        return {}
+    return manifest
 
 
 def distribution_version(runtime_version: str) -> str:

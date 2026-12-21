@@ -33,6 +33,7 @@ from ori.installer.release_policies import (
     remove_lone_kept,
     rollback_refused,
 )
+from ori.installer.release_target import admit_target
 from ori.installer.runtime_config import (
     generated_config,
     read_deployed_config,
@@ -2509,6 +2510,7 @@ def install_composed_release(
     env_file: Path,
     validator_environment: Mapping[str, str],
     allow_downgrade: bool = False,
+    allow_target_change: bool = False,
     preparer: OfflineReleasePreparer | None = None,
     health_verifier: RuntimeHealthVerifier | None = None,
     post_activation: PostActivation | None = None,
@@ -2593,6 +2595,7 @@ def install_composed_release(
         stop_service=service_manager.stop,
         check_health=check_health,
         allow_downgrade=allow_downgrade,
+        target=None if allow_target_change else bundle.target,
         service_profile=service_profile,
         prepare_activation=prepare_assets,
         rollback_activation=rollback_assets,
@@ -2826,6 +2829,7 @@ def install_release(
     stop_service: Callable[[], None],
     check_health: Callable[[Path], None],
     allow_downgrade: bool = False,
+    target: str | None = None,
     service_profile: SystemdServiceProfile | None = None,
     prepare_activation: Callable[[Path], None] | None = None,
     rollback_activation: Callable[[], None] | None = None,
@@ -2833,22 +2837,17 @@ def install_release(
     allowed_data_sockets: Sequence[Path] = (),
 ) -> InstallResult:
     """Prepare, activate, and health-gate one already-authenticated release
-    whose envelope declared *policies*."""
+    whose envelope declared *policies*, holding *target* to the active one's."""
     with release_lifecycle_lock(layout):
         destination = layout.release(version)
         scaffolding: list[_CreatedDirectory] = []
         try:
-            # The parent is host-governed; entries below it are made one by one.
-            try:
-                layout.root.parent.mkdir(parents=True, exist_ok=True)
-            except OSError as exc:
-                raise LinuxInstallError(
-                    "unsafe_install_root", "install root parent could not be prepared"
-                ) from exc
+            # The lock made the parent; entries below it are made one by one.
             for directory in (layout.root, layout.releases, layout.data):
                 created_directory = _ensure_private_directory(directory)
                 if created_directory is not None:
                     scaffolding.append(created_directory)
+            admit_target(_active_release(layout), destination, target)
             return _install_release(
                 layout=layout,
                 version=version,

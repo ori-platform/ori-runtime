@@ -474,6 +474,14 @@ def _add_install(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
         help="permit installing a version older than the active one",
     )
     parser.add_argument(
+        "--allow-target-change",
+        action="store_true",
+        help=(
+            "permit installing for another interpreter or architecture than "
+            "the active release was installed for"
+        ),
+    )
+    parser.add_argument(
         "--json", action="store_true", help="emit one JSON document on stdout"
     )
     parser.set_defaults(handler=_run_install)
