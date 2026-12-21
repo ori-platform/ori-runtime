@@ -724,7 +724,12 @@ class SMSAction:
                     )
                     if throttle_decision.incident_logged:
                         await self._notify_remote_command_incident(throttle_decision)
-                    if throttle_decision.send_feedback:
+                    # Only a configured contact is told: an unlisted sender
+                    # must not make the runtime spend SMS or hold the modem.
+                    if (
+                        throttle_decision.send_feedback
+                        and from_number in self._allowed_senders
+                    ):
                         await self._send_remote_command_feedback(
                             to_number=from_number,
                             message=format_remote_command_rejection_response(),

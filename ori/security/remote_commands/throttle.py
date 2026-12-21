@@ -33,6 +33,7 @@ class RemoteCommandThrottleDecision:
     rejection_count: int = 0
     threshold: int = DEFAULT_REJECTION_FEEDBACK_LIMIT
     window_ms: int = DEFAULT_REJECTION_FEEDBACK_WINDOW_MS
+    created_at_ms: int = 0
 
 
 async def should_send_rejection_feedback(
@@ -161,6 +162,7 @@ async def evaluate_rejection_feedback(
             rejection_count=count,
             threshold=threshold,
             window_ms=window,
+            created_at_ms=now_value,
         )
 
     return RemoteCommandThrottleDecision(

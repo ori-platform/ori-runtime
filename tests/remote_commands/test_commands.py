@@ -709,6 +709,7 @@ async def test_sms_handler_sends_generic_rejection_feedback(store, fixed_now):
     action = SMSAction(
         state_store=store,
         config={},
+        allowed_senders={"+2348012345678"},
         remote_command_verifier=_verifier(),
     )
     action.send = AsyncMock(return_value=True)  # type: ignore[method-assign]
@@ -724,6 +725,27 @@ async def test_sms_handler_sends_generic_rejection_feedback(store, fixed_now):
     assert to_number == "+2348012345678"
     assert "rejected" in message
     assert "missing_signature" not in message
+
+
+async def test_sms_rejection_feedback_goes_to_no_unlisted_sender(store, fixed_now):
+    """An unlisted sender can make the runtime send no SMS, so it can neither
+    spend the deployment's SMS nor hold the modem's serial session."""
+    action = SMSAction(
+        state_store=store,
+        config={},
+        allowed_senders={"+2348012345678"},
+        remote_command_verifier=_verifier(),
+    )
+    action.send = AsyncMock(return_value=True)  # type: ignore[method-assign]
+    for index, sender in enumerate(("+2348099990001", "+2348099990002")):
+        command = _payload(now=fixed_now, command_id=f"sms-unlisted-{index}")
+        ok = await action.ingest_incoming_webhook(
+            {"from": sender, "text": json.dumps(command)}
+        )
+        assert ok is False
+    action.send.assert_not_awaited()
+    rows = await store.get_remote_command_log()
+    assert sum(1 for row in rows if not row["accepted"]) == 2
 
 
 async def test_sms_rejection_feedback_is_throttled_after_repeated_failures(
@@ -984,6 +1006,7 @@ async def test_sms_rejection_feedback_still_sends_at_threshold_boundary(
     action = SMSAction(
         state_store=store,
         config={},
+        allowed_senders={from_number},
         remote_command_verifier=_verifier(),
     )
     action.send = AsyncMock(return_value=True)  # type: ignore[method-assign]

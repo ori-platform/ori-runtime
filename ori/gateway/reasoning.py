@@ -242,7 +242,7 @@ class MqttGatewayReasoner:
             )
         loop = asyncio.get_running_loop()
         connected = loop.create_future()
-        response = loop.create_future()
+        response: asyncio.Future[dict[str, Any]] = loop.create_future()
         client = self._client_factory(client_id=f"ori-reasoning-{self._device_id}")
 
         def _set_future_result(future: asyncio.Future, value: Any) -> None:
