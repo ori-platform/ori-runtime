@@ -40,8 +40,9 @@ def build_evidence_attestor(config: Config) -> FirstPartyEvidenceAttestor | None
     """Build the optional Tier C/D evidence attestor.
 
     Evidence signing is opt-in via ``evidence.enabled``. A configured but
-    missing device secret fails startup loudly -- a silently unkeyed evidence
-    chain would defeat the point of enabling it.
+    missing device secret never keys a chain: the attestor is built, its start
+    refuses, and health reports ``signing_unavailable``. Evidence is never a
+    startup gate (runtime-health/v4).
 
     The epoch and key selector are not read from configuration. They are derived
     from the device identity and the evidence key once that key exists, because
@@ -54,10 +55,12 @@ def build_evidence_attestor(config: Config) -> FirstPartyEvidenceAttestor | None
         return None
     secret = os.environ.get(evidence.device_secret_env, "")
     if not secret:
-        raise ValueError(
-            "evidence signing is enabled but the configured device-secret "
-            f"environment variable ({evidence.device_secret_env}) is empty; "
-            "provision a random install secret (not just the device serial)"
+        logger.error(
+            "[evidence] evidence signing is enabled but the device-secret "
+            "environment variable %s is empty or unset; nothing is signed until "
+            "a random install secret (not just the device serial) is provisioned "
+            "(signing_unavailable)",
+            evidence.device_secret_env,
         )
     shipped = _load_authority_keys()
     return FirstPartyEvidenceAttestor(
@@ -188,20 +191,19 @@ def _custody_key_registry(config: Config) -> CustodyKeyRegistry | None:
     secret here, which every conformance test contradicted and no running
     system exercised, because nothing routes an acknowledgement inbound yet.
 
-    None when no custody secret is configured. Custody is then refused at
-    ingest rather than accepted unauthenticated, since an unauthenticated
-    acknowledgement is forgeable by anything on the site network and the
-    runtime uses custody state to manage its queue.
+    None when no custody secret is configured, or when the configured one
+    cannot be used. Custody is then refused at ingest rather than accepted
+    unauthenticated, since an unauthenticated acknowledgement is forgeable by
+    anything on the site network and the runtime uses custody state to manage
+    its queue. Health reports ``custody_unconfigured``; start never stops here.
     """
     raw = getattr(config.gateway, "custody", {})
     custody_cfg = raw if isinstance(raw, dict) else {}
     env_name = str(custody_cfg.get("secret_env", "") or "").strip()
 
-    # Not configured at all is a choice; configured and empty is a broken
-    # credential. Collapsing the second into the first would report a
-    # deployment whose custody secret never reached the process as one that
-    # deliberately runs without custody, and the operator would see a healthy
-    # runtime silently refusing every acknowledgement.
+    # Not configured at all is a choice; configured and unusable is a broken
+    # credential, so it is logged as an error naming what to fix, beside the
+    # posture problem health reports for both.
     if not env_name:
         return None
     # Read exactly as provisioned. The custody MAC keys from these bytes, so
@@ -210,22 +212,24 @@ def _custody_key_registry(config: Config) -> CustodyKeyRegistry | None:
     # identifier from the one the gateway holds.
     active = os.environ.get(env_name, "")
     if not active:
-        raise ValueError(
+        _log_custody_unusable(
             f"gateway.custody.secret_env names {env_name}, but that environment "
             "variable is empty or unset; provision the custody secret or remove "
             "the setting to run without custody verification"
         )
+        return None
 
     previous_env = str(custody_cfg.get("previous_secret_env", "") or "").strip()
     previous = ""
     if previous_env:
         previous = os.environ.get(previous_env, "")
         if not previous:
-            raise ValueError(
+            _log_custody_unusable(
                 f"gateway.custody.previous_secret_env names {previous_env}, but "
                 "that environment variable is empty or unset; a rotation window "
                 "needs the outgoing secret, so remove the setting to close it"
             )
+            return None
 
     retired = tuple(str(v) for v in (custody_cfg.get("retired_key_ids") or ()))
     try:
@@ -236,10 +240,17 @@ def _custody_key_registry(config: Config) -> CustodyKeyRegistry | None:
             forbidden_secrets=_envelope_secrets(config),
         )
     except CustodyKeyRegistryError as exc:
-        # Fail closed and loudly. A registry that cannot be built is a
-        # misconfiguration an operator must fix, and silently continuing
-        # without custody verification would look like a working deployment.
-        raise ValueError(f"gateway.custody is misconfigured: {exc}") from exc
+        # Fail closed for custody, never for the runtime: no acknowledgement
+        # verifies, and the error and the posture problem say why.
+        _log_custody_unusable(f"gateway.custody is misconfigured: {exc}")
+        return None
+
+
+def _log_custody_unusable(reason: str) -> None:
+    logger.error(
+        "[evidence] %s; no custody acknowledgement will verify (custody_unconfigured)",
+        reason,
+    )
 
 
 def build_evidence_inbound_subscriber(
