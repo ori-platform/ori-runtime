@@ -840,6 +840,17 @@ VECTOR_CONSUMERS = {
 #: tracked, because naming a repository says who is answerable rather than that
 #: the work is done.
 VECTOR_EXEMPTIONS = {
+    ("evidence", "gap-record-v3"): {
+        "owner": "the runtime",
+        "status": "proof_pending",
+        "tracking": "ori-runtime#1404",
+        "reason": (
+            "evidence/v3 row retention's gap record: what a compacted ledger "
+            "signs for the rows it removed. The runtime does not compact its "
+            "ledger yet, so nothing here produces or verifies one; vendored so "
+            "the drift check holds the bytes that implementation must match."
+        ),
+    },
     ("commissioned_safety_binding", "operating-condition-vectors-v3"): {
         "owner": "the runtime",
         "status": "proof_pending",

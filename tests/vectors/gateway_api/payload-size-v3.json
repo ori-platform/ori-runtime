@@ -1590,6 +1590,182 @@
       "sha256": "210260f892464ec0a18ff601a02de4c0973605cf3192a67015f3969991842af7",
       "verdict": "configuration_refused",
       "note": "configuration never lowers a maximum below the floor"
+    },
+    {
+      "name": "relay_batch_at_maximum",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 98304,
+      "sha256": "1e0b7e728882dac4128440d2ced80d7512eaf269d53b93a952abb25773105d33",
+      "verdict": "admitted",
+      "note": "exactly the maximum"
+    },
+    {
+      "name": "relay_batch_one_over",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 98305,
+      "sha256": "962b05e9942aa1409037d13b151c356cdb77914ca8687370b5d38c86dc9aee40",
+      "verdict": "payload_too_large",
+      "note": "one byte over the maximum"
+    },
+    {
+      "name": "relay_batch_four_times",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 393216,
+      "sha256": "f4d32bd1963d9c147753fc543a2c9debc5d3be8419bab634bed7a0dfdc9f355a",
+      "verdict": "payload_too_large",
+      "note": "refused without reading past the length"
+    },
+    {
+      "name": "relay_batch_invalid_utf8_one_over",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": null,
+      "construction": "invalid_utf8",
+      "length": 98305,
+      "sha256": "1880e91529960be13e522f32af099064975ca3a1e9d5467761db32324c692f04",
+      "verdict": "payload_too_large",
+      "note": "size is decided before the Payload Member Rule's invalid_unicode"
+    },
+    {
+      "name": "relay_batch_configured_half_at",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 49152,
+      "construction": "json_object",
+      "length": 49152,
+      "sha256": "0ab901bae924366fc2fd1d87c65e4534b300f23959effb6594540d236c5aadb0",
+      "verdict": "admitted",
+      "note": "a configured lower maximum admits a payload at it"
+    },
+    {
+      "name": "relay_batch_configured_half_over",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 49152,
+      "construction": "json_object",
+      "length": 49153,
+      "sha256": "8514fe59d2debe9bb313538a0ca0630be5adc8232e03706b99cc8e5c5a4b7ccc",
+      "verdict": "payload_too_large",
+      "note": "a configured lower maximum refuses a conforming payload above it"
+    },
+    {
+      "name": "relay_batch_configured_above_table",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 98305,
+      "construction": "json_object",
+      "length": 98304,
+      "sha256": "1e0b7e728882dac4128440d2ced80d7512eaf269d53b93a952abb25773105d33",
+      "verdict": "configuration_refused",
+      "note": "configuration may lower a maximum, never raise it"
+    },
+    {
+      "name": "relay_batch_configured_below_floor",
+      "topic": "ori/{device_id}/relay/batch",
+      "direction": "runtime_to_gateway",
+      "configured_maximum": 4095,
+      "construction": "json_object",
+      "length": 4095,
+      "sha256": "210260f892464ec0a18ff601a02de4c0973605cf3192a67015f3969991842af7",
+      "verdict": "configuration_refused",
+      "note": "configuration never lowers a maximum below the floor"
+    },
+    {
+      "name": "relay_acceptance_at_maximum",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 49152,
+      "sha256": "0ab901bae924366fc2fd1d87c65e4534b300f23959effb6594540d236c5aadb0",
+      "verdict": "admitted",
+      "note": "exactly the maximum"
+    },
+    {
+      "name": "relay_acceptance_one_over",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 49153,
+      "sha256": "8514fe59d2debe9bb313538a0ca0630be5adc8232e03706b99cc8e5c5a4b7ccc",
+      "verdict": "payload_too_large",
+      "note": "one byte over the maximum"
+    },
+    {
+      "name": "relay_acceptance_four_times",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": null,
+      "construction": "json_object",
+      "length": 196608,
+      "sha256": "e1ba5db7fc52ff0ba09e161f5a1b42689eb8abfa9621b77a307fd0b1db232e2d",
+      "verdict": "payload_too_large",
+      "note": "refused without reading past the length"
+    },
+    {
+      "name": "relay_acceptance_invalid_utf8_one_over",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": null,
+      "construction": "invalid_utf8",
+      "length": 49153,
+      "sha256": "6b929367cecaa6279e058313e561918e1e4c5834eeff0f4c78d3be2956918564",
+      "verdict": "payload_too_large",
+      "note": "size is decided before the Payload Member Rule's invalid_unicode"
+    },
+    {
+      "name": "relay_acceptance_configured_half_at",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": 24576,
+      "construction": "json_object",
+      "length": 24576,
+      "sha256": "394474a77dae3bb24f5f5cb77bd26a0752cb87f5b1b1f7e81512779c347a597b",
+      "verdict": "admitted",
+      "note": "a configured lower maximum admits a payload at it"
+    },
+    {
+      "name": "relay_acceptance_configured_half_over",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": 24576,
+      "construction": "json_object",
+      "length": 24577,
+      "sha256": "602108b5f7109c749fed999040d7983aa558cbc7438fa92e94c572d922983af9",
+      "verdict": "payload_too_large",
+      "note": "a configured lower maximum refuses a conforming payload above it"
+    },
+    {
+      "name": "relay_acceptance_configured_above_table",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": 49153,
+      "construction": "json_object",
+      "length": 49152,
+      "sha256": "0ab901bae924366fc2fd1d87c65e4534b300f23959effb6594540d236c5aadb0",
+      "verdict": "configuration_refused",
+      "note": "configuration may lower a maximum, never raise it"
+    },
+    {
+      "name": "relay_acceptance_configured_below_floor",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "direction": "gateway_to_runtime",
+      "configured_maximum": 4095,
+      "construction": "json_object",
+      "length": 4095,
+      "sha256": "210260f892464ec0a18ff601a02de4c0973605cf3192a67015f3969991842af7",
+      "verdict": "configuration_refused",
+      "note": "configuration never lowers a maximum below the floor"
     }
   ],
   "paging": [
@@ -1878,6 +2054,30 @@
       "artifact_bytes": null,
       "length": 523,
       "sha256": "e725efc41adeb3fb55d6187d680a6c7d982ae2656a5fba0dc50df3b8bf7bb6f9",
+      "verdict": "admitted"
+    }
+  ],
+  "relay": [
+    {
+      "name": "relay_batch_at_bound",
+      "topic": "ori/{device_id}/relay/batch",
+      "member": "batch_b64",
+      "decoded_bytes": 65536,
+      "device_id_scalar": "U+0061",
+      "device_id_scalars": 128,
+      "length": 87698,
+      "sha256": "21aa7d93f1c6eb48d13e39a45657640ed0cdba8605db3169b2bcb6560116ee25",
+      "verdict": "admitted"
+    },
+    {
+      "name": "relay_acceptance_at_bound",
+      "topic": "ori/{device_id}/relay/acceptance",
+      "member": "answer_b64",
+      "decoded_bytes": 32768,
+      "device_id_scalar": "U+0061",
+      "device_id_scalars": 128,
+      "length": 44007,
+      "sha256": "bc02c62812cc4f38f5aab692107dd07d8d78d80eb25ccdc14ab6c0af1f4c2c1b",
       "verdict": "admitted"
     }
   ],
