@@ -17,7 +17,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from ori.network.events import ActionResult
 from ori.reasoning.action_taken import NOT_PERFORMED, UNRECORDED_SUFFIX
@@ -170,43 +170,51 @@ async def admit_reply(
     operator_response: str | None,
     token_id: str,
     resolved: Resolved,
+    *,
+    answer: Literal["yes", "no"],
 ) -> str:
-    """Admit one affirmative reply and return the store's answer.
+    """Admit one reply giving *answer* and return the store's answer.
 
     A store that cannot answer, or a call that cannot be built, leaves the reply
-    unapproved. The write is shielded, so no cancellation abandons it: the
-    caller waits for the store's own answer and its row names the approval only
-    if that answer is `committed`.
+    unapproved, and a `no` then ends nothing. The write is shielded, so no
+    cancellation abandons it: the caller waits for the store's own answer and
+    its row names the approval only if that answer is `committed`.
     """
-    if store is None or not hasattr(store, "admit_tier_c_approval"):
+    refusal = answer == "no"
+    write = "refuse_tier_c_proposal" if refusal else "admit_tier_c_approval"
+    if store is None or not hasattr(store, write):
         return "store_unavailable"
     snapshot, binding = authority if authority is not None else (b"", "")
-    reply = str(operator_response or "")
     channel = "local_console" if local_console_mode else "reply"
     admission: asyncio.Future[Any] | None = None
     try:
+        reply = {
+            "ingress_channel": inbound.channel if inbound is not None else channel,
+            "ingress_from": inbound.from_number if inbound is not None else "",
+            "ingress_message_id": (
+                inbound.provider_message_id if inbound is not None else ""
+            ),
+            "operator_response": str(operator_response or ""),
+            **admitted_as(d._approvers, inbound),
+        }
         started = asyncio.ensure_future(
-            store.admit_tier_c_approval(
+            store.refuse_tier_c_proposal(proposal_id, **reply)
+            if refusal
+            else store.admit_tier_c_approval(
                 proposal_id,
                 binding_digest=binding,
                 authority_json=snapshot.decode("utf-8"),
                 reservation_ceiling=d._pending_ceiling,
-                ingress_channel=inbound.channel if inbound is not None else channel,
-                ingress_from=inbound.from_number if inbound is not None else "",
-                ingress_message_id=(
-                    inbound.provider_message_id if inbound is not None else ""
-                ),
-                operator_response=reply,
                 offline_token_id=token_id,
-                **admitted_as(d._approvers, inbound),
+                **reply,
             )
         )
         admission = started
         started.add_done_callback(_retrieve)
         return str(await asyncio.shield(started))
     except asyncio.CancelledError as exc:
-        answer = "" if admission is None else await _answer(admission, proposal_id)
-        committed = answer == "committed"
+        stored = "" if admission is None else await _answer(admission, proposal_id)
+        committed = stored == "committed"
         acted = resolved(
             executed=False,
             approved=True if committed else None,
@@ -223,6 +231,13 @@ async def admit_reply(
             proposal_id,
         )
         return "store_unavailable"
+
+
+def retry_notice(proposal_id: str, refusal: bool) -> str:
+    """What the operator is told when a reply could not be committed."""
+    if refusal:
+        return f"refusal {proposal_id} could not be recorded; reply NO again to refuse"
+    return f"approval {proposal_id} could not be recorded; reply again to approve"
 
 
 async def before_the_act(

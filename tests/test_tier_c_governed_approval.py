@@ -30,6 +30,7 @@ from ori.reasoning.action_dispatcher import (
 from ori.reasoning.action_taken import NOT_PERFORMED
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
+from ori.security.approvers.registry import ApproverRegistry
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.approvers_seed import admitting, answering_approver, seed_sms_approver
@@ -1741,7 +1742,10 @@ class TestSafeDefaultIntentsAreObligations:
     async def test_a_rejection_whose_close_cannot_land_is_a_lost_decision(
         self, tmp_path: Any, monkeypatch: Any
     ) -> None:
-        """The close and its intent are one transaction; neither lands alone."""
+        """The close and its intent are one transaction; neither lands alone.
+
+        A `no` that cannot commit ends nothing, so the proposal runs to its
+        expiry, whose close cannot land either."""
         journal: list[str] = []
         store = StateStore(str(tmp_path / "s.db"))
         await store.open()
@@ -1755,7 +1759,7 @@ class TestSafeDefaultIntentsAreObligations:
             monkeypatch.setattr(
                 StateStore, "_insert_tier_c_intent", staticmethod(_refuse)
             )
-            outcome = await _propose(dispatcher, store)
+            outcome = await _propose(dispatcher, store, timeout=1)
             await _settle(dispatcher)
             states = await _states(store)
             records = await store.get_tier_c_proposal_records(states[0][0])
@@ -1770,6 +1774,9 @@ class TestSafeDefaultIntentsAreObligations:
         assert records == [adm.PROPOSED] and intents == []
         assert dispatcher._decision_records_lost >= 1
         assert journal == ["act:log_to_dashboard"]
+        # The operator is asked to refuse again, never to approve.
+        retries = [n for n in operator.notices if "could not be recorded" in n]
+        assert retries and all("reply NO again to refuse" in n for n in retries)
 
 
 class TestTerminalDecisionsAreDurableBeforeTheyAreReported:
@@ -1780,14 +1787,29 @@ class TestTerminalDecisionsAreDurableBeforeTheyAreReported:
         held: list[str] = []
 
         class _Holding(StateStore):
-            async def advance_tier_c_proposal(
-                self, proposal_id: str, state: str, **kwargs: Any
-            ) -> bool:
-                if state == adm.REJECTED:
-                    held.append(proposal_id)
-                    await released.wait()
-                return await super().advance_tier_c_proposal(
-                    proposal_id, state, **kwargs
+            async def refuse_tier_c_proposal(
+                self,
+                proposal_id: str,
+                *,
+                ingress_channel: str = "",
+                ingress_from: str = "",
+                ingress_message_id: str = "",
+                operator_response: str = "",
+                registry: ApproverRegistry | None = None,
+                presented: str = "",
+                authenticated: bool = False,
+            ) -> str:
+                held.append(proposal_id)
+                await released.wait()
+                return await super().refuse_tier_c_proposal(
+                    proposal_id,
+                    ingress_channel=ingress_channel,
+                    ingress_from=ingress_from,
+                    ingress_message_id=ingress_message_id,
+                    operator_response=operator_response,
+                    registry=registry,
+                    presented=presented,
+                    authenticated=authenticated,
                 )
 
         journal: list[str] = []
@@ -1843,22 +1865,26 @@ class TestRecoveryThatDidNotComplete:
 
 
 class TestARefusedTransitionIsNeverReportedAsRecorded:
-    async def _rejected_through(self, store: Any) -> tuple[Any, ActionDispatcher, list]:
+    async def _rejected_through(
+        self, store: Any, reply: str | None = "NO"
+    ) -> tuple[Any, ActionDispatcher, list]:
         journal: list[str] = []
-        dispatcher = await _dispatcher(store, _Operator(reply="NO"), journal)
-        outcome = await _propose(dispatcher, store)
+        dispatcher = await _dispatcher(store, _Operator(reply=reply), journal)
+        outcome = await _propose(dispatcher, store, timeout=30 if reply else 1)
         await _settle(dispatcher)
         return outcome, dispatcher, journal
 
     async def test_a_transition_the_store_refuses_is_a_lost_decision(
         self, tmp_path: Any
     ) -> None:
+        # A `no` closes its row in its own admission, so the close the store
+        # refuses here is the expiry's.
         class _Refusing(StateStore):
             async def advance_tier_c_proposal(
                 self, proposal_id: str, state: str, **kwargs: Any
             ) -> bool:
                 # The store answers, and says no: the row is not moved.
-                if state == adm.REJECTED:
+                if state == adm.PROPOSAL_EXPIRED:
                     return False
                 return await super().advance_tier_c_proposal(
                     proposal_id, state, **kwargs
@@ -1867,16 +1893,16 @@ class TestARefusedTransitionIsNeverReportedAsRecorded:
         store = _Refusing(str(tmp_path / "s.db"))
         await store.open()
         try:
-            outcome, dispatcher, journal = await self._rejected_through(store)
+            outcome, dispatcher, journal = await self._rejected_through(store, None)
             states = await _states(store)
             decisions = await store.get_tier_c_decision_log()
         finally:
             await store.close()
         assert outcome.approved is False and "act:trip_relay" not in journal
         assert states == [(states[0][0], adm.PROPOSED)]
-        assert outcome.action_taken == "rejected_unrecorded"
+        assert outcome.action_taken == "proposal_expired_unrecorded"
         assert dispatcher._decision_records_lost >= 1
-        assert [d["operator_decision"] for d in decisions] == ["rejected_unrecorded"]
+        assert [d["operator_decision"] for d in decisions] == ["timeout_unrecorded"]
         assert journal == ["act:log_to_dashboard"]
 
     async def test_a_row_already_holding_the_state_is_the_same_decision_once(
@@ -1890,20 +1916,20 @@ class TestARefusedTransitionIsNeverReportedAsRecorded:
                     proposal_id, state, **kwargs
                 )
                 # A second writer got there first with the same decision.
-                return False if state == adm.REJECTED else moved
+                return False if state == adm.PROPOSAL_EXPIRED else moved
 
         store = _AlreadyThere(str(tmp_path / "s.db"))
         await store.open()
         try:
-            outcome, dispatcher, journal = await self._rejected_through(store)
+            outcome, dispatcher, journal = await self._rejected_through(store, None)
             states = await _states(store)
             decisions = await store.get_tier_c_decision_log()
         finally:
             await store.close()
-        assert states == [(states[0][0], adm.REJECTED)]
+        assert states == [(states[0][0], adm.PROPOSAL_EXPIRED)]
         assert outcome.action_taken == "log_to_dashboard"
         assert dispatcher._decision_records_lost == 0
-        assert [d["operator_decision"] for d in decisions] == ["rejected"]
+        assert [d["operator_decision"] for d in decisions] == ["timeout"]
 
 
 class TestAJoinedContributorReportsTheProposedAct:
