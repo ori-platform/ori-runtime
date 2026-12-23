@@ -327,7 +327,8 @@ than typing them into a reusable script.
 
 `evidence.enabled: true` needs a random install secret in the variable
 `evidence.device_secret_env` names (`ORI_EVIDENCE_DEVICE_SECRET` by default).
-It seals the evidence key, and the runtime refuses to start without it. The
+It seals the evidence key. Without it the runtime still starts, signs nothing,
+and health reports `signing_unavailable`. The
 phone install does not generate it, unlike the Linux installer
 ([linux-install.md](linux-install.md#the-evidence-device-secret)), because the
 phone has no persistent service environment to write it into. Set it by hand
