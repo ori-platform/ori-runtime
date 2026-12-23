@@ -128,3 +128,30 @@ async def test_a_refused_hook_write_is_not_committed_by_the_next(
     store.hooks_set_skill_state("skill", "later", "2")
     assert await store.get_skill_state("skill", "refused") is None
     assert await store.get_skill_state("skill", "later") == "2"
+
+
+async def test_a_refused_outbox_row_is_not_committed_by_the_next(
+    store: StateStore,
+) -> None:
+    """A refused alert row is not durable, so it is never reported queued."""
+
+    async def enqueue(alert_id: str) -> bool:
+        return await store.enqueue_alert(
+            alert_id=alert_id,
+            channel="sms",
+            recipient="+2348000000001",
+            message="ORI: proposal P1 runtime restart; safe default alert_sms.",
+            action_tier="A",
+            trigger_name="overcurrent",
+            original_ts=1_787_000_000_000,
+            notice_kind="optional",
+        )
+
+    _refuse_next_commit(store)
+    with pytest.raises(sqlite3.OperationalError):
+        await enqueue("refused")
+    assert await enqueue("later") is True
+    ids = await store._run_read(
+        lambda conn: [r[0] for r in conn.execute("SELECT alert_id FROM alert_outbox")]
+    )
+    assert ids == ["later"]

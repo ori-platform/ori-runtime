@@ -768,7 +768,7 @@ class TierCStore(StoreCore):
             """
             SELECT i.proposal_id, i.action AS safe_default_action, i.reason,
                    p.action, p.device_id, p.zone_id, p.outcome, p.event_id,
-                   p.trigger_name, p.decision_state
+                   p.trigger_name, p.decision_state, p.created_at_ms
               FROM tier_c_safe_default_intents AS i
               JOIN tier_c_proposals AS p ON p.proposal_id = i.proposal_id
              WHERE i.outcome = 'pending'

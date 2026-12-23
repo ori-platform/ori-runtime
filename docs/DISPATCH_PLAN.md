@@ -915,8 +915,12 @@ The limits:
 **Restart and reconciliation.** A restart replays nothing. An open proposal
 closes `proposal_aborted_restart` with its safe default; marker without outcome
 is `dispatch_outcome_unknown`; neither is `dispatch_not_proven`, because an
-absent marker proves nothing. Both raise a CRITICAL operator and audit event. A
-graceful stop closes open proposals the same way. Nothing is written between
+absent marker proves nothing. Both raise a CRITICAL operator and audit event.
+An alert safe default settled at start, or resumed from a pending intent, is
+committed to the alert outbox and its first provider attempt left to the
+outbox loop, so the start waits on no provider; the obligation is the committed
+row, not acceptance or delivery. A graceful stop closes open proposals the same
+way, and its alert safe default is attempted inline. Nothing is written between
 the approval commit and the executor, so `approval_aborted_undispatched` is
 unreachable here. A store unreadable at recovery fails Tier C closed and nothing
 else: start completes, Tier D runs, health degrades. An uncertain dispatch
