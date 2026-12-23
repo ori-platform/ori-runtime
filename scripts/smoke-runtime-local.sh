@@ -85,9 +85,13 @@ export ORI_AUTOLOAD_DOTENV="${ORI_AUTOLOAD_DOTENV:-true}"
 # config anchor to .smoke/conf/, not to the original's directory.
 SMOKE_CONF="$SMOKE_DIR/conf"
 STATE_HOME="$SMOKE_DIR/state"
-SOURCE_DIR="$(cd "$(dirname "$CONFIG_FILE")" && pwd)"
+if [[ -L "$SMOKE_DIR" ]]; then
+  echo "❌ $SMOKE_DIR is a symlink; the smoke run deletes only inside a real .smoke/ directory."
+  exit 1
+fi
+SOURCE_DIR="$(cd "$(dirname "$CONFIG_FILE")" && pwd -P)"
 SMOKE_CONFIG="$SMOKE_CONF/$(basename "$CONFIG_FILE")"
-if [[ "$SOURCE_DIR" == "$SMOKE_CONF" ]]; then
+if [[ -d "$SMOKE_CONF" && "$SOURCE_DIR" == "$(cd "$SMOKE_CONF" && pwd -P)" ]]; then
   echo "❌ Pass the original config, not the copy in $SMOKE_CONF."
   exit 1
 fi
@@ -97,8 +101,8 @@ cp "$CONFIG_FILE" "$SMOKE_CONFIG"
 case "${ORI_AUTOLOAD_DOTENV}" in
   1|true|TRUE|yes|YES|on|ON)
     if [[ -f "$SOURCE_DIR/.env" ]]; then
-      cp "$SOURCE_DIR/.env" "$SMOKE_CONF/.env"
-      chmod 600 "$SMOKE_CONF/.env"
+      (umask 077 && cp "$SOURCE_DIR/.env" "$SMOKE_CONF/.env")
+      trap 'rm -f "$SMOKE_CONF/.env"' EXIT
     fi
     ;;
 esac
