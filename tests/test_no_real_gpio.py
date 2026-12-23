@@ -227,32 +227,38 @@ def module_level_gpiozero_imports(source: str) -> list[int]:
     return sorted(set(found))
 
 
-def _scan(root: Path, skip: set[Path]) -> dict[str, list[int]]:
-    return {
+def _scan(root: Path, skip: set[Path]) -> tuple[list[Path], dict[str, list[int]]]:
+    """The files scanned under `root`, and the offending lines by file."""
+    files = [p for p in sorted(root.rglob("*.py")) if p not in skip]
+    offenders = {
         str(path): lines
-        for path in sorted(root.rglob("*.py"))
-        if path not in skip
-        and (lines := module_level_gpiozero_imports(path.read_text(encoding="utf-8")))
+        for path in files
+        if (lines := module_level_gpiozero_imports(path.read_text(encoding="utf-8")))
     }
+    return files, offenders
 
 
 def test_the_scan_reports_offenders_and_honours_the_skip(tmp_path: Path) -> None:
-    bad = tmp_path / "bad.py"
+    nested = tmp_path / "a" / "b"
+    nested.mkdir(parents=True)
+    bad = nested / "bad.py"
     bad.write_text("import gpiozero\n")
     skipped = tmp_path / "skipped.py"
     skipped.write_text("import gpiozero\n")
     (tmp_path / "fine.py").write_text("def f():\n    import gpiozero\n")
 
-    assert _scan(tmp_path, {skipped}) == {str(bad): [1]}
+    _, offenders = _scan(tmp_path, {skipped})
+    assert offenders == {str(bad): [1]}
 
 
 def test_ori_and_tests_import_gpiozero_only_inside_functions() -> None:
     repo = Path(__file__).resolve().parent.parent
-    offenders = {
-        **_scan(repo / "ori", set()),
-        **_scan(repo / "tests", {Path(__file__).resolve()}),
-    }
-    assert not offenders, offenders
+    ori_files, ori_offenders = _scan(repo / "ori", set())
+    test_files, test_offenders = _scan(repo / "tests", {Path(__file__).resolve()})
+
+    assert repo / "ori" / "actions" / "relay.py" in ori_files
+    assert repo / "tests" / "conftest.py" in test_files
+    assert not {**ori_offenders, **test_offenders}
 
 
 @pytest.mark.parametrize(
