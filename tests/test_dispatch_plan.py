@@ -84,9 +84,13 @@ class FakeSkill:
         return []
 
 
-def _event(value: float = 5.0, sensor_type: str = "current_clamp") -> OriEvent:
+def _event(
+    value: float = 5.0,
+    sensor_type: str = "current_clamp",
+    sensor_id: str = "load-current",
+) -> OriEvent:
     reading = SensorReading(
-        sensor_id="load-current",
+        sensor_id=sensor_id,
         sensor_type=sensor_type,
         value=value,
         unit="ampere",
@@ -2061,7 +2065,8 @@ class TestBoundedLocalReasoningDoesNotHoldEventScopes:
             )
         )
 
-        events = [_event(5.0), _event(5.1), _event(5.2)]
+        # Three sensors: one sensor's lower work runs one event at a time.
+        events = [_event(5.0 + i / 10, sensor_id=f"load-{i}") for i in range(3)]
 
         def scope_of(event: OriEvent) -> str:
             return str(event.event_id or id(event))
@@ -2157,9 +2162,12 @@ class TestATriggerInFlightDoesNotMatchAgain:
 
     @staticmethod
     async def _readings(coordinator, count: int, interval: float = 0.02) -> None:
+        # One sensor each, so the trigger's hold, not the sensor's lane, is
+        # what keeps a repeat match out.
         tasks = []
-        for _ in range(count):
-            tasks.append(asyncio.create_task(coordinator.dispatch_event(_event())))
+        for n in range(count):
+            event = _event(sensor_id=f"load-{n}")
+            tasks.append(asyncio.create_task(coordinator.dispatch_event(event)))
             await asyncio.sleep(interval)
         await asyncio.gather(*tasks)
 

@@ -16,6 +16,7 @@ import contextlib
 import logging
 import sqlite3
 import threading
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -336,6 +337,84 @@ class TestTheProposalIsCommittedBeforeTheAsk:
         assert outcome.action_taken == "refused_uncommissioned"
         assert operator.proposals == [] and rows == []
         assert journal == ["act:log_to_dashboard"]
+
+
+class TestTheAskSignalsTheCoordinatorsPlan:
+    """A governed ask marks its plan asked once the ask is accepted, never before
+    and never for a refused ask, so the coordinator hands the lane on only then."""
+
+    async def _asking(
+        self, tmp_path: Path, operator: _Operator
+    ) -> tuple[Any, asyncio.Task[Any], StateStore, ActionDispatcher]:
+        from ori.reasoning.dispatch_plan import TriggerPlan
+
+        store = StateStore(str(tmp_path / "s.db"))
+        await store.open()
+        dispatcher = await _dispatcher(store, operator, [])
+        plan = TriggerPlan(
+            skill_name="protector",
+            trigger_name="t",
+            incident_tier="C",
+            bypass_llm=True,
+            first_party=True,
+            skill=_Skill(),
+        )
+        event = _event()
+        event.context = {"__trigger_plan": plan}
+        task = asyncio.create_task(
+            dispatcher.dispatch(
+                action="trip_relay",
+                tier="C",
+                context=SkillContext(
+                    skill=_Skill(), event=event, state_store=store, trigger_name="t"
+                ),
+                result=ReasoningResult(
+                    text="",
+                    tier="rule",
+                    reasoning_source="rule",
+                    model="m",
+                    tokens_used=0,
+                    latency_ms=0,
+                ),
+                approval_timeout=2,
+            )
+        )
+        return plan, task, store, dispatcher
+
+    async def test_an_accepted_ask_marks_the_plan_before_the_reply(
+        self, tmp_path: Path
+    ) -> None:
+        operator = _Operator(reply=None)
+        plan, task, store, dispatcher = await self._asking(tmp_path, operator)
+        try:
+            await asyncio.wait_for(plan.asked.wait(), HOLD_S)
+            assert operator.proposals and not task.done()
+            # Unanswered, the proposal still ends on its own timeout.
+            outcome = await asyncio.wait_for(task, HOLD_S * 4)
+            assert outcome.approved is False
+            assert outcome.action_taken != "trip_relay"
+            await _settle(dispatcher)
+        finally:
+            task.cancel()
+            await store.close()
+
+    async def test_a_refused_ask_never_marks_the_plan(self, tmp_path: Path) -> None:
+        class Refusing(_Operator):
+            async def send(self, *, alert: object, to_number: str) -> bool:
+                await super().send(alert=alert, to_number=to_number)
+                return False
+
+        operator = Refusing(reply=None)
+        plan, task, store, dispatcher = await self._asking(tmp_path, operator)
+        try:
+            await wait_until(lambda: operator.proposals, what="the refused ask")
+            await settle({task}, what="the refused ask's dispatch")
+            assert not plan.asked.is_set()
+            await _settle(dispatcher)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await store.close()
 
 
 class TestLiveImmediateDispatch:
@@ -879,7 +958,7 @@ class TestGracefulStop:
             dispatcher = await _dispatcher(store, _Operator(), journal)
             coordinator = DispatchCoordinator(dispatcher=dispatcher, state_store=store)
 
-            async def dispatch_event(event: OriEvent) -> None:
+            async def dispatch_event(event: OriEvent, **_: object) -> None:
                 await _propose(dispatcher, store)
 
             with patch.object(coordinator, "dispatch_event", dispatch_event):

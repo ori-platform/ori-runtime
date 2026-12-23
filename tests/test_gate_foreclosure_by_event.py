@@ -12,14 +12,19 @@ from __future__ import annotations
 
 import asyncio
 import random
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.dispatch_coordinator import DispatchCoordinator
-from ori.reasoning.dispatch_plan import ResourceIdentity, resource_identity
-from ori.reasoning.elevator import IntelligenceElevator
+from ori.reasoning.dispatch_plan import (
+    ResourceIdentity,
+    TriggerPlan,
+    resource_identity,
+)
+from ori.reasoning.elevator import IntelligenceElevator, SkillContext
 from ori.reasoning.resource_gate import (
     _ARBITRATION_SCOPE,
     FORECLOSED_BY_COMPLETED_ACT,
@@ -646,12 +651,25 @@ class TestTheDispatcherMarksAnAskOnlyWhenOneWentOut:
         dispatcher._alert_sender = Sender()  # type: ignore[assignment]
         dispatcher._local_console_enabled = console
         held = await gate.request(OPEN, "C", _who("t1", "C"), awaits_operator=True)
+        plan = TriggerPlan(
+            skill_name="s",
+            trigger_name="t1",
+            incident_tier="C",
+            bypass_llm=True,
+            first_party=True,
+            skill=None,
+        )
+        context = cast(
+            SkillContext,
+            SimpleNamespace(event=SimpleNamespace(context={"__trigger_plan": plan})),
+        )
 
         _receipt, listening = await dispatcher._ask_operator(
-            object(), "+2348000000000", has_comms, TRIP, held.token, "P1"
+            object(), "+2348000000000", has_comms, TRIP, held.token, "P1", context
         )
 
         assert held.token.asked is asked
+        assert plan.asked.is_set() is asked
         assert listening is (console and not has_comms)
 
 
