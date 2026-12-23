@@ -646,7 +646,9 @@ async def test_a_quality_of_exactly_one_is_credible_to_the_registry(
     assert len(published) == 1
 
 
-def _binding_document(binding_seq: int = 1, supersedes: str | None = None) -> dict:
+def _binding_document(
+    binding_seq: int = 1, supersedes: str | None = None, **overrides: Any
+) -> dict:
     with tempfile.TemporaryDirectory() as scratch:
         source = config_source_sha256(_write_config(Path(scratch)), SENSOR)
     return local_gpio_binding(
@@ -659,6 +661,7 @@ def _binding_document(binding_seq: int = 1, supersedes: str | None = None) -> di
         source_sha256=source,
         binding_seq=binding_seq,
         supersedes=supersedes,
+        **overrides,
     )
 
 
@@ -773,3 +776,70 @@ async def test_a_crash_during_adoption_on_the_real_start_actuates_nothing(
     assert runtime._commissioned_actuator.last is None
     entries = await _journal_after(runtime, pair)
     assert [next(iter(e)) for e in entries] == ["intent"]
+
+
+async def _latch_a_closed_terminal_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, revise: bool
+) -> tuple[str, str]:
+    """Trip a closed-terminal zone (open = energised) under an active profile,
+    then restart with no profile active there, under the same binding or a
+    revision of it."""
+    from ori.security.commissioning.binding import canonical_hash
+    from ori.state.store import StateStore, TripJournal
+
+    _patch_environment(tmp_path, monkeypatch, ratified=False)
+    overrides = {"terminal_state": "closed", "open_outcome": "energised"}
+    first = sign_envelope(_binding_document(**overrides), SEED)
+    target = tmp_path / BINDING_RELATIVE_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(first))
+    with pytest.MonkeyPatch.context() as ratified:
+        patch_runtime(ratified, "load_shipped_profile_set", lambda: RATIFIED)
+        runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
+        registry = await _run_until(
+            runtime,
+            lambda: (
+                runtime._safety_registry if runtime._dispatcher is not None else None
+            ),
+        )
+    pair = (registry.activation.activated[0].zone_id, "fixture.overcurrent.v1")
+    assert runtime._state_store is not None
+    store = StateStore(db_path=str(runtime._state_store._db_path))
+    await store.open()
+    try:
+        await TripJournal(store).append_intent(
+            *pair,
+            attempt_id="latched-1",
+            binding_seq=1,
+            outcome="open_protected_circuit",
+            created_at_ms=1756684800000,
+        )
+    finally:
+        await store.close()
+    if revise:
+        second = _binding_document(
+            binding_seq=2, supersedes=canonical_hash(first["binding"]), **overrides
+        )
+        target.write_text(json.dumps(sign_envelope(second, SEED)))
+    return pair
+
+
+@pytest.mark.parametrize("revise", [False, True], ids=["same-binding", "revision"])
+async def test_a_latched_trip_outside_an_active_profile_gets_no_startup_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revise: bool
+) -> None:
+    """De-energising a closed-terminal zone closes its protected circuit, so a
+    restart sends no plain startup command to a zone with a latched trip."""
+    pair = await _latch_a_closed_terminal_trip(tmp_path, monkeypatch, revise=revise)
+    runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
+    actuator = await _actuator_after_start(runtime)
+    assert actuator is not None
+    assert actuator.last is None
+    registry = runtime._safety_registry
+    assert registry is not None
+    assert pair[0] in registry.zones_held_tripped
+    assert pair[0] not in registry.zones_with_active_pairs
+    view = registry.health_snapshot()["pairs"]["/".join(pair)]
+    assert view["orphaned"] is True
+    # Held under binding 1: a mismatch only once binding 2 is in force.
+    assert view["binding_mismatch"] is revise

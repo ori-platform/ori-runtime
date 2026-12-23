@@ -79,22 +79,13 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         set(),
     ),
     "safety_envelope": (
+        {"_commissioning_state", "_safety_commander", "_safety_registry"},
+        {"_commissioned_actuator", "_safety_registry"},
         {
-            "<self>",
-            "_commissioning_state",
-            "_safety_alert_sink",
-            "_safety_commander",
-            "_safety_registry",
-            "_state_store",
+            "_build_safety_registry",
+            "_load_commissioning",
+            "_start_registry_then_command",
         },
-        {
-            "_commissioned_actuator",
-            "_safety_alert_sink",
-            "_safety_commander",
-            "_safety_registry",
-            "_shipped_profile_digest",
-        },
-        {"_load_commissioning"},
     ),
     "alerting": (
         {"_safety_alert_sink"},

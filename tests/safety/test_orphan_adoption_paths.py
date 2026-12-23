@@ -603,3 +603,14 @@ def test_an_open_accepted_after_a_binding_less_record_is_under_the_binding_in_fo
     machine.record_driver_result(accepted=True)
     assert machine.held_binding_seq == 5
     assert machine.accepted_open_under_binding_in_force is True
+
+
+async def test_a_zone_gone_from_the_binding_in_force_is_a_binding_mismatch(
+    store: StateStore,
+) -> None:
+    """Held under the binding still in force, but its zone is gone from it."""
+    await crashed_trip(store, binding_seq=3)
+    registry, _ = build(store, replace(BASE, zone_id="other-zone"), binding_seq=3)
+    await registry.restore()
+    view = pair_view(registry)
+    assert view["orphaned"] is True and view["binding_mismatch"] is True

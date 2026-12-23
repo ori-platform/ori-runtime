@@ -256,6 +256,24 @@ class SafetyRegistry:
         de_energised command it has today."""
         return frozenset(entry.zone_id for entry in self._active.values())
 
+    @property
+    def zones_held_tripped(self) -> frozenset[str]:
+        """Zones with a pair restore() loaded tripped, active or orphaned: no
+        plain startup command may reach them, since de_energised is not open
+        on every terminal state. Empty before restore()."""
+        return frozenset(
+            pair[0] for pair, m in self._machines.items() if m.state == "tripped"
+        )
+
+    def _binding_mismatch(self, zone_id: str, machine: ZoneTripState) -> bool:
+        """The pair is held under a binding other than the one in force, or
+        its zone is absent from the binding in force; an orphan of a profile
+        no longer active under the same binding is not one."""
+        held = machine.held_binding_seq
+        return zone_id not in self._zones or (
+            held is not None and held != self._binding_seq
+        )
+
     async def start(self) -> None:
         """Restore durable state, then decide adoption for every orphan.
         Must run after activation was judged startable and before any
@@ -896,7 +914,7 @@ class SafetyRegistry:
                     "record": m.record_state,
                     "effect": m.effect,
                     "orphaned": m.orphaned,
-                    "binding_mismatch": m.orphaned,
+                    "binding_mismatch": self._binding_mismatch(zone_id, m),
                     "accepted_open_under_binding_in_force": (
                         m.accepted_open_under_binding_in_force
                     ),

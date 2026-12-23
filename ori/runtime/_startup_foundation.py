@@ -463,6 +463,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
                         f"to initialise successfully on pin {gpio_pin}: {exc}"
                     ) from exc
                 context.relay_action = None
+        actuator: CommissionedActuator | None = None
         if (
             context.relay_action is not None
             and zone is not None
@@ -480,18 +481,33 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 self._safety_commander.bind(
                     zone.zone_id, actuator, defer_acquisition=defer_line_acquisition
                 )
-            if (
-                self._safety_registry is None
-                or zone.zone_id not in self._safety_registry.zones_with_active_pairs
-            ):
-                # Startup commands the coil, it does not assume it:
-                # de_energised through the commissioned polarity, whatever
-                # the platform default. A zone with an active profile gets
-                # the terminal-state-conditioned command from the registry
-                # instead, which also honours a durable latch.
-                await actuator.command_coil("de_energised", reason="startup")
-        if self._safety_registry is not None:
-            await self._safety_registry.start()
+        await self._start_registry_then_command(actuator, zone)
+
+    async def _start_registry_then_command(
+        self, actuator: CommissionedActuator | None, zone: Any
+    ) -> None:
+        """Restore the safety registry, then send the plain startup command
+        only where no active profile owns the zone and no trip is latched."""
+        registry = self._safety_registry
+        if registry is not None:
+            await registry.start()
+        if (
+            actuator is not None
+            and zone is not None
+            and (
+                registry is None
+                or (
+                    zone.zone_id not in registry.zones_with_active_pairs
+                    and zone.zone_id not in registry.zones_held_tripped
+                )
+            )
+        ):
+            # Startup commands the coil, it does not assume it: de_energised
+            # through the commissioned polarity, whatever the platform
+            # default. A zone with an active profile gets the terminal-state-
+            # conditioned command from the registry instead, and a zone with a
+            # latched trip, active or orphaned, gets no command at all.
+            await actuator.command_coil("de_energised", reason="startup")
 
     async def _stage_alerting(self, context: StartupContext) -> None:
         # operator_contact is a first-class config field, not assembled from sub-dicts

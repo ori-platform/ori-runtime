@@ -46,7 +46,6 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/security/commissioning/proof_operation.py::ProofOperation._command": 194,
     "ori/reasoning/action_dispatcher.py::ActionDispatcher._governed_approval_workflow": 193,
     "ori/config/_posture.py::validate_production_security_posture": 186,
-    "ori/runtime/_startup_foundation.py::StartupFoundation._stage_safety_envelope": 160,
     "ori/state/_history.py::HistoryStore._compact_sync": 184,
     "ori/reasoning/action_dispatcher.py::ActionDispatcher._log_action": 175,
     "ori/runtime/_shutdown.py::Shutdown.stop": 170,
