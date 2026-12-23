@@ -79,8 +79,10 @@ class _Site:
         event = OriEvent.from_reading(reading, "site-01")
         event.received_at_ms = received_at_ms
         self.store.admit_history(event)
-        await self.bus.publish(event)
+        # The runtime does not await this row; landing it first keeps the
+        # hooks' store calls clear of its write lock, which is not this test's subject.
         await self.store.history_admission.drain(5.0)
+        await self.bus.publish(event)
         await self.coordinator.drain(timeout=5.0)
 
     def fired(self, trigger: str) -> list[str]:
