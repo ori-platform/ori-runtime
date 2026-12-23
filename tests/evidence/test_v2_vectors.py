@@ -30,6 +30,7 @@ import pathlib
 import re
 import unicodedata
 import uuid
+from collections.abc import Callable
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -871,65 +872,95 @@ def _action_grammar_ok(payload: dict) -> bool:
     return all(checks)
 
 
-def _compatible(event_type: str, payload: dict) -> bool:
-    """Rule 37, the compatibility rule: every line of its table holds."""
+def _tier_lines(payload: dict) -> list[bool]:
+    """The compatibility rule's lines that depend on `tier`."""
+    tier = payload["tier"]
+    result = payload["result"]
+    reason = payload.get("refusal_reason")
+    proposal = payload.get("proposal")
+    admitted = proposal is not None and proposal["state"] in ADMITTED_STATES
+    authority = payload.get("authority")
+    kind = authority["kind"] if authority is not None else None
+    if tier == "A":
+        return [proposal is None, kind in (None, "tier_a_skill")]
+    if tier == "B":
+        if proposal is None:
+            return [kind in (None, "tier_b_skill")]
+        return [kind == "tier_b_approval" if admitted else kind is None]
+    if tier == "C":
+        lines = [kind == "tier_c_approval" if admitted else kind is None]
+        if result not in ("refused", "suppressed_by_policy"):
+            lines.append(proposal is not None)
+        return lines
+    if tier == "D":
+        unlicensed = result == "refused" and reason == "tier_d_without_provenance"
+        licensed = isinstance(kind, str) and kind.startswith("tier_d_")
+        return [kind is None if unlicensed else licensed, proposal is None]
+    return [
+        result == "refused",
+        reason == "unknown_tier",
+        authority is None,
+        proposal is None,
+    ]
+
+
+def _cross_lines(payload: dict) -> list[bool]:
+    """The compatibility rule's lines that hold whatever the `tier`."""
     tier = payload["tier"]
     result = payload["result"]
     reason = payload.get("refusal_reason")
     proposal = payload.get("proposal")
     state = proposal["state"] if proposal is not None else None
-    authority = payload.get("authority")
-    kind = authority["kind"] if authority is not None else None
-    admitted = state in ADMITTED_STATES
-    declined = state in DECLINED_STATES
-
-    lines = [tier in ACTION_TYPES[event_type]]
-    if tier == "A":
-        lines += [proposal is None, kind in (None, "tier_a_skill")]
-    elif tier == "B":
-        if proposal is None:
-            lines.append(kind in (None, "tier_b_skill"))
-        elif admitted:
-            lines.append(kind == "tier_b_approval")
-        else:
-            lines.append(kind is None)
-    elif tier == "C":
-        if result not in ("refused", "suppressed_by_policy"):
-            lines.append(proposal is not None)
-        lines.append(kind == "tier_c_approval" if admitted else kind is None)
-    elif tier == "D":
-        if result == "refused" and reason == "tier_d_without_provenance":
-            lines.append(kind is None)
-        else:
-            lines.append(isinstance(kind, str) and kind.startswith("tier_d_"))
-        lines.append(proposal is None)
-    else:
-        lines += [
-            result == "refused",
-            reason == "unknown_tier",
-            authority is None,
-            proposal is None,
-        ]
-    if kind in ("tier_b_approval", "tier_c_approval"):
+    authority = payload.get("authority") or {}
+    lines = [
+        (result == "refused") == (reason is not None),
+        FIRMWARE_MEMBERS & set(payload) in (frozenset(), FIRMWARE_MEMBERS),
+    ]
+    if authority.get("kind") in ("tier_b_approval", "tier_c_approval"):
         lines.append(
-            proposal is not None and authority["proposal_id"] == proposal["proposal_id"]  # type: ignore[index]
+            proposal is not None and authority["proposal_id"] == proposal["proposal_id"]
         )
-    if declined or state in UNDISPATCHED_ADMITTED_STATES:
+    if state in DECLINED_STATES | UNDISPATCHED_ADMITTED_STATES:
         lines.append(result == "not_dispatched")
     if state == "approved":
         lines.append(result in ATTEMPT_RESULTS or result == "refused")
     if result == "not_dispatched":
         lines.append(proposal is not None)
-    lines.append((result == "refused") == (reason is not None))
     if reason == "unknown_tier":
         lines.append(tier == "unknown")
     if reason == "proposal_not_committed":
         lines.append(proposal is None)
     if "safe_default" in payload:
         lines.append(result in ("not_dispatched", "refused"))
-    present = FIRMWARE_MEMBERS & set(payload)
-    lines.append(present in (frozenset(), FIRMWARE_MEMBERS))
-    return all(lines)
+    return lines
+
+
+def _grammar_holds(payload: dict) -> bool:
+    try:
+        return _action_grammar_ok(payload)
+    except TypeError:  # an unhashable value where a vocabulary is read
+        return False
+
+
+def _compatible(event_type: str, payload: dict) -> bool:
+    """Rule 37, the compatibility rule: every line of its table holds."""
+    return (
+        payload["tier"] in ACTION_TYPES[event_type]
+        and all(_tier_lines(payload))
+        and all(_cross_lines(payload))
+    )
+
+
+def _misfiled(event_type: object, kind: object) -> bool:
+    """Rule 33: a runtime action under neither action type, or either action
+    type carrying another payload that no other pairing rule claims."""
+    declared = kind == "runtime_action"
+    if declared:
+        return not (isinstance(event_type, str) and event_type in ACTION_TYPES)
+    if event_type == "ACTION_RECORDED":
+        return True
+    paired = isinstance(kind, str) and kind in PAIRED_ELSEWHERE
+    return event_type == "SAFETY_ACTION_EXECUTED" and not paired
 
 
 def _runtime_action_rule_violated(
@@ -941,46 +972,32 @@ def _runtime_action_rule_violated(
     to 36, which *authority_clean* reports for 15 to 19.
     """
     kind = payload.get("kind") if isinstance(payload, dict) else None
-    declared = kind == "runtime_action"
-    if event_type == "ACTION_RECORDED" and not declared:
+    if _misfiled(event_type, kind):
         return 33
-    if (
-        event_type == "SAFETY_ACTION_EXECUTED"
-        and not declared
-        and not (isinstance(kind, str) and kind in PAIRED_ELSEWHERE)
-    ):
-        return 33
-    if declared and not (isinstance(event_type, str) and event_type in ACTION_TYPES):
-        return 33
-    if not declared:
+    if kind != "runtime_action":
         return None
     assert isinstance(payload, dict) and isinstance(event_type, str)
 
     proposal = payload.get("proposal")
     safe_default = payload.get("safe_default")
     absent = ACTION_REQUIRED - set(payload)
-    # Rule 34 reads inside `proposal` and `safe_default` only once each is an object.
+    extra = set(payload) - ACTION_REQUIRED - ACTION_OPTIONAL
+    # Rules 34 and 36 read inside `proposal` and `safe_default` only once each
+    # is an object.
     if isinstance(proposal, dict):
         absent |= PROPOSAL_MEMBERS - set(proposal)
+        extra |= set(proposal) - PROPOSAL_MEMBERS
     if isinstance(safe_default, dict):
         absent |= SAFE_DEFAULT_MEMBERS - set(safe_default)
-    if absent:
-        return 34
-    try:
-        grammar_ok = _action_grammar_ok(payload)
-    except TypeError:
-        grammar_ok = False
-    if not grammar_ok:
-        return 35
-    if (
-        set(payload) - ACTION_REQUIRED - ACTION_OPTIONAL
-        or (isinstance(proposal, dict) and set(proposal) - PROPOSAL_MEMBERS)
-        or (isinstance(safe_default, dict) and set(safe_default) - SAFE_DEFAULT_MEMBERS)
-    ):
-        return 36
-    if authority_clean and not _compatible(event_type, payload):
-        return 37
-    return None
+        extra |= set(safe_default) - SAFE_DEFAULT_MEMBERS
+    order: list[tuple[int, Callable[[], bool]]] = [
+        (34, lambda: bool(absent)),
+        (35, lambda: not _grammar_holds(payload)),
+        (36, lambda: bool(extra)),
+        (37, lambda: authority_clean and not _compatible(event_type, payload)),
+    ]
+    # Each rule is read only once every earlier one holds.
+    return next((rule for rule, broken in order if broken()), None)
 
 
 #: Rule 14 is retired into rule 37, and its number is not reused.
