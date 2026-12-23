@@ -10,6 +10,7 @@ path can reach the profile set.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import tempfile
 import textwrap
@@ -647,7 +648,11 @@ async def test_a_quality_of_exactly_one_is_credible_to_the_registry(
 
 
 def _binding_document(
-    binding_seq: int = 1, supersedes: str | None = None, **overrides: object
+    binding_seq: int = 1,
+    supersedes: str | None = None,
+    *,
+    terminal_state: str = "open",
+    open_outcome: str = "de_energised",
 ) -> dict:
     with tempfile.TemporaryDirectory() as scratch:
         source = config_source_sha256(_write_config(Path(scratch)), SENSOR)
@@ -661,7 +666,8 @@ def _binding_document(
         source_sha256=source,
         binding_seq=binding_seq,
         supersedes=supersedes,
-        **overrides,
+        terminal_state=terminal_state,
+        open_outcome=open_outcome,
     )
 
 
@@ -788,8 +794,10 @@ async def _latch_a_closed_terminal_trip(
     from ori.state.store import StateStore, TripJournal
 
     _patch_environment(tmp_path, monkeypatch, ratified=False)
-    overrides = {"terminal_state": "closed", "open_outcome": "energised"}
-    first = sign_envelope(_binding_document(**overrides), SEED)
+    closed = functools.partial(
+        _binding_document, terminal_state="closed", open_outcome="energised"
+    )
+    first = sign_envelope(closed(), SEED)
     target = tmp_path / BINDING_RELATIVE_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(first))
@@ -817,9 +825,7 @@ async def _latch_a_closed_terminal_trip(
     finally:
         await store.close()
     if revise:
-        second = _binding_document(
-            binding_seq=2, supersedes=canonical_hash(first["binding"]), **overrides
-        )
+        second = closed(binding_seq=2, supersedes=canonical_hash(first["binding"]))
         target.write_text(json.dumps(sign_envelope(second, SEED)))
     return pair
 
