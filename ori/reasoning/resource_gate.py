@@ -100,6 +100,17 @@ class Contributor:
     scope: str = ""
 
 
+def _claim_key(contributor: Contributor) -> tuple[Any, ...]:
+    """What makes two claims on one holder the same trigger's."""
+    return (
+        contributor.skill_name,
+        contributor.trigger_name,
+        contributor.action,
+        contributor.dispatch_tier,
+        contributor.tier_d_granted,
+    )
+
+
 @dataclass
 class _Record:
     identity: ResourceIdentity
@@ -155,6 +166,9 @@ class GateDecision:
     token: Any = None
     displaced: _Record | None = None
     safety_conflict: bool = False
+    # False for a join whose trigger already has a contributor on the holder:
+    # that contributor's record stands for it, and no second is written.
+    recorded: bool = True
 
     @property
     def may_execute(self) -> bool:
@@ -437,14 +451,41 @@ class ResourceGate:
             return decision
 
         contributor.scope = self._current_scope
-        holder.contributors.append(contributor)
+        recorded = self._join_holder(holder, contributor)
         self._record_event(
             "coalesced",
             resource=holder.identity.resource_key,
             holder_state=holder.state,
             contributor=contributor.trigger_name,
         )
-        return GateDecision(Admission.JOINED, token=holder)
+        return GateDecision(Admission.JOINED, token=holder, recorded=recorded)
+
+    def _join_holder(self, holder: _Record, contributor: Contributor) -> bool:
+        """Add *contributor*'s claim to *holder*; whether it is its trigger's first.
+
+        Bounded per trigger, however many readings join an unresolved holder:
+        the first claim of each trigger stays, since its record names the
+        holder, and a later one stays only while its event is open, since only
+        an open event's claim records foreclosure.
+        """
+        claim = _claim_key(contributor)
+        firsts: set[tuple[Any, ...]] = set()
+        kept: list[Contributor] = []
+        for held in holder.contributors:
+            if _claim_key(held) not in firsts:
+                firsts.add(_claim_key(held))
+                kept.append(held)
+            elif held.scope in self._scopes:
+                kept.append(held)
+        recorded = claim not in firsts
+        claimed = any(
+            _claim_key(held) == claim and held.scope == contributor.scope
+            for held in kept
+        )
+        if recorded or (contributor.scope in self._scopes and not claimed):
+            kept.append(contributor)
+        holder.contributors[:] = kept
+        return recorded
 
     def _opposing(
         self,

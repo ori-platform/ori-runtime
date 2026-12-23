@@ -201,6 +201,23 @@ release is cut.
 
 ## Changed
 
+- **Event intake is bounded below Tier D, and Tier D still runs on every
+  reading.** Tier D discovery, its attempt and its incident's notices run for
+  each reading as before. The rest of a reading's work (hooks, history reads,
+  in-flight holds, remainders and cooldown) runs one event at a time per
+  configured sensor, until that work has settled or its operator was asked
+  (a refused ask keeps the lane), with one event waiting; a newer reading
+  replaces the waiting one, which has started nothing below Tier D, a reading
+  older than one its lane has taken in is superseded, and both are counted. Each enrolled firmware channel has its own
+  lane, named by the firmware ingest when it verifies a reading; other sensor
+  ids outside the configuration share one lane. Under overload, a Tier A to C trigger that would match only a
+  replaced reading does not fire, and its hooks do not run. A waiting event is
+  discarded and counted at shutdown, and `drain` has one deadline. Readings
+  that join an unresolved holder write one contributor row per trigger, not
+  one per reading, and each joining event still forecloses while open. The
+  counts are held for runtime-health/v5's `event_intake` block, which this
+  release does not serve yet. Refs ori-runtime #661.
+
 - **A phone approval reply needs its ask's reply code** (tier-c-approval/v2,
   tier-c-approvers/v2). Each phone ask, Tier B or Tier C, carries an
   8-character code, the same on every resend, and a phone reply decides only

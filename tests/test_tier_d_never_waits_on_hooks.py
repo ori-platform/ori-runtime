@@ -52,10 +52,10 @@ _TIER_D_READINGS = {
 }
 
 
-def _reading(sensor_type: str, value: float) -> OriEvent:
+def _reading(sensor_type: str, value: float, sensor_id: str = "sensor-1") -> OriEvent:
     return OriEvent.from_reading(
         SensorReading(
-            sensor_id="sensor-1",
+            sensor_id=sensor_id,
             sensor_type=sensor_type,
             value=value,
             unit="x",
@@ -766,8 +766,10 @@ class TestAStalledHookRunsOffTheLoop:
             skill.hooks.pre_trigger_eval = _stall("event", release)
             runner = site.coordinator._elevator._hooks
             try:
-                for _ in range(HOOK_QUEUE_CAPACITY + 6):
-                    await bus.publish(_reading("current_clamp", 5.0))
+                # One sensor each: a sensor's own readings reach its hook one
+                # at a time, and this is the runner's bound across sensors.
+                for n in range(HOOK_QUEUE_CAPACITY + 6):
+                    await bus.publish(_reading("current_clamp", 5.0, f"ct-{n}"))
                 await wait_until(
                     lambda: runner.skipped_saturated >= 5,
                     what="runner.skipped_saturated >= 5",

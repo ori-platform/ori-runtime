@@ -259,6 +259,8 @@ class StartupStages(
             gate=gate,
         )
         dispatch_coordinator.set_binding(binding_view)
+        # Below Tier D, each configured sensor's readings run one at a time.
+        dispatch_coordinator.set_sensor_ids(s.id for s in context.config.sensors)
         self._dispatch_coordinator = dispatch_coordinator
 
         loader = SkillLoader(
@@ -701,6 +703,7 @@ class StartupStages(
             profiles=self._firmware_profile_library,
             alarms=self._firmware_alarm_tracker,
             reading_age=self._firmware_reading_age,
+            on_enrolled_channel=self._add_enrolled_channel,
         )
         if firmware_telemetry_subscriber is not None:
             self._background_tasks.append(

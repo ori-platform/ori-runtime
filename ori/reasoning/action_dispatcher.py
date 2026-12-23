@@ -83,7 +83,7 @@ from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
 )
-from ori.reasoning.dispatch_plan import resource_identity
+from ori.reasoning.dispatch_plan import note_ask_sent, resource_identity
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.phone_replies import ReplyCodes, is_phone_reply
 from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
@@ -92,7 +92,7 @@ from ori.reasoning.reasoning_authority import (
     plan_defaults,
 )
 from ori.reasoning.rejection_pattern import store_rejection_pattern
-from ori.reasoning.resource_gate import Admission, Contributor
+from ori.reasoning.resource_gate import Admission, Contributor, GateDecision
 from ori.reasoning.tier_c_admission import (
     APPROVAL_BINDING_CHANGED,
     APPROVED_PENDING_DISPATCH,
@@ -870,16 +870,16 @@ class ActionDispatcher:
         joined: ActionResult,
         context: SkillContext,
         record: asyncio.Future[ActionResult] | None,
-        holder: Any,
+        decision: GateDecision,
     ) -> None:
         """Hand a contributor's row to the writer once its holder's row is handed over.
 
-        The writer takes records in the order they become writable, so the
-        holder's row is written first, and a holder still deciding or still
-        driving its executor never appears missing. The joiner itself does not
-        wait: it has already returned.
+        The writer takes records as they become writable, so the holder's row
+        lands first and one still deciding or driving never appears missing.
+        The joiner has already returned. A repeat of its trigger writes none.
         """
-        if record is None:
+        holder = decision.token
+        if record is None or not decision.recorded:
             return
         _stamp_correlation_id(joined, context)
         holder_record = (
@@ -1280,7 +1280,7 @@ class ActionDispatcher:
                 if holder_key:
                     meta.kind = "contributor"
                     meta.contributed_to = holder_key
-                    self._record_after_holder(joined, context, record, holder)
+                    self._record_after_holder(joined, context, record, decision)
                 else:
                     # Every dispatch reserves a key, so this is unreachable; if it
                     # were not, nothing truthful could be written for the join.
@@ -1507,6 +1507,7 @@ class ActionDispatcher:
         action: str,
         gate_token: Any,
         proposal_id: str,
+        context: SkillContext,
         resend: (
             tuple[Callable[[], Awaitable[Any]], float, Callable[[int], Any]] | None
         ) = None,
@@ -1514,8 +1515,8 @@ class ActionDispatcher:
         """Send the ask; return it and whether a console listens.
 
         Accepted for delivery, or a listening console, counts as asked at the
-        gate. With *resend* (who is enrolled now, the deadline, the ask for the
-        seconds left), a refused ask is resent until the proposal is ended.
+        gate and on *context*'s plan. With *resend* (enrolled now, deadline, ask
+        for the seconds left), a refused ask is resent until the proposal ends.
         """
         channel = str(self._config.get("primary_alert_channel", "sms"))
         if isinstance(recipients, str):
@@ -1527,12 +1528,10 @@ class ActionDispatcher:
             to: tuple[str, ...], alert: Any = approval_alert
         ) -> AlertSendReceipt:
             receipt = await submit_ask(sender, alert, to, channel, action)
-            if (
-                gate_token is not None
-                and self._resource_gate is not None
-                and (console or receipt.accepted)
-            ):
-                await self._resource_gate.mark_proposal(gate_token, proposal_id)
+            if console or receipt.accepted:
+                note_ask_sent(context)
+                if gate_token is not None and self._resource_gate is not None:
+                    await self._resource_gate.mark_proposal(gate_token, proposal_id)
             return receipt
 
         ask = ApprovalAsk(await send(recipients))
@@ -3005,6 +3004,7 @@ class ActionDispatcher:
             action,
             gate_token,
             proposal_id,
+            context,
             (lambda: sms_approvers(store, self._approvers), window[1], alert_for),
         )
         return approvers, ask, console
@@ -3631,7 +3631,6 @@ class ActionDispatcher:
                 self._approval_alert, context, result, action, ids, None
             )
 
-            # Send approval request (best-effort only when comms are available).
             store = self._resolve_state_store(context)
             who = partial(approval_contacts, tier, self._config, store, self._approvers)
             asked = await who()
@@ -3643,6 +3642,7 @@ class ActionDispatcher:
                 action,
                 gate_token,
                 proposal_id,
+                context,
                 resend,
             )
             progress.ask = ask
