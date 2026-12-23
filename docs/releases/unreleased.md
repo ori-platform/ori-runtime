@@ -5,6 +5,32 @@ release is cut.
 
 ## Added
 
+- **Declined Tier C proposals are attested.** A proposal that closes as
+  `proposal_expired`, `proposal_aborted_restart`, or, on a turned-down `yes`,
+  `approval_binding_changed` or `proposal_blocked_uncertain_outcome`, is
+  signed into the evidence chain as a `TIER_C_DECLINED` row (evidence/v3,
+  *Declined Tier C proposals*) once its safe-default intent is marked executed
+  or failed. The row's `event_id` derives from
+  `{device_id}:tier_c_declined:{proposal_id}`, its `emitted_at_ms` is when the
+  decision was recorded, and it carries exactly the contract's field set. A
+  `yes` turned down as `approval_binding_changed` or
+  `proposal_blocked_uncertain_outcome` now records the credential, identity
+  epoch, registry revision and channel its admission used, or that an offline
+  token carried it, which the row's `replied_by` names. A row is written
+  `at_emission` by the process that committed the decision and
+  `reconciled_late` by a later one: when a start resumes a safe default an
+  earlier process left pending, or for a settled proposal with no row, which
+  the evidence start stage reads, bounded, and signs in a tracked background
+  task, so no signer holds the start. A proposal already attested is never
+  signed again, and the safe default is never rerun for its row. A signing or
+  store failure is logged and changes neither the decision nor the safe
+  default. Approver identity recovery now closes each open, unapproved
+  proposal as `proposal_aborted_restart` (reason `identity_recovery`), not
+  `approval_binding_changed`: no reply ended it, so its row carries none. A
+  proposal that closed before its runtime recorded the reply of record its
+  decision requires has no row: so far every `rejected` one, since a `no`
+  records no admitted credential until ori-runtime #1193. Refs ori-runtime
+  #1205.
 - **Tier C replies read from the GSM modem.** While `actions.sms.gsm.receive`
   is true, the runtime reads SMS from its own modem as an authenticated `sms`
   ingress (tier-c-approvers/v2, ori-specs #770): a sender that is not an

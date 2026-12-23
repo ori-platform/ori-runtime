@@ -51,8 +51,14 @@ from ori.security.evidence.chain import (
     SCHEMA_VERSION,
     EvidenceChain,
     attestation_event_id,
+    declined_event_id,
 )
 from ori.security.evidence.custody_keys import CustodyKeyRegistry
+from ori.security.evidence.declined import (
+    DECLINED_EVENT_TYPE,
+    DeclinedUnavailableError,
+    declined_payload,
+)
 from ori.security.evidence.device_key import EvidenceDeviceKey
 from ori.security.evidence.disposition import DispositionVerifier
 from ori.security.evidence.executor import (
@@ -363,8 +369,60 @@ class FirstPartyEvidenceAttestor:
         self._notify_sealed()
         return int(row["seq"])
 
-    def _append_and_seal_sync(
+    async def attest_tier_c_declined(
+        self, proposal: Mapping[str, object], *, late: bool
+    ) -> int | None:
+        """Sign one declined proposal whose safe default settled; return the seq.
+
+        Once per proposal: a row already attested under the proposal's identity,
+        at emission or late, is returned rather than signed again. Returns None
+        on a failure to sign, which never touches the decision or safe default.
+
+        Raises:
+            DeclinedUnavailableError: when the record yields no conforming payload.
+        """
+        if self._chain is None:
+            return None
+        payload = declined_payload(proposal, late=late)
+        event_id = declined_event_id(self._device_id, str(payload["proposal_id"]))
+        emitted_at_ms = proposal.get("decision_recorded_at_ms")
+        if not isinstance(emitted_at_ms, int) or emitted_at_ms <= 0:
+            raise DeclinedUnavailableError("the decision's commit time is not recorded")
+        try:
+            row = await self._executor.run_async(
+                self._attest_once_sync, event_id, emitted_at_ms, payload
+            )
+        except Exception:
+            logger.warning(
+                "[evidence] failed to sign declined proposal %s", payload["proposal_id"]
+            )
+            return None
+        self._notify_sealed()
+        return int(row["seq"])
+
+    def _attest_once_sync(
         self, event_id: str, emitted_at_ms: int, payload: dict[str, Any]
+    ) -> sqlite3.Row:
+        assert self._chain is not None
+        assert self._ledger is not None
+        existing = self._chain.find_by_event_id(event_id)
+        if existing is not None:
+            # Sealed again only when a crash lost its seal: a reseal re-verifies.
+            if self._ledger.find(event_id) is None:
+                self._ledger.seal(existing, sealed_at_ms=now_ms())
+            return existing
+        row: sqlite3.Row = self._append_and_seal_sync(
+            event_id, emitted_at_ms, payload, event_type=DECLINED_EVENT_TYPE
+        )
+        return row
+
+    def _append_and_seal_sync(
+        self,
+        event_id: str,
+        emitted_at_ms: int,
+        payload: dict[str, Any],
+        *,
+        event_type: str = ACTION_EVENT_TYPE,
     ) -> Any:
         """Append the row, then seal it into a delivery envelope.
 
@@ -380,7 +438,7 @@ class FirstPartyEvidenceAttestor:
         assert self._ledger is not None
         row = self._chain.append(
             event_id=event_id,
-            event_type=ACTION_EVENT_TYPE,
+            event_type=event_type,
             emitted_at_ms=emitted_at_ms,
             payload=payload,
             created_at_ms=now_ms(),
