@@ -186,6 +186,46 @@ release is cut.
   holds a record and the release hold below stands. Format:
   `docs/CONFIG_SET_RECORD.md`. Refs ori-runtime #332.
 
+- **An orphaned Tier D trip resumes only through adoption
+  (safety-profile/v2).** A pair latched under one commissioned binding and
+  loaded under another is orphaned: the retry loop makes no attempt for it,
+  reset is refused with `orphaned`, a reading, hazardous or not, moves
+  nothing, local retirement actuates nothing, and health reports the latched
+  trip, `binding_mismatch` and no accepted open under the binding in force.
+  At start, before any retry, the registry adopts the binding in force only
+  when the zone is in it, the zone's retained record in the binding the pair
+  is held under has the same actuator kind, every identity field and the
+  whole commissioned mapping, and the profile still activates there. The
+  adoption is a journal entry naming the trip's binding, its attempt id where
+  it has one, and the binding adopted; until it commits the pair stays
+  orphaned, so a crash during adoption actuates nothing. After it, each retry
+  is a fresh open under the adopted binding, reset needs a reading taken
+  after the adoption, and an open accepted under the earlier binding is never
+  re-issued nor reported as accepted under the new one. Trip records now name
+  the binding they were written under, which closes the case of a trip whose
+  intent append failed being retried under a revised binding. The
+  `safety_trip_journal` table gains a nullable `trip_binding_seq` column at
+  the first start. All 20 cases of `orphan-adoption-v2.json`, vendored at
+  ori-specs a34c613, pass through the trip-state machine and the registry;
+  `lower-bound-v2.json` is not vendored until the lower-bound kind is
+  implemented. A restart loads durable trip state before it touches any
+  line: a closed-terminal zone with a latched trip, active or orphaned, has
+  its line left untaken, so software never asserts the close that taking it
+  de-energised would, and no zone with a latched trip gets the plain startup
+  command. An untaken line sits at its controller-loss state, which on a
+  closed-terminal zone is closed: a latched trip there is not held open
+  across a restart, and its safety case rests on mechanical latching or an
+  interlock, as the commissioned mapping states. `binding_mismatch` reports a pair held
+  under another binding or whose zone left the binding in force, not an
+  orphan whose profile alone stopped activating. This is safety-profile/v1
+  and, of v2, orphans and adoption only. Not yet implemented from v2: the
+  `no_evaluation_authority` reset refusal (#1415), a durable `retired_orphan`
+  record (#1416), the qualification exception (#1417), the battery cutoff
+  migration (#1418) and `lower_bound` (#773). No production path calls reset
+  or orphan retirement yet, and a retirement is held in memory only, so after
+  a restart a retired orphan is an unretired one and can be adopted (#1416).
+  Closes ori-runtime #819.
+
 ## Reasoning grants no authority (reasoning-authority/v1)
 
 - **A trigger's `escalate_to` is a request.** The runtime selects the highest
@@ -462,6 +502,12 @@ release is cut.
   vendored at ori-specs 5a558d0. Closes #1395.
 
 ## Fixed
+
+- **A binding revision's changed field is decided by its canonical bytes**
+  (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
+  identity or mapping revised from `0.0` to `-0.0` is a change, so its proof
+  must be newer than the retained one; it was compared by decoded value and
+  accepted with the old proof.
 
 - **An OPC UA value that is not Good, or that its own source timestamp shows is
   older than its silence bound, is refused.** The OPC UA adapter ignored a

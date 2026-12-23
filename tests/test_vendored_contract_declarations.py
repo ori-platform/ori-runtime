@@ -424,7 +424,7 @@ MUTATIONS = {
         "v1",
     ),
     "claim added where the files are original": (
-        "safety_profile/MANIFEST.json",
+        "tier_c_approval/MANIFEST.json",
         "contract_version",
         "v2",
     ),

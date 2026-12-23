@@ -1,0 +1,2748 @@
+{
+  "contract": "safety-profile/v2",
+  "section": "Orphans and adoption",
+  "comment": "Each case is one tripped pair. `trip` is what its durable trip or intent records; `bindings` are the retained, verified binding records, each zone with the activation result the fixture profile gets there (its refusal, or its trip point); `in_force_at_startup` is the one in force when the case starts, and `binding_replaced` puts another in force. A provisional binding is never in force. The events run in order. `declined_by` names the one adoption condition a declined attempt breaks: it is corpus metadata for the checker, not an output a consumer must produce. `commit` is `crash_before_commit` when the process dies before the adoption record commits. An `expect_intent.attempt_id` value is illustrative: what holds is that each differs from the trip's and from every earlier attempt id of the pair, across restarts. Firmware command-sequence freshness is a separate obligation this corpus does not exercise.",
+  "profile": {
+    "v": 1,
+    "id": "fixture.overcurrent.v1",
+    "status": "ratified",
+    "observes": {
+      "quantity": "current",
+      "unit": "ampere"
+    },
+    "condition": {
+      "kind": "upper_capacity_multiplier",
+      "capacity_parameter": "rated_capacity_amps",
+      "multiplier": 2.0
+    },
+    "outcome": "open_protected_circuit"
+  },
+  "cases": [
+    {
+      "name": "unchanged_path_adopted_then_fresh_open",
+      "note": "The trip was commanded under binding 3; binding 5 is in force, carries the zone, keeps an identical actuator record, and the profile still activates there. The pair loads orphaned: no retry, reset refused. Adoption commits, and each later attempt is a fresh open under binding 5 with a new attempt id, whose provenance is the original trip. Once the circuit is opened and a clear reading arrives, ordinary reset governs.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "refused",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-2",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-3",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_refusal": "not_orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reading",
+          "value": 5.0,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_outcome": "close_protected_circuit",
+          "expect_state": "armed",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        }
+      ]
+    },
+    {
+      "name": "gpio_pin_changed_stays_orphaned",
+      "note": "The revision keeps the zone but drives another pin. The path is not unchanged, so adoption is declined, the pair stays orphaned and makes no attempt, and local retirement ends it without commanding a coil.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 27,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "actuator.identity.gpio_pin",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        }
+      ]
+    },
+    {
+      "name": "polarity_changed_stays_orphaned",
+      "note": "The revision keeps the zone and the pin but inverts active_high. The path is not unchanged, so adoption is declined, the pair stays orphaned and makes no attempt, and local retirement ends it without commanding a coil.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": true
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "actuator.identity.active_high",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        }
+      ]
+    },
+    {
+      "name": "mapping_changed_stays_orphaned",
+      "note": "The revision keeps the zone, pin and polarity but commissions the other consistent mapping, so de_energised now closes the circuit. The path is not unchanged, so adoption is declined, the pair stays orphaned and makes no attempt, and local retirement ends it without commanding a coil.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "energised",
+                  "close_protected_circuit": "de_energised",
+                  "de_energised_terminal_state": "closed"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "actuator.commissioned_mapping",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        }
+      ]
+    },
+    {
+      "name": "sensor_quantity_changed_profile_inactive",
+      "note": "Binding 5 keeps the actuator but its sensor now observes voltage, so the profile is not eligible there. An unchanged actuator does not carry the profile across, so adoption is declined and the pair stays orphaned.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "voltage",
+                "unit": "volt",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "refusal": "not_eligible"
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "profile_inactive.not_eligible",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        }
+      ]
+    },
+    {
+      "name": "sensor_unit_changed_profile_inactive",
+      "note": "Binding 5 keeps the actuator but its sensor reports milliamperes, so activation refuses unit_mismatch. An unchanged actuator does not carry the profile across, so adoption is declined and the pair stays orphaned.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "milliampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "refusal": "unit_mismatch"
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "profile_inactive.unit_mismatch",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        }
+      ]
+    },
+    {
+      "name": "capacity_parameter_changed_profile_inactive",
+      "note": "Binding 5 keeps the actuator but names another capacity parameter: parameter_mismatch. An unchanged actuator does not carry the profile across, so adoption is declined and the pair stays orphaned.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_watts",
+                "value": 10.0
+              },
+              "activation": {
+                "refusal": "parameter_mismatch"
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "profile_inactive.parameter_mismatch",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        }
+      ]
+    },
+    {
+      "name": "capacity_raised_trip_point_unobservable",
+      "note": "Binding 5 keeps the actuator but raises the rated capacity to 20 A, so the trip point 40 A lies outside the sensor's 0–30 A range: trip_point_unobservable. An unchanged actuator does not carry the profile across, so adoption is declined and the pair stays orphaned.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 20.0
+              },
+              "activation": {
+                "refusal": "trip_point_unobservable"
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "profile_inactive.trip_point_unobservable",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        }
+      ]
+    },
+    {
+      "name": "zone_absent_stays_orphaned",
+      "note": "Binding 5 is in force and no longer carries the zone. Adoption is declined; retirement is the exit.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {}
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "zone_absent",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        }
+      ]
+    },
+    {
+      "name": "provisional_binding_never_adopted",
+      "note": "Binding 4 is in force without the zone. Binding 5 carries it with an identical actuator record but is provisional: a provisional binding is never in force, so it cannot be adopted.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 4,
+          "provisional": false,
+          "zones": {}
+        },
+        {
+          "binding_seq": 5,
+          "provisional": true,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 4,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "not_in_force",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        }
+      ]
+    },
+    {
+      "name": "commanded_under_binding_not_retained",
+      "note": "No verified record of binding 3, the one the trip was commanded under, is retained. Binding 5 carries the zone, but nothing shows its path unchanged, so adoption is declined.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "not_retained",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        }
+      ]
+    },
+    {
+      "name": "reset_refused_while_orphaned_whatever_the_reading",
+      "note": "While orphaned, reset is refused with orphaned before the reading is considered: with no reading, after a clear one, and after a hazardous one. A hazardous reading commands nothing and does not end the orphan.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reading",
+          "value": 5.0,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reading",
+          "value": 25.0,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        }
+      ]
+    },
+    {
+      "name": "bound_orphan_retired_locally",
+      "note": "The zone is still bound with an unchanged path and nothing adopts it. Local retirement is available for this orphan too: it is terminal, commands no coil, and nothing is attempted after it. The pair stays orphaned, so reset is still refused with orphaned, and a retired pair is never adopted.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "retired",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending",
+          "expect_retired": true
+        }
+      ]
+    },
+    {
+      "name": "crash_before_adoption_commits",
+      "note": "Adoption is attempted and the process dies before its record commits. The restart finds the pair still orphaned, and nothing is actuated through binding 5 until an adoption commits.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "crash_before_commit",
+          "expect_adopted": false,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "restart",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-2",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        }
+      ]
+    },
+    {
+      "name": "attempt_ids_fresh_across_restart",
+      "note": "After adoption every attempt is a new intent. Its attempt id differs from the trip's and from every earlier attempt's, and a restart does not reuse one: the adoption is durable, so the restarted pair is still adopted and its next attempt takes another new id.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "refused",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-2",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "restart",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": false,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "refused",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-3",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-4",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "restart",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": false,
+            "accepted_open_under_binding_in_force": true
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        }
+      ]
+    },
+    {
+      "name": "acceptance_keeps_its_binding_across_adoption",
+      "note": "An open is accepted under the trip's binding 3. Binding 5 then takes effect with the same path and is adopted. The acceptance belongs to binding 3: after a restart, health reports no accepted open under binding 5, and nothing re-issues the open to make it so, because an accepted command through an unchanged path is not re-issued.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 3,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": false,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "binding_replaced",
+          "binding_seq": 5,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "restart",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": false,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        }
+      ]
+    },
+    {
+      "name": "possibly_accepted_attempt_reopens_never_closes",
+      "note": "An attempt before the orphan may have been accepted (command_pending). After adoption the pair commands a fresh open, never a close; a hazardous reading moves nothing, and reset is refused while it lasts.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-2",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reading",
+          "value": 25.0,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "condition_active",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        }
+      ]
+    },
+    {
+      "name": "live_replacement_orphans_then_adopts",
+      "note": "The trip's own binding is in force, so the pair is not orphaned: retirement is refused and the open is retried. A replacement that keeps the zone takes effect while the open is unaccepted; the pair is orphaned and stops attempting until binding 5 is adopted.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "driver_refused"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 3,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": false,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_refusal": "not_orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "refused",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "binding_replaced",
+          "binding_seq": 5,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-2",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        }
+      ]
+    },
+    {
+      "name": "live_replacement_changes_sensor_keeps_actuator",
+      "note": "The trip's binding 3 (10 A, trip point 20 A) is in force and its open has been accepted. A clear reading under binding 3 is seen. Binding 5 then takes effect with the same actuator and a 12 A rating, so its trip point is 24 A. The pair is orphaned; a 22 A reading taken while orphaned counts for nothing. After adoption the earlier clear reading licenses no close, so reset is refused for want of a reading applicable to binding 5. A 22 A reading under binding 5 is clear against its own trip point, and reset then closes.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_issued"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 12.0
+              },
+              "activation": {
+                "trip_point": 24.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 3,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": false,
+            "accepted_open_under_binding_in_force": true
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reading",
+          "value": 5.0,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "binding_replaced",
+          "binding_seq": 5,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reading",
+          "value": 22.0,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "no_credible_reading",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reading",
+          "value": 22.0,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_outcome": "close_protected_circuit",
+          "expect_state": "armed",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
+        }
+      ]
+    },
+    {
+      "name": "adopted_pair_orphaned_again_by_a_changed_path",
+      "note": "After adopting binding 5 the open is still refused by the driver. Binding 6, with inverted polarity, then takes effect: the pair is orphaned again and binding 6 cannot be adopted.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "command_pending"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 6,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": true
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 5,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_pending"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "refused",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-2",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "binding_replaced",
+          "binding_seq": 6,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 6,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "actuator.identity.active_high",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "orphan_retirement",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused",
+          "expect_retired": true
+        }
+      ]
+    }
+  ]
+}
