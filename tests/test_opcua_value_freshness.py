@@ -10,6 +10,9 @@ the sensor's silence bound at the time of the read.
 
 from __future__ import annotations
 
+import os
+import time
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -218,8 +221,27 @@ async def test_the_bound_is_two_intervals_with_a_200_ms_floor(
         await _read(adapter, _DataValue(1.0, source=_aged(bound_ms + 1)))
 
 
-@pytest.mark.usefixtures("read_clock")
+@pytest.fixture
+def far_from_utc() -> Iterator[None]:
+    """Run under a zone 14 hours from UTC, so local-time reading is caught anywhere."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset is unavailable on this platform")
+    saved = os.environ.get("TZ")
+    os.environ["TZ"] = "Etc/GMT-14"
+    time.tzset()
+    try:
+        yield
+    finally:
+        if saved is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = saved
+        time.tzset()
+
+
+@pytest.mark.usefixtures("read_clock", "far_from_utc")
 async def test_a_naive_source_timestamp_is_utc() -> None:
+    assert time.timezone == -14 * 3600
     adapter = await _adapter()
     naive_stale = _aged(2001).replace(tzinfo=None)
     with pytest.raises(AdapterReadError, match="stale value"):
