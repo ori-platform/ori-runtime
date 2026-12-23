@@ -248,7 +248,7 @@ async def test_a_held_provider_does_not_hold_the_start(
         (row,) = _outbox(tmp_path)
         assert row["channel"] == "sms" and row["recipient"] == OPERATOR
         assert row["intent"] == "tier_a_alert" and row["action_tier"] == "A"
-        assert row["notice_kind"] == "optional"
+        assert row["notice_kind"] == "protection_degraded"
         assert row["trigger_name"] == "overcurrent"
         assert row["original_ts"] == CREATED_AT
         assert row["report_alert_id"]
