@@ -182,8 +182,18 @@ release is cut.
   the first start. All 20 cases of `orphan-adoption-v2.json`, vendored at
   ori-specs a34c613, pass through the trip-state machine and the registry;
   `lower-bound-v2.json` is not vendored until the lower-bound kind is
-  implemented. No production path calls reset or orphan retirement yet, and
-  a retirement is not yet durable. Closes ori-runtime #819.
+  implemented. A restart sends no plain startup command to a zone with a
+  latched trip, active or orphaned: on a closed-terminal zone de_energised
+  would close the protected circuit. `binding_mismatch` reports a pair held
+  under another binding or whose zone left the binding in force, not an
+  orphan whose profile alone stopped activating. This is safety-profile/v1
+  and, of v2, orphans and adoption only. Not yet implemented from v2: the
+  `no_evaluation_authority` reset refusal (#1415), a durable `retired_orphan`
+  record (#1416), the qualification exception (#1417), the battery cutoff
+  migration (#1418) and `lower_bound` (#773). No production path calls reset
+  or orphan retirement yet, and a retirement is held in memory only, so after
+  a restart a retired orphan is an unretired one and can be adopted (#1416).
+  Closes ori-runtime #819.
 
 ## Reasoning grants no authority (reasoning-authority/v1)
 
