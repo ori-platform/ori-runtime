@@ -9,9 +9,10 @@ proposal ID. A phone reply is decided only when it names that code; a bare
 reply and one naming the proposal ID are refused, whatever
 ``approval_require_scoped_replies`` says.
 
-The code is held here and in the ask alone. It never reaches a LAN projection,
-an export, a record, a log or an error, so a party who sees the public
-proposal ID cannot answer with it. A resend carries the same code; closing the
+The code travels only as private carriage: here, in the ask, and in the
+reply as received, which the inbound store holds. It never reaches a LAN
+projection, an export, an evidence or decision record, a log or an error, so a
+party who sees the public proposal ID cannot answer with it. A resend carries the same code; closing the
 ask ends it, and a restart ends every one, since nothing here is stored.
 """
 

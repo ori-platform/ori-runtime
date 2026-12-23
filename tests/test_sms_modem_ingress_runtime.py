@@ -524,6 +524,96 @@ async def test_a_bare_phone_reply_approves_nothing_under_either_setting(
     assert heard is None
 
 
+#: tier-c-approval/v2 *Where the code may travel*: the runtime's private host
+#: stores of the ask and the reply, which no disclosure surface reads.
+PRIVATE_CARRIAGE: frozenset[str] = frozenset({"inbound_messages"})
+
+
+def _capture_proposal_ids(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The proposal IDs asks are issued for, in order."""
+    from ori.reasoning.phone_replies import ReplyCodes
+
+    issued: list[str] = []
+    issue = ReplyCodes.issue
+
+    def recording(self: ReplyCodes, proposal_id: str, *args: Any, **kw: Any) -> str:
+        issued.append(proposal_id)
+        return issue(self, proposal_id, *args, **kw)
+
+    monkeypatch.setattr(ReplyCodes, "issue", recording)
+    return issued
+
+
+@pytest.mark.parametrize("via", ["modem", "hmac_required"])
+async def test_a_phone_reply_naming_the_proposal_id_approves_nothing(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch, via: str
+) -> None:
+    """The proposal ID is public (LAN projection, export); only the code decides."""
+    issued = _capture_proposal_ids(monkeypatch)
+
+    async def deliver(runtime: OriRuntime, _code: str) -> object:
+        text = f"YES-{issued[0]}"
+        if via == "modem":
+            return await _poll(runtime, pdu(text))
+        return await _from_webhook(text, via)(runtime, _code)
+
+    approved, ran, _asked, heard = await _dispatch_answered(store, deliver, monkeypatch)
+    assert issued, "no ask was issued"
+    assert not approved and ran == []
+    assert heard is None
+
+
+@pytest.mark.parametrize("via", ["modem", "hmac_required"])
+async def test_an_approving_code_reaches_no_log_and_no_stored_row(
+    store: StateStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    via: str,
+) -> None:
+    """tier-c-approval/v2: the code travels only in private carriage.
+
+    No log line holds it, and no stored row outside the inbound store.
+    """
+    codes: list[str] = []
+
+    def remembered(answer: Deliver) -> Deliver:
+        async def deliver(runtime: OriRuntime, code: str) -> object:
+            codes.append(code)
+            return await answer(runtime, code)
+
+        return deliver
+
+    answer = (
+        _from_modem(lambda code: [pdu(f"YES-{code}")])
+        if via == "modem"
+        else _from_webhook("YES-{pid}", via)
+    )
+    with caplog.at_level(logging.DEBUG):
+        approved, ran, _asked, _heard = await _dispatch_answered(
+            store, remembered(answer), monkeypatch
+        )
+    assert approved and ran == ["terminate_process"]
+    (code,) = codes
+    assert code not in caplog.text
+    import sqlite3
+
+    with sqlite3.connect(store._db_path) as db:
+        tables = [
+            row[0]
+            for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        ]
+        holding = {
+            table
+            for table in tables
+            if any(
+                code in str(value)
+                for row in db.execute(f'SELECT * FROM "{table}"')  # noqa: S608
+                for value in row
+            )
+        }
+    assert holding <= PRIVATE_CARRIAGE, sorted(holding - PRIVATE_CARRIAGE)
+
+
 SECOND_CONTACT = "+2348000000001"
 
 
