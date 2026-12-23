@@ -121,9 +121,15 @@ release is cut.
   production document must carry a verified signature; a retained document's
   envelope is not re-verified, so its signer is not reported. The runtime's
   start step is the record's only writer. All 56 set-transitions cases pass through it, the corpus vendored at
-  ori-specs f37de4f. Nothing calls it yet: the runtime start, the binding
-  loader and `ori-config-install` are wired in later changes, so no device
-  holds a record and the release hold below stands. Format:
+  ori-specs f37de4f. The runtime's start calls it first, in every posture, before the state store or the
+  evidence key is created, and starts on the configuration it decided. A
+  managed installation is occupied by anything in `data/` besides `ori.yaml`
+  and the record directory; an unmanaged run by the state store or the
+  evidence key beside its document. An unmanaged run keeps one record per
+  account under `XDG_STATE_HOME`, so two development configurations for
+  different devices on one account need an `XDG_STATE_HOME` each. The binding
+  loader and `ori-config-install` are not yet wired, so the binding in force
+  still gates actuation and the release hold below stands. Format:
   `docs/CONFIG_SET_RECORD.md`. Refs ori-runtime #332.
 
 ## Reasoning grants no authority (reasoning-authority/v1)
@@ -251,22 +257,21 @@ release is cut.
   `gateway.tls.insecure*`, `evidence.authority_keys_path`,
   `evidence.checkpoint_interval_s` or `skills[].config` now loads with them
   dropped and reported, where the last four were refused; none was ever
-  applied. Neither the one-way latch nor `device.inventory_generation`
-  freshness is enforced yet, a `skills[].digest` is checked for its form and
-  not yet matched against a package, and every load decides the document as
-  one that arrives: a document signed by a key since demoted to previous is
-  `superseded_signer`. A refused anchor set is now refused by `Config.load`,
+  applied. The runtime's start enforces the one-way latch and
+  `device.inventory_generation` freshness through the configuration record,
+  and decides its accepted document as retained. Every other load decides the
+  document as one that arrives: there a document signed by a key since demoted
+  to previous is `superseded_signer`. A `skills[].digest` is checked for its
+  form and not yet matched against a package. A refused anchor set is now refused by `Config.load`,
   so the commissioning bridge reports it as `config_validation_error` where it
   reported `anchor_error`. Refs ori-runtime #332.
   **Release hold:** no release ships this without:
-  - the latch, which runtime-config-orchestration/v1 requires of the v2
-    loader (the installer's `Accept` negotiation, which
+  - the latch's withdrawal of the binding, which runtime-config-orchestration/v1
+    requires of the v2 loader: the binding loader's commits to the
+    configuration record and the installer's pre-check under its lock
+    (#332 D1). The installer's `Accept` negotiation, which
     runtime-config-signing/v2 requires in the same release, is in this
-    release: ori-runtime #1370);
-  - the decision on retained documents: every load is decided as arriving,
-    so once its signer is rotated out the device's own accepted document is
-    refused at restart, until the runtime start reads the accepted record
-    (#332 D1; the record and its retained decision are built, not yet wired);
+    release: ori-runtime #1370;
   - the installer's migration step-3 obligations (ori-runtime #645):
     provisioning the anchor values into their fixed environment variables,
     and reporting the dropped paths at upgrade.
@@ -688,6 +693,15 @@ release is cut.
   floor. Closes #1273.
 
 ## Upgrade notes
+
+- **An installation with runtime state and no configuration record does not
+  start.** The first start of this release records the accepted configuration
+  set, and only a genuinely empty installation may start without a record.
+  An existing installation (a state store, an evidence key, or anything else
+  in `data/` beside `ori.yaml`) is refused in every posture: reinstall it once
+  from an empty data directory. On a source checkout or the phone, the record
+  is per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`;
+  set `XDG_STATE_HOME` per configuration to run two devices on one account.
 
 - **An unattended re-run that would change the interpreter target now
   stops.** A host that has gained `python3.13` or `python3.12` since its last

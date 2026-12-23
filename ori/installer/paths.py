@@ -154,7 +154,7 @@ def resolve_install_layout(
 
     data = install_root / "data"
     config_path = data / "ori.yaml"
-    identity = InstallIdentity(
+    return InstallIdentity(
         scope=resolved_scope,
         version=active.name,
         install_root=install_root,
@@ -165,7 +165,6 @@ def resolve_install_layout(
         unit_path=default_unit(resolved_scope),
         service_user=_service_user(resolved_scope),
     )
-    return identity
 
 
 def _service_user(scope: str) -> str | None:

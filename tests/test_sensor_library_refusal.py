@@ -294,15 +294,17 @@ async def test_the_startup_stage_refuses_before_the_store_opens(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from ori.hal import mqtt_base
-    from ori.runtime import OriRuntime, _startup_foundation
+    from ori.runtime import OriRuntime
     from ori.startup_stages import StartupContext
 
     monkeypatch.setattr(mqtt_base, "_AIOMQTT_AVAILABLE", False)
     config = _config("production", [_sensor("mqtt")])
     monkeypatch.setattr(
-        _startup_foundation.Config, "load", staticmethod(lambda path: config)
+        "ori.config.Config.load", staticmethod(lambda path, **_kwargs: config)
     )
-    runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
+    presented = tmp_path / "ori.yaml"
+    presented.write_text("device: {id: test-device}\n", encoding="utf-8")
+    runtime = OriRuntime(config_path=str(presented))
     with pytest.raises(ConfigValidationError, match=r"'mqtt-1'.*aiomqtt"):
         await runtime._stage_configuration(StartupContext())
     assert runtime._state_store is None

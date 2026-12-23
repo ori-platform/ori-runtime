@@ -68,6 +68,7 @@ from tests.commissioning.signing import (
     public_key_b64,
     sign_envelope,
 )
+from tests.config_record import record_a_previous_start
 from tests.conftest import _mark_startup_complete
 from tests.firmware.test_command_egress import _register_device
 from tests.host_tier_c_approver import install
@@ -767,6 +768,7 @@ async def _refused_start(
     owner = None
     if hold_replay_store:
         # Another runtime's cache, open on this runtime's state database.
+        record_a_previous_start(DEVICE)
         seed = StateStore(db_path=str(tmp_path / "ori_state.db"))
         await seed.open()
         await seed.close()

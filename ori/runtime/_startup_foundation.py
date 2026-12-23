@@ -26,7 +26,6 @@ from ori.actions.sms import SMSAction
 from ori.actions.system_control import SystemControlAction
 from ori.actions.whatsapp import TwilioProvider, WhatsAppAction
 from ori.config import (
-    Config,
     ConfigValidationError,
     config_env_placeholders,
     requires_production_posture,
@@ -50,6 +49,7 @@ from ori.runtime._alert_text import (
 )
 from ori.runtime._capabilities import validate_required_runtime_capabilities
 from ori.runtime._commissioning import Commissioning
+from ori.runtime._config_set_wiring import accept_configuration
 from ori.runtime._device_io import coap_command_from_context
 from ori.runtime._evidence_wiring import (
     build_evidence_attestor,
@@ -115,7 +115,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
 
     async def _stage_configuration(self, context: StartupContext) -> None:
         try:
-            context.config = Config.load(self._config_path)
+            context.config = await accept_configuration(self._config_path)
             # The autoload had to decide before this document could be read, so
             # its answer is confirmed against the posture the document turns
             # out to declare. This closes a document whose posture is itself

@@ -36,6 +36,7 @@ from ori.security.evidence.disposition import (
     VerifiedDisposition,
 )
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
+from tests.config_record import record_a_previous_start
 from tests.package_layout import patch_runtime
 from tests.test_evidence_commission import run_installed_bridge
 from tests.waiting import settle
@@ -270,6 +271,9 @@ async def test_the_snapshot_serves_stopped_local_evidence_for_this_identity_only
     config.write_text(
         config.read_text().replace(f"id: {DEVICE}", "id: replacement-01", 1)
     )
+    # The record refuses a second device on one installation; this stands in
+    # for evidence that reached a re-identified installation some other way.
+    record_a_previous_start("replacement-01")
     runtime, task = await _started(config)
     try:
         evidence = (await runtime._build_health_snapshot())["evidence"]

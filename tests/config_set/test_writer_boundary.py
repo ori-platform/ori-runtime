@@ -5,7 +5,7 @@
 
 Validation, the doctor, dry runs and candidate loads never advance the latch or
 the generation, because nothing but `ori/config_set/start.py` names the writer,
-and nothing yet names the start step's two committing entry points.
+and only the runtime's start names the start step's committing entry points.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWED = {"ori/config_set/_commit.py", "ori/config_set/start.py"}
-#: Who may call `accept_presented` or `accept_binding`: nobody yet.
-ENTRY_CALLERS: set[str] = set()
+#: Who may call `accept_presented` or `accept_binding`: the runtime's start.
+ENTRY_CALLERS = {"ori/runtime/_config_set_wiring.py"}
 ENTRY_POINTS = ("accept_presented", "accept_binding")
 LIMIT = (
     "this scan is lexical: it sees imports, names, attributes and string "
@@ -86,7 +86,7 @@ def test_only_the_start_step_names_the_record_writer() -> None:
     assert offenders == [], f"{offenders} name the record writer; {LIMIT}"
 
 
-def test_nothing_calls_the_committing_entry_points_yet() -> None:
+def test_only_the_runtime_start_calls_the_committing_entry_points() -> None:
     offenders = [
         relative
         for relative, tree in _sources()

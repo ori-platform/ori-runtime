@@ -15,14 +15,15 @@ account's environment (`XDG_STATE_HOME`, then `HOME`), as the XDG rule says.
 - **Managed installation:** `<root>/data/config-set/record.json`. `<root>` is
   found by walking up from the running module to `<root>/releases/<version>`,
   and the installation's `current` must name that same release
-  (`ori/installer/paths.py` `resolve_identity`). Code under a `releases/`
-  directory that is not the installation's active release is refused, never
-  treated as unmanaged. A symlinked root resolves to one record.
+  (`ori/installer/paths.py` `resolve_install_layout`, which reads no
+  document). Code under a `releases/` directory that is not the
+  installation's active release is refused, never treated as unmanaged. A symlinked root resolves to one record.
 - **Not a managed installation** (a source checkout, a pip install, the
   phone): `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/record.json`, one
   per account. A relative `XDG_STATE_HOME` is ignored, as the XDG rule says.
   Limit: two development configurations for different devices on one account
-  share a record, and the second is refused as another device's.
+  share a record, and the second is refused as another device's, unless each
+  runs with its own `XDG_STATE_HOME`.
 
 The directory is created owner-only (0700). It is refused when it is a
 symlink, when it is owned by another account, or when its group or others may
@@ -69,17 +70,30 @@ A record that mixes the two sets is refused the same way:
 ## Missing records and occupied installations
 
 A missing record is read as unlatched only on a genuinely empty installation.
-The installation is occupied, and a missing record refuses the start, when
-either of these exists:
+The installation is occupied, and a missing record refuses the start in every
+posture, when any of these exists (`ori/config_set/occupancy.py`):
 
 - any entry in the record directory, except the writer's own uncommitted
   temporary file (`.record.json.<16 hex>.tmp`), which holds nothing accepted;
   the next commit removes it;
-- runtime state the consumer created, such as the state store or the evidence
-  key.
+- the state store or the evidence key beside the presented document
+  (`ori_state.db`, `ori_evidence.key`). The installation layout fixes both
+  names; runtime-config/v2 retires `database.path`, `evidence.db_path` and
+  `evidence.key_path`, so no document chooses them;
+- on a managed installation, any entry in `<root>/data/` other than `ori.yaml`
+  and the record directory. This is judged from the layout, whatever
+  `--config` names. A `data/` that cannot be listed counts as occupied.
 
 An empty record directory records nothing, so it does not count. Nothing
 clears the record.
+
+Limits:
+
+- An unmanaged run has no data root, so only the store and the key beside the
+  presented document count. A state store kept anywhere else is not seen.
+- On a managed installation, anything the installer leaves in `data/` besides
+  `ori.yaml`, such as an interrupted write's temporary file, occupies it, and
+  the start refuses.
 
 ## Writing
 
@@ -88,9 +102,10 @@ holds an exclusive `flock` on the record directory from reading the record to
 the commit. The commit writes a synced temporary file in that directory,
 renames it over `record.json` and syncs the directory, so the rename is the
 one commit point. `tests/config_set/test_writer_boundary.py` refuses any other
-module that names the writer, and, for now, any module that names
-`accept_presented` or `accept_binding`. Validation, the doctor, dry runs and
-candidate loads therefore never advance the latch or the generation.
+module that names the writer, and any module but the runtime's start
+(`ori/runtime/_config_set_wiring.py`) that names `accept_presented` or
+`accept_binding`. Validation, the doctor, dry runs and candidate loads
+therefore never advance the latch or the generation.
 
 The record is committed only for a presented document accepted whole: its own
 stages, freshness and the latch, and every rule `Config.load` applies to it,
@@ -100,17 +115,28 @@ was decided rather than loading the file again. A refusal of any kind,
 including a record directory that cannot be created, locked or written, is a
 `refuse` report and commits nothing.
 
-## Open for the start-path wiring
+## At start
 
-The start step is not yet called by the runtime. Wiring it in owes these:
+The runtime's first startup stage, `configuration`, calls the start step
+(`ori/runtime/_config_set_wiring.py`) instead of loading `ori.yaml` itself, in
+every posture, development included. It runs before the state store or the
+evidence key is created, so the first commit lands first. Any refusal stops the
+start with a `ConfigValidationError`.
 
-- The first commit must land before the state store or the evidence key is
-  created, or a power cut between them leaves an occupied installation with no
-  record, which refuses every start.
-- The lock refuses a record directory not owned by the effective user. A
-  managed installation's directory created by a root installer would then
-  refuse the runtime's own account; who creates it, and as whom, is open.
-- `record_directory` reads the installation's identity through
-  `resolve_identity`, which parses `data/ori.yaml`: the record's location then
-  depends on parsing the presented document. Whether it may, or must read the
-  identity without it, is open.
+- **Managed installation:** the runtime creates the record directory inside
+  `data/`, which the installer gives the service account, so the directory is
+  owned by the account that locks it.
+- **Development and tests:** one record per account. Developers running two
+  configurations for different devices on one account set `XDG_STATE_HOME` per
+  configuration; otherwise the second is refused as another device's. The test
+  suite gives each test its own `XDG_STATE_HOME` (`tests/conftest.py`).
+
+## Not yet wired
+
+- **Bindings.** The binding loader does not yet commit binding positions
+  (`accept_binding`), so the record holds none. The start does not read the
+  start step's actuation outcome: the binding in force gates actuation at the
+  commissioning stage, as before. Until the binding loader is wired, a latched
+  record's withdrawal of the binding it held is not applied to actuation.
+- **The installer's pre-check.** `ori-config-install` does not yet take the
+  acceptance lock or read the record before replacing a document.

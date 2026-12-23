@@ -124,9 +124,10 @@ def _anchor_refusal() -> tuple[Outcome, str] | None:
         load_config_anchors()
     except AnchorError as exc:
         reason = str(exc).split(":", 1)[0]
+        message = f"the anchor set is refused: {exc}"
         if reason in ("anchor_collision", "shared_key"):
-            return reason, str(exc)  # type: ignore[return-value]
-        return "refuse", str(exc)
+            return reason, message  # type: ignore[return-value]
+        return "refuse", message
     return None
 
 

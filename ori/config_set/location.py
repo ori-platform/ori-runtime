@@ -17,6 +17,7 @@ arguments.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -30,15 +31,30 @@ class RecordLocationError(Exception):
     """The running code sits in a release directory the installation does not run."""
 
 
+@dataclass(frozen=True)
+class RecordLocation:
+    """The record directory, and a managed installation's `data/` (None when unmanaged)."""
+
+    directory: Path
+    installation_data: Path | None
+
+
 def record_directory(module_path: Path | None = None) -> Path:
     """The record directory for the code running this function.
 
     *module_path* stands in for this module's own path in tests only.
     """
+    return record_location(module_path).directory
+
+
+def record_location(module_path: Path | None = None) -> RecordLocation:
+    """Where the record lives, and whether the running code is a managed installation."""
     running = (module_path or Path(__file__)).resolve()
     release = _enclosing_release(running)
     if release is None:
-        return _account_state_home() / "ori" / RECORD_DIRECTORY_NAME
+        return RecordLocation(
+            _account_state_home() / "ori" / RECORD_DIRECTORY_NAME, None
+        )
     root = release.parent.parent
     try:
         identity = resolve_install_layout(root=root)
@@ -52,7 +68,9 @@ def record_directory(module_path: Path | None = None) -> Path:
             f"the running release {shown(release)} is not the active release "
             f"{shown(identity.active_release)}"
         )
-    return identity.data_path / RECORD_DIRECTORY_NAME
+    return RecordLocation(
+        identity.data_path / RECORD_DIRECTORY_NAME, identity.data_path
+    )
 
 
 def _enclosing_release(running: Path) -> Path | None:

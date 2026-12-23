@@ -912,7 +912,7 @@ async def test_a_sensor_that_never_connects_reaches_the_operator(
     _patch_external(monkeypatch)
     config = Config.load(str(minimal_config))
     config.actions.operator_contact = "+2348000000000"
-    monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+    monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
 
     async def _refuse(self, config):
         raise AdapterConnectionError("simulated: device does not answer")
@@ -1016,7 +1016,7 @@ async def test_a_failed_connect_reaches_the_pair_that_depends_on_it(
     # that pin or no zone reaches in force and there is no pair to bind.
     config.actions.relay = {"enabled": False, "gpio_pin": 26}
     config.actions.operator_contact = "+2348000000000"
-    monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+    monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
     patch_runtime(monkeypatch, "gpio_backend_importable", lambda: True)
     patch_runtime(monkeypatch, "gpio_backend_arbitrated", lambda: True)
 
@@ -1085,7 +1085,7 @@ async def test_an_unconnected_sensor_notice_is_queued_when_delivery_fails(
     _patch_external(monkeypatch)
     config = Config.load(str(minimal_config))
     config.actions.operator_contact = "+2348000000000"
-    monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+    monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
 
     async def _refuse(self, config):
         raise AdapterConnectionError("simulated: device does not answer")
@@ -2498,11 +2498,13 @@ class TestRequiredRuntimeCapabilities:
         with pytest.raises(ConfigValidationError, match="aiocoap"):
             _validate_required_runtime_capabilities(config, str(tmp_path / "ori.yaml"))
 
-    async def test_startup_refuses_before_state_store_open(self, monkeypatch):
+    async def test_startup_refuses_before_state_store_open(self, monkeypatch, tmp_path):
         config = _capability_config(coap={"enabled": True})
-        runtime = OriRuntime(config_path="/unused/ori.yaml")
+        presented = tmp_path / "ori.yaml"
+        presented.write_text("device: {id: test-device}\n", encoding="utf-8")
+        runtime = OriRuntime(config_path=str(presented))
         opened = AsyncMock(side_effect=AssertionError("state store must not open"))
-        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
         patch_runtime(monkeypatch, "coap_backend_available", lambda: False)
         monkeypatch.setattr("ori.state.store.StateStore.open", opened)
 
@@ -2530,7 +2532,7 @@ class TestRequiredRuntimeCapabilities:
             sensor_id="cpu-sensor",
             proof_method="actuate_and_observe",
         )
-        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
         patch_runtime(monkeypatch, "gpio_backend_importable", lambda: True)
         # The posture check now also asks which factory resolved, so reaching
         # relay initialisation means claiming an arbitrated backend as well.
@@ -3778,6 +3780,9 @@ class TestTierCProposalsAcrossTheProcess:
 
     @staticmethod
     async def _seed_proposal(db_path, state: str) -> None:
+        from tests.config_record import record_a_previous_start
+
+        record_a_previous_start("test-device-01")
         from ori.reasoning import tier_c_admission as adm
         from ori.state.store import StateStore
         from tests.approvers_seed import admitting, seed_sms_approver
@@ -3867,6 +3872,9 @@ class TestTierCProposalsAcrossTheProcess:
             return AlertSendReceipt.accepted_without_provider_receipt(channel="sms")
 
         monkeypatch.setattr("ori.actions.sms.SMSAction.submit", _submit)
+        from tests.config_record import record_a_previous_start
+
+        record_a_previous_start("test-device-01")
         db_path = tmp_path / "ori_state.db"
         store = StateStore(str(db_path))
         await store.open()
@@ -6902,7 +6910,7 @@ class TestEvidencePostureNeverGatesStartup:
         config.evidence.enabled = True
         config.evidence.db_path = str(tmp_path / "evidence.db")
         config.evidence.key_path = str(tmp_path / "evidence.key")
-        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
         # Stand in for a release that ships no authority-key registry.
         patch_runtime(
             monkeypatch, "_load_authority_keys", lambda: ReleaseAuthorityKeys(keys={})
@@ -6964,7 +6972,7 @@ class TestEvidencePostureNeverGatesStartup:
         _patch_external(monkeypatch)
         _treat_scratch_skills_as_packaged(monkeypatch)
         config = self._hardened_gateway_config(minimal_config, monkeypatch, tmp_path)
-        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
         if registry == "absent":
             empty = tmp_path / "package"
             empty.mkdir()
@@ -7009,7 +7017,7 @@ class TestEvidencePostureNeverGatesStartup:
         _treat_scratch_skills_as_packaged(monkeypatch)
         config = self._hardened_gateway_config(minimal_config, monkeypatch, tmp_path)
         monkeypatch.delenv(unset)
-        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
         runtime = OriRuntime(config_path=str(minimal_config))
         observed: dict[str, Any] = {}
 
@@ -7066,7 +7074,7 @@ class TestEvidencePostureNeverGatesStartup:
         config.evidence.enabled = True
         config.evidence.db_path = str(tmp_path / "evidence.db")
         config.evidence.key_path = str(tmp_path / "evidence.key")
-        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
         runtime = OriRuntime(config_path=str(minimal_config))
         observed: dict[str, Any] = {}
 
@@ -7106,7 +7114,7 @@ class TestEvidencePostureNeverGatesStartup:
         config.evidence.enabled = True
         config.evidence.db_path = str(tmp_path / "evidence.db")
         config.evidence.key_path = str(tmp_path / "evidence.key")
-        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: config)
         patch_runtime(
             monkeypatch,
             "_load_authority_keys",

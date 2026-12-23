@@ -138,6 +138,7 @@ from tests.commissioning.signing import (
     public_key_b64,
     sign_envelope,
 )
+from tests.config_record import record_a_previous_start
 from tests.conftest import _mark_startup_complete
 from tests.host_tier_c_approver import install
 from tests.package_layout import runtime_methods, runtime_source_paths, runtime_tree
@@ -1537,6 +1538,7 @@ async def probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
                 (device, _epoch(device), status),
             )
         conn.commit()
+    record_a_previous_start(DEVICE)
     monkeypatch.setenv(COMMISSIONING_ANCHOR_ENV, public_key_b64(EPHEMERAL_SEED))
     monkeypatch.setenv(
         RUNTIME_KEY_ENV, base64.b64encode(secrets.token_bytes(32)).decode("ascii")

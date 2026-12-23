@@ -60,7 +60,7 @@ def config(minimal_config, monkeypatch, tmp_path) -> Config:  # noqa: F811
     loaded.evidence.enabled = True
     loaded.evidence.db_path = str(tmp_path / "evidence.db")
     loaded.evidence.key_path = str(tmp_path / "evidence.key")
-    monkeypatch.setattr("ori.config.Config.load", lambda _path: loaded)
+    monkeypatch.setattr("ori.config.Config.load", lambda _path, **_kwargs: loaded)
     patch_runtime(
         monkeypatch, "_load_authority_keys", lambda: ReleaseAuthorityKeys(keys={})
     )

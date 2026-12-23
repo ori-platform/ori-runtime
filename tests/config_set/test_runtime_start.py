@@ -1,0 +1,186 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""The runtime's start decides the presented document against the record.
+
+Driven through `OriRuntime.start()`. The store stage is replaced by a stop, so
+each test also shows the record is committed, or the start refused, before the
+state store opens.
+"""
+
+from __future__ import annotations
+
+import os
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from ori.config import ConfigValidationError
+from ori.config_set import location as location_module
+from ori.config_set.location import record_directory
+from ori.config_set.record import Unlatched, read_record
+from ori.runtime import OriRuntime
+
+_MODULE = Path("venv/lib/python3.12/site-packages/ori/config_set/location.py")
+
+
+class _StoreReachedError(Exception):
+    """The configuration stage passed and the start reached the store."""
+
+
+@pytest.fixture(autouse=True)
+def _stop_at_the_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _stop(self: OriRuntime, context: object) -> None:
+        raise _StoreReachedError
+
+    monkeypatch.setattr(OriRuntime, "_stage_store", _stop)
+
+
+def _document(path: Path, device_id: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        textwrap.dedent(f"""\
+            device:
+              id: {device_id}
+              name: Test Device
+              location: Test Lab
+            sensors: []
+            skills: []
+            reasoning:
+              default_tier: rule
+            gateway:
+              enabled: false
+            actions:
+              primary_alert_channel: sms
+              whatsapp: {{enabled: false}}
+              sms: {{enabled: false}}
+              relay: {{enabled: false}}
+            logging:
+              file: {path.parent.parent / "ori.log"}
+        """),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _managed(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An installation whose active release is the code running the start."""
+    (root / "releases" / "2.6.0").mkdir(parents=True)
+    (root / "data").mkdir()
+    (root / "current").symlink_to(root / "releases" / "2.6.0")
+    monkeypatch.setattr(
+        location_module, "__file__", str(root / "releases" / "2.6.0" / _MODULE)
+    )
+    return root.resolve() / "data"
+
+
+async def _start(config: Path) -> None:
+    await OriRuntime(config_path=str(config)).start()
+
+
+async def test_a_fresh_managed_install_is_accepted_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _managed(tmp_path / "ori", monkeypatch)
+    config = _document(data / "ori.yaml", "site-a-01")
+    with pytest.raises(_StoreReachedError):
+        await _start(config)
+    stored = read_record(data / "config-set")
+    assert isinstance(stored, Unlatched) and stored.device_id == "site-a-01"
+    assert stored.legacy_document
+
+
+@pytest.mark.parametrize("held", ["ori_state.db", "ori_evidence.db", "notes.txt"])
+async def test_an_occupied_managed_install_is_judged_by_its_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    """Anything in `data/` besides the document and the record directory occupies it.
+
+    The presented document sits in an empty directory of its own, so the
+    paths it anchors (the store, the evidence key) name nothing that exists.
+    """
+    data = _managed(tmp_path / "ori", monkeypatch)
+    _document(data / "ori.yaml", "site-a-01")
+    (data / held).write_bytes(b"x")
+    elsewhere = _document(tmp_path / "empty" / "conf" / "ori.yaml", "site-a-01")
+    for config in (data / "ori.yaml", elsewhere):
+        with pytest.raises(ConfigValidationError, match="occupied installation"):
+            await _start(config)
+    assert not (data / "config-set" / "record.json").exists()
+
+
+async def test_an_empty_record_directory_leaves_a_managed_install_fresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _managed(tmp_path / "ori", monkeypatch)
+    (data / "config-set").mkdir(mode=0o700)
+    config = _document(data / "ori.yaml", "site-a-01")
+    with pytest.raises(_StoreReachedError):
+        await _start(config)
+    assert (data / "config-set" / "record.json").exists()
+
+
+async def test_an_unmanaged_store_beside_the_document_occupies_it(
+    tmp_path: Path,
+) -> None:
+    config = _document(tmp_path / "dev" / "conf" / "ori.yaml", "dev-01")
+    (config.parent / "ori_state.db").write_bytes(b"")
+    with pytest.raises(ConfigValidationError, match="occupied installation"):
+        await _start(config)
+    assert not (record_directory() / "record.json").exists()
+
+
+async def test_a_second_device_on_one_account_is_refused(tmp_path: Path) -> None:
+    first = _document(tmp_path / "a" / "conf" / "ori.yaml", "dev-a")
+    with pytest.raises(_StoreReachedError):
+        await _start(first)
+    before = (record_directory() / "record.json").read_bytes()
+    second = _document(tmp_path / "b" / "conf" / "ori.yaml", "dev-b")
+    with pytest.raises(ConfigValidationError, match="bound to device 'dev-a'"):
+        await _start(second)
+    assert (record_directory() / "record.json").read_bytes() == before
+    with pytest.raises(_StoreReachedError):
+        await _start(first)
+
+
+async def test_each_test_has_its_own_unmanaged_record(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """The suite's fixture points XDG_STATE_HOME into this test's temporary tree."""
+    state_home = Path(os.environ["XDG_STATE_HOME"])
+    assert state_home.is_relative_to(tmp_path_factory.getbasetemp())
+    assert record_directory() == state_home / "ori" / "config-set"
+    assert not record_directory().exists()
+    with pytest.raises(_StoreReachedError):
+        await _start(_document(tmp_path / "x" / "conf" / "ori.yaml", "dev-b"))
+    assert (record_directory() / "record.json").exists()
+
+
+async def test_a_data_root_that_cannot_be_listed_is_occupied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _managed(tmp_path / "ori", monkeypatch)
+    elsewhere = _document(tmp_path / "empty" / "conf" / "ori.yaml", "site-a-01")
+    data.chmod(0o300)
+    try:
+        with pytest.raises(ConfigValidationError, match="occupied installation"):
+            await _start(elsewhere)
+    finally:
+        data.chmod(0o700)
+
+
+async def test_a_refused_document_commits_nothing_in_any_posture(
+    tmp_path: Path,
+) -> None:
+    """A document the start step refuses after reading the record stops the start."""
+    config = _document(tmp_path / "p" / "conf" / "ori.yaml", "prod-01")
+    config.write_text(
+        config.read_text().replace(
+            "  location: Test Lab\n",
+            "  location: Test Lab\n  deployment_profile: production\n",
+        )
+    )
+    with pytest.raises(ConfigValidationError, match="production posture requires"):
+        await _start(config)
+    assert not (record_directory() / "record.json").exists()
