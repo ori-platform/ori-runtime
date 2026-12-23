@@ -1,13 +1,13 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "commissioned-safety-binding",
-  "source_commit": "e409c24660d8c604b59287447e549c7b00eb607e",
+  "source_commit": "486620a34514391a25ff751e8a004f44bb5f9509",
   "contract_version": "v3",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
     "binding-vectors-v2.json": "3856c229ea6ae2f1046a992582b659699c25843574c5e3f5952119ced3644c3d",
     "operating-condition-vectors-v3.json": "90d96a3a1940df1dd64f7febb60dda38094b3597caa78f690fe4eec229c31330",
-    "proof-vectors-v3.json": "7a421aaa531feeb4d356280d308b4078e73f2886f81bf70bf79bc493ccbc717b",
+    "proof-vectors-v3.json": "a87caba74e988fbcd5ac0635446957f2f030a8152fe1bab61ae0e05168c4380d",
     "revision-misreadings-v2.json": "178836e1d2162baf525d9fccf7a1c4aabd86c72a5a283deea9119e2b7e2fd35d",
     "sensor-source-vectors-v3.json": "ab5d7c469d00a89c19c15200d928dc347a001e2636bca14454e2b0de0b080269",
     "signature-set-vectors-v3.json": "a36d698d2fd7b542575e4a5c263329666c32deb7184725c3b1ec8bd1337dc362"

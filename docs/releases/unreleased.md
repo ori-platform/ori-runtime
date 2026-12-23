@@ -477,6 +477,12 @@ release is cut.
 
 ## Fixed
 
+- **A binding revision's changed field is decided by its canonical bytes**
+  (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
+  identity or mapping revised from `0.0` to `-0.0` is a change, so its proof
+  must be newer than the retained one; it was compared by decoded value and
+  accepted with the old proof.
+
 - **An OPC UA value that is not Good, or that its own source timestamp shows is
   older than its silence bound, is refused.** The OPC UA adapter ignored a
   node's status code and source timestamp. It now refuses, as a failed poll
