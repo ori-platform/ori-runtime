@@ -1,37 +1,19 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""MQTT subscriber for the gateway LAN health heartbeat.
+"""MQTT subscriber for the gateway heartbeat (gateway-api/v3).
 
-The gateway publishes a JSON heartbeat to ``ori/gateway/health`` every 30 s
-(default).  This module maintains a persistent MQTT subscription and calls
-``CapabilityPostureTracker.record_gateway_heartbeat`` directly on the asyncio
-event loop via ``loop.call_soon_threadsafe`` whenever a heartbeat arrives.
+The gateway publishes a heartbeat for each runtime on
+``ori/{device_id}/gateway/health``, every 30 s by default, signed under that
+device's secret. This runtime subscribes to its own device's topic only and
+calls ``CapabilityPostureTracker.record_gateway_heartbeat`` on the asyncio
+loop, never through the sensor ``EventBus``: the heartbeat is infrastructure
+liveness, not sensor data.
 
-The gateway is a separate process on a separate machine; the heartbeat is an
-infrastructure liveness signal, not sensor data.  Routing it through the
-sensor ``EventBus`` would conflate two semantically different event streams and
-expose it to wildcard skill subscribers.  The direct call is the correct
-interface — the heartbeat module is in the gateway package and knows exactly
-what it is updating.
-
-When ``gateway.auth.enabled: true`` the heartbeat payload must carry a valid
-HMAC ``auth`` envelope (see ``GatewayMessageAuthenticator.verify_broadcast``).
-Unsigned, stale, or replayed heartbeats are discarded with a WARNING.  Staging
-and production posture reject auth-disabled gateway brokers at config load —
-loopback included, since local processes can still reach a loopback broker
-(development deployments log a WARNING instead); unsigned heartbeats are
-therefore limited to development deployments (see DECISIONS.md 2026-06-06 and
-2026-06-10).
-
-Authentication note
--------------------
-The gateway heartbeat payload carries **no** ``device_id`` and uses a
-LAN-broadcast topic (``ori/gateway/health``) that is not device-scoped.
-The per-device ``GatewayMessageAuthenticator.verify()`` therefore does not
-apply.  ``verify_broadcast`` omits device binding but retains full HMAC,
-timestamp-skew, and replay-TTL protection.  Gateway-side signing of heartbeat
-payloads is required before enabling auth — see DECISIONS.md 2026-06-10.
+With ``gateway.auth.enabled: true`` a heartbeat must carry a valid envelope
+for this device; unsigned, stale, replayed or other-device heartbeats are
+discarded with a WARNING. Staging and production refuse an auth-disabled
+gateway broker at config load.
 """
 
 from __future__ import annotations
@@ -70,8 +52,11 @@ except ImportError:  # pragma: no cover — paho is always installed in producti
 
 logger = logging.getLogger(__name__)
 
-# Matches contracts.GatewayHealthTopic in ori-gateway.
-GATEWAY_HEALTH_TOPIC = "ori/gateway/health"
+
+def gateway_health_topic(device_id: str) -> str:
+    """The topic this device's gateway heartbeat arrives on (gateway-api/v3)."""
+    return f"ori/{device_id}/gateway/health"
+
 
 _VALID_STATUSES = frozenset({"starting", "healthy", "degraded"})
 
@@ -105,6 +90,7 @@ class MqttGatewayHeartbeatSubscriber:
         self._broker = parse_gateway_broker_url(broker_url, tls_config=tls_config)
         self._posture_tracker = posture_tracker
         self._device_id = str(device_id)
+        self._topic = gateway_health_topic(self._device_id)
         self._authenticator = authenticator
         self._client_factory = client_factory or _default_client_factory
         self._client: Any = None
@@ -137,13 +123,13 @@ class MqttGatewayHeartbeatSubscriber:
         self._client = client
         session.bind(
             client,
-            subscribe=(GATEWAY_HEALTH_TOPIC, 0),
+            subscribe=(self._topic, 0),
             on_message=self._on_message,
         )
         await start_mqtt_client(client, self._broker)
         logger.info(
             "[gateway-heartbeat] connecting to subscribe to %s via %s:%s (auth=%s)",
-            GATEWAY_HEALTH_TOPIC,
+            self._topic,
             self._broker.host,
             self._broker.port,
             "enabled" if self._authenticator is not None else "disabled",
@@ -179,7 +165,7 @@ class MqttGatewayHeartbeatSubscriber:
         payload_bytes: bytes = getattr(message, "payload", b"") or b""
         if self._ingress.admit(payload_bytes) is not None:
             return
-        # gateway-api/v2 Payload Member Rule, before any member is read.
+        # gateway-api/v3 Payload Member Rule, before any member is read.
         try:
             payload = admitted_text(payload_bytes, defined=GATEWAY_HEALTH_MEMBERS)
         except PayloadMemberError as exc:
@@ -188,8 +174,10 @@ class MqttGatewayHeartbeatSubscriber:
 
         if self._authenticator is not None:
             try:
-                payload = self._authenticator.verify_broadcast(
-                    payload, message_type=_HEARTBEAT_MESSAGE_TYPE
+                payload = self._authenticator.verify(
+                    payload,
+                    message_type=_HEARTBEAT_MESSAGE_TYPE,
+                    expected_device_id=self._device_id,
                 )
             except GatewayMessageAuthError as exc:
                 self._refusal_log.warn(

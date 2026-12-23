@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import math
 import threading
 import uuid
 from dataclasses import dataclass
@@ -614,48 +613,30 @@ def _history_points_from_context(event: OriEvent | None) -> list[dict[str, Any]]
 def _reasoning_result_from_response(payload: dict[str, Any]) -> ModelReply:
     """The response held to the contract's JSON types; anything else is the
     gateway's error, refused here rather than left to a caller's fallback.
-    The reported action, tier and confidence go only to the normaliser."""
+    gateway-api/v3 defines no action, tier or confidence in it, so none is
+    read: a member it does not define is never read."""
     if "error" in payload:
         error = payload["error"]
         if not isinstance(error, str):
             raise GatewayReasoningError("gateway response error is not text")
         if error:
             raise GatewayReasoningError(f"gateway provider error: {error}")
-    action_tier = payload.get("action_tier")
-    if not isinstance(action_tier, str) or action_tier not in _VALID_ACTION_TIERS:
-        raise GatewayReasoningError("gateway response action_tier is invalid")
     text = payload.get("text", "")
     model = payload.get("model", "")
-    proposed_action = payload.get("proposed_action")
     tokens_used = payload.get("tokens_used", 0)
     latency_ms = payload.get("latency_ms", 0)
-    confidence = payload.get("confidence", 0.0)
     if not (
         isinstance(text, str)
         and isinstance(model, str)
-        and (proposed_action is None or isinstance(proposed_action, str))
         and _count(tokens_used)
         and _count(latency_ms)
     ):
         raise GatewayReasoningError("gateway response field is malformed")
-    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
-        raise GatewayReasoningError("gateway response confidence is not finite")
-    try:
-        confidence = float(confidence)
-    except OverflowError:
-        raise GatewayReasoningError(
-            "gateway response confidence is not finite"
-        ) from None
-    if not math.isfinite(confidence):
-        raise GatewayReasoningError("gateway response confidence is not finite")
     return ModelReply(
         text=text,
         model=model or "gateway",
         tokens_used=tokens_used,
         latency_ms=latency_ms,
-        reported_action=proposed_action,
-        reported_action_tier=action_tier,
-        reported_confidence=confidence,
     )
 
 

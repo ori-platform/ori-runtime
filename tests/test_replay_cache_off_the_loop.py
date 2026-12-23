@@ -49,7 +49,6 @@ DEVICE = "site-a-edge-01"
 BLOCKING = {
     "authenticate",
     "verify",
-    "verify_broadcast",
     "commit",
     "check",
     "admit",

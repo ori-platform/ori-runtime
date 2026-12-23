@@ -134,9 +134,11 @@ async def test_mqtt_gateway_reasoner_publishes_contract_payload():
 
     assert result.text == "Gateway analysis completed."
     assert result.model == "llama-gateway"
-    # Reported as received, for the elevator's normaliser to drop.
-    assert result.reported_action_tier == "C"
-    assert result.reported_action == "open_safety_circuit"
+    # gateway-api/v3 defines none of these, so a gateway still sending them
+    # reports nothing: they are never read.
+    assert result.reported_action_tier is None
+    assert result.reported_action is None
+    assert result.reported_confidence is None
     assert fake.connected == ("broker.local", 1884, 60)
     assert fake.subscribed == ["ori/site-a/reasoning/response"]
     assert fake.loop_stopped is True
@@ -209,30 +211,44 @@ async def test_mqtt_gateway_reasoner_raises_on_gateway_error():
         await reasoner.reason("Prompt", event=_event(), rule_result=_rule("A"))
 
 
-async def test_mqtt_gateway_reasoner_rejects_invalid_response_action_tier():
+@pytest.mark.parametrize(
+    "member, value",
+    [
+        ("action_tier", "Z"),
+        ("action_tier", "D"),
+        ("confidence", "sure"),
+        ("confidence", 10**400),
+        ("proposed_action", 3),
+        ("proposed_action", "open_safety_circuit"),
+    ],
+)
+async def test_a_member_v3_does_not_define_is_never_read(member, value):
+    """gateway-api/v3 drops `action_tier`, `confidence` and `proposed_action`
+    from the reply: whatever value one carries, it neither refuses the reply
+    nor reaches the result."""
     fake = _FakeClient(
-        response_builder=lambda req: {
-            "request_id": req["request_id"],
-            "device_id": req["device_id"],
-            "text": "Gateway response with invalid tier.",
-            "model": "gateway",
-            "tokens_used": 10,
-            "latency_ms": 50,
-            "confidence": 0.5,
-            "action_tier": "Z",
-            "proposed_action": None,
-        }
-    )
-    reasoner = MqttGatewayReasoner(
-        broker_url="mqtt://broker.local",
-        device_id="site-a",
-        timeout_ms=1000,
-        client_factory=lambda **_: fake,
-        request_id_factory=lambda: "req-bad-tier",
+        response_builder=lambda req: _signed_by(
+            "gateway-secret",
+            {
+                "request_id": req["request_id"],
+                "device_id": req["device_id"],
+                "text": "Gateway response.",
+                "model": "gateway",
+                "tokens_used": 10,
+                "latency_ms": 50,
+                member: value,
+            },
+        )
     )
 
-    with pytest.raises(GatewayReasoningError, match="action_tier is invalid"):
-        await reasoner.reason("Prompt", event=_event(), rule_result=_rule("A"))
+    result = await _authenticated_reasoner(fake).reason(
+        "Prompt", event=_event(), rule_result=_rule("A")
+    )
+
+    assert result.text == "Gateway response."
+    assert result.reported_action is None
+    assert result.reported_action_tier is None
+    assert result.reported_confidence is None
 
 
 async def test_mqtt_gateway_reasoner_signs_request_and_verifies_response():
@@ -440,8 +456,6 @@ def test_mqtt_gateway_reasoner_fails_lazily_when_paho_missing(monkeypatch):
     [
         ("tokens_used", "many"),
         ("latency_ms", [1]),
-        ("confidence", "sure"),
-        ("confidence", True),
         ("tokens_used", 3.9),
         ("tokens_used", "12"),
         ("tokens_used", -7),
@@ -449,15 +463,12 @@ def test_mqtt_gateway_reasoner_fails_lazily_when_paho_missing(monkeypatch):
         ("latency_ms", 1e300),
         ("text", {"a": 1}),
         ("model", 7),
-        ("proposed_action", 3),
         ("error", {"a": 1}),
         *[
             (field, value)
             for field in ("error", "model")
             for value in (False, 0, 0.0, [], {}, None)
         ],
-        ("confidence", 10**400),
-        ("confidence", -(10**400)),
     ],
 )
 async def test_a_response_field_with_no_value_is_the_gateways_error(field, value):
@@ -467,9 +478,6 @@ async def test_a_response_field_with_no_value_is_the_gateways_error(field, value
         "model": "gateway",
         "tokens_used": 10,
         "latency_ms": 50,
-        "confidence": 0.5,
-        "action_tier": "A",
-        "proposed_action": None,
     }
     response[field] = value
     fake = _FakeClient(
@@ -487,9 +495,7 @@ async def test_a_response_field_with_no_value_is_the_gateways_error(field, value
         request_id_factory=lambda: "req-bad-field",
     )
 
-    with pytest.raises(
-        GatewayReasoningError, match="malformed|not finite|invalid|not text"
-    ):
+    with pytest.raises(GatewayReasoningError, match="malformed|not text"):
         await reasoner.reason("Prompt", event=_event(), rule_result=_rule("A"))
 
 
@@ -503,7 +509,7 @@ async def test_a_response_field_with_no_value_is_the_gateways_error(field, value
     ],
 )
 async def test_a_non_finite_literal_is_not_an_answer(field, literal):
-    """gateway-api/v2 Payload Member Rule: `NaN` and `Infinity` are not JSON,
+    """gateway-api/v3 Payload Member Rule: `NaN` and `Infinity` are not JSON,
     so the response is refused before any member is read and the request
     waits, ending in its own timeout."""
     reasoner = _literal_reasoner(field, literal)
@@ -514,9 +520,6 @@ async def test_a_non_finite_literal_is_not_an_answer(field, literal):
 @pytest.mark.parametrize(
     "field, literal, error",
     [
-        ("confidence", "1e400", "confidence is not finite"),
-        ("confidence", "-1e400", "confidence is not finite"),
-        ("confidence", "9" * 5000, "confidence is not finite"),
         ("tokens_used", "1e400", "field is malformed"),
         ("latency_ms", "9" * 5000, "field is malformed"),
     ],
@@ -546,9 +549,6 @@ def _literal_reasoner(field: str, literal: str) -> MqttGatewayReasoner:
                     "model": "gateway",
                     "tokens_used": 10,
                     "latency_ms": 50,
-                    "confidence": 0.5,
-                    "action_tier": "A",
-                    "proposed_action": None,
                     field: "__LITERAL__",
                 }
             ).replace('"__LITERAL__"', literal)

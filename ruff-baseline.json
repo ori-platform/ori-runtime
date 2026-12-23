@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3093,
+  "total": 3092,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -372,9 +372,6 @@
       "ANN401": 17
     },
     "ori/reasoning/tier_d_failure_notice.py": {
-      "ANN401": 1
-    },
-    "ori/reasoning/tier_hold.py": {
       "ANN401": 1
     },
     "ori/runtime/_alert_reporting.py": {

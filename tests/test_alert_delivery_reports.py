@@ -1453,7 +1453,7 @@ def _ack_cases() -> list[dict[str, Any]]:
             Path(__file__).parent
             / "vectors"
             / "gateway_api"
-            / "payload-members-v2.json"
+            / "payload-members-v3.json"
         ).read_text()
     )
     return [
