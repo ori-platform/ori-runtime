@@ -5,6 +5,40 @@ release is cut.
 
 ## Added
 
+- **Tier C replies read from the GSM modem.** While `actions.sms.gsm.receive`
+  is true, the runtime reads SMS from its own modem as an authenticated `sms`
+  ingress (tier-c-approvers/v2, ori-specs #770): a sender that is not an
+  international E.164 address is refused at the ingress and never normalised,
+  concatenated parts are judged once every part is read, a body that is not
+  GSM 7-bit default alphabet or UCS-2 is refused, and expiry is judged when
+  the message is read. `ORI-ENROL-V1` and `ORI-POSSESS-V1` texts go to the
+  approver registry; any other text meets the webhook's allowlist, size and
+  rate checks. Each stored reply records the ingress that received it, fixed
+  when it is written. While it
+  is true, Tier C asks and `ORI-POSSESS-V1` texts sent by SMS go from the
+  modem only, never over IP, and one the modem cannot send is sent no other
+  way. Each ingress has its own per-sender and shared approval rate, so
+  webhook traffic never spends the modem's rate. The first poll lists every
+  message the SIM holds (`AT+CMGL=4`) and deletes each, including any stored before receive
+  was turned on. Limits, each failing closed (it approves and enrols nothing,
+  and the approver sends it again): a message is deleted from the modem
+  before it is judged, so it is lost when the runtime stops before storing
+  it, when its store write raises, when an allowlist, size or rate check
+  refuses it, or when it is read at startup before the approver registry is
+  prepared; a part held for its other parts is lost when the runtime stops.
+  At most 32 incomplete messages are held, at most 4 from one sender, so
+  texts from enough other numbers can still push an approver's
+  half-received multi-part reply out; a part whose sequence is already held,
+  as a carrier re-delivery makes, drops its whole message. Sends and reads
+  share one serial session, so a GSM send, a Tier D failure notice on `gsm`
+  transport included, can wait for a read in progress: normally under a
+  second, at most about 30 s plus the command timeouts; Tier D actuation
+  never waits on it. A send the webhook causes, such as a remote command's
+  rejection feedback on `gsm` transport, holds the same session, so webhook
+  traffic can delay a modem read; the message waits on the SIM and is judged
+  when read, so a reply can arrive after its proposal expired. A stop can
+  wait for a read in progress, up to the same bound. Host-tested; not yet run on a modem. Closes #1345.
+
 - **The Linux installer generates the evidence device secret.** `evidence.enabled`
   needs the secret named by `evidence.device_secret_env`, and nothing created
   it. `ori-install-linux install` now writes a random one into the service
@@ -167,6 +201,27 @@ release is cut.
 
 ## Changed
 
+- **A phone approval reply needs its ask's reply code** (tier-c-approval/v2,
+  tier-c-approvers/v2). Each phone ask, Tier B or Tier C, carries an
+  8-character code, the same on every resend, and a phone reply decides only
+  as `YES-<code>` or `NO-<code>`. A bare `YES`/`NO`, or one naming the
+  proposal ID, is refused before admission, whatever
+  `actions.approval_require_scoped_replies` says; the console still answers
+  with the proposal ID. A phone decision records `operator_response` as null,
+  and the code reaches no log, export, evidence or health surface. A Tier C
+  ask goes by SMS only, never failing over to another channel. The
+  authenticated SMS ingresses are the modem and a webhook that signs every
+  request with a mandatory nonce. **A `token_only` webhook, the default, no
+  longer stores any approval reply, Tier B included,** so it answers no phone
+  ask. `ORI-ENROL-V1` authorizes nothing on any route. A possession reply
+  through a signing, nonce-checked webhook still enrols an `sms` approver.
+  A refused phone reply leaves the ask listening from when it began, so a
+  coded reply that lands just after it is heard; WhatsApp passes over a reply
+  naming no code. `WhatsAppAction.send_approval_request`, which no runtime
+  path called and which asked for `YES-<proposal_id>`, is removed.
+  tier-c-approvers/v2's webhook corpus is vendored at ori-specs 2b002db and
+  driven through both ingresses. Refs ori-specs #758.
+
 - **Every bundled trigger has a cooldown.** Nine bundled triggers declared
   `cooldown_seconds: 0`, so while their condition held every reading sent the
   same notices again and wrote another action-log row. They now wait 300 s
@@ -225,9 +280,8 @@ release is cut.
   `tier_c_approval` now sends the template `ori_tier_c_approval_v3`, whose
   fifth variable is the window in whole minutes, rounded down, with the local
   time it ends (`Expires in 5 min, at 19:05.`), in place of v2's window in
-  seconds. The variable's bound rises from 8 to 24 characters. The standalone
-  `WhatsAppAction.send_approval_request` states that time in UTC, as it states
-  its other times. Closes ori-runtime #1204.
+  seconds. The variable's bound rises from 8 to 24 characters. Closes
+  ori-runtime #1204.
 
 - **The provisioning document is decided by authority (runtime-config/v2).**
   `Config.load` reads the anchor set from its fixed environment variables
@@ -515,9 +569,8 @@ release is cut.
   (ori-specs 97ab99b). Its parser and its `ori.yaml.example` section are
   removed; a legacy `ori.yaml` that still carries it loads, with the section
   ignored. `actions.sms.gsm.receive` (ori-specs #770) is accepted only as a
-  boolean on an enabled modem with a non-empty port; reading SMS from the modem
-  follows separately. The runtime-config vectors are re-vendored at ori-specs
-  8444b52. Closes #1343.
+  boolean on an enabled modem with a non-empty port. The runtime-config
+  vectors are re-vendored at ori-specs 8444b52. Closes #1343.
 
 - **The offline-token key is an anchor of the configuration set.** A key
   `ORI_OFFLINE_TOKEN_PUBLIC_KEY_B64` shared with the provisioning,

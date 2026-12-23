@@ -272,9 +272,10 @@ async def test_the_listener_hears_a_lan_reply_only_while_the_relay_runs(
 ) -> None:
     site, _ = await _seeded(store)
     await store.record_lan_reply(await _reply(site), _spki(), site.registry)
-    assert await next_approver_reply(store, (), 0, 0.0, PROPOSAL) is None
+    unread = {"reply_code": "AB12CD34", "ingresses": frozenset()}
+    assert await next_approver_reply(store, (), 0, 0.0, PROPOSAL, **unread) is None
     heard = await next_approver_reply(
-        store, (), 0, 1.0, PROPOSAL, lan_registry=lambda: site.registry
+        store, (), 0, 1.0, PROPOSAL, lan_registry=lambda: site.registry, **unread
     )
     assert heard is not None
     assert heard.body == f"YES-{PROPOSAL}"

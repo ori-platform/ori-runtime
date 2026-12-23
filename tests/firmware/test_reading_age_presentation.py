@@ -128,7 +128,7 @@ async def _approval_body(
         skill=FakeSkill(), event=event, state_store=None, trigger_name="t"
     )
     with patch.object(
-        dispatcher, "_listen_for_response", new=AsyncMock(return_value="NO")
+        dispatcher, "_listen_for_response", new=AsyncMock(return_value=None)
     ):
         await dispatcher.dispatch(
             "terminate_process",
@@ -138,7 +138,7 @@ async def _approval_body(
             approval_timeout_seconds=10,
         )
     await drained(dispatcher)
-    return sender.send.await_args.kwargs["alert"].sms_body, clock
+    return sender.send_exact.await_args.kwargs["alert"].sms_body, clock
 
 
 async def test_a_bounded_firmware_reading_says_when_it_was_polled_and_as_of_when(
@@ -225,6 +225,7 @@ def test_a_statement_that_cannot_be_composed_claims_no_time() -> None:
         result=_result(),
         action="open_protected_circuit",
         timeout_seconds=30,
+        reply_code="AB12CD34",
         device_timezone="UTC",
         received_at_ms=1_752_537_600_000,
         reading=object(),
@@ -269,6 +270,7 @@ def test_a_reading_that_reports_its_own_time_keeps_it_under_the_firmware_stateme
         result=_result(),
         action="open_protected_circuit",
         timeout_seconds=30,
+        reply_code="AB12CD34",
         device_timezone="UTC",
         received_at_ms=measured_ms + 60_000,
         reading=local,

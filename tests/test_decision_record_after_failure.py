@@ -68,7 +68,12 @@ def _faulting_start(d: ActionDispatcher, prefix: str, *, once: bool = True) -> A
 
 
 async def _dispatch(d: ActionDispatcher, ctx: SkillContext, reply: str | None) -> Any:
-    with patch.object(d, "_listen_for_response", new=AsyncMock(return_value=reply)):
+    """Dispatch, the operator answering *reply* under the ask's reply code."""
+
+    def answer(*_args: object, proposal_id: str, **_kwargs: object) -> str | None:
+        return None if reply is None else f"{reply}-{d._reply_codes.held(proposal_id)}"
+
+    with patch.object(d, "_listen_for_response", new=AsyncMock(side_effect=answer)):
         return await d.dispatch(
             "terminate_process",
             ActionTier.HARD_PHYSICAL,

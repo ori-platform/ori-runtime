@@ -209,6 +209,9 @@ class _Phone:
 
     def __init__(self) -> None:
         self.proposals: list[str] = []
+        #: Each asked proposal's reply code, as its ask carried it.
+        self.codes: dict[str, str] = {}
+        self.reply_codes: Any = None
 
     async def send(self, *, alert: Any, to_number: str) -> bool:
         await asyncio.to_thread(self.record, alert)
@@ -216,14 +219,18 @@ class _Phone:
 
     def record(self, alert: Any) -> None:
         if alert.intent.value == "tier_c_approval":
-            self.proposals.append(str(alert.template_variables[3]))
+            code = str(alert.template_variables[3])
+            held = dict(getattr(self.reply_codes, "_codes", {}))
+            pid = next((p for p, c in held.items() if c == code), code)
+            self.codes[pid] = code
+            self.proposals.append(pid)
 
     async def listen_for_response(
         self, *, from_number: str, timeout_seconds: int
     ) -> str | None:
         while not self.proposals:
             await asyncio.sleep(0.002)
-        return f"YES-{self.proposals[-1]}"
+        return f"YES-{self.codes[self.proposals[-1]]}"
 
 
 class _Skill:
@@ -462,6 +469,7 @@ class _Site:
                 deployment_inputs={},
             ),
         )
+        self.phone.reply_codes = self.dispatcher._reply_codes
         gate = ResourceGate()
         self.dispatcher.bind_resource_gate(gate, BOUND)
         for action in ("trip_relay", "log_to_dashboard"):
