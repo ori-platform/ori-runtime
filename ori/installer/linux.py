@@ -26,6 +26,7 @@ from typing import Callable, Generator, Literal, Mapping, NoReturn, Sequence
 from ori.config import DEVICE_ID_RE, ConfigValidationError
 from ori.installer import identity
 from ori.installer.config_record import config_record_refusal
+from ori.installer.paths import SERVICE_USER
 from ori.installer.release_policies import (
     admit_activation,
     leave_policies,
@@ -655,15 +656,6 @@ def _unsafe_unit_value(value: str) -> bool:
     return (
         any(character.isspace() for character in value) or "%" in value or "@" in value
     )
-
-
-# The system service runs as one account, under one name, everywhere. `postgres`
-# and `docker` are not per-host choices, and neither is this: a fixed name is
-# what lets documentation, unit files, permission checks, support answers and an
-# operator's own muscle memory all refer to the same thing. A configurable name
-# buys nothing an operator wants and costs a variable that every one of those
-# has to carry.
-SERVICE_USER = "ori-runtime"
 
 
 @dataclass(frozen=True)

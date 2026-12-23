@@ -56,15 +56,17 @@ def _open_controlled(directory: Path, service_uid: int | None) -> int:
 
     It must be owned by this account. Running as root, a directory owned by
     *service_uid*, the installation's service account, is accepted too; no
-    other owner ever is. Root creates it for *service_uid*, which locks it at
-    every start.
+    other owner ever is. A directory root has just created is handed to
+    *service_uid* through its no-follow descriptor, once that descriptor shows
+    the directory root created: root's own, mode 0700.
     """
-    service = service_uid if os.geteuid() == 0 else None
+    euid = os.geteuid()
+    service = service_uid if euid == 0 else None
+    created = False
     with contextlib.suppress(FileExistsError):
         os.makedirs(directory.parent, mode=0o700, exist_ok=True)
         os.mkdir(directory, 0o700)
-        if service is not None:
-            os.chown(directory, service, -1, follow_symlinks=False)
+        created = True
     try:
         fd = open_directory(directory)
     except OSError as exc:
@@ -72,16 +74,28 @@ def _open_controlled(directory: Path, service_uid: int | None) -> int:
             f"the record directory {shown(directory)} cannot be opened as a "
             f"directory: {os.strerror(exc.errno or 0)}"
         ) from None
-    info = os.fstat(fd)
-    owners = {os.geteuid()}
-    if service is not None:
-        owners.add(service)
-    if info.st_uid not in owners or stat.S_IMODE(info.st_mode) & 0o022:
+    try:
+        info = os.fstat(fd)
+        if created and service is not None:
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != euid
+                or stat.S_IMODE(info.st_mode) != 0o700
+            ):
+                raise RecordLockError(
+                    f"the record directory {shown(directory)} changed while it "
+                    "was being created"
+                )
+            os.fchown(fd, service, -1)
+            info = os.fstat(fd)
+        if info.st_uid not in {euid, service} or stat.S_IMODE(info.st_mode) & 0o022:
+            raise RecordLockError(
+                f"the record directory {shown(directory)} is not owned by this "
+                "account, or others may write to it"
+            )
+    except BaseException:
         os.close(fd)
-        raise RecordLockError(
-            f"the record directory {shown(directory)} is not owned by this "
-            "account, or others may write to it"
-        )
+        raise
     return fd
 
 

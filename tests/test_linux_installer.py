@@ -746,6 +746,40 @@ def test_composed_first_install_failure_attempts_all_rollback_steps(
     assert layout.release("2.3.0").exists() is stop_fails
 
 
+def _record_directory_made_by_root(
+    monkeypatch: pytest.MonkeyPatch, directory: Path
+) -> list[int]:
+    """Faked root: the record directory *directory* reads as root's own until
+    it is handed on; returns the uids it is handed to through its descriptor."""
+    real_fstat, real_fchown = os.fstat, os.fchown
+    handed: list[int] = []
+
+    def _is_directory(info: os.stat_result) -> bool:
+        try:
+            target = os.stat(directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return (info.st_dev, info.st_ino) == (target.st_dev, target.st_ino)
+
+    def _fstat(fd: int) -> os.stat_result:
+        info = real_fstat(fd)
+        if handed or not _is_directory(info):
+            return info
+        fields = list(info)
+        fields[4] = 0
+        return os.stat_result(fields)
+
+    def _fchown(fd: int, uid: int, gid: int) -> None:
+        if _is_directory(real_fstat(fd)):
+            handed.append(uid)
+            return
+        real_fchown(fd, uid, gid)
+
+    monkeypatch.setattr(os, "fstat", _fstat)
+    monkeypatch.setattr(os, "fchown", _fchown)
+    return handed
+
+
 def test_composed_reinstall_integrates_config_dac_and_live_health_socket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -842,6 +876,7 @@ def test_composed_reinstall_integrates_config_dac_and_live_health_socket(
             "ori.installer.linux.pwd.getpwnam", lambda _name: current_account
         )
         monkeypatch.setattr("ori.installer.linux.os.fchown", lambda *_args: None)
+        _record_directory_made_by_root(monkeypatch, layout.data / "config-set")
         bundle = ExtractedReleaseBundle(
             Path(root), "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
         )
@@ -4718,17 +4753,13 @@ def test_a_system_install_gives_the_record_directory_to_the_service_account(
 ) -> None:
     config_path = (tmp_path / "data" / "ori.yaml").resolve()
     account = SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid())
-    chowned: list[tuple[Path, int, int]] = []
-    real_chown = os.chown
-
-    def _chown(path: Path, uid: int, gid: int, **kwargs: bool) -> None:
-        chowned.append((Path(path), uid, gid))
-        real_chown(path, uid, gid, **kwargs)
 
     monkeypatch.setattr("ori.installer.linux.os.geteuid", lambda: 0)
     monkeypatch.setattr("ori.installer.linux.pwd.getpwnam", lambda _user: account)
     monkeypatch.setattr("ori.installer.linux.os.fchown", lambda *_args: None)
-    monkeypatch.setattr("ori.config_set.lock.os.chown", _chown)
+    handed = _record_directory_made_by_root(
+        monkeypatch, config_path.parent / "config-set"
+    )
 
     provision_runtime_config(
         values=InstallerConfigInput("ori-01", "Office", "Lagos"),
@@ -4739,4 +4770,4 @@ def test_a_system_install_gives_the_record_directory_to_the_service_account(
         service_profile=SystemdServiceProfile.system(),
     )
 
-    assert chowned == [(config_path.parent / "config-set", account.pw_uid, -1)]
+    assert handed == [account.pw_uid]

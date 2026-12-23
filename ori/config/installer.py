@@ -136,6 +136,8 @@ def install_signed_config(
         raise ConfigInstallError(
             f"the configuration record cannot be held: {exc}"
         ) from None
+    except OSError as exc:
+        raise ConfigInstallError(f"the install could not complete: {exc}") from None
     return ConfigInstallResult(
         destination=destination_path,
         device_id=result.device.id,

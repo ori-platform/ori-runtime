@@ -22,7 +22,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from ori.installer.paths import UnmanagedReleaseError, resolve_install_layout
+from ori.config_set.lock import RecordLockError
+from ori.installer.paths import (
+    SERVICE_USER,
+    UnmanagedReleaseError,
+    resolve_install_layout,
+)
 from ori.utils.path_utils import shown
 
 RECORD_DIRECTORY_NAME: Final = "config-set"
@@ -76,7 +81,8 @@ def record_location(module_path: Path | None = None) -> RecordLocation:
     return RecordLocation(
         identity.data_path / RECORD_DIRECTORY_NAME,
         identity.data_path,
-        identity.service_user,
+        # The system service account is fixed, whatever the unit file says.
+        SERVICE_USER if identity.scope == "system" else None,
     )
 
 
@@ -97,10 +103,20 @@ def _account_state_home() -> Path:
 
 
 def service_uid(location: RecordLocation) -> int | None:
-    """The uid of a system installation's service account, None when there is none."""
+    """The uid of a system installation's service account, None when there is none.
+
+    Running as root, a system installation whose account does not exist is a
+    `RecordLockError`: root would otherwise create, or accept, a directory the
+    service refuses at every start.
+    """
     if location.service_user is None:
         return None
     try:
         return pwd.getpwnam(location.service_user).pw_uid
     except KeyError:
+        if os.geteuid() == 0:
+            raise RecordLockError(
+                f"the system service account {location.service_user} does not "
+                "exist, so root cannot give it the record directory"
+            ) from None
         return None

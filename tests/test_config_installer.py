@@ -522,3 +522,28 @@ def test_install_replaces_the_destination_with_the_record_lock_held(
     install_signed_config(source=str(source), destination=tmp_path / "ori.yaml")
 
     assert held == [True]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes through directory modes")
+def test_a_record_directory_that_cannot_be_created_is_a_json_refusal(
+    tmp_path, monkeypatch, capsys
+):
+    """A PermissionError creating the record directory is `ok: false`, exit 2."""
+    from ori.config import installer as config_installer
+
+    source = _write_signed_config(tmp_path, monkeypatch)
+    state_home = tmp_path / "state"
+    state_home.mkdir(mode=0o500)
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
+    destination = tmp_path / "ori.yaml"
+    try:
+        rc = config_installer.main(
+            ["--source", str(source), "--destination", str(destination), "--json"]
+        )
+    finally:
+        state_home.chmod(0o700)
+
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 2 and payload["ok"] is False, payload
+    assert "Permission denied" in payload["error"]
+    assert not destination.exists()

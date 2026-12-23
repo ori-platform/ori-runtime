@@ -5,9 +5,10 @@
 
 The installer creates `data/config-set/` owner-only and gives it the service
 account, which locks it at every start. It then reads the record under the
-acceptance lock, never writing it, and refuses an installation that a start
-would refuse: a corrupt record, or a missing one on an occupied installation
-(the occupancy rule the start applies, `ori/config_set/occupancy.py`).
+acceptance lock, never writing it, and refuses a corrupt record, or a missing
+one on an occupied installation (the occupancy rule the start applies,
+`ori/config_set/occupancy.py`). The document the installer writes is not
+judged against the record here; the next start judges it.
 """
 
 from __future__ import annotations

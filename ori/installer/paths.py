@@ -17,6 +17,13 @@ from ori.config import ConfigValidationError, read_config_document
 from ori.doctor import InstallIdentity
 from ori.utils.path_utils import shown
 
+# The system service runs as one account, under one name, everywhere. `postgres`
+# and `docker` are not per-host choices, and neither is this: a fixed name is
+# what lets documentation, unit files, permission checks, support answers and an
+# operator's own muscle memory all refer to the same thing. A configurable name
+# buys nothing an operator wants and costs a variable that every one of those
+# has to carry.
+SERVICE_USER = "ori-runtime"
 SERVICE_NAME = "ori-runtime.service"
 SYSTEM_ROOT = Path("/opt/ori")
 SYSTEM_UNIT = Path("/etc/systemd/system") / SERVICE_NAME

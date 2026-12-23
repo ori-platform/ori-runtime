@@ -25,7 +25,6 @@ from ori.installer import (
 )
 from ori.installer.evidence_secret import ensure_evidence_secret
 from ori.installer.linux import (
-    SERVICE_USER,
     InstallerInputOptions,
     InstallLayout,
     LinuxInstallError,
@@ -39,6 +38,7 @@ from ori.installer.linux import (
     retire_release,
     uninstall_runtime,
 )
+from ori.installer.paths import SERVICE_USER
 from ori.installer.release_policies import kept_reader
 from ori.installer.service_environment import service_environment
 from ori.security.release_bundles import (
