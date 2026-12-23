@@ -158,16 +158,17 @@ AT_USERNAME=your_username_here
 OWNER_PHONE_NUMBER=+234XXXXXXXXXX
 ```
 
-If you enable inbound SMS webhooks (Tier B replies, Tier C approver
-possession replies and remote commands; a webhook reply never approves Tier C),
+If you enable inbound SMS webhooks (Tier B and Tier C approval replies,
+approver possession replies and remote commands; only a webhook that signs
+every request with a mandatory nonce stores an approval reply),
 keep the runtime listener on `127.0.0.1` unless a reverse proxy or signing
 bridge is in front of it. Public Africa's Talking webhook ingress must follow
 [`SMS_WEBHOOK_SECURITY.md`](SMS_WEBHOOK_SECURITY.md): use raw-body HMAC,
 source CIDR allowlisting, and operator sender allowlisting. Runtime sender
 checks do not prove carrier-origin identity by themselves.
 
-Tier C replies by SMS are read from the GSM modem (`actions.sms.gsm.receive:
-true`). Its first read lists every message stored on the SIM
+SMS approval replies can also be read from the GSM modem
+(`actions.sms.gsm.receive: true`). Its first read lists every message stored on the SIM
 (`AT+CMGL=4`) and deletes each, including any stored before receive was turned on, so save
 any you need before enabling it.
 

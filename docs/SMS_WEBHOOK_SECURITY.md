@@ -1,6 +1,6 @@
 # SMS Webhook Security
 
-Ori can receive inbound SMS webhooks for Tier B approval replies, Tier C
+Ori can receive inbound SMS webhooks for Tier B and Tier C approval replies,
 approver possession replies and authenticated remote commands, and Africa's Talking delivery reports for outbound-message
 reconciliation. This path is security-sensitive because a forged inbound
 message can look like an operator reply, and a forged report can invent handset
@@ -175,37 +175,38 @@ hosts must configure:
 
 `token_only` is forbidden for public production webhook ingress.
 
-## Tier C approvals and approver enrolment
+## Approval replies and approver enrolment
 
-Under `tier-c-approvers/v2` ("SMS received on the webhook") this webhook never
-approves Tier C and never authorizes an enrolment, whatever its signature mode.
-The text reaches it from a provider over the internet, so no signature check
-here proves who typed it.
+Under `tier-c-approvers/v2` ("SMS received on the webhook") this webhook is an
+authenticated `sms` ingress only while it runs in `token_and_hmac` or
+`hmac_required` with `require_nonce: true` (the default): every request
+signed, and none accepted twice. A `token_only` webhook is none.
 
-- **Tier C replies.** Every reply this webhook stores is marked as the
-  webhook's when it is written, and that mark never changes. A Tier C
-  listener reads only replies the runtime's own modem stored
-  (`actions.sms.gsm.receive: true`), so a webhook reply, scoped or bare,
-  approves, refuses and ends nothing: the proposal stays open until another
-  route answers it or its window ends.
-- **`ORI-ENROL-V1`.** Passed to the approver registry as unauthenticated: it
-  authorizes nothing, and an enrolment that rests on it is refused
-  `authorizer_unavailable`.
-- **`ORI-POSSESS-V1`.** Authenticated when this webhook binds and runs in
-  `token_and_hmac` or `hmac_required` with `require_nonce: true` (the
-  default): every request signed, and none accepted twice. Such a webhook also
-  lets an `sms` candidate be issued a challenge. Otherwise, and with no modem
-  receiving, an `sms` candidate is refused `channel_unauthenticated`.
+- **Approval replies, Tier B and Tier C.** A signing, nonce-checked webhook
+  stores a reply for the approval listeners, marked as the webhook's when it
+  is written; a `token_only` webhook stores none, so it answers no phone ask,
+  Tier B included. A stored reply decides only as `YES-<reply_code>` or
+  `NO-<reply_code>`, naming the code its ask carried (`tier-c-approval/v2`):
+  a bare `YES`/`NO`, or one naming the proposal ID, is refused before
+  admission, whatever `actions.approval_require_scoped_replies` says.
+- **`ORI-ENROL-V1`.** Authorizes nothing on any route, and nothing it carries
+  is recorded.
+- **`ORI-POSSESS-V1`.** Authenticated when this webhook signs every request
+  with a mandatory nonce. Such a webhook also lets an `sms` candidate be
+  issued a challenge. Otherwise, and with no modem receiving, an `sms`
+  candidate is refused `channel_unauthenticated`.
 
-A site whose only SMS route is this webhook approves Tier C through the LAN
-app or an offline token, or adds the modem (`actions.sms.gsm.receive: true`).
-The modem receives from the carrier with no bridge, and this document does not
-apply to it. Each ingress has its own per-sender and shared approval rate, so
-traffic through this webhook never spends the modem's. A send this webhook
-causes, such as a remote command's rejection feedback on `gsm` transport,
-shares the modem's one serial session, so it can delay a modem read: the
-message waits on the SIM and is judged when read, possibly after its proposal
-expired.
+The code travels only in the ask, the reply as received and the private
+stores that hold them; it reaches no log, export, evidence or health surface.
+
+The runtime's modem (`actions.sms.gsm.receive: true`) is a second
+authenticated `sms` ingress that receives from the carrier with no bridge;
+this document does not apply to it. Each ingress has its own per-sender and
+shared approval rate, so traffic through this webhook never spends the
+modem's. A send this webhook causes, such as a remote command's rejection
+feedback on `gsm` transport, shares the modem's one serial session, so it can
+delay a modem read: the message waits on the SIM and is judged when read,
+possibly after its proposal expired.
 
 Outside production posture, the runtime emits startup warnings when a non-loopback
 SMS webhook host uses `token_only` or omits source CIDR allowlisting. These are

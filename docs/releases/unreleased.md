@@ -14,7 +14,7 @@ release is cut.
   the message is read. `ORI-ENROL-V1` and `ORI-POSSESS-V1` texts go to the
   approver registry; any other text meets the webhook's allowlist, size and
   rate checks. Each stored reply records the ingress that received it, fixed
-  when it is written, and a Tier C listener reads only the modem's. While it
+  when it is written. While it
   is true, Tier C asks and `ORI-POSSESS-V1` texts sent by SMS go from the
   modem only, never over IP, and one the modem cannot send is sent no other
   way. Each ingress has its own per-sender and shared approval rate, so
@@ -175,17 +175,22 @@ release is cut.
 
 ## Changed
 
-- **A webhook-only installation no longer approves Tier C or authorizes
-  enrolment over SMS** (tier-c-approvers/v2's deployment cost). A reply the
-  SMS webhook stores never answers a Tier C proposal, scoped or bare and
-  whatever the webhook's signature mode: it is not read, so it approves,
-  refuses and ends nothing. An `ORI-ENROL-V1` text through the webhook
-  authorizes nothing. The routes left are the modem, the LAN app and offline
-  tokens. A possession reply through a webhook that signs every request with a
-  mandatory nonce still enrols an `sms` approver, and such a webhook still
-  lets an `sms` candidate be issued a challenge. tier-c-approvers/v2's
-  webhook corpus is vendored at ori-specs 2b002db and driven through both
-  ingresses. Refs ori-specs #758.
+- **A phone approval reply needs its ask's reply code** (tier-c-approval/v2,
+  tier-c-approvers/v2). Each phone ask, Tier B or Tier C, carries an
+  8-character code, the same on every resend, and a phone reply decides only
+  as `YES-<code>` or `NO-<code>`. A bare `YES`/`NO`, or one naming the
+  proposal ID, is refused before admission, whatever
+  `actions.approval_require_scoped_replies` says; the console still answers
+  with the proposal ID. A phone decision records `operator_response` as null,
+  and the code reaches no log, export, evidence or health surface. A Tier C
+  ask goes by SMS only, never failing over to another channel. The
+  authenticated SMS ingresses are the modem and a webhook that signs every
+  request with a mandatory nonce. **A `token_only` webhook, the default, no
+  longer stores any approval reply, Tier B included,** so it answers no phone
+  ask. `ORI-ENROL-V1` authorizes nothing on any route. A possession reply
+  through a signing, nonce-checked webhook still enrols an `sms` approver.
+  tier-c-approvers/v2's webhook corpus is vendored at ori-specs 2b002db and
+  driven through both ingresses. Refs ori-specs #758.
 
 - **Every bundled trigger has a cooldown.** Nine bundled triggers declared
   `cooldown_seconds: 0`, so while their condition held every reading sent the

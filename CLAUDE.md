@@ -111,7 +111,8 @@ and its `hooks.py` is refused.
 3. Tier D first, before any reasoning task; no cooldown or hold applies to it.
 4. Local SLM for what remains.
 5. Dispatcher admits by resource, not name; then A executes, B executes or
-   asks, C asks for `YES-<proposal_id>` / `NO-<proposal_id>`, D executes.
+   asks, C asks, D executes. A phone ask is answered `YES-<reply_code>` /
+   `NO-<reply_code>`, the console `YES-<proposal_id>` / `NO-<proposal_id>`.
 
 ## The Action Dispatcher
 
@@ -204,8 +205,10 @@ wiring").
 ## What Not To Do
 
 - No monitoring-only framing: Ori is an agent that acts.
-- No approval bypass for Tier C, by config or otherwise. Bare `YES`/`NO` never
-  approves Tier C unless a legacy or test deployment disables scoped replies.
+- No approval bypass for Tier C, by config or otherwise. A phone reply decides
+  only with its ask's reply code; bare `YES`/`NO` approves nothing from a
+  phone, and at the console only where a legacy or test deployment disables
+  scoped replies.
   Nothing actuates on a reply the store did not commit, and a restart never
   replays an approval.
 - No LLM before Tier D.
