@@ -6994,6 +6994,37 @@ class TestEvidencePostureNeverGatesStartup:
         assert evidence["posture_problems"] == expected
         assert observed["health"].get("critical", False) is False
 
+    @pytest.mark.parametrize(
+        ("unset", "expected"),
+        [
+            ("ORI_CUSTODY_SECRET", ["custody_unconfigured"]),
+            ("ORI_EVIDENCE_DEVICE_SECRET", ["signing_unavailable"]),
+        ],
+    )
+    async def test_a_named_but_unset_secret_is_reported_not_a_start_failure(
+        self, minimal_config, monkeypatch, tmp_path, unset, expected
+    ):
+        """runtime-health/v4: evidence is never a startup gate."""
+        _patch_external(monkeypatch)
+        _treat_scratch_skills_as_packaged(monkeypatch)
+        config = self._hardened_gateway_config(minimal_config, monkeypatch, tmp_path)
+        monkeypatch.delenv(unset)
+        monkeypatch.setattr("ori.config.Config.load", lambda _path: config)
+        runtime = OriRuntime(config_path=str(minimal_config))
+        observed: dict[str, Any] = {}
+
+        async def _observe_then_stop():
+            await _until_started(runtime)
+            observed["dispatcher"] = runtime._dispatcher
+            observed["health"] = await runtime._build_health_snapshot()
+            await runtime.stop()
+
+        await asyncio.gather(runtime.start(), _observe_then_stop())
+
+        assert observed["dispatcher"] is not None, "the action path did not come up"
+        assert observed["health"]["evidence"]["posture_problems"] == expected
+        assert observed["health"]["status"] == "degraded"
+
     async def test_a_refused_shipped_registry_does_not_stop_the_runtime(
         self, minimal_config, monkeypatch, tmp_path
     ):

@@ -340,6 +340,16 @@ release is cut.
 
 ## Fixed
 
+- **A named but unset evidence secret no longer stops start.** The runtime
+  starts and reports the problem. An empty or unset `evidence.device_secret_env`
+  signs nothing, and health reports `signing_unavailable`. A
+  `gateway.custody.secret_env` or `previous_secret_env` that names an empty
+  variable, or a custody secret the registry refuses (surrounding whitespace,
+  or reuse of an envelope secret), verifies no custody acknowledgement, and
+  health reports `custody_unconfigured`. Each logs an error naming the
+  variable or the defect, never a value. This follows runtime-health/v4:
+  evidence is never a startup gate, so Tier D is never held by it.
+
 - **A re-run under another supported interpreter no longer switches target
   silently.** The installer derives the bundle target from the interpreter it
   runs under, and the bootstrap prefers the newest supported one. A host that
