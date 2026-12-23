@@ -6,7 +6,7 @@
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from ori.state._action_log_migrations import migrate_action_log
 from ori.state._approver_schema import APPROVER_DDL, TIER_C_ADMISSION_COLUMNS
@@ -19,6 +19,7 @@ from ori.state._firmware_faults import (
 from ori.state._inbound_migrations import migrate_inbound_messages
 from ori.state._outbox_migrations import migrate_alert_outbox
 from ori.state._reasoning_migrations import migrate_reasoning_records
+from ori.state._trip_journal import TRIP_JOURNAL_DDL, migrate_trip_journal
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger("ori.state.store")
@@ -382,22 +383,9 @@ CREATE TABLE IF NOT EXISTS alert_outbox (
 CREATE INDEX IF NOT EXISTS idx_alert_outbox_status_tier_id
     ON alert_outbox (status, action_tier, id ASC);
 
-CREATE TABLE IF NOT EXISTS safety_trip_journal (
-    seq            INTEGER PRIMARY KEY AUTOINCREMENT,
-    zone_id        TEXT    NOT NULL,
-    profile_id     TEXT    NOT NULL,
-    entry_kind     TEXT    NOT NULL,   -- 'intent' | 'record' | 'clear'
-    attempt_id     TEXT,               -- intents only
-    binding_seq    INTEGER,            -- intents only
-    outcome        TEXT,               -- intents only
-    command_status TEXT,               -- records only
-    resolved       INTEGER NOT NULL DEFAULT 0,  -- intents only
-    created_at_ms  INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_safety_trip_journal_pair
-    ON safety_trip_journal (zone_id, profile_id, seq);
-
+"""
+    + TRIP_JOURNAL_DDL
+    + """
 CREATE TABLE IF NOT EXISTS offline_token_consumption (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     token_id    TEXT    NOT NULL UNIQUE,
@@ -1052,6 +1040,18 @@ class HistoryReceiptMigrationRequiredError(RuntimeError):
     """
 
 
+def _migrate_remote_command_log(
+    conn: sqlite3.Connection, add_column: Callable[..., None]
+) -> None:
+    add_column(conn, "remote_command_log", "from_number", "TEXT    NOT NULL DEFAULT ''")
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_remote_command_log_sender_rejections
+            ON remote_command_log (channel, from_number, accepted, received_at_ms DESC)
+        """
+    )
+
+
 class StoreMigrations:
     """Schema creation and the in-place migrations `open()` applies."""
 
@@ -1076,6 +1076,7 @@ class StoreMigrations:
         self._add_history_producer_time(conn)
         migrate_alert_outbox(conn)
         migrate_firmware_fault_events(conn)
+        migrate_trip_journal(conn)
         # Add columns missing from older databases. SQLite has no ADD COLUMN
         # IF NOT EXISTS, so duplicate-column errors are handled explicitly.
         migrate_reasoning_records(conn, self._add_column_if_missing_on_conn)
@@ -1181,12 +1182,7 @@ class StoreMigrations:
             self._add_column_if_missing_on_conn(
                 conn, "tier_c_decision_log", col, typedef
             )
-        self._add_column_if_missing_on_conn(
-            conn,
-            "remote_command_log",
-            "from_number",
-            "TEXT    NOT NULL DEFAULT ''",
-        )
+        _migrate_remote_command_log(conn, self._add_column_if_missing_on_conn)
         for col, typedef in (
             ("intent", "TEXT NOT NULL DEFAULT 'tier_a_alert'"),
             ("template_variables_json", "TEXT NOT NULL DEFAULT '[]'"),
@@ -1242,12 +1238,6 @@ class StoreMigrations:
         # because they now have an anchor row.
         self._complete_backfilled_activation_history_on_conn(conn)
         self._backfill_firmware_confirmation_obligations_on_conn(conn)
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_remote_command_log_sender_rejections
-                ON remote_command_log (channel, from_number, accepted, received_at_ms DESC)
-            """
-        )
         conn.commit()
 
     def _add_column_if_missing(self, table: str, column: str, typedef: str) -> None:

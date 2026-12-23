@@ -65,7 +65,9 @@ async def test_record_commits_before_the_resolution_mark(journal: TripJournal) -
     then the mark — loading as the justified-resolution shape with the
     record's status governing."""
     await _append_intent(journal)
-    await journal.append_record(*PAIR, command_status="command_issued", created_at_ms=1)
+    await journal.append_record(
+        *PAIR, command_status="command_issued", binding_seq=4, created_at_ms=1
+    )
     await journal.mark_resolved(*PAIR)
     durable_state, entries = await journal.load(*PAIR)
     assert durable_state == "tripped"
@@ -79,7 +81,9 @@ async def test_crash_between_record_and_mark_is_benign(journal: TripJournal) -> 
     """The mark never ran; the record still governs at load, resolving the
     older intent exactly as the corpus's record_resolves_only_older case."""
     await _append_intent(journal)
-    await journal.append_record(*PAIR, command_status="command_issued", created_at_ms=1)
+    await journal.append_record(
+        *PAIR, command_status="command_issued", binding_seq=4, created_at_ms=1
+    )
     machine = await _load_machine(journal)
     assert machine.state == "tripped"
     assert machine.command_status == "command_issued"
@@ -104,7 +108,9 @@ async def test_mark_never_touches_intents_after_the_record(
     """A second trip's intent appended after the record survives the mark
     unresolved and governs the load as command_pending."""
     await _append_intent(journal)
-    await journal.append_record(*PAIR, command_status="command_issued", created_at_ms=1)
+    await journal.append_record(
+        *PAIR, command_status="command_issued", binding_seq=4, created_at_ms=1
+    )
     await _append_intent(journal, attempt_id="a-2")
     await journal.mark_resolved(*PAIR)
     durable_state, entries = await journal.load(*PAIR)
@@ -118,7 +124,9 @@ async def test_clear_returns_the_pair_to_inactive(journal: TripJournal) -> None:
     """Reset's durable clear: record, clear, mark — the pair restarts
     inactive with the whole history justified."""
     await _append_intent(journal)
-    await journal.append_record(*PAIR, command_status="command_issued", created_at_ms=1)
+    await journal.append_record(
+        *PAIR, command_status="command_issued", binding_seq=4, created_at_ms=1
+    )
     await journal.mark_resolved(*PAIR)
     await journal.append_clear(*PAIR, created_at_ms=2)
     await journal.mark_resolved(*PAIR)
@@ -139,7 +147,9 @@ async def test_binding_mismatch_survives_the_round_trip(journal: TripJournal) ->
 async def test_pairs_enumeration_is_distinct_and_ordered(journal: TripJournal) -> None:
     await _append_intent(journal)
     await _append_intent(journal, "borehole-pump", attempt_id="b-1")
-    await journal.append_record(*PAIR, command_status="command_issued", created_at_ms=1)
+    await journal.append_record(
+        *PAIR, command_status="command_issued", binding_seq=4, created_at_ms=1
+    )
     assert await journal.pairs() == [
         ("borehole-pump", PAIR[1]),
         PAIR,
@@ -151,7 +161,9 @@ async def test_append_record_refuses_out_of_vocabulary_status(
     journal: TripJournal, status: str
 ) -> None:
     with pytest.raises(ValueError):
-        await journal.append_record(*PAIR, command_status=status, created_at_ms=1)
+        await journal.append_record(
+            *PAIR, command_status=status, binding_seq=4, created_at_ms=1
+        )
 
 
 async def test_malformed_record_row_refuses_at_load(journal: TripJournal) -> None:

@@ -696,3 +696,31 @@ def _presented_seq(document: Any) -> int | None:
     except (TypeError, KeyError, IndexError):
         return None
     return seq if isinstance(seq, int) and not isinstance(seq, bool) else None
+
+
+class RetainedBindingStore(Protocol):
+    async def get_commissioned_binding(
+        self, binding_seq: int, device_id: str
+    ) -> dict | None:
+        """The device's retained row for one binding_seq, retired or not."""
+
+
+async def retained_zone(
+    store: RetainedBindingStore, device_id: str, binding_seq: int, zone_id: str
+) -> AcceptedZone | None:
+    """A zone as a binding this device retains recorded it, or None.
+
+    The rows are the accepted documents, retained whole. One that cannot be
+    decoded is no verified record, so it answers None like an absent one.
+    """
+    row = await store.get_commissioned_binding(binding_seq, device_id)
+    if row is None:
+        return None
+    try:
+        binding = accepted_from_row(row)
+    except Exception:  # noqa: BLE001 - any undecodable row is no record
+        logger.exception(
+            "[commissioning] retained binding %d could not be read", binding_seq
+        )
+        return None
+    return next((zone for zone in binding.zones if zone.zone_id == zone_id), None)

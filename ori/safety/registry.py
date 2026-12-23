@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Protocol
+from typing import Any, Awaitable, Callable, Iterable, Mapping, Protocol
 from uuid import uuid4
 
 from ori.safety.activation import (
@@ -29,6 +29,7 @@ from ori.safety.activation import (
     ZoneFacts,
     activate,
 )
+from ori.safety.adoption import ActuatorRecord, adoption_decline
 from ori.safety.evaluation import evaluate_reading
 from ori.safety.trip_state import (
     OPEN_PROTECTED_CIRCUIT,
@@ -41,6 +42,10 @@ from ori.state.store import TripJournal
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
+
+#: The retained, verified record of a zone in a binding by `binding_seq`, or
+#: None when the device holds no readable record of it.
+RetainedZoneLookup = Callable[[int, str], Awaitable[ActuatorRecord | None]]
 
 # The intent-append deadline: a reviewed, release-owned constant, at the
 # contract's 250 ms ceiling. No configuration, policy, or remote input
@@ -189,8 +194,10 @@ class SafetyRegistry:
         alert_sink: SafetyAlertSink | None = None,
         poll_intervals_ms: Mapping[str, int] | None = None,
         clock: Any = now_ms,
+        retained_zone: RetainedZoneLookup | None = None,
     ) -> None:
         self._journal = journal
+        self._retained_zone = retained_zone
         self._commander = commander
         self._binding_seq = binding_seq
         self._record_order_grace_s = record_order_grace_s
@@ -249,10 +256,40 @@ class SafetyRegistry:
         de_energised command it has today."""
         return frozenset(entry.zone_id for entry in self._active.values())
 
+    @property
+    def zones_held_tripped(self) -> frozenset[str]:
+        """Zones with a pair restore() loaded tripped, active or orphaned: no
+        plain startup command may reach them, since de_energised is not open
+        on every terminal state. Empty before restore()."""
+        return frozenset(
+            pair[0] for pair, m in self._machines.items() if m.state == "tripped"
+        )
+
+    def _binding_mismatch(self, zone_id: str, machine: ZoneTripState) -> bool:
+        """The pair is held under a binding other than the one in force, or
+        its zone is absent from the binding in force; an orphan of a profile
+        no longer active under the same binding is not one."""
+        held = machine.held_binding_seq
+        return zone_id not in self._zones or (
+            held is not None and held != self._binding_seq
+        )
+
     async def start(self) -> None:
+        """Restore durable state, then decide adoption for every orphan.
+        Must run after activation was judged startable and before any
+        reading or retry."""
+        await self.restore()
+        await self.adopt_orphans()
+
+    async def restore(self) -> None:
         """Load durable state for every pair — active and orphaned alike —
-        and issue the terminal-state-conditioned startup commands. Must run
-        after activation was judged startable and before any reading."""
+        and issue the terminal-state-conditioned startup commands."""
+        await self.load_durable_state()
+        await self.issue_startup_commands()
+
+    async def load_durable_state(self) -> None:
+        """Load every pair's durable state, commanding nothing, so the start
+        knows which zones hold a latched trip before it touches any line."""
         journal_pairs = set(await self._journal.pairs())
         for pair in journal_pairs | set(self._active):
             entry = self._active.get(pair)
@@ -271,6 +308,10 @@ class SafetyRegistry:
             self._machines[pair] = machine
             if transition.startup_command == "deferred":
                 self._gates.setdefault(pair[0], DeferredStartupGate(deferred=True))
+
+    async def issue_startup_commands(self) -> None:
+        """The terminal-state-conditioned startup commands, after
+        `load_durable_state`: none to a zone with a tripped pair."""
         for zone_id in {p.zone_id for p in self._active.values()}:
             pairs = [m for k, m in self._machines.items() if k[0] == zone_id]
             if any(m.state == "tripped" for m in pairs):
@@ -284,6 +325,76 @@ class SafetyRegistry:
                     logger.error(
                         "[safety] startup de_energised command refused zone=%s", zone_id
                     )
+
+    async def adopt_orphans(self) -> dict[tuple[str, str], str | None]:
+        """Adopt the binding in force for each orphan whose actuation path it
+        keeps, and report why each other orphan declined.
+
+        Adoption takes effect only once its record commits: a failed or
+        interrupted append leaves the pair orphaned, and nothing is commanded
+        here either way. The retry loop resumes an adopted pair's opens.
+        """
+        decisions: dict[tuple[str, str], str | None] = {}
+        for pair, machine in sorted(self._machines.items()):
+            if not machine.orphaned:
+                continue
+            decline = await self._adoption_decline(pair, machine)
+            if decline is not None:
+                decisions[pair] = decline
+                logger.warning(
+                    "[safety] orphaned trip zone=%s profile=%s held under binding "
+                    "%s not adopted under %d: %s",
+                    pair[0],
+                    pair[1],
+                    machine.held_binding_seq,
+                    self._binding_seq,
+                    decline,
+                )
+                continue
+            # A held binding is only ever learned with the trip's own.
+            assert machine.trip_binding_seq is not None
+            try:
+                await self._journal.append_adoption(
+                    *pair,
+                    trip_binding_seq=machine.trip_binding_seq,
+                    trip_attempt_id=machine.trip_attempt_id,
+                    binding_seq=self._binding_seq,
+                    created_at_ms=now_ms(),
+                )
+            except Exception:
+                logger.exception(
+                    "[safety] adoption record failed zone=%s; the pair stays orphaned",
+                    pair[0],
+                )
+                decisions[pair] = "not_committed"
+                continue
+            machine.adopt(self._binding_seq)
+            decisions[pair] = None
+            logger.warning(
+                "[safety] orphaned trip zone=%s profile=%s adopted binding %d",
+                pair[0],
+                pair[1],
+                self._binding_seq,
+            )
+        return decisions
+
+    async def _adoption_decline(
+        self, pair: tuple[str, str], machine: ZoneTripState
+    ) -> str | None:
+        held: ActuatorRecord | None = None
+        if machine.held_binding_seq is not None and self._retained_zone is not None:
+            try:
+                held = await self._retained_zone(machine.held_binding_seq, pair[0])
+            except Exception:
+                logger.exception(
+                    "[safety] retained binding %d unreadable", machine.held_binding_seq
+                )
+        return adoption_decline(
+            retired=machine.retired,
+            in_force_zone=self._zones.get(pair[0]),
+            held_zone=held,
+            activates=pair in self._active,
+        )
 
     async def observe_reading(
         self, sensor_id: str, value: Any, unit: Any, quality: Any
@@ -462,7 +573,10 @@ class SafetyRegistry:
         self._unsettled_intents.pop(pair, None)
         try:
             await self._journal.append_record(
-                *pair, command_status=machine.command_status, created_at_ms=now_ms()
+                *pair,
+                command_status=machine.command_status,
+                binding_seq=self._record_binding_seq(machine),
+                created_at_ms=now_ms(),
             )
             await self._journal.mark_resolved(*pair)
         except Exception:
@@ -484,6 +598,13 @@ class SafetyRegistry:
             await self._attempt_command(pair, entry, machine)
             attempted += 1
         return attempted
+
+    def _record_binding_seq(self, machine: ZoneTripState) -> int:
+        """The binding a record is written under: the one the pair is held
+        under, which every attempt sets before the record follows it."""
+        if machine.held_binding_seq is None:
+            return self._binding_seq
+        return machine.held_binding_seq
 
     def _intent_settled(self, pair: tuple[str, str]) -> bool:
         """No durable write for this pair may cross an unsettled intent."""
@@ -508,6 +629,7 @@ class SafetyRegistry:
                 await self._journal.append_record(
                     *pair,
                     command_status=machine.command_status,
+                    binding_seq=self._record_binding_seq(machine),
                     created_at_ms=now_ms(),
                 )
                 await self._journal.mark_resolved(*pair)
@@ -676,7 +798,7 @@ class SafetyRegistry:
         if pair in self._measurement_degraded or pair in self._rejected_active:
             return "unprotected"
         machine = self._machines.get(pair)
-        if machine is None:
+        if machine is None or machine.orphaned:
             return "unprotected"
         if machine.state == TRIPPED and not (
             machine.command_status == "command_issued" and machine.effect == "matched"
@@ -802,6 +924,10 @@ class SafetyRegistry:
                     "record": m.record_state,
                     "effect": m.effect,
                     "orphaned": m.orphaned,
+                    "binding_mismatch": self._binding_mismatch(zone_id, m),
+                    "accepted_open_under_binding_in_force": (
+                        m.accepted_open_under_binding_in_force
+                    ),
                     "measurement_degraded": (zone_id, profile_id)
                     in self._measurement_degraded,
                     "rejected_input_active": (zone_id, profile_id)

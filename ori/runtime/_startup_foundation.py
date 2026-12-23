@@ -80,6 +80,8 @@ from ori.security.commissioning.anchors import (
     anchor_collision,
     load_commissioning_anchors,
 )
+from ori.security.commissioning.binding import AcceptedZone
+from ori.security.commissioning.loader import CommissioningState, retained_zone
 from ori.security.commissioning.profiles import load_shipped_profile_set
 from ori.security.firmware.confirmation import FirmwareConfirmationCoordinator
 from ori.security.firmware.reading_age import measured_statement
@@ -297,6 +299,49 @@ class StartupFoundation(Commissioning, RemoteCommands):
             # because no GPIO relay executor is initialized on this target.
             context.relay_enabled = False
 
+    def _build_safety_registry(
+        self,
+        context: StartupContext,
+        commissioning_state: CommissioningState | None,
+    ) -> SafetyRegistry:
+        """The registry over the in-force zones, with the retained bindings
+        an orphaned trip's adoption is judged against."""
+        in_force = (
+            commissioning_state.in_force if commissioning_state is not None else None
+        )
+        in_force_zones = (
+            in_force.zones
+            if in_force is not None
+            and commissioning_state is not None
+            and commissioning_state.actuation_licensed
+            else ()
+        )
+        store = self._state_store
+        assert store is not None
+        self._safety_commander = ActuatorOutcomeCommander()
+        self._safety_alert_sink = SafetyAlertAdapter(self)
+        shipped_profiles = load_shipped_profile_set()
+        # The digest a governed Tier C proposal binds as the profile in force.
+        self._shipped_profile_digest = str(shipped_profiles.digest or "")
+        device_id = str(context.config.device.id)
+
+        async def lookup(binding_seq: int, zone_id: str) -> AcceptedZone | None:
+            return await retained_zone(store, device_id, binding_seq, zone_id)
+
+        return SafetyRegistry(
+            shipped_profiles,
+            in_force_zones,
+            TripJournal(store),
+            self._safety_commander,
+            alert_sink=self._safety_alert_sink,
+            poll_intervals_ms={
+                str(sensor.id): int(sensor.poll_interval_ms)
+                for sensor in context.config.sensors
+            },
+            binding_seq=in_force.binding_seq if in_force is not None else 0,
+            retained_zone=lookup,
+        )
+
     async def _stage_safety_envelope(self, context: StartupContext) -> None:
         # The binding is loaded before any pin is driven: the pin's polarity
         # and what its coil states do are commissioned facts, and the relay is
@@ -317,35 +362,8 @@ class StartupFoundation(Commissioning, RemoteCommands):
         # The safety registry activates release-shipped profiles on the
         # in-force zones before any pin is driven, and its refusals gate a
         # hardened start exactly as a missing hardware backend does.
-        in_force_zones = (
-            commissioning_state.in_force.zones
-            if commissioning_state is not None
-            and commissioning_state.actuation_licensed
-            and commissioning_state.in_force is not None
-            else ()
-        )
-        assert self._state_store is not None
-        self._safety_commander = ActuatorOutcomeCommander()
-        self._safety_alert_sink = SafetyAlertAdapter(self)
-        shipped_profiles = load_shipped_profile_set()
-        # The digest a governed Tier C proposal binds as the profile in force.
-        self._shipped_profile_digest = str(shipped_profiles.digest or "")
-        self._safety_registry = SafetyRegistry(
-            shipped_profiles,
-            in_force_zones,
-            TripJournal(self._state_store),
-            self._safety_commander,
-            alert_sink=self._safety_alert_sink,
-            poll_intervals_ms={
-                str(sensor.id): int(sensor.poll_interval_ms)
-                for sensor in context.config.sensors
-            },
-            binding_seq=(
-                commissioning_state.in_force.binding_seq
-                if commissioning_state is not None
-                and commissioning_state.in_force is not None
-                else 0
-            ),
+        self._safety_registry = self._build_safety_registry(
+            context, commissioning_state
         )
         safety_verdict = self._safety_registry.startup_verdict(
             hardened=requires_production_posture(
@@ -392,12 +410,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
                     device=context.config.device, security=context.config.security
                 ),
             )
-        defer_line_acquisition = (
-            zone is not None
-            and self._safety_registry is not None
-            and zone.zone_id in self._safety_registry.zones_with_active_pairs
-            and zone.mapping.get("de_energised_terminal_state") == "closed"
-        )
+        defer_line_acquisition = await self._defer_line_acquisition(zone)
         if (
             context.has_relay_config
             and zone is not None
@@ -406,8 +419,9 @@ class StartupFoundation(Commissioning, RemoteCommands):
         ):
             # Connecting acquires the line de-energised, which on this zone
             # closes the protected circuit — the act the registry defers
-            # until the first credible reading. The line stays untouched;
-            # the registry's first command is the acquisition.
+            # until the first credible reading, and never takes while a trip
+            # is latched. The line stays untouched; the registry's first
+            # command is the acquisition.
             context.relay_action = RelayAction()
             if not gpio_backend_importable() and requires_production_posture(
                 device=context.config.device, security=context.config.security
@@ -455,6 +469,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
                         f"to initialise successfully on pin {gpio_pin}: {exc}"
                     ) from exc
                 context.relay_action = None
+        actuator: CommissionedActuator | None = None
         if (
             context.relay_action is not None
             and zone is not None
@@ -472,18 +487,51 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 self._safety_commander.bind(
                     zone.zone_id, actuator, defer_acquisition=defer_line_acquisition
                 )
-            if (
-                self._safety_registry is None
-                or zone.zone_id not in self._safety_registry.zones_with_active_pairs
-            ):
-                # Startup commands the coil, it does not assume it:
-                # de_energised through the commissioned polarity, whatever
-                # the platform default. A zone with an active profile gets
-                # the terminal-state-conditioned command from the registry
-                # instead, which also honours a durable latch.
-                await actuator.command_coil("de_energised", reason="startup")
-        if self._safety_registry is not None:
-            await self._safety_registry.start()
+        await self._start_registry_then_command(actuator, zone)
+
+    async def _defer_line_acquisition(self, zone: AcceptedZone | None) -> bool:
+        """Load durable trip state, then whether the zone's line is left
+        untaken: a closed-terminal zone the registry owns or holds latched,
+        where taking the line de-energised would close the protected circuit."""
+        registry = self._safety_registry
+        if registry is None:
+            return False
+        await registry.load_durable_state()
+        if zone is None:
+            return False
+        owned = registry.zones_with_active_pairs | registry.zones_held_tripped
+        return (
+            zone.zone_id in owned
+            and zone.mapping.get("de_energised_terminal_state") == "closed"
+        )
+
+    async def _start_registry_then_command(
+        self, actuator: CommissionedActuator | None, zone: AcceptedZone | None
+    ) -> None:
+        """The registry's startup commands and adoption, over the durable
+        state already loaded, then the plain startup command only where no
+        active profile owns the zone and no trip is latched."""
+        registry = self._safety_registry
+        if registry is not None:
+            await registry.issue_startup_commands()
+            await registry.adopt_orphans()
+        if (
+            actuator is not None
+            and zone is not None
+            and (
+                registry is None
+                or (
+                    zone.zone_id not in registry.zones_with_active_pairs
+                    and zone.zone_id not in registry.zones_held_tripped
+                )
+            )
+        ):
+            # Startup commands the coil, it does not assume it: de_energised
+            # through the commissioned polarity, whatever the platform
+            # default. A zone with an active profile gets the terminal-state-
+            # conditioned command from the registry instead, and a zone with a
+            # latched trip, active or orphaned, gets no command at all.
+            await actuator.command_coil("de_energised", reason="startup")
 
     async def _stage_alerting(self, context: StartupContext) -> None:
         # operator_contact is a first-class config field, not assembled from sub-dicts

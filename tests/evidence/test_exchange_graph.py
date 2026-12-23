@@ -495,6 +495,10 @@ VECTOR_CONSUMERS = {
     ("safety_profile", "profile-load"): (
         "commissioning/test_profiles.py::test_profile_load_cases_agree_with_the_contract",
     ),
+    ("safety_profile", "orphan-adoption-v2"): (
+        "safety/test_orphan_adoption.py::test_case_through_the_machine",
+        "safety/test_orphan_adoption.py::test_case_through_the_registry",
+    ),
     ("evidence_exchange", "anchor-registration-v2"): (
         "evidence/test_registration.py"
         "::test_the_registration_reproduces_the_contract_vector_byte_for_byte",

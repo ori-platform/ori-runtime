@@ -76,7 +76,10 @@ SETS=(
   # Safety profiles ship with the release and their corpus proves the loader,
   # activation, evaluation and lifecycle rules; the binding verifier reads the
   # profile set for its trip-point bound. Pinned on its own like the binding.
-  "safety-profile/vectors:tests/vectors/safety_profile"
+  # v2 keeps v1's corpora and adds orphan adoption, which the registry
+  # implements. The lower-bound kind, its operating condition and the clear
+  # band are not implemented yet, so their corpus is excluded until they are.
+  "safety-profile/vectors:tests/vectors/safety_profile:v2:lower-bound-v2.json"
   # Sensor configuration is its own contract and changes independently of the
   # evidence sets. Its consumer is the loader, not the evidence subsystem, so
   # it needs an independent provenance pin as well.

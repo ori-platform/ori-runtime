@@ -10,17 +10,47 @@ if TYPE_CHECKING:
     from ori.state.store import StateStore
 
 
+TRIP_JOURNAL_DDL = """
+CREATE TABLE IF NOT EXISTS safety_trip_journal (
+    seq            INTEGER PRIMARY KEY AUTOINCREMENT,
+    zone_id        TEXT    NOT NULL,
+    profile_id     TEXT    NOT NULL,
+    entry_kind     TEXT    NOT NULL,   -- 'intent' | 'record' | 'clear' | 'adoption'
+    attempt_id     TEXT,               -- intents; an adoption's trip attempt
+    binding_seq    INTEGER,            -- intents, records; the binding adopted
+    outcome        TEXT,               -- intents only
+    command_status TEXT,               -- records only
+    resolved       INTEGER NOT NULL DEFAULT 0,  -- intents only
+    created_at_ms  INTEGER NOT NULL,
+    trip_binding_seq INTEGER           -- adoptions only: the trip's binding
+);
+
+CREATE INDEX IF NOT EXISTS idx_safety_trip_journal_pair
+    ON safety_trip_journal (zone_id, profile_id, seq);
+
+"""
+
 TRIP_JOURNAL_COLUMNS = (
     "seq, entry_kind, attempt_id, binding_seq, outcome, command_status, "
-    "resolved, created_at_ms"
+    "resolved, created_at_ms, trip_binding_seq"
 )
+
+
+def migrate_trip_journal(conn: sqlite3.Connection) -> None:
+    """Add the adoption column to a journal created before it existed."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(safety_trip_journal)")}
+    if "trip_binding_seq" not in columns:
+        conn.execute(
+            "ALTER TABLE safety_trip_journal ADD COLUMN trip_binding_seq INTEGER"
+        )
 
 
 class TripJournal:
     """The durable trip-intent journal for the safety registry.
 
     One append-ordered journal per zone-profile pair, in the shape the trip
-    machine loads. The write ordering is the contract's: the intent append
+    machine loads. Records name the binding they were written under, and an
+    adoption is an entry in the same order, so a later clear ends it. The write ordering is the contract's: the intent append
     precedes the command, the full record commits in its own transaction,
     and only after that commit does the resolution mark touch the intents —
     and only those appended before the latest record or clear, so this store
@@ -61,6 +91,7 @@ class TripJournal:
         profile_id: str,
         *,
         command_status: str,
+        binding_seq: int,
         created_at_ms: int,
     ) -> None:
         if command_status not in (
@@ -78,9 +109,45 @@ class TripJournal:
             assert conn is not None
             conn.execute(
                 "INSERT INTO safety_trip_journal "
-                "(zone_id, profile_id, entry_kind, command_status, created_at_ms) "
-                "VALUES (?, ?, 'record', ?, ?)",
-                (zone_id, profile_id, command_status, created_at_ms),
+                "(zone_id, profile_id, entry_kind, command_status, binding_seq, "
+                " created_at_ms) "
+                "VALUES (?, ?, 'record', ?, ?, ?)",
+                (zone_id, profile_id, command_status, binding_seq, created_at_ms),
+            )
+            conn.commit()
+
+        await self._store._run_write(write)
+
+    async def append_adoption(
+        self,
+        zone_id: str,
+        profile_id: str,
+        *,
+        trip_binding_seq: int,
+        trip_attempt_id: str | None,
+        binding_seq: int,
+        created_at_ms: int,
+    ) -> None:
+        """The adoption record: the pair, the binding its trip was commanded
+        under, the trip's attempt id where it has one, and the binding it
+        adopts. Adoption takes effect only once this commits."""
+
+        def write() -> None:
+            conn = self._store._conn
+            assert conn is not None
+            conn.execute(
+                "INSERT INTO safety_trip_journal "
+                "(zone_id, profile_id, entry_kind, attempt_id, binding_seq, "
+                " trip_binding_seq, created_at_ms) "
+                "VALUES (?, ?, 'adoption', ?, ?, ?, ?)",
+                (
+                    zone_id,
+                    profile_id,
+                    trip_attempt_id,
+                    binding_seq,
+                    trip_binding_seq,
+                    created_at_ms,
+                ),
             )
             conn.commit()
 
@@ -159,6 +226,7 @@ class TripJournal:
             command_status,
             resolved,
             created_at_ms,
+            trip_binding_seq,
         ) in rows:
             if entry_kind == "intent":
                 journal.append(
@@ -175,8 +243,22 @@ class TripJournal:
                     }
                 )
             elif entry_kind == "record":
-                journal.append({"record": {"command_status": command_status}})
+                record: dict[str, str | int] = {"command_status": command_status}
+                # A record written before records named their binding has none.
+                if binding_seq is not None:
+                    record["binding_seq"] = binding_seq
+                journal.append({"record": record})
                 record_survives = True
+            elif entry_kind == "adoption":
+                journal.append(
+                    {
+                        "adoption": {
+                            "trip_binding_seq": trip_binding_seq,
+                            "trip_attempt_id": attempt_id,
+                            "binding_seq": binding_seq,
+                        }
+                    }
+                )
             elif entry_kind == "clear":
                 journal.append({"clear": True})
                 record_survives = False
