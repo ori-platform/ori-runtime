@@ -248,6 +248,20 @@ release is cut.
   tier-c-approvers/v2's webhook corpus is vendored at ori-specs 2b002db and
   driven through both ingresses. Refs ori-specs #758.
 
+- **A Tier C `no` is admitted, and recorded, as an approval is**
+  (tier-c-approvers/v2, Proposal cutoff and admission). A governed
+  proposal's `no` passes the same registry mapping and eligibility cutoff as
+  a `yes`, in the transaction that closes the proposal `rejected`, and the
+  row records the refusing credential, identity epoch, registry revision,
+  channel and sender, so whose reply ended it survives a restart. A relayed
+  LAN `no` is decided again from its recorded bytes. A `no` that fails the
+  mapping or cutoff, from a credential revoked after the proposal opened
+  among them, changes nothing, and the proposal runs to its expiry and safe
+  default; so does the local console's `no`, which presents no registry key,
+  and a `no` heard after the proposal's deadline. A `no` the store cannot
+  commit ends nothing either. Host-state Tier C approvals keep their
+  workflow. Closes #1193.
+
 - **Every bundled trigger has a cooldown.** Nine bundled triggers declared
   `cooldown_seconds: 0`, so while their condition held every reading sent the
   same notices again and wrote another action-log row. They now wait 300 s
