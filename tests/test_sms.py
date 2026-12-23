@@ -294,7 +294,7 @@ async def test_ingest_incoming_webhook_persists_message(monkeypatch):
     action = SMSAction(state_store=store, allowed_senders={"+2348000000000"})
 
     ok = await action.ingest_incoming_webhook(
-        {"from": "+234 800 000 0000", "text": " YES "}
+        {"from": "+234 800 000 0000", "text": " YES "}, authenticated=True
     )
 
     assert ok is True
@@ -303,12 +303,30 @@ async def test_ingest_incoming_webhook_persists_message(monkeypatch):
     assert kwargs["channel"] == "sms"
     assert kwargs["from_number"] == "+2348000000000"
     assert kwargs["message"] == "YES"
-    # The webhook marks its own rows: never one a Tier C listener reads.
+    # The webhook marks its own rows, whichever ingress a listener reads.
     assert kwargs["ingress"] is PhoneIngress.WEBHOOK
     # Stored under the bounds: the sender's newest unread replies, and nothing
     # older than any listener can wait.
     assert kwargs["keep_unconsumed"] == MAX_UNCONSUMED_PER_SENDER
     assert kwargs["retain_ms"] == INBOUND_RETENTION_MS
+
+
+@pytest.mark.asyncio
+async def test_a_webhook_reply_is_stored_only_when_the_webhook_authenticated_it(
+    monkeypatch,
+):
+    """Unauthenticated unless the webhook says otherwise: an allowlisted
+    sender's well-formed reply is refused, and nothing is stored."""
+    monkeypatch.delenv("AT_API_KEY", raising=False)
+    store = types.SimpleNamespace(store_incoming_message=AsyncMock(return_value=None))
+    action = SMSAction(state_store=store, allowed_senders={"+2348000000000"})
+
+    for kwargs in ({}, {"authenticated": False}):
+        assert not await action.ingest_incoming_webhook(
+            {"from": "+2348000000000", "text": "YES-AB12CD34"}, **kwargs
+        )
+    assert not store.store_incoming_message.called
+    assert action.approval_refusals["ingress_unauthenticated"] == 2
 
 
 @pytest.mark.asyncio
@@ -318,7 +336,7 @@ async def test_ingest_incoming_webhook_rejects_unlisted_approval_sender(monkeypa
     action = SMSAction(state_store=store, allowed_senders={"+2348000000000"})
 
     ok = await action.ingest_incoming_webhook(
-        {"from": "+234 811 111 1111", "text": "YES-AB12CD34"}
+        {"from": "+234 811 111 1111", "text": "YES-AB12CD34"}, authenticated=True
     )
 
     assert ok is False
@@ -330,7 +348,9 @@ async def test_ingest_incoming_webhook_rejects_invalid_payload(monkeypatch):
     monkeypatch.delenv("AT_API_KEY", raising=False)
     store = types.SimpleNamespace(store_incoming_message=AsyncMock(return_value=None))
     action = SMSAction(state_store=store)
-    ok = await action.ingest_incoming_webhook({"from": "", "text": ""})
+    ok = await action.ingest_incoming_webhook(
+        {"from": "", "text": ""}, authenticated=True
+    )
     assert ok is False
     assert not store.store_incoming_message.called
 
@@ -344,7 +364,8 @@ async def test_ingest_incoming_webhook_routes_delivery_report(monkeypatch):
     action = SMSAction(state_store=store)
 
     ok = await action.ingest_incoming_webhook(
-        {"id": "ATXid-delivered", "status": "Delivered", "phoneNumber": "+2340"}
+        {"id": "ATXid-delivered", "status": "Delivered", "phoneNumber": "+2340"},
+        authenticated=True,
     )
 
     assert ok is True
@@ -510,7 +531,8 @@ async def test_an_empty_allowlist_admits_no_approval_reply(monkeypatch):
 
     for index in range(50):
         assert not await action.ingest_incoming_webhook(
-            {"from": f"+2348000000{index:03d}", "text": "YES-prop-1"}
+            {"from": f"+2348000000{index:03d}", "text": "YES-prop-1"},
+            authenticated=True,
         )
     assert not store.store_incoming_message.called
     assert action.approval_refusals["unlisted_sender"] == 50
@@ -524,10 +546,10 @@ async def test_an_overlong_approval_reply_is_refused_not_truncated(monkeypatch):
     limit = MAX_APPROVAL_MESSAGE_CHARS
 
     assert await action.ingest_incoming_webhook(
-        {"from": "+2348000000000", "text": "Y" * limit}
+        {"from": "+2348000000000", "text": "Y" * limit}, authenticated=True
     )
     assert not await action.ingest_incoming_webhook(
-        {"from": "+2348000000000", "text": "Y" * (limit + 1)}
+        {"from": "+2348000000000", "text": "Y" * (limit + 1)}, authenticated=True
     )
     assert store.store_incoming_message.await_count == 1
     assert action.approval_refusals["message_too_long"] == 1
@@ -542,10 +564,11 @@ async def test_a_strangers_flood_spends_none_of_an_operators_budget(monkeypatch)
 
     for index in range(500):
         await action.ingest_incoming_webhook(
-            {"from": f"+2349000000{index:03d}", "text": "YES-prop-1"}
+            {"from": f"+2349000000{index:03d}", "text": "YES-prop-1"},
+            authenticated=True,
         )
     assert await action.ingest_incoming_webhook(
-        {"from": "+2348000000000", "text": "YES-prop-1"}
+        {"from": "+2348000000000", "text": "YES-prop-1"}, authenticated=True
     )
     assert store.store_incoming_message.await_count == 1
 
@@ -562,16 +585,22 @@ async def test_each_allowlisted_sender_has_its_own_rate(monkeypatch):
     )
 
     accepted = [
-        await action.ingest_incoming_webhook({"from": operator, "text": "YES-a"})
+        await action.ingest_incoming_webhook(
+            {"from": operator, "text": "YES-a"}, authenticated=True
+        )
         for _ in range(SENDER_BURST + 2)
     ]
     assert accepted.count(True) == SENDER_BURST
     assert action.approval_refusals["sender_rate_exceeded"] == 2
     # The secondary contact's bucket is untouched by the operator's.
-    assert await action.ingest_incoming_webhook({"from": secondary, "text": "YES-b"})
+    assert await action.ingest_incoming_webhook(
+        {"from": secondary, "text": "YES-b"}, authenticated=True
+    )
     # Refilled at the sender's rate.
     clock[0] += 60.0 / SENDER_RATE_PER_MINUTE
-    assert await action.ingest_incoming_webhook({"from": operator, "text": "YES-c"})
+    assert await action.ingest_incoming_webhook(
+        {"from": operator, "text": "YES-c"}, authenticated=True
+    )
 
 
 @pytest.mark.asyncio
@@ -584,7 +613,9 @@ async def test_all_allowlisted_senders_share_one_backstop(monkeypatch):
 
     for sender in sorted(senders):
         for _ in range(SENDER_BURST):
-            await action.ingest_incoming_webhook({"from": sender, "text": "YES-a"})
+            await action.ingest_incoming_webhook(
+                {"from": sender, "text": "YES-a"}, authenticated=True
+            )
     assert store.store_incoming_message.await_count == ALLOWLISTED_BURST
     assert action.approval_refusals["allowlisted_rate_exceeded"] == (
         5 * SENDER_BURST - ALLOWLISTED_BURST
@@ -622,7 +653,9 @@ async def test_a_reply_a_listener_can_still_read_survives_and_an_older_one_goes(
             ingress=PhoneIngress.MODEM,
         )
         action = SMSAction(state_store=store, allowed_senders={operator})
-        assert await action.ingest_incoming_webhook({"from": operator, "text": "new"})
+        assert await action.ingest_incoming_webhook(
+            {"from": operator, "text": "new"}, authenticated=True
+        )
 
         assert store._conn is not None
         kept = [
@@ -648,10 +681,12 @@ async def test_a_flood_of_refusals_is_reported_a_line_a_minute(monkeypatch, capl
     with caplog.at_level("WARNING", logger="ori.actions.sms"):
         for index in range(300):
             await action.ingest_incoming_webhook(
-                {"from": f"+2349000000{index:03d}", "text": "YES-a"}
+                {"from": f"+2349000000{index:03d}", "text": "YES-a"}, authenticated=True
             )
         clock[0] = 61.0
-        await action.ingest_incoming_webhook({"from": "+2349111111111", "text": "x"})
+        await action.ingest_incoming_webhook(
+            {"from": "+2349111111111", "text": "x"}, authenticated=True
+        )
     lines = [
         r.getMessage()
         for r in caplog.records
@@ -678,15 +713,19 @@ async def test_a_reply_refused_by_the_shared_bucket_costs_the_sender_nothing(
 
     for other in others:
         for _ in range(SENDER_BURST):
-            assert await action.ingest_incoming_webhook({"from": other, "text": "x"})
+            assert await action.ingest_incoming_webhook(
+                {"from": other, "text": "x"}, authenticated=True
+            )
     assert store.store_incoming_message.await_count == ALLOWLISTED_BURST
 
     for _ in range(SENDER_BURST * 2):
         assert not await action.ingest_incoming_webhook(
-            {"from": operator, "text": "YES-a"}
+            {"from": operator, "text": "YES-a"}, authenticated=True
         )
     assert action.approval_refusals["allowlisted_rate_exceeded"] == SENDER_BURST * 2
     assert action.approval_refusals["sender_rate_exceeded"] == 0
 
     clock[0] += 60.0 / ALLOWLISTED_RATE_PER_MINUTE  # one shared token back
-    assert await action.ingest_incoming_webhook({"from": operator, "text": "YES-a"})
+    assert await action.ingest_incoming_webhook(
+        {"from": operator, "text": "YES-a"}, authenticated=True
+    )

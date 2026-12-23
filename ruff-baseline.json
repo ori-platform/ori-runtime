@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3086,
+  "total": 3084,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -1433,9 +1433,6 @@
     },
     "tests/test_smart_adapter.py": {
       "SIM117": 3
-    },
-    "tests/test_sms_webhook.py": {
-      "ANN401": 2
     },
     "tests/test_sqlite_connections_close_on_failure.py": {
       "ANN401": 9,

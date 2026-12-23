@@ -2394,11 +2394,10 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
         # outlives.
         window = _WINDOW.get()
         label = window["label"] if window else ""
+        # When the listening began is a clock reading, not part of the act.
+        asked = [(k, v) for k, v in kwargs.items() if k != "since_ms"]
         hits.append(
-            (
-                label,
-                _norm(f"listen{sorted([*enumerate(args), *kwargs.items()], key=str)}"),
-            )
+            (label, _norm(f"listen{sorted([*enumerate(args), *asked], key=str)}"))
         )
         proposed = any(
             seen == label and APPROVAL_INTENT in leaf

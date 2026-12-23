@@ -59,7 +59,7 @@ def _compose(**overrides: Any) -> str:
         "detected": "Wednesday 14:32",
         "timeout_seconds": 300,
         "expires_at": "14:37",
-        "proposal_id": "AB12CD34",
+        "reply_code": "AB12CD34",
     }
     fields.update(overrides)
     return compose_approval_sms(**fields)
@@ -134,12 +134,18 @@ def test_a_site_that_is_the_device_is_named_once() -> None:
     assert body.startswith("Ori asks to trip_relay on zone main at ori-ikeja-01.\n")
 
 
-def test_without_a_zone_or_proposal_id() -> None:
-    body = _compose(zone=None, proposal_id="")
+def test_without_a_zone() -> None:
+    body = _compose(zone=None)
     assert body.splitlines()[:2] == [
         "Ori asks to trip_relay at ikeja-office (device ori-ikeja-01).",
-        "Reply YES to approve or NO to cancel.",
+        "Reply YES-AB12CD34 to approve or NO-AB12CD34 to cancel.",
     ]
+
+
+def test_an_ask_with_no_reply_code_is_refused() -> None:
+    """No reply could answer it: a phone reply decides only with its code."""
+    with pytest.raises(ValueError):
+        _compose(reply_code="")
 
 
 @pytest.mark.parametrize(
@@ -267,7 +273,7 @@ def test_the_dispatcher_states_the_proposals_own_zone_and_expiry() -> None:
         action="trip_relay",
         timeout_seconds=300,
         device_timezone="UTC",
-        proposal_id="AB12CD34",
+        reply_code="AB12CD34",
         received_at_ms=created,
         reading=None,
         zone="bench",
@@ -295,7 +301,7 @@ def test_a_blank_device_location_falls_back_to_the_device_id() -> None:
         result=_result(text="why"),
         action="trip_relay",
         timeout_seconds=300,
-        proposal_id="AB12CD34",
+        reply_code="AB12CD34",
     )
     assert body.startswith("Ori asks to trip_relay at dev-01.\n")
 
@@ -359,7 +365,7 @@ def test_a_multiline_location_keeps_the_ask_on_its_lines_through_the_dispatcher(
         result=_result(text="why"),
         action="trip_relay",
         timeout_seconds=300,
-        proposal_id="AB12CD34",
+        reply_code="AB12CD34",
     )
     assert body.splitlines()[:2] == [
         "Ori asks to trip_relay at Ikeja\\nOffice (device dev-01).",
@@ -415,6 +421,6 @@ def test_the_dispatcher_passes_the_location_as_configured() -> None:
         result=_result(text="why"),
         action="trip_relay",
         timeout_seconds=300,
-        proposal_id="AB12CD34",
+        reply_code="AB12CD34",
     )
     assert body.startswith("Ori asks to trip_relay at \\nIkeja\\n (device dev-01).\n")
