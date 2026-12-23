@@ -100,7 +100,7 @@ release is cut.
   `916550dfc1a7a1c4528a16b469573b70a53a58b0`, and
   `firmware-commands/signature-set-vectors-v3.json` is vendored there.
 
-- **The configuration set's record and its transitions, not yet wired
+- **The configuration set's record and its transitions
   (runtime-config-orchestration/v1).** `ori/config_set/` holds the latch, the
   accepted provisioning generation with its `config` member digest, and the
   positions of the accepted, pending and withdrawn bindings. The record lives
@@ -128,9 +128,23 @@ release is cut.
   unmanaged run by the state store or the evidence key beside its document.
   The start's host checks run before the record is committed. An unmanaged run keeps one record per
   account under `XDG_STATE_HOME`, so two development configurations for
-  different devices on one account need an `XDG_STATE_HOME` each. The binding
-  loader and `ori-config-install` are not yet wired, so the binding in force
-  still gates actuation and the release hold below stands. Format:
+  different devices on one account need an `XDG_STATE_HOME` each.
+  The commissioning stage decides a presented binding against the record,
+  writing its body to the store and then its position to the record, and the
+  binding in force drives the relay only when the record accepts that same
+  binding at the accepted generation; otherwise it is withheld with a
+  `composition` verdict (`not_accepted`, `withdrawn`, `inventory_mismatch`),
+  and a hardened start with a relay refuses. A device commissioned before the
+  record existed is recorded at its next start, from its presented binding.
+  `ori commissioning deliver` judges a delivered binding against the record
+  under its lock (`stale` and `inventory_behind` refused, `inventory_ahead`
+  staged `pending`; a corrupt record is `config_record_refused`).
+  `ori-config-install` decides the generated document over the record under
+  the same lock before replacing the destination. The Linux installer creates
+  `data/config-set/` for the service account, and refuses a corrupt record or
+  an occupied installation with no record before writing `ori.yaml`; running
+  as root, the lock accepts a record directory owned by the installation's
+  service account and no other. None of them writes the record. Format:
   `docs/CONFIG_SET_RECORD.md`. Refs ori-runtime #332.
 
 ## Reasoning grants no authority (reasoning-authority/v1)
@@ -267,17 +281,11 @@ release is cut.
   so the commissioning bridge reports it as `config_validation_error` where it
   reported `anchor_error`. Refs ori-runtime #332.
   **Release hold:** no release ships this without:
-  - the latch's withdrawal of the binding, which runtime-config-orchestration/v1
-    requires of the v2 loader: the binding loader's commits to the
-    configuration record and the installer's pre-check under its lock
-    (#332 D1). That change must also refuse or reconcile a record latched
-    before it, which holds no withdrawn binding position although a binding
-    was in force. The installer's `Accept` negotiation, which
-    runtime-config-signing/v2 requires in the same release, is in this
-    release: ori-runtime #1370;
   - the installer's migration step-3 obligations (ori-runtime #645):
     provisioning the anchor values into their fixed environment variables,
-    and reporting the dropped paths at upgrade.
+    and reporting the dropped paths at upgrade. The installer's `Accept`
+    negotiation, which runtime-config-signing/v2 requires in the same
+    release, is in this release: ori-runtime #1370.
 
 - **The unreachable OS sandbox scaffolding is deleted.** `ori/skills/os_sandbox.py`
   (seccomp and Landlock) had no execution path: a community skill carrying

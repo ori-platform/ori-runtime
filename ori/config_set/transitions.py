@@ -147,6 +147,17 @@ def _newest_seq(held: Unlatched | Latched | None) -> int | None:
     return max(seqs) if seqs else None
 
 
+def retained_binding(state: SetState, arrival: BindingArrival) -> str | None:
+    """`accepted` or `inventory_ahead` for the set's own accepted or pending
+    binding presented again, which changes nothing; None for any other."""
+    held = _held(state)
+    if held is not None and held.accepted == arrival.position:
+        return "accepted"
+    if held is not None and held.pending == arrival.position:
+        return "inventory_ahead"
+    return None
+
+
 def binding_freshness(state: SetState, arrival: BindingArrival) -> str | None:
     """`stale`, or None: fresher than every retained binding, naming the predecessor."""
     _bound(state, arrival.device_id)

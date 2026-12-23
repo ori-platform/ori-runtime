@@ -26,8 +26,10 @@ account's environment (`XDG_STATE_HOME`, then `HOME`), as the XDG rule says.
   runs with its own `XDG_STATE_HOME`.
 
 The directory is created owner-only (0700). It is refused when it is a
-symlink, when it is owned by another account, or when its group or others may
-write to it.
+symlink, when its group or others may write to it, or when another account
+owns it. Running as root, the installer also accepts a directory owned by the
+installation's service account, the account it gave the directory to; no
+other owner is ever accepted (`ori/config_set/lock.py`).
 
 ## What it holds
 
@@ -114,6 +116,12 @@ module that names the writer, and any module but the runtime's start
 `accept_binding`. Validation, the doctor, dry runs and candidate loads
 therefore never advance the latch or the generation.
 
+A binding's position is committed only after its body is written to the
+state store, in the same acquisition of the lock: a crash between the two
+leaves a body the record does not name, and the next start presents it again
+and records it (see *Bindings*). The reverse order would leave the record
+naming a body the store lacks, and presenting it again would be `stale`.
+
 The record is committed only for a presented document accepted whole: its own
 stages, freshness and the latch, and every rule `Config.load` applies to it,
 posture included, so a production document must carry a verified signature. The start
@@ -134,25 +142,62 @@ the decided Config under the lock, before the commit, so a host refusal never
 advances the accepted generation. Any refusal stops the start with a
 `ConfigValidationError`.
 
-- **Managed installation:** the runtime creates the record directory inside
-  `data/`, which the installer gives the service account, so the directory is
-  owned by the account that locks it.
+- **Managed installation:** the installer creates the record directory inside
+  `data/` and gives it to the service account, so the directory is owned by
+  the account that locks it at every start.
 - **Development and tests:** one record per account. Developers running two
   configurations for different devices on one account set `XDG_STATE_HOME` per
   configuration; otherwise the second is refused as another device's. The test
   suite gives each test its own `XDG_STATE_HOME` (`tests/conftest.py`).
 
-## Not yet wired
+## Bindings
 
-- **Bindings.** The binding loader does not yet commit binding positions
-  (`accept_binding`), so the record holds none. The start does not read the
-  start step's actuation outcome: the binding in force gates actuation at the
-  commissioning stage, as before. Until the binding loader is wired, a latched
-  record's withdrawal of the binding it held is not applied to actuation.
-  A device that latches before then holds a `Latched` record with no
-  withdrawn binding position, although a binding was in force. The binding
-  loader's change must refuse or reconcile such a record, so that a binding
-  with a lower `binding_seq` than the one in force is never accepted; that is
-  in its scope.
-- **The installer's pre-check.** `ori-config-install` does not yet take the
-  acceptance lock or read the record before replacing a document.
+The commissioning stage decides a presented `commissioning/binding.json`
+that passed the binding contract's own stages through `accept_binding`, under
+the lock: the record's freshness against its accepted, pending and withdrawn
+positions, then composition with the accepted document's
+`inventory_generation`. An `accepted` binding's body is written to the store,
+then its position is committed. `inventory_ahead` is held pending. A
+refusal is the stage's `last_verdict` (`freshness`, or `composition` for
+`inventory_behind`), and the binding in force is unchanged.
+
+The set's accepted binding presented again is `accepted` with nothing
+committed, so a device commissioned before the record existed starts and
+actuates once its presented binding, the store's binding in force, is
+recorded.
+
+Actuation is licensed only when the record's accepted position names the
+store's binding in force (`canonical_hash`) and, once the record is latched,
+that position is at the accepted document's inventory generation. Otherwise the binding in force is withheld, with `last_verdict`
+at stage `composition` (`not_accepted`, `withdrawn` or `inventory_mismatch`),
+and a hardened start with a relay refuses, as with no binding in force.
+
+A record latched with no withdrawn position, although a binding was in force,
+licenses nothing: it holds no accepted position. The store's freshness
+against its newest retained binding still refuses a lower `binding_seq`.
+
+Limit: a record written before bindings were recorded holds no binding
+position, so it is healed only by presenting the store's binding in force; a
+revision presented first is judged against the record alone.
+
+## Delivery and the installers
+
+Each reads the record under the acceptance lock and never writes it. A
+corrupt record, or one bound to another device, refuses each of them.
+
+- **`ori commissioning deliver`** holds its delivery lock on the configuration
+  directory, then the acceptance lock, from reading the binding in force to
+  writing the staged file. It judges the delivered binding against the
+  record's positions as the next start will: `stale` and `inventory_behind`
+  are refused, and `inventory_ahead` is staged and reported `pending`. With no
+  record, the store's freshness alone decides. A record that cannot be held is
+  `config_record_unavailable`; one the start would refuse is
+  `config_record_refused`.
+- **`ori-config-install`** verifies the generated document, decides it over
+  the record as the start would (freshness, the latch, the device), and
+  replaces the destination with the lock held. A missing record on an
+  occupied installation refuses the install.
+- **The Linux installer** creates `data/config-set/` and gives it to the
+  service account, then refuses an installation with a corrupt record, or an
+  occupied one with no record, before it writes `ori.yaml`
+  (`ori/installer/config_record.py`).

@@ -406,3 +406,119 @@ def test_insecure_loopback_admits_loopback_and_nothing_resembling_it(
     assert isinstance(refused.value.__cause__, _FetchedError) is admitted
     if not admitted:
         assert "must be fetched over https" in str(refused.value)
+
+
+def _record_dir():
+    from ori.config_set.location import record_directory
+
+    directory = record_directory()
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    return directory
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_install_reads_the_record_and_never_writes_it(tmp_path, monkeypatch, dry_run):
+    from ori.config_set.record import RECORD_NAME
+
+    source = _write_signed_config(tmp_path, monkeypatch)
+    destination = tmp_path / "ori.yaml"
+
+    install_signed_config(source=str(source), destination=destination, dry_run=dry_run)
+
+    assert not (_record_dir() / RECORD_NAME).exists()
+    assert destination.exists() is not dry_run
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ("corrupt", "the configuration record is refused"),
+        ("missing on an occupied installation", "missing on an occupied"),
+        ("another device's", "phone-02"),
+    ],
+)
+def test_install_refuses_what_a_start_would_refuse_over_the_record(
+    tmp_path, monkeypatch, record, expected
+):
+    from ori.config_set.record import RECORD_NAME
+    from tests.config_record import record_a_previous_start
+
+    source = _write_signed_config(tmp_path, monkeypatch)
+    destination = tmp_path / "ori.yaml"
+    destination.write_bytes(b"previous")
+    if record == "corrupt":
+        (_record_dir() / RECORD_NAME).write_bytes(b"{}")
+    elif record == "another device's":
+        record_a_previous_start("phone-02")
+    else:
+        (tmp_path / "ori_state.db").write_bytes(b"")
+
+    with pytest.raises(ConfigInstallError, match=expected):
+        install_signed_config(source=str(source), destination=destination)
+
+    assert destination.read_bytes() == b"previous"
+
+
+def test_install_refuses_a_document_the_record_has_passed(tmp_path, monkeypatch):
+    """A legacy document after the latch is refused before the destination is replaced."""
+    from ori.config_set.record import RECORD_NAME, AcceptedProvisioning, Latched, encode
+
+    (_record_dir() / RECORD_NAME).write_bytes(
+        encode(Latched("phone-01", AcceptedProvisioning(1, "a" * 64)))
+    )
+    source = _write_signed_config(tmp_path, monkeypatch)
+    destination = tmp_path / "ori.yaml"
+
+    with pytest.raises(ConfigInstallError, match="legacy_refused"):
+        install_signed_config(source=str(source), destination=destination)
+
+    assert not destination.exists()
+
+
+def test_install_refuses_while_the_record_is_held(tmp_path, monkeypatch):
+    import fcntl
+    import functools
+
+    from ori.config import installer as config_installer
+    from ori.config_set.start import holding_set
+
+    monkeypatch.setattr(
+        config_installer, "holding_set", functools.partial(holding_set, wait_s=0.05)
+    )
+    source = _write_signed_config(tmp_path, monkeypatch)
+    holder = os.open(_record_dir(), os.O_RDONLY)
+    try:
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        with pytest.raises(ConfigInstallError, match="stayed locked"):
+            install_signed_config(source=str(source), destination=tmp_path / "ori.yaml")
+    finally:
+        os.close(holder)
+    assert not (tmp_path / "ori.yaml").exists()
+
+
+def test_install_replaces_the_destination_with_the_record_lock_held(
+    tmp_path, monkeypatch
+):
+    import fcntl
+
+    from ori.config import installer as config_installer
+
+    source = _write_signed_config(tmp_path, monkeypatch)
+    real_write = config_installer._atomic_write
+    held: list[bool] = []
+
+    def _write(destination, data):
+        probe = os.open(_record_dir(), os.O_RDONLY)
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held.append(False)
+        except BlockingIOError:
+            held.append(True)
+        finally:
+            os.close(probe)
+        real_write(destination, data)
+
+    monkeypatch.setattr(config_installer, "_atomic_write", _write)
+    install_signed_config(source=str(source), destination=tmp_path / "ori.yaml")
+
+    assert held == [True]

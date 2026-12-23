@@ -25,6 +25,7 @@ from typing import Callable, Generator, Literal, Mapping, NoReturn, Sequence
 
 from ori.config import DEVICE_ID_RE, ConfigValidationError
 from ori.installer import identity
+from ori.installer.config_record import config_record_refusal
 from ori.installer.release_policies import (
     admit_activation,
     leave_policies,
@@ -514,16 +515,15 @@ def provision_runtime_config(
             "config_validation_failed", "config destination is unsafe"
         )
     try:
-        # In the composed transaction this is ``layout.data``, already created
-        # by the managed-scaffolding loop. Keep the standalone API equally
-        # strict: creation provenance and any mode repair must come from the
-        # same no-follow descriptor primitive, not a pathname check followed by
-        # recursive mkdir/chmod operations.
+        # ``layout.data`` in the composed transaction; one no-follow descriptor.
         _ensure_private_directory(config_path.parent)
     except (LinuxInstallError, OSError) as exc:
         raise LinuxInstallError(
             "config_validation_failed", "config destination could not be prepared"
         ) from exc
+    refusal = config_record_refusal(config_path, owner)
+    if refusal is not None:
+        raise LinuxInstallError("config_validation_failed", refusal)
     try:
         previous = read_deployed_config(config_path)
     except (ConfigValidationError, OSError) as exc:

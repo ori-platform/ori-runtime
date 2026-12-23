@@ -17,6 +17,7 @@ arguments.
 from __future__ import annotations
 
 import os
+import pwd
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -33,10 +34,14 @@ class RecordLocationError(Exception):
 
 @dataclass(frozen=True)
 class RecordLocation:
-    """The record directory, and a managed installation's `data/` (None when unmanaged)."""
+    """The record directory, and a managed installation's `data/` (None when unmanaged).
+
+    *service_user* is a system installation's service account, None otherwise.
+    """
 
     directory: Path
     installation_data: Path | None
+    service_user: str | None = None
 
 
 def record_directory(module_path: Path | None = None) -> Path:
@@ -69,7 +74,9 @@ def record_location(module_path: Path | None = None) -> RecordLocation:
             f"{shown(identity.active_release)}"
         )
     return RecordLocation(
-        identity.data_path / RECORD_DIRECTORY_NAME, identity.data_path
+        identity.data_path / RECORD_DIRECTORY_NAME,
+        identity.data_path,
+        identity.service_user,
     )
 
 
@@ -87,3 +94,13 @@ def _account_state_home() -> Path:
     if declared and Path(declared).is_absolute():
         return Path(declared)
     return Path.home() / ".local" / "state"
+
+
+def service_uid(location: RecordLocation) -> int | None:
+    """The uid of a system installation's service account, None when there is none."""
+    if location.service_user is None:
+        return None
+    try:
+        return pwd.getpwnam(location.service_user).pw_uid
+    except KeyError:
+        return None

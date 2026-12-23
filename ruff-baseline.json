@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3092,
+  "total": 3091,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -486,7 +486,6 @@
     },
     "ori/security/commissioning/loader.py": {
       "ANN401": 4,
-      "PLR0911": 1,
       "PLR0912": 1
     },
     "ori/security/commissioning/profiles.py": {
