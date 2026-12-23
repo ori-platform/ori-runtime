@@ -314,9 +314,24 @@ async def test_one_changed_actuation_field_under_the_same_zone_never_adopts(
     assert registry._machines[PAIR].reset().refusal == "orphaned"
     assert commander.outcome_calls == []
     assert await entry_kinds(store) == ["intent"]
-    decline = (await registry.adopt_orphans())[PAIR]
-    assert decline is not None and decline.startswith("actuator.")
-    assert actuation_path_change(BASE, changed) is not None
+    expected = _DECLINED_BY[revision[0]]
+    assert (await registry.adopt_orphans())[PAIR] == expected
+    assert actuation_path_change(BASE, changed) == expected
+
+
+#: Each single-field revision's decline, named by the field it changed.
+_DECLINED_BY = {
+    "gpio_pin": "actuator.identity.gpio_pin",
+    "active_high": "actuator.identity.active_high",
+    "active_high_as_int": "actuator.identity.active_high",
+    "gpio_pin_as_float": "actuator.identity.gpio_pin",
+    "identity_field_added": "actuator.identity.chip",
+    "identity_field_removed": "actuator.identity.active_high",
+    "kind": "actuator.kind",
+    "terminal_state": "actuator.commissioned_mapping",
+    "open_protected_circuit": "actuator.commissioned_mapping",
+    "close_protected_circuit": "actuator.commissioned_mapping",
+}
 
 
 async def test_an_unchanged_actuator_alone_never_adopts_an_inactive_profile(

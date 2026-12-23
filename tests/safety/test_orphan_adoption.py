@@ -137,6 +137,14 @@ def expected_decline(case: dict, event: dict) -> str:
     )
 
 
+def registry_decline(case: dict, event: dict) -> str:
+    """The reason the registry gives. A provisional binding never reaches it:
+    the store keeps it out of force, so the registry sees the binding in force
+    without the zone (`test_a_provisional_binding_is_never_in_force`)."""
+    declined = expected_decline(case, event)
+    return "zone_absent" if declined == "not_in_force" else declined
+
+
 def assert_outcome(event: dict, where: str, **seen: object) -> None:
     for key in ("state", "orphaned", "command_status", "retired"):
         if f"expect_{key}" in event:
@@ -490,6 +498,8 @@ class RegistryDrive:
         decisions = await self.live.adopt_orphans()
         adopted = self.pair in decisions and decisions[self.pair] is None
         assert adopted == event["expect_adopted"], where
+        if not adopted and "declined_by" in event:
+            assert decisions.get(self.pair) == registry_decline(self.case, event), where
         assert self.commander.outcome_calls == calls, where
         after = await self.entries()
         assert len(after) == len(before) + (1 if adopted else 0), where
@@ -572,3 +582,18 @@ def test_the_corpus_covers_every_decline_the_contract_names() -> None:
         "not_retained",
         "retired",
     }
+
+
+async def test_a_provisional_binding_is_never_in_force(store: StateStore) -> None:
+    """provisional_binding_never_adopted: binding 5 carries the zone with an
+    identical actuator but is provisional, so it is neither in force nor a
+    retained binding adoption can read, and the orphan declines."""
+    [case] = [c for c in CASES if c["name"] == "provisional_binding_never_adopted"]
+    await retain_bindings(store, case)
+    provisional = [b["binding_seq"] for b in case["bindings"] if b["provisional"]]
+    assert provisional == [5]
+    in_force = await store.get_commissioned_binding_in_force()
+    assert in_force is not None and in_force["binding_seq"] not in provisional
+    zone_id = case["trip"]["zone_id"]
+    assert await retained_zone(store, DEVICE, 5, zone_id) is None
+    assert await retained_zone(store, DEVICE, 3, zone_id) is not None
