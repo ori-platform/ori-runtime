@@ -267,6 +267,17 @@ release is cut.
 
 ## Changed
 
+- **A Tier C safe default's notice is mandatory unless the proposal was
+  rejected.** Under alert-delivery/v3 *Notices* (ori-specs #889), the notice a
+  Tier C proposal's safe default sends is stored `protection_degraded`, so no
+  preference or cap withholds it and runtime health counts it: on expiry, a
+  restart or stop abort, a changed binding, an unresolved outcome, a refusal
+  before any proposal row exists (the device policy's suppression of the act
+  among them), and in the host-state workflow a timeout or a reply refused
+  before admission. Only a proposal whose stored decision state is `rejected`,
+  or a host-state ask the operator answered no, keeps an `optional` notice; a
+  state that cannot be read is treated as not rejected. A Tier B ask's safe
+  default keeps an `optional` notice.
 - **Event intake is bounded below Tier D, and Tier D still runs on every
   reading.** Tier D discovery, its attempt and its incident's notices run for
   each reading as before. The rest of a reading's work (hooks, history reads,
