@@ -2204,7 +2204,7 @@ class ActionDispatcher:
                     return True
                 if if_still_open and held is not None:
                     return False
-                if closed_elsewhere is not None and held == APPROVAL_BINDING_CHANGED:
+                if closed_elsewhere is not None and held == PROPOSAL_ABORTED_RESTART:
                     closed_elsewhere.append(held)
                     return True
                 logger.critical(

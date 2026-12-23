@@ -3,7 +3,7 @@
 """Recovery closes every open Tier C proposal before its new epoch is visible.
 
 tier-c-approvers/v1: no old cutoff crosses identity recovery. Each open
-proposal closes `approval_binding_changed` with its one safe-default intent in
+proposal closes `proposal_aborted_restart` with its one safe-default intent in
 recovery's own transaction; a refused recovery closes nothing, and a listener
 still waiting on a closed proposal applies the safe default, never the action.
 """
@@ -102,11 +102,11 @@ async def test_recovery_closes_every_open_proposal_with_its_safe_default(
     await _recover(store)
     rows = {r["proposal_id"]: r for r in await store.get_tier_c_proposals()}
     for proposal_id in ("P1", "P2"):
-        assert rows[proposal_id]["decision_state"] == adm.APPROVAL_BINDING_CHANGED
+        assert rows[proposal_id]["decision_state"] == adm.PROPOSAL_ABORTED_RESTART
         assert rows[proposal_id]["state_reason"] == "identity_recovery"
         assert await store.get_tier_c_proposal_records(proposal_id) == [
             adm.PROPOSED,
-            adm.APPROVAL_BINDING_CHANGED,
+            adm.PROPOSAL_ABORTED_RESTART,
         ]
     assert rows["P3"]["decision_state"] == adm.REJECTED
     assert await _intents(store) == {
@@ -156,7 +156,7 @@ async def test_a_waiting_listener_applies_the_safe_default_and_loses_nothing(
         (row,) = await store.get_tier_c_proposals()
     finally:
         await store.close()
-    assert row["decision_state"] == adm.APPROVAL_BINDING_CHANGED
+    assert row["decision_state"] == adm.PROPOSAL_ABORTED_RESTART
     assert dispatcher.decision_records_lost() == 0
     assert not outcome.approved
     assert journal.count("act:log_to_dashboard") == 1

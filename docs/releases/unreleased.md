@@ -24,11 +24,13 @@ release is cut.
   task, so no signer holds the start. A proposal already attested is never
   signed again, and the safe default is never rerun for its row. A signing or
   store failure is logged and changes neither the decision nor the safe
-  default. Two decisions yield no row, because evidence/v3 requires a
-  `replied_by` the store does not hold: `rejected`, since a `no` records no
-  admitted credential until ori-runtime #1193, and `approval_binding_changed`
-  closed by approver identity recovery (reason `identity_recovery`), which no
-  reply ended. Refs ori-runtime #1205.
+  default. Approver identity recovery now closes each open, unapproved
+  proposal as `proposal_aborted_restart` (reason `identity_recovery`), not
+  `approval_binding_changed`: no reply ended it, so its row carries none. A
+  proposal that closed before its runtime recorded the reply of record its
+  decision requires has no row: so far every `rejected` one, since a `no`
+  records no admitted credential until ori-runtime #1193. Refs ori-runtime
+  #1205.
 
 - **The Linux installer generates the evidence device secret.** `evidence.enabled`
   needs the secret named by `evidence.device_secret_env`, and nothing created

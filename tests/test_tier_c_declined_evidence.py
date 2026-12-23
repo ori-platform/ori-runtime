@@ -877,3 +877,51 @@ async def test_a_lost_seal_is_repaired_and_a_sealed_row_is_left(
     assert seals == [event_id]
     (chain_row,) = _declined_rows(tmp_path)
     assert json.loads(chain_row["payload_json"])["attestation"] == "at_emission"
+
+
+async def test_identity_recovery_aborts_an_open_proposal_and_it_is_attested(
+    tmp_path: Path,
+) -> None:
+    """tier-c-approvers/v1: no old cutoff crosses recovery, so the waiting
+    proposal is aborted unapproved, and with no reply its row forbids one."""
+    from tests.test_approver_registry_engine import Site
+
+    store = StateStore(str(tmp_path / "s.db"))
+    await store.open()
+    attestor = await _attestor(tmp_path)
+    journal: list[str] = []
+    try:
+        operator = _Operator(reply=None)
+        dispatcher = await _dispatcher(store, operator, journal, attestor)
+        clock = {"now": 0.0}
+        dispatcher._clock = lambda: clock["now"]  # type: ignore[method-assign]
+        dispatch = asyncio.ensure_future(_propose(dispatcher, store, timeout=30))
+        await wait_until(lambda: operator.proposals, what="the approval ask")
+
+        def lose() -> None:
+            assert store._conn is not None
+            store._conn.execute("DELETE FROM approver_registry")
+            store._conn.commit()
+
+        await store._run_write(lose)
+        site = Site(store)
+        challenge = await site.issue("recover", None)
+        await site.op("recover", {"challenge_id": challenge["challenge_id"]})
+        clock["now"] = float("inf")
+        outcome = await asyncio.wait_for(dispatch, DEADLINE_S)
+        await _settle(dispatcher)
+        (proposal,) = await store.get_tier_c_proposals()
+        lost = dispatcher.decision_records_lost()
+    finally:
+        await store.close()
+        attestor.close()
+    assert proposal["decision_state"] == adm.PROPOSAL_ABORTED_RESTART
+    assert proposal["state_reason"] == "identity_recovery"
+    assert lost == 0
+    assert journal == ["act:log_to_dashboard"]
+    (row,) = _declined_rows(tmp_path)
+    payload = _conforming(row)
+    assert payload["proposal_id"] == outcome.proposal_id
+    assert payload["decision"] == adm.PROPOSAL_ABORTED_RESTART
+    assert payload["attestation"] == "at_emission"
+    assert "replied_by" not in payload
