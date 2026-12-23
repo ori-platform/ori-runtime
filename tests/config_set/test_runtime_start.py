@@ -21,6 +21,7 @@ from ori.config_set import location as location_module
 from ori.config_set.location import record_directory
 from ori.config_set.record import Unlatched, read_record
 from ori.runtime import OriRuntime
+from tests.package_layout import patch_runtime
 
 _MODULE = Path("venv/lib/python3.12/site-packages/ori/config_set/location.py")
 
@@ -105,7 +106,9 @@ async def test_an_occupied_managed_install_is_judged_by_its_layout(
     (data / held).write_bytes(b"x")
     elsewhere = _document(tmp_path / "empty" / "conf" / "ori.yaml", "site-a-01")
     for config in (data / "ori.yaml", elsewhere):
-        with pytest.raises(ConfigValidationError, match="occupied installation"):
+        with pytest.raises(
+            ConfigValidationError, match=rf"occupied installation \(.*{held}"
+        ):
             await _start(config)
     assert not (data / "config-set" / "record.json").exists()
 
@@ -184,3 +187,70 @@ async def test_a_refused_document_commits_nothing_in_any_posture(
     with pytest.raises(ConfigValidationError, match="production posture requires"):
         await _start(config)
     assert not (record_directory() / "record.json").exists()
+
+
+@pytest.mark.parametrize("presented", ["binding.json", ".binding.json.k3x_9qaz.tmp"])
+async def test_a_binding_delivered_before_the_first_start_leaves_it_fresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, presented: str
+) -> None:
+    """`commissioning deliver` before a first start lays down no runtime state."""
+    data = _managed(tmp_path / "ori", monkeypatch)
+    config = _document(data / "ori.yaml", "site-a-01")
+    (data / "commissioning").mkdir()
+    (data / "commissioning" / presented).write_bytes(b"{}")
+    with pytest.raises(_StoreReachedError):
+        await _start(config)
+    assert (data / "config-set" / "record.json").exists()
+
+
+@pytest.mark.parametrize("held", ["ori_state.db", "binding.json.bak"])
+async def test_anything_else_in_the_binding_directory_occupies_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    data = _managed(tmp_path / "ori", monkeypatch)
+    config = _document(data / "ori.yaml", "site-a-01")
+    (data / "commissioning").mkdir()
+    (data / "commissioning" / "binding.json").write_bytes(b"{}")
+    (data / "commissioning" / held).write_bytes(b"x")
+    with pytest.raises(
+        ConfigValidationError, match=rf"occupied installation \(.*commissioning/{held}"
+    ):
+        await _start(config)
+    assert not (data / "config-set" / "record.json").exists()
+
+
+async def test_a_host_refusal_commits_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The start's host checks run on the decided Config before the commit."""
+    config = _document(tmp_path / "c" / "conf" / "ori.yaml", "host-01")
+
+    def _refuse(*_args: object) -> None:
+        raise ConfigValidationError("simulated: a required backend is missing")
+
+    patch_runtime(monkeypatch, "validate_required_runtime_capabilities", _refuse)
+    with pytest.raises(ConfigValidationError, match="a required backend"):
+        await _start(config)
+    assert not (record_directory() / "record.json").exists()
+
+
+async def test_the_start_runs_on_the_decided_config_without_reloading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ori.config import Config
+    from ori.startup_stages import StartupContext
+
+    loads: list[Config] = []
+    original = Config.load.__func__  # type: ignore[attr-defined]
+
+    def _counted(cls: type[Config], *args: object, **kwargs: object) -> Config:
+        loaded = original(cls, *args, **kwargs)
+        loads.append(loaded)
+        return loaded
+
+    monkeypatch.setattr(Config, "load", classmethod(_counted))
+    config = _document(tmp_path / "d" / "conf" / "ori.yaml", "dev-01")
+    runtime = OriRuntime(config_path=str(config))
+    context = StartupContext()
+    await runtime._stage_configuration(context)
+    assert len(loads) == 1 and context.config is loads[0]

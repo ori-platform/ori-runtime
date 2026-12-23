@@ -341,21 +341,27 @@ def read_record(directory: Path) -> ReadOutcome:
 
 
 def occupied(directory: Path, runtime_state: Iterable[Path]) -> bool:
-    """Whether runtime state exists for the installation (orchestration/v1).
+    """Whether runtime state exists for the installation (orchestration/v1)."""
+    return bool(occupants(directory, runtime_state))
+
+
+def occupants(directory: Path, runtime_state: Iterable[Path]) -> list[Path]:
+    """The runtime state that occupies the installation, each path once.
 
     Any entry in the record directory counts but the writer's own uncommitted
     temporary file, which holds nothing accepted; so does any of
     *runtime_state* (the state store, the evidence key). An empty record
-    directory does not: creating it records nothing. A directory that cannot
-    be listed counts as occupied.
+    directory does not: creating it records nothing. A record directory that
+    cannot be listed, or is a symlink, counts itself.
     """
-    if any(os.path.lexists(path) for path in runtime_state):
-        return True
+    found = [path for path in runtime_state if os.path.lexists(path)]
     if not os.path.lexists(directory):
-        return False
+        return found
+    if os.path.islink(directory):
+        return [*found, directory]
     try:
         entries = os.listdir(directory)
     except OSError:
-        return True
-    held = [name for name in entries if not TEMPORARY.match(name)]
-    return bool(held) or os.path.islink(directory)
+        return [*found, directory]
+    held = sorted(name for name in entries if not TEMPORARY.match(name))
+    return [*found, *(directory / name for name in held)]

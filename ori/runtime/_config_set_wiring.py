@@ -12,6 +12,7 @@ start in every posture.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 
 from ori.config import Config, ConfigValidationError
 from ori.config_set.location import RecordLocationError, record_location
@@ -19,8 +20,14 @@ from ori.config_set.occupancy import installation_state
 from ori.config_set.start import accept_presented
 
 
-async def accept_configuration(config_path: str) -> Config:
-    """The configuration this start runs on, once the record has accepted it."""
+async def accept_configuration(
+    config_path: str, *, admit: Callable[[Config], None]
+) -> Config:
+    """The configuration this start runs on, once the record has accepted it.
+
+    *admit* holds the start's host checks; they run on the decided Config
+    before the record is committed, so a host refusal commits nothing.
+    """
     try:
         location = record_location()
     except RecordLocationError as exc:
@@ -33,7 +40,7 @@ async def accept_configuration(config_path: str) -> Config:
         directory=location.directory,
         config_path=config_path,
         runtime_state=runtime_state,
-        hardened=True,
+        admit=admit,
     )
     if report.config is None:
         raise ConfigValidationError(

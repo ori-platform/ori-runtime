@@ -123,9 +123,10 @@ release is cut.
   start step is the record's only writer. All 56 set-transitions cases pass through it, the corpus vendored at
   ori-specs f37de4f. The runtime's start calls it first, in every posture, before the state store or the
   evidence key is created, and starts on the configuration it decided. A
-  managed installation is occupied by anything in `data/` besides `ori.yaml`
-  and the record directory; an unmanaged run by the state store or the
-  evidence key beside its document. An unmanaged run keeps one record per
+  managed installation is occupied by anything in `data/` besides `ori.yaml`,
+  a delivered `commissioning/binding.json` and the record directory; an
+  unmanaged run by the state store or the evidence key beside its document.
+  The start's host checks run before the record is committed. An unmanaged run keeps one record per
   account under `XDG_STATE_HOME`, so two development configurations for
   different devices on one account need an `XDG_STATE_HOME` each. The binding
   loader and `ori-config-install` are not yet wired, so the binding in force
@@ -269,7 +270,9 @@ release is cut.
   - the latch's withdrawal of the binding, which runtime-config-orchestration/v1
     requires of the v2 loader: the binding loader's commits to the
     configuration record and the installer's pre-check under its lock
-    (#332 D1). The installer's `Accept` negotiation, which
+    (#332 D1). That change must also refuse or reconcile a record latched
+    before it, which holds no withdrawn binding position although a binding
+    was in force. The installer's `Accept` negotiation, which
     runtime-config-signing/v2 requires in the same release, is in this
     release: ori-runtime #1370;
   - the installer's migration step-3 obligations (ori-runtime #645):
@@ -698,9 +701,11 @@ release is cut.
   start.** The first start of this release records the accepted configuration
   set, and only a genuinely empty installation may start without a record.
   An existing installation (a state store, an evidence key, or anything else
-  in `data/` beside `ori.yaml`) is refused in every posture: reinstall it once
-  from an empty data directory. On a source checkout or the phone, the record
-  is per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`;
+  in `data/` beside `ori.yaml` and a delivered `commissioning/binding.json`)
+  is refused in every posture, and the refusal names what it found: reinstall
+  it once from an empty data directory. On a source checkout or the phone,
+  remove `ori_state.db` and `ori_evidence.key` beside `ori.yaml`. There the
+  record is per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`;
   set `XDG_STATE_HOME` per configuration to run two devices on one account.
 
 - **An unattended re-run that would change the interpreter target now

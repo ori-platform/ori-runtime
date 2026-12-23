@@ -80,9 +80,16 @@ posture, when any of these exists (`ori/config_set/occupancy.py`):
   (`ori_state.db`, `ori_evidence.key`). The installation layout fixes both
   names; runtime-config/v2 retires `database.path`, `evidence.db_path` and
   `evidence.key_path`, so no document chooses them;
-- on a managed installation, any entry in `<root>/data/` other than `ori.yaml`
-  and the record directory. This is judged from the layout, whatever
-  `--config` names. A `data/` that cannot be listed counts as occupied.
+- on a managed installation, any entry in `<root>/data/` other than what is
+  laid down before a first start: `ori.yaml`, the record directory, and a
+  binding delivered to `commissioning/binding.json` with the temporary files
+  `commissioning deliver` writes it through (`.binding.json.<random>.tmp`).
+  Anything else in `commissioning/` counts. This is judged from the layout,
+  whatever `--config` names. A `data/` or `commissioning/` that cannot be
+  listed, or is a symlink, counts as occupied. The anchors live in the
+  service environment, not in `data/`.
+
+The refusal names each entry that occupies the installation.
 
 An empty record directory records nothing, so it does not count. Nothing
 clears the record.
@@ -91,9 +98,9 @@ Limits:
 
 - An unmanaged run has no data root, so only the store and the key beside the
   presented document count. A state store kept anywhere else is not seen.
-- On a managed installation, anything the installer leaves in `data/` besides
-  `ori.yaml`, such as an interrupted write's temporary file, occupies it, and
-  the start refuses.
+- On a managed installation, anything else in `data/` occupies it, and the
+  start refuses: a `.env`, a `skills/` directory, a model, or the installer's
+  interrupted-write temporary file (`.ori.yaml.<hex>.tmp`).
 
 ## Writing
 
@@ -120,8 +127,12 @@ including a record directory that cannot be created, locked or written, is a
 The runtime's first startup stage, `configuration`, calls the start step
 (`ori/runtime/_config_set_wiring.py`) instead of loading `ori.yaml` itself, in
 every posture, development included. It runs before the state store or the
-evidence key is created, so the first commit lands first. Any refusal stops the
-start with a `ConfigValidationError`.
+evidence key is created, so the first commit lands first. The start's host
+checks (an autoloaded `.env` under hardened posture, the required runtime
+capabilities, a commissioning anchor that is the provisioning anchor) run on
+the decided Config under the lock, before the commit, so a host refusal never
+advances the accepted generation. Any refusal stops the start with a
+`ConfigValidationError`.
 
 - **Managed installation:** the runtime creates the record directory inside
   `data/`, which the installer gives the service account, so the directory is
@@ -138,5 +149,10 @@ start with a `ConfigValidationError`.
   start step's actuation outcome: the binding in force gates actuation at the
   commissioning stage, as before. Until the binding loader is wired, a latched
   record's withdrawal of the binding it held is not applied to actuation.
+  A device that latches before then holds a `Latched` record with no
+  withdrawn binding position, although a binding was in force. The binding
+  loader's change must refuse or reconcile such a record, so that a binding
+  with a lower `binding_seq` than the one in force is never accepted; that is
+  in its scope.
 - **The installer's pre-check.** `ori-config-install` does not yet take the
   acceptance lock or read the record before replacing a document.

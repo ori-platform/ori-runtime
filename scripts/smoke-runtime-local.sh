@@ -9,7 +9,6 @@ cd "$ROOT_DIR"
 CONFIG_FILE="${1:-}"
 RUN_SECONDS="${2:-8}"
 LOG_FILE="${3:-ori-local.log}"
-DB_FILE="${4:-ori_local_smoke.db}"
 PRETTY_MODE="${ORI_PRETTY_LOGS:-auto}"
 
 if [[ -z "$CONFIG_FILE" ]]; then
@@ -77,12 +76,21 @@ fi
 source .venv/bin/activate
 export ORI_AUTOLOAD_DOTENV="${ORI_AUTOLOAD_DOTENV:-true}"
 
-rm -f "$LOG_FILE" "$DB_FILE"
+# Each smoke run starts from an empty installation: the state store and the
+# evidence key the layout fixes beside the config, and this script's own
+# configuration record (an XDG_STATE_HOME of its own under .smoke/).
+CONFIG_DIR="$(cd "$(dirname "$CONFIG_FILE")" && pwd)"
+STATE_HOME="$ROOT_DIR/.smoke/state"
+rm -f "$LOG_FILE" "$CONFIG_DIR/ori_state.db" "$CONFIG_DIR/ori_state.db-wal" \
+  "$CONFIG_DIR/ori_state.db-shm" "$CONFIG_DIR/ori_evidence.key"
+rm -rf "$STATE_HOME"
+export XDG_STATE_HOME="$STATE_HOME"
 
 print_color "$C_BLUE" "▶ Running runtime smoke test"
 echo "  config:   $CONFIG_FILE"
 echo "  duration: ${RUN_SECONDS}s"
 echo "  log:      $LOG_FILE"
+echo "  state:    $CONFIG_DIR/ori_state.db (removed first), record under $STATE_HOME"
 echo "  pretty:   ${PRETTY_MODE}"
 
 python -m ori.runtime --config "$CONFIG_FILE" >"$LOG_FILE" 2>&1 &

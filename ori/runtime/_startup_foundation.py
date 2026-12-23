@@ -26,6 +26,7 @@ from ori.actions.sms import SMSAction
 from ori.actions.system_control import SystemControlAction
 from ori.actions.whatsapp import TwilioProvider, WhatsAppAction
 from ori.config import (
+    Config,
     ConfigValidationError,
     config_env_placeholders,
     requires_production_posture,
@@ -114,45 +115,49 @@ class StartupFoundation(Commissioning, RemoteCommands):
     """Configuration, the store, actions, the safety envelope, alerting, evidence and the dispatcher."""
 
     async def _stage_configuration(self, context: StartupContext) -> None:
-        try:
-            context.config = await accept_configuration(self._config_path)
+        def _admit_host(config: Config) -> None:
+            """The start's host checks, on the decided Config before the commit."""
             # The autoload had to decide before this document could be read, so
             # its answer is confirmed against the posture the document turns
             # out to declare. This closes a document whose posture is itself
             # expanded, and one replaced between the two reads.
             if self._dotenv_variables is not None and requires_production_posture(
-                device=context.config.device, security=context.config.security
+                device=config.device, security=config.security
             ):
                 raise ConfigValidationError(
                     "a .env was loaded through ORI_AUTOLOAD_DOTENV before this "
                     "configuration declared hardened posture; its values may "
                     "have supplied signed fields. Use the unit's EnvironmentFile."
                 )
-            validate_required_runtime_capabilities(context.config, self._config_path)
+            validate_required_runtime_capabilities(config, self._config_path)
+            # Anchors are compared as key material at configuration load, before
+            # any binding is seen: if a commissioning anchor is the provisioning
+            # anchor, the separation the binding contract rests on does not exist.
+            try:
+                anchors = load_commissioning_anchors()
+            except AnchorError as exc:
+                logger.error("[commissioning] %s — aborting", exc)
+                raise ConfigValidationError(f"commissioning anchors: {exc}") from exc
+            if anchor_collision(anchors, provisioning_anchor_key_set(config)):
+                logger.error(
+                    "[commissioning] anchor_collision: a commissioning anchor is the "
+                    "provisioning anchor — aborting"
+                )
+                raise ConfigValidationError(
+                    "anchor_collision: a commissioning anchor and the provisioning "
+                    "anchor are the same key material"
+                )
+            context.commissioning_anchors = anchors
+
+        try:
+            context.config = await accept_configuration(
+                self._config_path, admit=_admit_host
+            )
             self._config_env_placeholders = config_env_placeholders(self._config_path)
         except ConfigValidationError:
             logger.exception("[runtime] config validation failed — aborting")
             raise
         self._config = context.config
-        # Anchors are compared as key material at configuration load, before
-        # any binding is seen: if a commissioning anchor is the provisioning
-        # anchor, the separation the binding contract rests on does not exist.
-        try:
-            context.commissioning_anchors = load_commissioning_anchors()
-        except AnchorError as exc:
-            logger.error("[commissioning] %s — aborting", exc)
-            raise ConfigValidationError(f"commissioning anchors: {exc}") from exc
-        if anchor_collision(
-            context.commissioning_anchors, provisioning_anchor_key_set(context.config)
-        ):
-            logger.error(
-                "[commissioning] anchor_collision: a commissioning anchor is the "
-                "provisioning anchor — aborting"
-            )
-            raise ConfigValidationError(
-                "anchor_collision: a commissioning anchor and the provisioning "
-                "anchor are the same key material"
-            )
 
         from logging.handlers import RotatingFileHandler
 

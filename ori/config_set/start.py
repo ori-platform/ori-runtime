@@ -26,6 +26,7 @@ from typing import Any, Literal
 
 from ori.config._config import Config
 from ori.config._fields import ConfigValidationError
+from ori.config._posture import requires_production_posture
 from ori.config._provisioning import ProvisioningDocument, decide_provisioning_document
 from ori.config_set._commit import commit_record
 from ori.config_set.lock import DEFAULT_WAIT_S, AcceptanceLock, RecordLockError, acquire
@@ -35,7 +36,7 @@ from ori.config_set.record import (
     Corrupt,
     Latched,
     Missing,
-    occupied,
+    occupants,
     require_device_id,
 )
 from ori.config_set.transitions import (
@@ -56,6 +57,7 @@ from ori.config_set.transitions import (
 )
 from ori.security.commissioning.anchors import AnchorError
 from ori.security.config_anchors_v2 import load_config_anchors
+from ori.utils.path_utils import shown
 
 Outcome = Literal["start", "start_degraded", "refuse", "anchor_collision", "shared_key"]
 
@@ -139,10 +141,12 @@ def _state_under(
     if isinstance(read, Corrupt):
         return f"the configuration record is refused: {read.reason}"
     if isinstance(read, Missing):
-        if occupied(lock.directory, runtime_state):
+        held = occupants(lock.directory, runtime_state)
+        if held:
             return (
-                "the configuration record is missing on an occupied installation; "
-                "it is never read as unlatched"
+                "the configuration record is missing on an occupied installation "
+                f"({', '.join(shown(path) for path in held)}); it is never read "
+                "as unlatched"
             )
         return Fresh()
     return read
@@ -213,20 +217,24 @@ async def accept_presented(
     directory: Path,
     config_path: str,
     runtime_state: tuple[Path, ...],
-    hardened: bool,
+    hardened: bool | None = None,
+    admit: Callable[[Config], None] | None = None,
     wait_s: float = DEFAULT_WAIT_S,
 ) -> StartReport:
     """Decide the presented provisioning document at start and commit the set.
 
-    Every refusal is a `refuse` report, the record directory's and the
-    commit's included; nothing is committed for a refused document.
+    *admit* runs on the decided Config before the commit, under the lock; a
+    `ConfigValidationError` it raises refuses the document. *hardened*
+    defaults to the decided Config's posture. Every refusal is a `refuse`
+    report, the record directory's and the commit's included; nothing is
+    committed for a refused document.
     """
     collided = await asyncio.to_thread(_anchor_refusal)
     if collided is not None:
         return StartReport(collided[0], None, collided[1], None, None)
     try:
         return await _accept_under_lock(
-            directory, config_path, runtime_state, hardened, wait_s
+            directory, config_path, runtime_state, hardened, admit, wait_s
         )
     except (RecordLockError, OSError) as exc:
         return _refused(f"the configuration record cannot be held: {exc}")
@@ -236,7 +244,8 @@ async def _accept_under_lock(
     directory: Path,
     config_path: str,
     runtime_state: tuple[Path, ...],
-    hardened: bool,
+    hardened: bool | None,
+    admit: Callable[[Config], None] | None,
     wait_s: float,
 ) -> StartReport:
     async with acquire(directory, wait_s=wait_s) as lock:
@@ -265,6 +274,13 @@ async def _accept_under_lock(
                 state,
                 view_of(state),
             )
+        if admit is not None:
+            try:
+                admit(decided.config)
+            except ConfigValidationError as exc:
+                return StartReport(
+                    "refuse", None, str(exc), state, view_of(state), document
+                )
         after = decided.state
         if after != state or isinstance(state, Fresh):
             record = as_record(after, _arrival(document).device_id)
@@ -273,7 +289,11 @@ async def _accept_under_lock(
         after,
         document_accepted=True,
         hardware=declares_actuating_hardware(document.data),
-        hardened=hardened,
+        hardened=hardened
+        if hardened is not None
+        else requires_production_posture(
+            device=decided.config.device, security=decided.config.security
+        ),
     )
     return StartReport(
         outcome,

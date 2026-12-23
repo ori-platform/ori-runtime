@@ -271,8 +271,9 @@ async def test_the_snapshot_serves_stopped_local_evidence_for_this_identity_only
     config.write_text(
         config.read_text().replace(f"id: {DEVICE}", "id: replacement-01", 1)
     )
-    # The record refuses a second device on one installation; this stands in
-    # for evidence that reached a re-identified installation some other way.
+    # Unreachable in the product: the configuration record refuses a second
+    # device on one installation. Kept as a defence-in-depth test of the
+    # evidence layer's own identity check, with the record rebound by hand.
     record_a_previous_start("replacement-01")
     runtime, task = await _started(config)
     try:
