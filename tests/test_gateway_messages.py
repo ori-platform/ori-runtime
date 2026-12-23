@@ -1,12 +1,15 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import hmac
 import logging
 import sqlite3
+from hashlib import sha256
 
 import pytest
 
 from ori.security.gateway_messages import (
+    UNCORRELATED_MESSAGES,
     GatewayMessageAuthConfig,
     GatewayMessageAuthenticator,
     GatewayMessageAuthError,
@@ -443,6 +446,53 @@ def test_a_heartbeat_signed_for_another_device_does_not_verify(signed_for):
             expected_device_id="dev-01",
             now_ms_value=10_000,
         )
+
+
+def _contract_signed(
+    payload: dict, message_type: str, device_id: str, signed_at_ms: int
+) -> dict:
+    """An envelope built from the contract's signing input, not from `sign()`."""
+    signed = "\n".join(
+        [
+            message_type,
+            device_id,
+            "",
+            str(signed_at_ms),
+            canonical_gateway_json(payload),
+        ]
+    )
+    digest = hmac.new(b"site-local-secret", signed.encode("utf-8"), sha256).hexdigest()
+    return {
+        **payload,
+        "auth": {
+            "scheme": "hmac-sha256",
+            "signed_at_ms": signed_at_ms,
+            "signature": f"hmac-sha256:{digest}",
+        },
+    }
+
+
+@pytest.mark.parametrize("message_type", sorted(UNCORRELATED_MESSAGES))
+def test_an_uncorrelated_message_signs_an_empty_request_id_whatever_its_members(
+    message_type,
+):
+    payload = {"device_id": "dev-01", "status": "healthy", "request_id": "r"}
+
+    verified = _auth().verify(
+        _contract_signed(payload, message_type, "dev-01", 10_000),
+        message_type=message_type,
+        expected_device_id="dev-01",
+        now_ms_value=10_000,
+    )
+    assert verified == payload
+
+    signed = _auth().sign(
+        payload,
+        message_type=message_type,
+        signed_at_ms=10_000,
+        topic_device_id="dev-01",
+    )
+    assert signed == _contract_signed(payload, message_type, "dev-01", 10_000)
 
 
 def test_signing_a_heartbeat_needs_its_topics_device():

@@ -326,7 +326,9 @@ async def test_a_heartbeat_signed_for_another_device_is_refused(signed_for, capl
     assert "rejected heartbeat" in caplog.text
 
 
-def _v2_broadcast(signer: Any, raw: dict[str, Any]) -> dict[str, Any]:
+def _v2_broadcast(
+    signer: GatewayMessageAuthenticator, raw: dict[str, Any]
+) -> dict[str, Any]:
     """A heartbeat signed as gateway-api/v2 did: an empty `device_id`."""
     signed_at = _now_ms()
     signature = signer._signature(

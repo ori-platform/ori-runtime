@@ -1269,7 +1269,23 @@ def _payload_device(payload: Mapping[str, Any]) -> str:
     return str(payload.get("device_id", "") or "")
 
 
+#: Message types gateway-api/v3 signs with an empty `request_id`: their payloads
+#: define no correlation member, so none is read.
+UNCORRELATED_MESSAGES: frozenset[str] = frozenset(
+    {
+        "gateway.heartbeat",
+        "runtime.heartbeat",
+        "alert_delivery_ack",
+        "evidence_inbound",
+        "evidence_inbound_ack",
+        "evidence_outbound_ack",
+    }
+)
+
+
 def _correlation(payload: Mapping[str, Any], message_type: str) -> str:
+    if str(message_type) in UNCORRELATED_MESSAGES:
+        return ""
     member = _CORRELATION_MEMBER.get(str(message_type), "request_id")
     return str(payload.get(member, "") or "")
 

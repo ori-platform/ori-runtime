@@ -35,7 +35,8 @@ class ModelReply:
     """A local or gateway model's response as received, before the normaliser.
 
     The `reported_*` members are what the model said beyond its text. Only
-    :func:`received` reads them, and they go no further than it.
+    :func:`received` reads one, `reported_action`, and it goes no further;
+    the reasoning-authority/v1 vectors fill the others.
     """
 
     text: str

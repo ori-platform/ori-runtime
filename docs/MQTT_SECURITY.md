@@ -59,9 +59,10 @@ Use layered controls:
 1. **Payload authentication**: enable `gateway.auth` so reasoning/export
    envelopes are HMAC signed and replay-checked under gateway-api/v3
    Envelope Freshness and Replay. The secret is this runtime's own: the
-   gateway holds one per runtime device, and no two runtimes share one
-   (gateway-api/v3 *Device credentials*), so a runtime cannot sign as the
-   gateway toward a sibling or open a sibling's exports. Gateway reasoning runs only with it: an
+   gateway holds one per runtime device, and no two runtimes may share one
+   (gateway-api/v3 *Device credentials*, a deployment requirement the runtime
+   cannot check). Kept, it stops a runtime signing as the gateway toward a
+   sibling or opening a sibling's exports. Gateway reasoning runs only with it: an
    unauthenticated response is no gateway answer (reasoning-authority/v1),
    so without `gateway.auth` the runtime builds no gateway tier. Held
    envelope keys and the replay floor are persisted to the state database by
