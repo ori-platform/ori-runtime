@@ -16,16 +16,23 @@ first, without hooks or history, and attempted before the rest are evaluated.
 The second is resource admission, which
 :mod:`ori.reasoning.resource_gate` decides.
 
+Tier D is decided and attempted for every reading. The rest of an event's
+work runs one event at a time per sensor, with at most one event waiting: a
+newer reading replaces the waiting one, which has started nothing below Tier
+D, and the replacement is counted.
+
 ``docs/DISPATCH_PLAN.md`` is the contract this module implements.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
+import time
 from collections import OrderedDict
-from dataclasses import replace
-from typing import Any, Awaitable, Callable
+from dataclasses import dataclass, replace
+from typing import Any, Awaitable, Callable, Iterable
 
 from ori.network.events import OriEvent, ReasoningResult
 from ori.reasoning.dispatch_plan import (
@@ -56,6 +63,29 @@ _TIER_D_HEAD_START_S = 0.25
 _PendingSkill = tuple[Any, OriEvent, Callable[[], Awaitable[list[Any]]]]
 
 
+@dataclass
+class _Lane:
+    """One sensor's work below Tier D: whether an event runs it, and the one waiting.
+
+    The waiting event is a future its own dispatch awaits: True hands it the
+    lane, False means a newer reading replaced it.
+    """
+
+    running: bool = False
+    waiting: asyncio.Future[bool] | None = None
+    # When the waiting event was taken in, on the monotonic clock.
+    waiting_since: float = 0.0
+
+
+@dataclass(frozen=True)
+class SensorIntake:
+    """One sensor's intake below Tier D, for the health surface to read."""
+
+    superseded: int
+    # Seconds since the waiting event was taken in, or None with none waiting.
+    waiting_age_s: float | None
+
+
 class DispatchCoordinator:
     """The event-wide discovery barrier, and what it admits afterwards."""
 
@@ -80,6 +110,14 @@ class DispatchCoordinator:
         # cooldown is charged when its plan settles, so without this every
         # reading that arrives during its reasoning or approval matches it again.
         self._in_flight: set[tuple[str, str]] = set()
+        # Lanes exist only while an event runs or waits in them. A sensor id
+        # outside the configured set shares the one lane keyed None, so an
+        # arbitrary id creates no lane and no counter of its own.
+        self._lanes: dict[str | None, _Lane] = {}
+        self._sensor_ids: frozenset[str] | None = None
+        self._superseded: dict[str | None, int] = {}
+        # Waiting events cancelled, or refused a lane, as the coordinator closed.
+        self._discarded = 0
 
     # ── registration ─────────────────────────────────────────────────────────
 
@@ -107,6 +145,36 @@ class DispatchCoordinator:
     def set_binding(self, binding: BindingView | None) -> None:
         """Record what the commissioned binding establishes on this device."""
         self._binding = binding
+
+    def set_sensor_ids(self, sensor_ids: Iterable[str]) -> None:
+        """The configured sensor ids, each of which gets its own lane.
+
+        Until this is called every sensor id gets its own lane.
+        """
+        self._sensor_ids = frozenset(str(s) for s in sensor_ids)
+
+    def intake(self) -> dict[str | None, SensorIntake]:
+        """Per lane key, replacements counted and the waiting event's age.
+
+        The key None stands for every sensor id outside the configured set.
+        """
+        now = time.monotonic()
+        keys = set(self._superseded) | set(self._lanes)
+        report: dict[str | None, SensorIntake] = {}
+        for key in keys:
+            lane = self._lanes.get(key)
+            age = None
+            if lane is not None and lane.waiting is not None:
+                age = now - lane.waiting_since
+            report[key] = SensorIntake(
+                superseded=self._superseded.get(key, 0), waiting_age_s=age
+            )
+        return report
+
+    @property
+    def discarded(self) -> int:
+        """Waiting events discarded as the coordinator closed."""
+        return self._discarded
 
     def bind_runtime(
         self,
@@ -162,15 +230,15 @@ class DispatchCoordinator:
         if not self._claim(event):
             return
         task = asyncio.create_task(
-            self._dispatch_guarded(event),
+            self._dispatch_guarded(event, time.monotonic()),
             name=f"dispatch:{getattr(event, 'event_id', '?')}",
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _dispatch_guarded(self, event: OriEvent) -> None:
+    async def _dispatch_guarded(self, event: OriEvent, intake_s: float) -> None:
         try:
-            await self.dispatch_event(event)
+            await self.dispatch_event(event, intake_s=intake_s)
         except Exception:
             logger.exception(
                 "DispatchCoordinator: dispatch failed for event_id=%s sensor=%s",
@@ -179,12 +247,18 @@ class DispatchCoordinator:
             )
 
     async def drain(self, timeout: float = 5.0) -> None:
-        """Wait for scheduled dispatch work to finish, for shutdown and tests."""
+        """Wait for scheduled dispatch work to finish, for shutdown and tests.
+
+        Waiting events are dispatch tasks too. One deadline covers every round,
+        so work that keeps scheduling more cannot extend it.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
         while self._tasks:
-            pending = list(self._tasks)
-            done, _ = await asyncio.wait(pending, timeout=timeout)
-            if not done:
+            left = deadline - loop.time()
+            if left <= 0:
                 return
+            await asyncio.wait(list(self._tasks), timeout=left)
 
     async def cancel_scheduled(self) -> None:
         """Stop scheduling, cancel the scheduled work, and wait for each task to end.
@@ -202,83 +276,191 @@ class DispatchCoordinator:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
 
-    async def dispatch_event(self, event: OriEvent) -> None:
+    async def dispatch_event(
+        self, event: OriEvent, *, intake_s: float | None = None
+    ) -> None:
         """Phase 1 discovery, then Tier D, then everything else.
 
         Tier D conditions read the reading and the skill's configuration only,
-        so they are decided and attempted before any hook runs or any history
-        is read; the rest of the discovery set is evaluated after.
+        so they are decided and attempted on every reading before any hook runs
+        or any history is read. The rest of the discovery set is evaluated
+        after, in the event's sensor lane: one event at a time, through
+        settlement, with one waiting that a newer reading replaces. *intake_s*
+        is when the event was taken in, on the monotonic clock.
         """
+        intake = time.monotonic() if intake_s is None else intake_s
         immediate, pending = await self._discover_tier_d(event)
-        rest: list[TriggerPlan] | None = None
-        if not immediate:
+        if not immediate and not pending:
+            return
+
+        # One arbitration scope for the event, opened and closed in this task,
+        # which owns both its Tier D phase and its lane's work. A Tier D act
+        # that completes inside it keeps foreclosing lower authority on its
+        # resource until the event's lower work is settled, and two plans
+        # naming one outcome coalesce into a single executor call even though
+        # they are attempted in sequence.
+        scope = str(getattr(event, "event_id", "") or id(event))
+        scope_token = self._gate.open_scope(scope) if immediate else None
+        notices: list[asyncio.Task[Any]] = []
+        lower: list[asyncio.Task[Any]] = []
+        plans: list[TriggerPlan] = []
+        key: str | None = None
+        taken = False
+        try:
+            if immediate:
+                plans = self._hold_in_flight(immediate)
+                # Phase 2 — a Tier D match anywhere in the discovery set is
+                # attempted before any reasoning task is scheduled anywhere in
+                # it. The attempts start together, in plan order, so an
+                # executor that does not return cannot hold a protective act on
+                # another resource. Two naming one outcome on one resource
+                # still meet at the gate, which joins them into one act.
+                await asyncio.gather(
+                    *(
+                        self._attempt_tier_d(plan, event)
+                        for plan in plans
+                        if plan.grants_tier_d
+                    )
+                )
+                # A Tier D incident's own notices belong to this phase: they
+                # are scheduled before the event waits for its lane, so no
+                # replacement and no lower work can hold them.
+                for plan in plans:
+                    task = await self._schedule_remainder(plan, event)
+                    if task is not None:
+                        notices.append(task)
+                self._charge_cooldowns(plans)
+            if not pending:
+                return
+            key = self._lane_key(event)
+            taken = await self._take_lane(key, intake)
+            if not taken:
+                return
+            if notices:
+                # A head start, bounded: the rest of discovery runs skill
+                # hooks on this loop, and a hook that blocks it would
+                # otherwise run ahead of the notices just scheduled.
+                await asyncio.wait(notices, timeout=_TIER_D_HEAD_START_S)
             rest = await self._discover_rest(pending)
             if not rest:
                 return
-
-        # One arbitration scope for the event. A Tier D act that completes
-        # inside it keeps foreclosing lower authority on its resource until the
-        # event is settled, and two plans naming one outcome coalesce into a
-        # single executor call even though they are attempted in sequence.
-        scope = str(getattr(event, "event_id", "") or id(event))
-        scope_token = self._gate.open_scope(scope)
-        scheduled: list[asyncio.Task[Any]] = []
-        plans: list[TriggerPlan] = []
-        try:
-            plans = self._hold_in_flight(immediate)
-            # Phase 2 — a Tier D match anywhere in the discovery set is
-            # attempted before any reasoning task is scheduled anywhere in it.
-            # The attempts start together, in plan order, so an executor that
-            # does not return cannot hold a protective act on another resource.
-            # Two naming one outcome on one resource still meet at the gate,
-            # which joins them into one act.
-            await asyncio.gather(
-                *(
-                    self._attempt_tier_d(plan, event)
-                    for plan in plans
-                    if plan.grants_tier_d
-                )
-            )
-            # Phase 3 — the rest of each plan, through the reasoning path. A
-            # Tier D incident's own notices go first: every Tier D act in the
-            # event has been attempted, and the rest of the discovery set,
-            # which waits on skill hooks and history, cannot hold them.
-            for plan in plans:
-                task = await self._schedule_remainder(plan, event)
-                if task is not None:
-                    scheduled.append(task)
-            if rest is None:
-                if scheduled:
-                    # A head start, bounded: the rest of discovery runs skill
-                    # hooks on this loop, and a hook that blocks it would
-                    # otherwise run ahead of the notices just scheduled.
-                    await asyncio.wait(scheduled, timeout=_TIER_D_HEAD_START_S)
-                rest = await self._discover_rest(pending)
+            if scope_token is None:
+                scope_token = self._gate.open_scope(scope)
+            # Phase 3 — the rest of each plan, through the reasoning path.
             later = self._hold_in_flight(rest)
             plans += later
             for plan in later:
                 task = await self._schedule_remainder(plan, event)
                 if task is not None:
-                    scheduled.append(task)
-
+                    lower.append(task)
             # Phase 4 — one owner for cooldown, charged against what was
             # reached by the plans that scheduled nothing.
-            self._charge_cooldowns(plans)
+            self._charge_cooldowns(later)
         finally:
+            lane = (key,) if taken else ()
+            await self._settle(scope, scope_token, lane, lower, notices, plans)
+
+    async def _settle(
+        self,
+        scope: str,
+        scope_token: contextvars.Token[str] | None,
+        lane: tuple[str | None, ...],
+        lower: list[asyncio.Task[Any]],
+        notices: list[asyncio.Task[Any]],
+        plans: list[TriggerPlan],
+    ) -> None:
+        """Wait for the event's work, hand on the lane it took, then close its scope.
+
+        The lane passes once the lower work settles, so a slow notice does not
+        hold the next reading's evaluation; the scope closes once both have.
+        """
+        try:
             try:
                 try:
-                    if scheduled:
-                        await asyncio.gather(*scheduled, return_exceptions=True)
+                    if lower:
+                        await asyncio.gather(*lower, return_exceptions=True)
                 finally:
-                    # A cancellation landing in the gather must not leave the
-                    # event's foreclosure open for good.
-                    await self._gate.close_scope(scope, scope_token)
+                    for key in lane:
+                        self._leave_lane(key)
+                if notices:
+                    await asyncio.gather(*notices, return_exceptions=True)
             finally:
-                # Each plan releases itself when it is charged. This only
-                # catches one that never reached its charge, so no path leaves
-                # a trigger held for good.
-                for plan in plans:
-                    self._release(plan)
+                # A cancellation landing in a gather must not leave the
+                # event's foreclosure open for good.
+                if scope_token is not None:
+                    await self._gate.close_scope(scope, scope_token)
+        finally:
+            # Each plan releases itself when it is charged. This only catches
+            # one that never reached its charge, so no path leaves a trigger
+            # held for good.
+            for plan in plans:
+                self._release(plan)
+
+    # ── sensor lanes ─────────────────────────────────────────────────────────
+
+    def _lane_key(self, event: OriEvent) -> str | None:
+        sensor_id = str(getattr(event, "sensor_id", "") or "")
+        if self._sensor_ids is None or sensor_id in self._sensor_ids:
+            return sensor_id
+        return None
+
+    async def _take_lane(self, key: str | None, intake_s: float) -> bool:
+        """Whether this event runs its sensor's lane; False when it was replaced.
+
+        Synchronous up to the await, so two events cannot both take an idle
+        lane or both become its waiting event.
+        """
+        if self._closed:
+            self._discard(key)
+            return False
+        lane = self._lanes.setdefault(key, _Lane())
+        if not lane.running:
+            lane.running = True
+            return True
+        replaced = lane.waiting
+        if replaced is not None and not replaced.done():
+            # The waiting event has started nothing below Tier D: it took no
+            # hold, charged no cooldown and ran no hook.
+            replaced.set_result(False)
+            self._superseded[key] = self._superseded.get(key, 0) + 1
+            logger.debug(
+                "DispatchCoordinator: sensor=%r lower-authority evaluation "
+                "superseded by a newer reading",
+                key,
+            )
+        turn: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        lane.waiting = turn
+        lane.waiting_since = intake_s
+        try:
+            return await turn
+        except asyncio.CancelledError:
+            if lane.waiting is turn:
+                lane.waiting = None
+            if not turn.done() or turn.cancelled():
+                self._discard(key)
+            elif turn.result():
+                # Handed the lane as it was cancelled: hand it on.
+                self._leave_lane(key)
+            raise
+
+    def _discard(self, key: str | None) -> None:
+        self._discarded += 1
+        logger.warning(
+            "DispatchCoordinator: sensor=%r waiting event discarded: the "
+            "coordinator is closing",
+            key,
+        )
+
+    def _leave_lane(self, key: str | None) -> None:
+        """Hand the lane to its waiting event, or remove it when none waits."""
+        lane = self._lanes.get(key)
+        if lane is None:
+            return
+        waiting, lane.waiting = lane.waiting, None
+        if waiting is not None and not waiting.done():
+            waiting.set_result(True)
+            return
+        del self._lanes[key]
 
     def _release(self, plan: TriggerPlan) -> None:
         if plan.holds_in_flight:

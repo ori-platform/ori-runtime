@@ -869,7 +869,7 @@ class TestGracefulStop:
             dispatcher = await _dispatcher(store, _Operator(), journal)
             coordinator = DispatchCoordinator(dispatcher=dispatcher, state_store=store)
 
-            async def dispatch_event(event: OriEvent) -> None:
+            async def dispatch_event(event: OriEvent, **_: object) -> None:
                 await _propose(dispatcher, store)
 
             with patch.object(coordinator, "dispatch_event", dispatch_event):

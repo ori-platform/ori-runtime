@@ -1048,11 +1048,13 @@ class TestARecordWithNothingToRecordLeavesTheQueueWorking:
             )
         )
         await asyncio.sleep(0.02)
+        # Another skill's trigger: a repeat of the holder's own writes no row.
+        other = _Skill("second-protector", "D", ["trip_relay"])
         joiner = asyncio.create_task(
             dispatcher.dispatch(
                 action="trip_relay",
                 tier="D",
-                context=_context(None, skill),
+                context=_context(None, other),
                 result=_reasoning(),
             )
         )

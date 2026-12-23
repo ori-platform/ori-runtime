@@ -1,0 +1,718 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""Event intake is bounded below Tier D, and Tier D is attempted on every reading.
+
+Readings enter through the EventBus into ``DispatchCoordinator.handle_event``,
+as a sensor source publishes them. Lower-authority discovery is made slow with
+a skill hook that blocks its thread and a history read that is slow to answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import threading
+import time
+from types import SimpleNamespace
+from typing import Any, Callable
+
+from ori.network.event_bus import EventBus
+from ori.network.events import ActionResult, OriEvent, SensorReading
+from ori.reasoning.dispatch_coordinator import DispatchCoordinator, SensorIntake
+from ori.reasoning.dispatch_plan import (
+    CLOSE_PROTECTED_CIRCUIT,
+    OPEN_PROTECTED_CIRCUIT,
+    BindingView,
+    resource_identity,
+)
+from ori.reasoning.elevator import IntelligenceElevator, SkillContext
+from ori.reasoning.resource_gate import (
+    FORECLOSED_BY_COMPLETED_ACT,
+    Admission,
+    Contributor,
+    GateDecision,
+    ResourceGate,
+    ResourceIdentity,
+)
+from ori.skills.hooks_api import HookContext
+from ori.utils.time_utils import now_ms
+from tests.waiting import HOLD_S, latency_bounds_apply, quiesce, wait_until
+
+ZONE = ("local_gpio", "pin:26")
+BOUND = BindingView(
+    zone_identity_key=ZONE,
+    binding_revision="7",
+    consequence_by_outcome={
+        OPEN_PROTECTED_CIRCUIT: "hard",
+        CLOSE_PROTECTED_CIRCUIT: "hard",
+    },
+)
+TRIP = 30.0
+NORMAL = 5.0
+#: The declared workload: sensors, readings per second each, and seconds.
+SENSORS = 4
+RATE_HZ = 50
+BURST_S = 2.0
+#: Publication to the Tier D attempt, under that workload.
+_TIER_D_BOUND_S = 0.25
+#: Live dispatch tasks per sensor under the workload: the event running its
+#: lane, the one waiting, the lower act it scheduled, and readings still in
+#: their Tier D phase. Unbounded intake holds one per reading published.
+_TASKS_PER_SENSOR = 8
+
+
+class _Skill:
+    def __init__(
+        self,
+        name: str,
+        triggers: list[dict[str, Any]],
+        defaults: dict[str, list[str]],
+        available: list[dict[str, str]],
+        hook: Callable[[HookContext], None] | None = None,
+    ) -> None:
+        self.name = name
+        self.version = "1.0.0"
+        self.triggers = triggers
+        self.actions = {"available": available, "defaults": defaults}
+        self.config: dict[str, Any] = {}
+        self.hooks: Any = (
+            None if hook is None else SimpleNamespace(pre_trigger_eval=hook)
+        )
+        self.first_party = True
+        self.sensors_required = [{"type": "current_clamp"}]
+
+
+def _protector(cooldown: int = 0) -> _Skill:
+    """A Tier D trip and its own notice, decided from the reading alone."""
+    return _Skill(
+        "protector",
+        [
+            {
+                "name": "trip",
+                "condition": f"value > {TRIP - 1}",
+                "action_tier": "D",
+                "bypass_llm": True,
+                "cooldown_seconds": cooldown,
+            }
+        ],
+        {"trip": ["close_gas_valve", "alert_sms"]},
+        [
+            {"name": "close_gas_valve", "tier": "D"},
+            {"name": "alert_sms", "tier": "A"},
+        ],
+    )
+
+
+def _observer(
+    hook: Callable[[HookContext], None],
+    cooldown: int = 0,
+    action: str = "alert_whatsapp",
+) -> _Skill:
+    """A lower-authority trigger that needs its hook and history."""
+    tier = "C" if action == "terminate_process" else "A"
+    return _Skill(
+        "observer",
+        [
+            {
+                "name": "watch",
+                "condition": "history.avg_24h('ct') >= 0 and value > 3.0",
+                "action_tier": tier,
+                "bypass_llm": True,
+                "cooldown_seconds": cooldown,
+            }
+        ],
+        {"watch": [action]},
+        [{"name": action, "tier": tier}],
+        hook=hook,
+    )
+
+
+class _SlowHistory:
+    """A store whose history read answers after *delay_s*."""
+
+    def __init__(self, delay_s: float = 0.02) -> None:
+        self.delay_s = delay_s
+        self.reads = 0
+
+    async def avg_last_hours(self, *_args: object, **_kwargs: object) -> float:
+        self.reads += 1
+        await asyncio.sleep(self.delay_s)
+        return 0.0
+
+    async def get_history(self, *_args: object, **_kwargs: object) -> list[Any]:
+        await asyncio.sleep(self.delay_s)
+        return []
+
+
+class _Hook:
+    """A pre_trigger_eval hook that blocks its thread, recording each reading."""
+
+    def __init__(self, hold_s: float = 0.02) -> None:
+        self.hold_s = hold_s
+        self.release = threading.Event()
+        self.by_sensor: dict[str, list[str]] = {}
+        self.inside: dict[str, int] = {}
+        self.most_inside = 0
+        self._lock = threading.Lock()
+
+    def __call__(self, context: HookContext) -> None:
+        event = context.event
+        assert event is not None
+        sensor = str(event.sensor_id)
+        with self._lock:
+            self.by_sensor.setdefault(sensor, []).append(str(event.event_id))
+            self.inside[sensor] = self.inside.get(sensor, 0) + 1
+            self.most_inside = max(self.most_inside, self.inside[sensor])
+        self.release.wait(self.hold_s)
+        with self._lock:
+            self.inside[sensor] -= 1
+
+
+class _Dispatcher:
+    """Records each dispatch with its time; *slow* actions take *delay_s*."""
+
+    def __init__(self, slow: tuple[str, ...] = (), delay_s: float = 0.05) -> None:
+        self.calls: list[tuple[float, str, str, str]] = []
+        self.release = asyncio.Event()
+        self.held: set[str] = set()
+        self._slow = slow
+        self._delay_s = delay_s
+        self._executors = dict.fromkeys(
+            ("close_gas_valve", "alert_sms", "alert_whatsapp", "terminate_process"),
+            object(),
+        )
+        self.refuse: set[str] = set()
+        self._inside: dict[tuple[str, str], int] = {}
+        self.most_inside: dict[str, int] = {}
+
+    async def dispatch(
+        self, *, action: str, tier: str, context: SkillContext, result: object
+    ) -> ActionResult:
+        event = context.event
+        self.calls.append(
+            (time.monotonic(), action, str(event.sensor_id), str(event.event_id))
+        )
+        key = (action, str(event.sensor_id))
+        self._inside[key] = self._inside.get(key, 0) + 1
+        self.most_inside[action] = max(
+            self.most_inside.get(action, 0), self._inside[key]
+        )
+        try:
+            if action in self.held:
+                await self.release.wait()
+            elif action in self._slow:
+                await asyncio.sleep(self._delay_s)
+        finally:
+            self._inside[key] -= 1
+        taken = (
+            f"refused_{FORECLOSED_BY_COMPLETED_ACT}"
+            if action in self.refuse
+            else action
+        )
+        return ActionResult(
+            action_name=action,
+            tier=tier,
+            executed=action not in self.refuse,
+            approved=None,
+            action_taken=taken,
+            timestamp=now_ms(),
+        )
+
+    def events_for(self, action: str) -> list[str]:
+        return [event_id for _, a, _, event_id in self.calls if a == action]
+
+
+class _RecordingGate(ResourceGate):
+    """Records which task opened and closed each scope, and when it closed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.opened: dict[str, list[Any]] = {}
+        self.closed: dict[str, list[Any]] = {}
+        self.closed_at: dict[str, float] = {}
+
+    def open_scope(self, scope: str) -> contextvars.Token[str]:
+        self.opened.setdefault(scope, []).append(asyncio.current_task())
+        return super().open_scope(scope)
+
+    async def close_scope(
+        self, scope: str, token: contextvars.Token[str] | None = None
+    ) -> None:
+        self.closed.setdefault(scope, []).append(asyncio.current_task())
+        self.closed_at[scope] = time.monotonic()
+        await super().close_scope(scope, token)
+
+
+def _site(
+    skills: list[_Skill],
+    *,
+    dispatcher: _Dispatcher | None = None,
+    store: _SlowHistory | None = None,
+    sensor_ids: list[str] | None = None,
+) -> tuple[DispatchCoordinator, EventBus, _Dispatcher, _RecordingGate]:
+    dispatcher = dispatcher or _Dispatcher()
+    gate = _RecordingGate()
+    coordinator = DispatchCoordinator(
+        elevator=IntelligenceElevator(),
+        dispatcher=dispatcher,
+        state_store=store or _SlowHistory(),
+        gate=gate,
+    )
+    coordinator.set_binding(BOUND)
+    if sensor_ids is not None:
+        coordinator.set_sensor_ids(sensor_ids)
+    bus = EventBus()
+    for skill in skills:
+        coordinator.add_skill(skill)
+        # One handler per skill, as the loader registers per trigger.
+        bus.subscribe("current_clamp", coordinator.handle_event)
+    return coordinator, bus, dispatcher, gate
+
+
+def _reading(sensor_id: str, value: float) -> OriEvent:
+    return OriEvent.from_reading(
+        SensorReading(
+            sensor_id=sensor_id,
+            sensor_type="current_clamp",
+            value=value,
+            unit="ampere",
+            timestamp=now_ms(),
+            quality=1.0,
+        ),
+        "test-device",
+    )
+
+
+async def _settled(coordinator: DispatchCoordinator) -> None:
+    await coordinator.drain(timeout=HOLD_S)
+    await quiesce(what="the dispatch work the readings scheduled")
+
+
+class TestABurstNeverDelaysTierD:
+    async def test_every_trip_is_attempted_promptly_and_lower_work_stays_bounded(
+        self,
+    ) -> None:
+        hook = _Hook(hold_s=0.03)
+        store = _SlowHistory(delay_s=0.03)
+        coordinator, bus, dispatcher, _gate = _site(
+            [_protector(), _observer(hook)],
+            dispatcher=_Dispatcher(slow=("alert_whatsapp",), delay_s=0.25),
+            store=store,
+            sensor_ids=[f"ct-{n}" for n in range(SENSORS)],
+        )
+        published: dict[str, float] = {}
+        trips: list[str] = []
+        by_sensor: dict[str, int] = {}
+        most_tasks = 0
+
+        async def source(sensor: str) -> None:
+            nonlocal most_tasks
+            for n in range(int(RATE_HZ * BURST_S)):
+                value = TRIP if n % 5 == 4 else NORMAL
+                event = _reading(sensor, value)
+                published[str(event.event_id)] = time.monotonic()
+                if value == TRIP:
+                    trips.append(str(event.event_id))
+                by_sensor[sensor] = by_sensor.get(sensor, 0) + 1
+                await bus.publish(event)
+                most_tasks = max(most_tasks, len(coordinator._tasks))
+                await asyncio.sleep(1 / RATE_HZ)
+
+        await asyncio.gather(*(source(f"ct-{n}") for n in range(SENSORS)))
+        await _settled(coordinator)
+
+        # Every reading whose Tier D condition held was attempted, once, and
+        # its own notice went out: none was replaced.
+        attempted = dispatcher.events_for("close_gas_valve")
+        assert sorted(attempted) == sorted(trips)
+        assert sorted(dispatcher.events_for("alert_sms")) == sorted(trips)
+        times = {e: t for t, a, _, e in dispatcher.calls if a == "close_gas_valve"}
+        worst = max(times[e] - published[e] for e in trips)
+        if latency_bounds_apply():
+            assert worst < _TIER_D_BOUND_S, worst
+
+        # Lower work: one event at a time per sensor, every reading either
+        # evaluated or counted as replaced, and the task count bounded.
+        # The next event's discovery waits for the last one's lower act.
+        assert hook.most_inside == 1
+        assert dispatcher.most_inside["alert_whatsapp"] == 1
+        report = coordinator.intake()
+        superseded = 0
+        for sensor, count in by_sensor.items():
+            ran = len(hook.by_sensor.get(sensor, []))
+            assert ran + report[sensor].superseded == count, (sensor, ran, report)
+            superseded += report[sensor].superseded
+        assert superseded > 0, "the workload never overran discovery"
+        assert most_tasks <= SENSORS * _TASKS_PER_SENSOR, most_tasks
+        assert coordinator._lanes == {}
+        assert coordinator.discarded == 0
+        assert all(r.waiting_age_s is None for r in report.values())
+
+
+class TestReplacement:
+    async def _three(
+        self, cooldown: int = 0, first: float = NORMAL, middle: float = NORMAL
+    ) -> tuple[DispatchCoordinator, _Dispatcher, _Hook, list[OriEvent], Any]:
+        hook = _Hook(hold_s=HOLD_S)
+        coordinator, bus, dispatcher, gate = _site(
+            [_protector(), _observer(hook, cooldown=cooldown)]
+        )
+        events = [_reading("ct", first), _reading("ct", middle), _reading("ct", NORMAL)]
+        await bus.publish(events[0])
+        await wait_until(lambda: "ct" in hook.by_sensor, what="the first hook")
+        await bus.publish(events[1])
+        await wait_until(
+            lambda: (
+                coordinator.intake().get("ct", SensorIntake(0, None)).waiting_age_s
+                is not None
+            ),
+            what="the second reading waiting",
+        )
+        self.last_published_at = time.monotonic()
+        await bus.publish(events[2])
+        await wait_until(
+            lambda: coordinator.intake()["ct"].superseded == 1,
+            what="the replacement",
+        )
+        return coordinator, dispatcher, hook, events, gate
+
+    async def test_the_waiting_event_is_replaced_and_counted(self) -> None:
+        coordinator, dispatcher, hook, events, _ = await self._three()
+        # The age is the replacing reading's, from its own intake.
+        age = coordinator.intake()["ct"].waiting_age_s
+        assert age is not None
+        assert 0 <= age <= time.monotonic() - self.last_published_at
+        hook.release.set()
+        await _settled(coordinator)
+        ids = [str(e.event_id) for e in events]
+        assert dispatcher.events_for("alert_whatsapp") == [ids[0], ids[2]]
+        # The replaced reading's hook never ran.
+        assert hook.by_sensor["ct"] == [ids[0], ids[2]]
+        assert coordinator.intake()["ct"] == SensorIntake(1, None)
+        assert coordinator._in_flight == set()
+        assert coordinator._lanes == {}
+
+    async def test_a_replaced_event_took_no_hold_and_charged_no_cooldown(
+        self,
+    ) -> None:
+        coordinator, dispatcher, hook, events, _ = await self._three(cooldown=60)
+        engine = coordinator._elevator._rule_engine
+        fired: list[str] = []
+        real = engine.record_fire
+
+        def record_fire(trigger: str, skill: str) -> None:
+            fired.append(trigger)
+            real(trigger, skill)
+
+        engine.record_fire = record_fire
+        # Neither the waiting event nor the one still in its hook holds it.
+        assert coordinator._in_flight == set()
+        hook.release.set()
+        await _settled(coordinator)
+        ids = [str(e.event_id) for e in events]
+        # The first charged its window; the third, which ran, met it.
+        assert dispatcher.events_for("alert_whatsapp") == [ids[0]]
+        assert fired == ["watch"]
+        assert coordinator._in_flight == set()
+
+    async def test_a_refused_turn_leaves_the_next_running_event_free(self) -> None:
+        """A replaced event charged nothing, so a refusal leaves the window open."""
+        coordinator, dispatcher, hook, events, _ = await self._three(cooldown=60)
+        dispatcher.refuse.add("alert_whatsapp")
+        hook.release.set()
+        await _settled(coordinator)
+        ids = [str(e.event_id) for e in events]
+        assert dispatcher.events_for("alert_whatsapp") == [ids[0], ids[2]]
+
+    async def test_a_waiting_trip_is_attempted_and_notified_before_replacement(
+        self,
+    ) -> None:
+        coordinator, dispatcher, hook, events, gate = await self._three(middle=TRIP)
+        trip = str(events[1].event_id)
+        # Attempted and notified while the first reading's hook is still held.
+        assert dispatcher.events_for("close_gas_valve") == [trip]
+        await wait_until(
+            lambda: dispatcher.events_for("alert_sms") == [trip],
+            what="the trip's notice",
+        )
+        assert hook.by_sensor["ct"] == [str(events[0].event_id)]
+        hook.release.set()
+        await _settled(coordinator)
+        # Its scope was opened and closed once, by its own task.
+        assert len(gate.opened[trip]) == 1 and gate.opened[trip] == gate.closed[trip]
+        assert gate._scopes == {}
+
+
+class TestTheScopeOutlivesTheLowerWork:
+    async def test_foreclosure_holds_until_the_events_lower_work_settles(
+        self,
+    ) -> None:
+        hook = _Hook(hold_s=0.0)
+        dispatcher = _Dispatcher()
+        dispatcher.held.add("alert_whatsapp")
+        coordinator, bus, dispatcher, gate = _site(
+            [_protector(), _observer(hook)], dispatcher=dispatcher
+        )
+        event = _reading("ct", TRIP)
+        scope = str(event.event_id)
+        await bus.publish(event)
+        await wait_until(
+            lambda: dispatcher.events_for("alert_whatsapp") == [scope],
+            what="the lower act",
+        )
+        # The trip and its notice are done; the lower act is still running.
+        assert dispatcher.events_for("close_gas_valve") == [scope]
+        assert scope in gate._scopes
+        released = time.monotonic()
+        dispatcher.release.set()
+        await _settled(coordinator)
+        assert gate.closed_at[scope] >= released
+        assert gate.opened[scope] == gate.closed[scope]
+        assert len(gate.opened[scope]) == 1
+        assert gate._scopes == {}
+
+
+class TestShutdown:
+    async def test_waiting_events_are_discarded_counted_and_settled(self) -> None:
+        hook = _Hook(hold_s=HOLD_S)
+        coordinator, bus, dispatcher, gate = _site(
+            [_protector(cooldown=60), _observer(hook, cooldown=60)]
+        )
+        first, waiting = _reading("ct", NORMAL), _reading("ct", TRIP)
+        await bus.publish(first)
+        await wait_until(lambda: "ct" in hook.by_sensor, what="the first hook")
+        await bus.publish(waiting)
+        await wait_until(
+            lambda: coordinator.intake()["ct"].waiting_age_s is not None,
+            what="the trip reading waiting",
+        )
+        assert dispatcher.events_for("close_gas_valve") == [str(waiting.event_id)]
+        try:
+            await asyncio.wait_for(coordinator.cancel_scheduled(), HOLD_S)
+        finally:
+            hook.release.set()
+        assert coordinator.discarded == 1
+        assert coordinator._tasks == set()
+        assert coordinator._lanes == {}
+        assert coordinator._in_flight == set()
+        assert gate._scopes == {}
+        # Closed: a later reading is not dispatched at all.
+        await bus.publish(_reading("ct", TRIP))
+        await quiesce(what="nothing")
+        assert dispatcher.events_for("close_gas_valve") == [str(waiting.event_id)]
+
+    async def test_drain_has_one_deadline_across_its_rounds(self) -> None:
+        """Lower work that keeps finishing does not extend the drain."""
+        hook = _Hook(hold_s=0.0)
+        dispatcher = _Dispatcher(slow=("alert_whatsapp",), delay_s=0.0)
+        coordinator, bus, dispatcher, _ = _site(
+            [_observer(hook)], dispatcher=dispatcher
+        )
+        stagger = 0.08
+
+        async def staggered(
+            *, action: str, tier: str, context: SkillContext, result: object
+        ) -> ActionResult:
+            sensor = str(context.event.sensor_id)
+            await asyncio.sleep(stagger * (1 + int(sensor.split("-")[1])))
+            return await _Dispatcher.dispatch(
+                dispatcher, action=action, tier=tier, context=context, result=result
+            )
+
+        dispatcher.dispatch = staggered  # type: ignore[method-assign]
+        for n in range(12):
+            await bus.publish(_reading(f"ct-{n}", NORMAL))
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        await coordinator.drain(timeout=stagger * 3)
+        took = loop.time() - started
+        # Work was still finishing when the deadline passed.
+        assert coordinator._tasks
+        if latency_bounds_apply():
+            assert took < stagger * 12, took
+        await _settled(coordinator)
+
+
+class TestTheSensorIdentitySet:
+    async def test_only_configured_sensors_get_a_lane_of_their_own(self) -> None:
+        hook = _Hook(hold_s=HOLD_S)
+        coordinator, bus, _dispatcher, _ = _site([_observer(hook)], sensor_ids=["ct"])
+        try:
+            for sensor in ("ct", "rogue-1", "rogue-2", "rogue-3"):
+                await bus.publish(_reading(sensor, NORMAL))
+            await wait_until(
+                lambda: set(coordinator._lanes) == {"ct", None},
+                what="two lanes",
+            )
+            # The unconfigured ids share one lane: one running, one waiting.
+            await wait_until(
+                lambda: (
+                    coordinator.intake().get(None, SensorIntake(0, None)).superseded
+                    == 1
+                ),
+                what="one unconfigured reading replaced",
+            )
+            assert set(coordinator.intake()) == {"ct", None}
+        finally:
+            hook.release.set()
+        await _settled(coordinator)
+        assert coordinator._lanes == {}
+
+
+def _contributor(trigger: str, *, skill: str = "s") -> Contributor:
+    return Contributor(
+        skill_name=skill,
+        trigger_name=trigger,
+        action="close_gas_valve",
+        dispatch_tier="D",
+        tier_d_granted=True,
+    )
+
+
+def _identity(action: str) -> ResourceIdentity:
+    identity = resource_identity(action, zone_identity_key=ZONE, binding_revision="7")
+    assert identity is not None
+    return identity
+
+
+class TestJoinBookkeepingIsBounded:
+    """Readings that join an unresolved holder add one claim per trigger."""
+
+    _OPEN = _identity("close_gas_valve")
+    _CLOSE = _identity("release_relay")
+
+    async def _join(self, gate: ResourceGate, scope: str, trigger: str) -> GateDecision:
+        token = gate.open_scope(scope)
+        try:
+            return await gate.request(self._OPEN, "D", _contributor(trigger))
+        finally:
+            if scope.startswith("closed"):
+                await gate.close_scope(scope, token)
+            else:
+                from ori.reasoning.resource_gate import _ARBITRATION_SCOPE
+
+                _ARBITRATION_SCOPE.reset(token)
+
+    async def test_a_burst_of_joins_keeps_one_claim_per_trigger(self) -> None:
+        gate = ResourceGate()
+        holder = await self._join(gate, "closed-0", "trip")
+        await gate.mark_running(holder.token)
+        decisions = [
+            await self._join(gate, f"closed-{n}", "trip") for n in range(1, 200)
+        ]
+        assert all(d.admission == Admission.JOINED for d in decisions)
+        assert not any(d.recorded for d in decisions)
+        # The trigger's first claim, and the latest, kept until its event's
+        # close is seen at the next join: never one per reading.
+        assert [c.scope for c in holder.token.contributors] == [
+            "closed-0",
+            "closed-199",
+        ]
+        other = await self._join(gate, "closed-other", "second")
+        assert other.recorded
+        assert [c.scope for c in holder.token.contributors] == [
+            "closed-0",
+            "closed-other",
+        ]
+
+    async def test_an_open_joiners_claim_still_forecloses(self) -> None:
+        """A joiner writes no record, and its open event still forecloses."""
+        gate = ResourceGate()
+        admitting = gate.open_scope("a")
+        holder = await gate.request(self._OPEN, "D", _contributor("trip"))
+        await gate.mark_running(holder.token)
+        from ori.reasoning.resource_gate import _ARBITRATION_SCOPE
+
+        _ARBITRATION_SCOPE.reset(admitting)
+        joined = await self._join(gate, "b", "trip")
+        assert joined.admission == Admission.JOINED and not joined.recorded
+        await gate.retire(holder.token, True)
+        await gate.close_scope("a")
+        token = gate.open_scope("c")
+        refused = await gate.request(
+            self._CLOSE,
+            "C",
+            Contributor(
+                skill_name="o",
+                trigger_name="close",
+                action="release_relay",
+                dispatch_tier="C",
+            ),
+        )
+        assert refused.reason == FORECLOSED_BY_COMPLETED_ACT
+        await gate.close_scope("b")
+        admitted = await gate.request(
+            self._CLOSE,
+            "C",
+            Contributor(
+                skill_name="o",
+                trigger_name="close",
+                action="release_relay",
+                dispatch_tier="C",
+            ),
+        )
+        assert admitted.may_execute
+        await gate.close_scope("c", token)
+
+
+class TestAHungTripHoldsNoGrowingRecords:
+    async def test_repeat_joins_write_one_row_per_trigger(self) -> None:
+        from tests.test_tier_d_never_waits_on_evidence import (
+            _PROMPT,
+            _build,
+            _context,
+            _reasoning,
+            _RecordStore,
+            _Signer,
+        )
+        from tests.test_tier_d_never_waits_on_evidence import (
+            _Skill as _DSkill,
+        )
+        from tests.waiting import drained
+
+        store = _RecordStore()
+        _, dispatcher, _ran = _build(store, signer=_Signer())
+        release = asyncio.Event()
+
+        async def hung(*_args: object, **_kwargs: object) -> bool:
+            await release.wait()
+            return True
+
+        dispatcher.register_executor("trip_relay", hung)
+        protector = _DSkill("protector", "D", ["trip_relay"])
+        other = _DSkill("second-protector", "D", ["trip_relay"])
+
+        async def trip(skill: _DSkill) -> ActionResult:
+            return await dispatcher.dispatch(
+                action="trip_relay",
+                tier="D",
+                context=_context(None, skill),
+                result=_reasoning(),
+            )
+
+        holder = asyncio.create_task(trip(protector))
+        await wait_until(
+            lambda: (
+                dispatcher._resource_gate is not None
+                and dispatcher._resource_gate.state_of(
+                    next(iter(dispatcher._resource_gate._records), ())
+                )
+                == "running"
+            ),
+            what="the holder running",
+        )
+        for _ in range(100):
+            await trip(protector)
+        await trip(other)
+        (record,) = dispatcher._resource_gate._records.values()
+        assert len(record.contributors) == 2
+        assert len(dispatcher._held_by_executor) == 1
+        release.set()
+        await asyncio.wait_for(holder, _PROMPT)
+        await drained(dispatcher)
+        assert dispatcher.record_backlog()["lost"] == 0
+        assert sorted(store.rows) == [
+            ("trip_relay", "D", False, "False"),
+            ("trip_relay", "D", True, "True"),
+        ]

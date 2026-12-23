@@ -90,7 +90,7 @@ from ori.reasoning.reasoning_authority import (
     effective_approval_timeout,
     plan_defaults,
 )
-from ori.reasoning.resource_gate import Admission, Contributor
+from ori.reasoning.resource_gate import Admission, Contributor, GateDecision
 from ori.reasoning.tier_c_admission import (
     APPROVAL_BINDING_CHANGED,
     APPROVED_PENDING_DISPATCH,
@@ -861,16 +861,16 @@ class ActionDispatcher:
         joined: ActionResult,
         context: SkillContext,
         record: asyncio.Future[ActionResult] | None,
-        holder: Any,
+        decision: GateDecision,
     ) -> None:
         """Hand a contributor's row to the writer once its holder's row is handed over.
 
-        The writer takes records in the order they become writable, so the
-        holder's row is written first, and a holder still deciding or still
-        driving its executor never appears missing. The joiner itself does not
-        wait: it has already returned.
+        The writer takes records as they become writable, so the holder's row
+        lands first and one still deciding or driving never appears missing.
+        The joiner has already returned. A repeat of its trigger writes none.
         """
-        if record is None:
+        holder = decision.token
+        if record is None or not decision.recorded:
             return
         _stamp_correlation_id(joined, context)
         holder_record = (
@@ -1271,7 +1271,7 @@ class ActionDispatcher:
                 if holder_key:
                     meta.kind = "contributor"
                     meta.contributed_to = holder_key
-                    self._record_after_holder(joined, context, record, holder)
+                    self._record_after_holder(joined, context, record, decision)
                 else:
                     # Every dispatch reserves a key, so this is unreachable; if it
                     # were not, nothing truthful could be written for the join.
