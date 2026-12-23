@@ -261,7 +261,8 @@ def test_ori_and_tests_import_gpiozero_only_inside_functions() -> None:
 
     assert repo / "ori" / "actions" / "relay.py" in ori_files
     assert repo / "tests" / "conftest.py" in test_files
-    assert not {**ori_offenders, **test_offenders}
+    offenders = {**ori_offenders, **test_offenders}
+    assert not offenders
 
 
 @pytest.mark.parametrize(
