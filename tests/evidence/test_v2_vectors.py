@@ -338,7 +338,7 @@ ENVELOPE_TO_COLUMN = {
 
 
 def _rules_violated(case: dict, public_key) -> set[int]:
-    """Independently derive which of the 32 rules this artifact breaks.
+    """Independently derive which of the rules this artifact breaks.
 
     Written from the contract, not from the case's own claim about itself. A
     check that trusted `case["rule"]` would confirm the label rather than the
@@ -392,6 +392,13 @@ def _rules_violated(case: dict, public_key) -> set[int]:
     )
     if supervision_rule is not None:
         broken.add(supervision_rule)
+    action_rule = _runtime_action_rule_violated(
+        envelope.get("event_type"),
+        envelope.get("payload"),
+        authority_clean=authority_rule is None,
+    )
+    if action_rule is not None:
+        broken.add(action_rule)
     refusals_rule = _refusals_rule_violated(
         envelope.get("event_type"), envelope.get("payload")
     )
@@ -404,11 +411,15 @@ def _rules_violated(case: dict, public_key) -> set[int]:
 #: spirit as everything else here: importing the producer's own grammar would
 #: check it against itself, and the question is whether it agrees with these
 #: bytes.
+_SKILL_FIELDS = {"skill_name", "skill_version", "trigger_name"}
 AUTHORITY_KINDS = {
+    "tier_a_skill": _SKILL_FIELDS,
+    "tier_b_skill": _SKILL_FIELDS,
+    "tier_b_approval": {"proposal_id"},
     "tier_c_approval": {"proposal_id"},
     "tier_d_profile": {"profile_id", "zone_id", "binding_seq"},
     "tier_d_qualification": {"profile_id", "zone_id", "binding_seq", "fixture_hash"},
-    "tier_d_legacy_skill": {"skill_name", "skill_version", "trigger_name"},
+    "tier_d_legacy_skill": _SKILL_FIELDS,
 }
 
 
@@ -452,11 +463,15 @@ def _identity_clean(value: str) -> bool:
 
 
 def _authority_rule_violated(payload: object) -> int | None:
-    """The first authority rule this payload breaks, in the contract's order."""
+    """The first of rules 15 to 19 this payload breaks, in the contract's order.
+
+    Rule 14 is retired: whether `authority` must be present is the
+    compatibility rule's question (rule 37), not a grammar one.
+    """
     if not isinstance(payload, dict) or payload.get("kind") != "runtime_action":
         return None
     if "authority" not in payload:
-        return 14
+        return None
     authority = payload["authority"]
     if not isinstance(authority, dict):
         return 15
@@ -708,11 +723,276 @@ def _refusals_rule_violated(event_type: object, payload: object) -> int | None:
     return None
 
 
+#: evidence/v3, *Runtime action attestation*, restated from the contract.
+ACTION_TYPES = {
+    "ACTION_RECORDED": {"A", "B", "unknown"},
+    "SAFETY_ACTION_EXECUTED": {"C", "D"},
+}
+#: Kinds that rules 20, 25 and 29 pair with a type of their own; under
+#: SAFETY_ACTION_EXECUTED those rules, not rule 33, refuse them.
+PAIRED_ELSEWHERE = {
+    "tier_c_declined",
+    "process_supervision_gained",
+    "process_supervision_lost",
+    "refusals_counted",
+}
+ACTION_REQUIRED = frozenset(
+    {
+        "kind",
+        "attestation",
+        "action_log_id",
+        "tier",
+        "action",
+        "result",
+        "input_attestation_grade",
+        "input_posture",
+    }
+)
+FIRMWARE_MEMBERS = frozenset(
+    {"input_firmware_device_id", "input_firmware_boot_id", "input_firmware_seq"}
+)
+ACTION_OPTIONAL = (
+    frozenset({"refusal_reason", "proposal", "safe_default", "authority"})
+    | FIRMWARE_MEMBERS
+)
+PROPOSAL_MEMBERS = frozenset({"proposal_id", "state"})
+SAFE_DEFAULT_MEMBERS = frozenset({"action", "result"})
+ATTEMPT_RESULTS = frozenset(
+    {
+        "reported_performed",
+        "reported_failed",
+        "reported_not_performed",
+        "unconfirmed",
+        "no_executor",
+        "suppressed_by_preference",
+        "withheld_by_cap",
+    }
+)
+RESULTS = ATTEMPT_RESULTS | {"suppressed_by_policy", "refused", "not_dispatched"}
+REFUSAL_REASONS = frozenset(
+    {
+        # The resource gate's.
+        "opposing_equal_tier",
+        "opposing_higher_tier_holds",
+        "opposing_act_running",
+        "opposing_command_uncertain",
+        "conflict_resolved_by_timing",
+        "foreclosed_by_completed_act",
+        "proposal_invalidated",
+        "proposal_no_longer_held",
+        "unresolved_safety_conflict",
+        # The dispatcher's.
+        "unknown_tier",
+        "unresolved_resource",
+        "uncommissioned",
+        "recovery_incomplete",
+        "policy",
+        "outcome_uncertain",
+        "tier_d_without_provenance",
+        "below_minimum_tier",
+        "late_approval",
+        "proposal_not_committed",
+    }
+)
+DECLINED_STATES = frozenset(
+    {
+        "rejected",
+        "proposal_expired",
+        "proposal_aborted_restart",
+        "approval_binding_changed",
+        "proposal_blocked_uncertain_outcome",
+        "approval_workflow_failed",
+    }
+)
+UNDISPATCHED_ADMITTED_STATES = frozenset(
+    {
+        "approval_expired_undispatched",
+        "approval_aborted_undispatched",
+        "dispatch_refused_contention",
+    }
+)
+ADMITTED_STATES = UNDISPATCHED_ADMITTED_STATES | {"approved"}
+GRADE_POSTURES = {
+    "attested": {"sealed_flash", "hardware_key"},
+    "attested_dev": {"development"},
+    "unattested": {""},
+}
+
+
+def _positive_wire_integer(value: object) -> bool:
+    return _wire_integer(value) and value >= 1  # type: ignore[operator]
+
+
+def _firmware_device_id_ok(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and value not in {".", ".."}
+        and re.fullmatch(r"[A-Za-z0-9._-]{1,48}", value) is not None
+    )
+
+
+def _action_grammar_ok(payload: dict) -> bool:
+    """Rule 35: every member present has its type, grammar and vocabulary."""
+    proposal = payload.get("proposal", {})
+    safe_default = payload.get("safe_default", {})
+    if not isinstance(proposal, dict) or not isinstance(safe_default, dict):
+        return False
+    grade = payload["input_attestation_grade"]
+    checks = [
+        payload["kind"] == "runtime_action",
+        payload["attestation"] in ("at_emission", "reconciled_late"),
+        _positive_wire_integer(payload["action_log_id"]),
+        payload["tier"] in ("A", "B", "C", "D", "unknown"),
+        _action_name_ok(payload["action"]),
+        payload["result"] in RESULTS,
+        isinstance(grade, str) and grade in GRADE_POSTURES,
+        isinstance(grade, str)
+        and payload["input_posture"] in GRADE_POSTURES.get(grade, ()),
+    ]
+    if "refusal_reason" in payload:
+        checks.append(payload["refusal_reason"] in REFUSAL_REASONS)
+    if "proposal_id" in proposal:
+        pid = proposal["proposal_id"]
+        checks.append(
+            isinstance(pid, str) and re.fullmatch(r"[A-Z0-9]{8}", pid) is not None
+        )
+    if "state" in proposal:
+        checks.append(proposal["state"] in DECLINED_STATES | ADMITTED_STATES)
+    if "action" in safe_default:
+        checks.append(_action_name_ok(safe_default["action"]))
+    if "result" in safe_default:
+        checks.append(safe_default["result"] in ATTEMPT_RESULTS)
+    if "input_firmware_device_id" in payload:
+        checks.append(_firmware_device_id_ok(payload["input_firmware_device_id"]))
+    for name in ("input_firmware_boot_id", "input_firmware_seq"):
+        if name in payload:
+            checks.append(_wire_integer(payload[name]))
+    # `in` on a frozenset hashes its operand; an unhashable value is simply wrong.
+    return all(checks)
+
+
+def _compatible(event_type: str, payload: dict) -> bool:
+    """Rule 37, the compatibility rule: every line of its table holds."""
+    tier = payload["tier"]
+    result = payload["result"]
+    reason = payload.get("refusal_reason")
+    proposal = payload.get("proposal")
+    state = proposal["state"] if proposal is not None else None
+    authority = payload.get("authority")
+    kind = authority["kind"] if authority is not None else None
+    admitted = state in ADMITTED_STATES
+    declined = state in DECLINED_STATES
+
+    lines = [tier in ACTION_TYPES[event_type]]
+    if tier == "A":
+        lines += [proposal is None, kind in (None, "tier_a_skill")]
+    elif tier == "B":
+        if proposal is None:
+            lines.append(kind in (None, "tier_b_skill"))
+        elif admitted:
+            lines.append(kind == "tier_b_approval")
+        else:
+            lines.append(kind is None)
+    elif tier == "C":
+        if result not in ("refused", "suppressed_by_policy"):
+            lines.append(proposal is not None)
+        lines.append(kind == "tier_c_approval" if admitted else kind is None)
+    elif tier == "D":
+        if result == "refused" and reason == "tier_d_without_provenance":
+            lines.append(kind is None)
+        else:
+            lines.append(isinstance(kind, str) and kind.startswith("tier_d_"))
+        lines.append(proposal is None)
+    else:
+        lines += [
+            result == "refused",
+            reason == "unknown_tier",
+            authority is None,
+            proposal is None,
+        ]
+    if kind in ("tier_b_approval", "tier_c_approval"):
+        lines.append(
+            proposal is not None and authority["proposal_id"] == proposal["proposal_id"]  # type: ignore[index]
+        )
+    if declined or state in UNDISPATCHED_ADMITTED_STATES:
+        lines.append(result == "not_dispatched")
+    if state == "approved":
+        lines.append(result in ATTEMPT_RESULTS or result == "refused")
+    if result == "not_dispatched":
+        lines.append(proposal is not None)
+    lines.append((result == "refused") == (reason is not None))
+    if reason == "unknown_tier":
+        lines.append(tier == "unknown")
+    if reason == "proposal_not_committed":
+        lines.append(proposal is None)
+    if "safe_default" in payload:
+        lines.append(result in ("not_dispatched", "refused"))
+    present = FIRMWARE_MEMBERS & set(payload)
+    lines.append(present in (frozenset(), FIRMWARE_MEMBERS))
+    return all(lines)
+
+
+def _runtime_action_rule_violated(
+    event_type: object, payload: object, *, authority_clean: bool
+) -> int | None:
+    """The first of rules 33 to 37 this row breaks, in the contract's order.
+
+    Rule 37 is reached only on a payload that breaks none of 15 to 19 and 33
+    to 36, which *authority_clean* reports for 15 to 19.
+    """
+    kind = payload.get("kind") if isinstance(payload, dict) else None
+    declared = kind == "runtime_action"
+    if event_type == "ACTION_RECORDED" and not declared:
+        return 33
+    if (
+        event_type == "SAFETY_ACTION_EXECUTED"
+        and not declared
+        and not (isinstance(kind, str) and kind in PAIRED_ELSEWHERE)
+    ):
+        return 33
+    if declared and not (isinstance(event_type, str) and event_type in ACTION_TYPES):
+        return 33
+    if not declared:
+        return None
+    assert isinstance(payload, dict) and isinstance(event_type, str)
+
+    proposal = payload.get("proposal")
+    safe_default = payload.get("safe_default")
+    absent = ACTION_REQUIRED - set(payload)
+    # Rule 34 reads inside `proposal` and `safe_default` only once each is an object.
+    if isinstance(proposal, dict):
+        absent |= PROPOSAL_MEMBERS - set(proposal)
+    if isinstance(safe_default, dict):
+        absent |= SAFE_DEFAULT_MEMBERS - set(safe_default)
+    if absent:
+        return 34
+    try:
+        grammar_ok = _action_grammar_ok(payload)
+    except TypeError:
+        grammar_ok = False
+    if not grammar_ok:
+        return 35
+    if (
+        set(payload) - ACTION_REQUIRED - ACTION_OPTIONAL
+        or (isinstance(proposal, dict) and set(proposal) - PROPOSAL_MEMBERS)
+        or (isinstance(safe_default, dict) and set(safe_default) - SAFE_DEFAULT_MEMBERS)
+    ):
+        return 36
+    if authority_clean and not _compatible(event_type, payload):
+        return 37
+    return None
+
+
+#: Rule 14 is retired into rule 37, and its number is not reused.
+LIVE_RULES = set(range(1, 38)) - {14}
+
+
 def test_every_rejection_rule_has_a_case():
-    """Twenty-eight rules, each with a concrete row. A rule without one is untested."""
+    """Each live rule has a concrete row, and the retired one has none."""
     covered = {case["rule"] for case in load("chain-row-v3.json")["rejection_cases"]}
-    assert covered == set(range(1, 33)), (
-        f"rules without a case: {set(range(1, 33)) - covered}"
+    assert covered == LIVE_RULES, (
+        f"rules without a case: {LIVE_RULES - covered}; "
+        f"cases for no live rule: {covered - LIVE_RULES}"
     )
 
 
