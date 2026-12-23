@@ -166,9 +166,13 @@ def compose_approval_sms(
     detected: str,
     timeout_seconds: int,
     expires_at: str,
-    proposal_id: str,
+    reply_code: str,
 ) -> str:
     """The approval request: what is asked, how to answer, by when, then why.
+
+    The answer names the ask's *reply_code*, never the proposal ID, which
+    the LAN sees (tier-c-approval/v2); an ask with no code is refused, since
+    no other reply could answer it.
 
     The result's reasoning is the reason, or its text when it has none; the
     text is shown apart only when it says something the reasoning does not.
@@ -179,14 +183,12 @@ def compose_approval_sms(
     # A blank location names nothing; any other is shown as configured.
     site = site if site.strip() else device_id
     action, site, device_id = (visible_identifier(v) for v in (action, site, device_id))
-    proposal_id = visible_identifier(proposal_id)
+    if not reply_code:
+        raise ValueError("an approval ask carries its reply code")
+    code = visible_identifier(reply_code)
     target = f" on zone {visible_identifier(zone)}" if zone else ""
     place = site if site == device_id else f"{site} (device {device_id})"
-    reply = (
-        f"Reply YES-{proposal_id} to approve or NO-{proposal_id} to cancel."
-        if proposal_id
-        else "Reply YES to approve or NO to cancel."
-    )
+    reply = f"Reply YES-{code} to approve or NO-{code} to cancel."
     ask = [
         f"Ori asks to {action}{target} at {place}.",
         reply,

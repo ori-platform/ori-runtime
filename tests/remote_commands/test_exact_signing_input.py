@@ -625,7 +625,9 @@ async def test_an_sms_reply_reaches_the_decision_as_it_was_received(
 
     operator = "+2348000000001"
     action = SMSAction(state_store=store, allowed_senders={operator})
-    assert await action.ingest_incoming_webhook({"from": operator, "text": text})
+    assert await action.ingest_incoming_webhook(
+        {"from": operator, "text": text}, authenticated=True
+    )
     # Read as the listener reads it; from the start of time, since a listener
     # only sees replies that arrive after it starts.
     reply = await store.consume_incoming_message(

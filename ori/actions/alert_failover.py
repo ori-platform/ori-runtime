@@ -224,9 +224,11 @@ class AlertFailoverSender:
         *,
         preferred_channel: str | None = None,
         proposal_id: str | None = None,
+        since_ms: int | None = None,
     ) -> str | InboundApprovalResponse | None:
         """Wait for first response from either transport listener, naming no
-        proposal other than *proposal_id*."""
+        proposal other than *proposal_id*, received since *since_ms* (each
+        listener's own now when not given)."""
         listeners: list[tuple[str, Any]] = []
         for channel_name, sender in self._ordered_senders(preferred_channel):
             provenance_listener = inspect.getattr_static(
@@ -255,6 +257,7 @@ class AlertFailoverSender:
                         from_number=channel_contact,
                         timeout_seconds=timeout_seconds,
                         proposal_id=proposal_id,
+                        since_ms=since_ms,
                     ),
                     name=f"approval-listen:{channel_name}",
                 )
@@ -297,6 +300,7 @@ class AlertFailoverSender:
         from_number: str,
         timeout_seconds: int,
         proposal_id: str | None,
+        since_ms: int | None,
     ) -> str | InboundApprovalResponse | None:
         # cast rather than coerce: the listener is caller-supplied and untyped,
         # and this is a typing correction, not a behaviour change.
@@ -307,6 +311,7 @@ class AlertFailoverSender:
                     from_number=from_number,
                     timeout_seconds=timeout_seconds,
                     proposal_id=proposal_id,
+                    since_ms=since_ms,
                 ),
             )
         except TypeError:

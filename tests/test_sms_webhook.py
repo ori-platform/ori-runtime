@@ -209,8 +209,9 @@ async def test_handle_client_returns_200_for_valid_request():
 
     text = writer.buffer.decode("utf-8", errors="replace")
     assert "200 OK" in text
+    # A token-only webhook signs nothing, so it authenticates no reply.
     sms_action.ingest_incoming_webhook.assert_awaited_once_with(
-        {"from": "+2348000000000", "text": "YES"}
+        {"from": "+2348000000000", "text": "YES"}, authenticated=False
     )
 
 
@@ -313,8 +314,9 @@ async def test_handle_client_accepts_signed_hmac_webhook():
 
     text = writer.buffer.decode("utf-8", errors="replace")
     assert "200 OK" in text
+    # Signed with a mandatory nonce: the webhook authenticated the reply.
     sms_action.ingest_incoming_webhook.assert_awaited_once_with(
-        {"from": "+2348000000000", "text": "YES-AB12CD34"}
+        {"from": "+2348000000000", "text": "YES-AB12CD34"}, authenticated=True
     )
 
 
@@ -431,7 +433,7 @@ async def test_stop_waits_for_a_request_being_processed(
     entered = asyncio.Event()
     release = asyncio.Event()
 
-    async def slow_ingest(_payload: Any) -> bool:
+    async def slow_ingest(_payload: object, **_kwargs: object) -> bool:
         entered.set()
         await release.wait()
         return True
@@ -487,7 +489,7 @@ async def _mid_ingest(
     server, sms_action = await _served(monkeypatch)
     entered, release = asyncio.Event(), asyncio.Event()
 
-    async def slow_ingest(_payload: Any) -> bool:
+    async def slow_ingest(_payload: object, **_kwargs: object) -> bool:
         entered.set()
         await release.wait()
         return True

@@ -129,12 +129,19 @@ class _Operator:
         self.reply = reply
         self.delay_s = delay_s
         self.proposals: list[str] = []
+        #: Each asked proposal's reply code, as its ask carried it.
+        self.codes: dict[str, str] = {}
+        self.reply_codes: Any = None
         self.requests: list[str] = []
         self.notices: list[str] = []
 
     async def send(self, *, alert: Any, to_number: str) -> bool:
         if alert.intent.value == "tier_c_approval":
-            self.proposals.append(str(alert.template_variables[3]))
+            code = str(alert.template_variables[3])
+            held = getattr(self.reply_codes, "_codes", {})
+            pid = next((p for p, c in held.items() if c == code), code)
+            self.proposals.append(pid)
+            self.codes[pid] = code
             self.requests.append(alert.sms_body)
         else:
             self.notices.append(alert.sms_body)
@@ -149,7 +156,7 @@ class _Operator:
         if self.reply is None:
             await asyncio.sleep(timeout_seconds + 2)
             return None
-        return f"{self.reply}-{self.proposals[-1]}"
+        return f"{self.reply}-{self.codes[self.proposals[-1]]}"
 
 
 async def _dispatcher(
@@ -170,6 +177,8 @@ async def _dispatcher(
         approvers=lambda: seeded,
     )
     dispatcher.facts_holder = holder  # type: ignore[attr-defined]
+    if hasattr(operator, "reply_codes"):
+        operator.reply_codes = dispatcher._reply_codes
 
     async def act(*_args: Any, **_kwargs: Any) -> Any:
         journal.append("act:trip_relay")
@@ -266,6 +275,7 @@ class TestTheProposalIsCommittedBeforeTheAsk:
         # The row's own expiry, never one recomputed when the request is written.
         assert composed.call_args.kwargs["expires_at_ms"] == row["expires_at_ms"]
         (request,) = operator.requests
+        code = operator.codes[row["proposal_id"]]
         clock = ActionDispatcher._format_local_time(
             int(row["expires_at_ms"]), "Africa/Lagos"
         )[-5:]
@@ -274,8 +284,7 @@ class TestTheProposalIsCommittedBeforeTheAsk:
         )
         assert f", at {clock}.\n" in request
         assert request.splitlines()[1] == (
-            f"Reply YES-{row['proposal_id']} to approve or "
-            f"NO-{row['proposal_id']} to cancel."
+            f"Reply YES-{code} to approve or NO-{code} to cancel."
         )
 
     async def test_a_row_the_store_cannot_commit_is_no_proposal(
@@ -859,7 +868,7 @@ class TestGracefulStop:
         (row,) = [r for r in log if r["action_name"] == "trip_relay"]
         assert row["approved"] == 1, row
         assert row["proposal_id"] == proposal["proposal_id"], row
-        assert row["operator_response"] == f"YES-{proposal['proposal_id']}", row
+        assert row["operator_response"] is None, row  # a phone reply is never kept
         assert row["executed"] == 0, row
         assert row["action_taken"].startswith(taken), row
         assert "act:trip_relay" not in journal
@@ -917,7 +926,7 @@ class TestGracefulStop:
         assert proposal["decision_state"] == state
         assert row["approved"] == approved, row
         assert row["proposal_id"] == proposal_id, row
-        assert row["operator_response"] == f"YES-{proposal_id}", row
+        assert row["operator_response"] is None, row
         assert row["executed"] == 0, row
         assert row["action_taken"] == ("not_performed" if approved else ""), row
         assert "act:trip_relay" not in journal

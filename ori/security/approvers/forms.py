@@ -13,6 +13,7 @@ import binascii
 import hashlib
 import json
 import re
+from enum import StrEnum
 from typing import Any, Final
 
 from ori.security.ed25519_keys import key_identity
@@ -21,6 +22,32 @@ INTEGER_MAX: Final = 9007199254740991
 
 CHANNELS: Final = frozenset({"sms", "whatsapp", "lan_ed25519"})
 PHONE_CHANNELS: Final = frozenset({"sms", "whatsapp"})
+
+
+class PhoneIngress(StrEnum):
+    """Which phone ingress received a message, fixed by its writer at write
+    time; never by anything the message carries.
+
+    The modem authenticates what it reads, and the SMS webhook only while it
+    signs every request with a mandatory nonce (tier-c-approvers/v2). A run
+    holds the ones that authenticate as data, never as a fixed check.
+    """
+
+    WEBHOOK = "webhook"
+    MODEM = "modem"
+
+    @property
+    def channel(self) -> str:
+        """The one channel this ingress is bound to by configuration."""
+        return _INGRESS_CHANNEL[self]
+
+
+_INGRESS_CHANNEL: Final[dict[PhoneIngress, str]] = {
+    PhoneIngress.WEBHOOK: "sms",
+    PhoneIngress.MODEM: "sms",
+}
+
+
 OPERATIONS: Final = frozenset({"recover", "local_seed", "enrol"})
 
 ENROL_DOMAIN: Final = b"ori.tier_c_approver.enrol.v1\x00"

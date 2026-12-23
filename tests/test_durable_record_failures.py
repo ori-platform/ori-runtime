@@ -61,9 +61,14 @@ async def _dispatch(
             stack.enter_context(
                 patch.object(d, "_tier_c_comms_available", return_value=True)
             )
+
+            def answer(*_args: object, proposal_id: str, **_kwargs: object) -> str:
+                # Answered under the code the ask was issued with.
+                return f"{reply}-{d._reply_codes.held(proposal_id)}"
+
             stack.enter_context(
                 patch.object(
-                    d, "_listen_for_response", new=AsyncMock(return_value=reply)
+                    d, "_listen_for_response", new=AsyncMock(side_effect=answer)
                 )
             )
             result = await d.dispatch(

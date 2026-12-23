@@ -71,6 +71,7 @@ from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.security.approvers.forms import (
     ENROL_DOMAIN,
     POSSESSION_DOMAIN,
+    PhoneIngress,
     b64,
     canonical,
     sha256_hex,
@@ -193,26 +194,25 @@ class _Client:
 
 
 class _Phone:
-    """The operator: answers every proposal YES, and notes when."""
+    """The operator: answers every ask YES under its reply code, and notes when."""
 
     def __init__(self) -> None:
-        self.proposals: list[str] = []
+        self.codes: list[str] = []
         self.replied_at: list[float] = []
 
     async def send(self, *, alert: Any, to_number: str) -> bool:
         if alert.intent.value == "tier_c_approval":
-            self.proposals.append(str(alert.template_variables[3]))
+            self.codes.append(str(alert.template_variables[3]))
         return True
 
     async def listen_for_response(
         self, *, from_number: str, timeout_seconds: int
     ) -> str | None:
-        while not self.proposals:
+        while not self.codes:
             await asyncio.sleep(0.001)
         self.replied_at.append(time.monotonic())
-        # Oldest first: each proposal is answered, never one skipped for a
-        # newer one.
-        return f"YES-{self.proposals.pop(0)}"
+        # Oldest first: each ask is answered, never one skipped for a newer one.
+        return f"YES-{self.codes.pop(0)}"
 
 
 class _Isolator:
@@ -267,7 +267,7 @@ async def _enrolled_approver(store: StateStore) -> ApproverRegistry:
         RunContext(
             device_id=DEVICE,
             verified_site_id="latency-proof-site",
-            authenticated_phone_channels=frozenset({"sms"}),
+            authenticated_ingresses=frozenset({PhoneIngress.MODEM}),
             anchors=Anchors(current=_raw(Ed25519PrivateKey.generate())),
             run_id="latency-proof",
         ),
@@ -334,15 +334,18 @@ async def _enrolled_approver(store: StateStore) -> ApproverRegistry:
 
 
 async def _relay(store: StateStore, phone: _Phone) -> None:
-    """Store each of the phone's answers as the approver's text, as the SMS
-    webhook does, once the previous one was read."""
+    """Store each of the phone's answers as the approver's text, as the modem
+    does, once the previous one was read."""
     while True:
         reply = await phone.listen_for_response(
             from_number=APPROVER_PHONE, timeout_seconds=3600
         )
         if reply is None:
             continue
-        await store.store_incoming_message("sms", APPROVER_PHONE, reply)
+        # The run authenticates the modem, so its replies answer Tier C.
+        await store.store_incoming_message(
+            "sms", APPROVER_PHONE, reply, ingress=PhoneIngress.MODEM
+        )
         while await store._run_read(
             lambda conn: conn.execute(
                 "SELECT 1 FROM inbound_messages WHERE channel = 'sms' AND "

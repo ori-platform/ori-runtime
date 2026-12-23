@@ -85,11 +85,13 @@ from ori.reasoning.dispatch_plan import (
 )
 from ori.reasoning.dispatch_plan import note_ask_sent, resource_identity
 from ori.reasoning.elevator import SkillContext
+from ori.reasoning.phone_replies import ReplyCodes, is_phone_reply
 from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
 from ori.reasoning.reasoning_authority import (
     effective_approval_timeout,
     plan_defaults,
 )
+from ori.reasoning.rejection_pattern import store_rejection_pattern
 from ori.reasoning.resource_gate import Admission, Contributor, GateDecision
 from ori.reasoning.tier_c_admission import (
     APPROVAL_BINDING_CHANGED,
@@ -117,6 +119,7 @@ from ori.reasoning.tier_c_admission import (
 from ori.reasoning.tier_c_approvers import (
     approval_contacts,
     approver_registry,
+    authenticated_ingresses,
     lan_reply_source,
     listen_for_reply,
     may_approve,
@@ -497,6 +500,7 @@ class ActionDispatcher:
         self._proposal_deadlines: dict[str, float] = {}
         # The ask of each open proposal, so closing the proposal stops its resend.
         self._open_asks: dict[str, ApprovalAsk] = {}
+        self._reply_codes = ReplyCodes()
         # Uncertain dispatches known to this process, by decision state, kept
         # in step with the store so health reads nothing.
         self._uncertain: dict[str, str] = {}
@@ -528,6 +532,7 @@ class ActionDispatcher:
         self._local_console_channel_id = str(
             self._config.get("local_console_channel_id", "local_console")
         )
+        self._rejection_days = int(self._config.get("rejection_expiry_days", 30))
         scoped_replies = self._config.get("approval_require_scoped_replies", True)
         self._approval_require_scoped_replies = is_truthy(scoped_replies)
         self._policy_source = is_truthy(self._config.get("device_policy_enabled"))
@@ -1537,9 +1542,19 @@ class ActionDispatcher:
             ask.resend(again, recipients, enrolled, deadline, self._clock)
         return ask, console
 
+    def _phone_code(
+        self, inbound: object, console: bool, proposal_id: str
+    ) -> str | None:
+        """The ask's reply code when this reply takes the phone rules, else None."""
+        store = self._local_console_channel_id if console else None
+        if not is_phone_reply(inbound, store):
+            return None
+        return self._reply_codes.held(proposal_id)
+
     def _end_proposal(self, proposal_id: str) -> None:
-        """The proposal closed: its deadline is forgotten and its resend stops."""
+        """The proposal closed: its deadline and code are dropped, its resend stops."""
         self._proposal_deadlines.pop(proposal_id, None)
+        self._reply_codes.release(proposal_id)
         ask = self._open_asks.pop(proposal_id, None)
         if ask is not None:
             ask.stop()
@@ -2650,7 +2665,9 @@ class ActionDispatcher:
                 # Yield once per reply, so a channel that answers at once cannot
                 # keep the loop from the rest of the runtime.
                 await asyncio.sleep(0)
-                operator_response = storable_reply(reply)
+                # A phone reply's bytes are recorded nowhere (tier-c-approval/v2).
+                code = self._phone_code(inbound, local_console_mode, proposal_id)
+                operator_response = None if code else storable_reply(reply)
                 if local_console_mode and operator_response is not None:
                     operator_response = f"LOCAL:{operator_response}"
                 classified = classifiable_reply(reply)
@@ -2660,6 +2677,7 @@ class ActionDispatcher:
                         proposal_id=proposal_id,
                         allow_offline_token=local_console_mode,
                         require_scoped=self._approval_require_scoped_replies,
+                        reply_code=code,
                     )
                 except Exception:
                     kind = "invalid"
@@ -2877,15 +2895,11 @@ class ActionDispatcher:
                         action_result,
                         action_taken=f"{decision_state}{UNRECORDED_SUFFIX}",
                     )
-                if decision_state == REJECTED and operator_response is not None:
+                if decision_state == REJECTED:
                     rejected_with = operator_response
                     self._defer_record(
-                        lambda: self._store_rejection_pattern(
-                            store=store,
-                            action=action,
-                            context=context,
-                            operator_response=rejected_with,
-                            durable=True,
+                        lambda: store_rejection_pattern(
+                            store, action, context, rejected_with, self._rejection_days
                         ),
                         label=f"rejection_pattern action={action} proposal_id={proposal_id}",
                     )
@@ -2978,7 +2992,7 @@ class ActionDispatcher:
             self._governed_notify(
                 action, context, f"no approver is enrolled for proposal {proposal_id}"
             )
-        ids = (str(row["device_id"]), proposal_id)
+        ids = (str(row["device_id"]), proposal_id, True)
         alert_for = partial(self._approval_alert, context, result, action, ids, row)
         ask, console = await self._ask_operator(
             alert_for(window[0]),
@@ -2997,13 +3011,15 @@ class ActionDispatcher:
         context: SkillContext,
         result: ReasoningResult,
         action: str,
-        ids: tuple[str, str],
+        ids: tuple[str, str, bool],
         row: dict[str, Any] | None,
         seconds: int,
     ) -> OutboundAlert:
-        """The approval request for proposal *ids* (device, proposal), with
-        *seconds* left; a governed proposal's *row* adds its zone and expiry."""
-        (device_id, proposal_id), tz = ids, self._config.get("device_timezone")
+        """The approval request for *ids* (device, proposal, whether Tier C), with
+        *seconds* left; a governed proposal's *row* adds its zone and expiry.
+        It carries the proposal's reply code, the same on every resend."""
+        (device_id, proposal_id, tier_c), tz = ids, self._config.get("device_timezone")
+        code = self._reply_codes.issue(proposal_id, self._proposal_deadlines)
         detected_at_ms = event_received_at_ms(context.event)
         message = self._format_approval_message(
             device_id=device_id,
@@ -3012,7 +3028,7 @@ class ActionDispatcher:
             action=action,
             timeout_seconds=seconds,
             device_timezone=tz or "Africa/Lagos",
-            proposal_id=proposal_id,
+            reply_code=code,
             received_at_ms=detected_at_ms,
             reading=context.event.reading if context.event else None,
             zone=None if row is None else str(row["zone_id"]),
@@ -3027,9 +3043,10 @@ class ActionDispatcher:
                 action,
                 self._config.get("device_location") or device_id,
                 self._format_local_time(detected_at_ms, tz or "Africa/Lagos"),
-                proposal_id,
+                code,
                 expiry_window(seconds, row, tz),
             ),
+            tier_c_ask=tier_c,
         )
 
     async def _console_reply(
@@ -3076,7 +3093,14 @@ class ActionDispatcher:
         listen_started = time.monotonic()
         lan = lan_reply_source(self._approvers)
         listen = next_approver_reply(
-            store, *approvers, window_seconds, proposal_id, self._clock, lan
+            store,
+            *approvers,
+            window_seconds,
+            proposal_id,
+            self._clock,
+            lan,
+            reply_code=self._reply_codes.held(proposal_id),
+            ingresses=authenticated_ingresses(self._approvers),
         )
         listen_task = asyncio.create_task(listen, name=f"approval:{proposal_id}")
         try:
@@ -3608,13 +3632,9 @@ class ActionDispatcher:
             self._status_indicator.set_tier_c_pending(has_comms=has_comms)
         try:
             device_id = context.event.device_id if context.event else "unknown"
+            ids = (device_id, proposal_id, tier == ActionTier.HARD_PHYSICAL)
             alert_for = partial(
-                self._approval_alert,
-                context,
-                result,
-                action,
-                (device_id, proposal_id),
-                None,
+                self._approval_alert, context, result, action, ids, None
             )
 
             store = self._resolve_state_store(context)
@@ -3660,83 +3680,35 @@ class ActionDispatcher:
                         safe_default_action,
                     )
             else:
-                listen_coro = self._listen_for_response(
-                    from_number=asked,
-                    timeout_seconds=approval_timeout_seconds,
-                    store=store,
-                    proposal_id=proposal_id,
+                (
+                    operator_response,
+                    inbound_response,
+                    approval_end,
+                ) = await self._heard_phone_reply(
+                    asked, approval_timeout_seconds, store, proposal_id, ask
                 )
-                listen_started = time.monotonic()
-                listen_task = asyncio.create_task(
-                    listen_coro, name=f"approval:{action}"
-                )
-                try:
-                    raw_operator_response = await asyncio.wait_for(
-                        listen_task,
-                        # Keep a small guard margin around provider-side timeout logic.
-                        timeout=float(approval_timeout_seconds) + 1.0,
-                    )
-                    if isinstance(raw_operator_response, InboundApprovalResponse):
-                        inbound_response = raw_operator_response
-                        operator_response = raw_operator_response.body
-                    else:
-                        operator_response = raw_operator_response
-                    parsed_operator_response = operator_response
-                except asyncio.TimeoutError:
-                    timed_out = True
-                    approval_end = APPROVAL_WINDOW_ELAPSED
-                    if not listen_task.done():
-                        listen_task.cancel()
+                parsed_operator_response = operator_response
+                timed_out = operator_response is None
+                if timed_out:
                     logger.warning(
-                        "ActionDispatcher: approval timeout for action=%r after %ds — "
+                        "ActionDispatcher: approval for action=%r proposal_id=%s "
+                        "ended without a reply in its %ds window (%s) %s— "
                         "executing safe_default=%r",
                         action,
-                        approval_timeout_seconds,
-                        safe_default_action,
-                    )
-                except (Exception, asyncio.CancelledError) as exc:
-                    if _cancelled_here(exc):
-                        raise
-                    # A listener that fails has heard nothing; the proposal still
-                    # resolves to its safe default below.
-                    timed_out = True
-                    approval_end = APPROVAL_LISTENER_ENDED
-                    operator_response = None
-                    parsed_operator_response = None
-                    logger.exception(
-                        "ActionDispatcher: approval reply listener raised for "
-                        "action=%r proposal_id=%s — executing safe_default=%r",
-                        action,
                         proposal_id,
+                        approval_timeout_seconds,
+                        approval_end,
+                        "" if ask.receipt.accepted else f"{ask.receipt.error} ",
                         safe_default_action,
                     )
-                else:
-                    if operator_response is None:
-                        timed_out = True
-                        approval_end = (
-                            self._unanswered_approval_end(
-                                listen_started, approval_timeout_seconds
-                            )
-                            if ask.receipt.accepted
-                            else APPROVAL_UNDELIVERED
-                        )
-                        logger.warning(
-                            "ActionDispatcher: approval for action=%r proposal_id=%s "
-                            "ended without a reply in its %ds window (%s) %s— "
-                            "executing safe_default=%r",
-                            action,
-                            proposal_id,
-                            approval_timeout_seconds,
-                            approval_end,
-                            "" if ask.receipt.accepted else f"{ask.receipt.error} ",
-                            safe_default_action,
-                        )
 
+            code = self._phone_code(inbound_response, local_console_mode, proposal_id)
             self._end_proposal(proposal_id)
             # A reply that is not text is no reply. One UTF-8 cannot carry is not a
             # decision, and is classified as such; only its stored and reported
             # form is escaped, so escaping can never turn it into a valid reply.
-            operator_response = storable_reply(operator_response)
+            # A phone reply's bytes are recorded nowhere (tier-c-approval/v2).
+            operator_response = None if code else storable_reply(operator_response)
             parsed_operator_response = classifiable_reply(parsed_operator_response)
 
             # Parse response
@@ -3746,6 +3718,7 @@ class ActionDispatcher:
                     proposal_id=proposal_id,
                     allow_offline_token=local_console_mode,
                     require_scoped=self._approval_require_scoped_replies,
+                    reply_code=code,
                 )
             except Exception:
                 logger.exception(
@@ -3755,12 +3728,12 @@ class ActionDispatcher:
                 )
                 response_kind = "invalid"
             if response_kind == "invalid" and parsed_operator_response is not None:
+                # Never the reply itself, which can carry a code.
                 logger.warning(
                     "ActionDispatcher: invalid Tier C approval response for "
-                    "proposal_id=%s action=%r response=%r",
+                    "proposal_id=%s action=%r",
                     proposal_id,
                     action,
-                    parsed_operator_response,
                 )
             approved = response_kind == "approve" and await may_approve(
                 tier, local_console_mode, inbound_response, self._approvers, store
@@ -3897,15 +3870,11 @@ class ActionDispatcher:
                 progress.writes = self._begin_override(
                     store, context, action, proposal_id, reason, operator_response
                 )
-                if not timed_out and operator_response is not None:
+                if not timed_out:
                     rejected_with = operator_response
                     self._defer_record(
-                        lambda: self._store_rejection_pattern(
-                            store=store,
-                            action=action,
-                            context=context,
-                            operator_response=rejected_with,
-                            durable=True,
+                        lambda: store_rejection_pattern(
+                            store, action, context, rejected_with, self._rejection_days
                         ),
                         label=(
                             f"rejection_pattern action={action} "
@@ -4059,13 +4028,17 @@ class ActionDispatcher:
         deadline_ms = since_ms + timeout_ms
         channel = self._local_console_channel_id
         poll_s = self._local_console_poll_interval_ms / 1000.0
+        # Read from a phone store, a reply takes the phone rules (runtime-config/v2).
+        code = self._phone_code(None, True, proposal_id)
         while True:
             try:
                 response = await store.consume_incoming_message(
                     channel=channel,
                     from_number=from_number,
                     since_ms=since_ms,
-                    leave=lambda reply: names_another_proposal(reply, proposal_id),
+                    leave=lambda reply: names_another_proposal(
+                        reply, code or proposal_id
+                    ),
                 )
             except Exception:
                 logger.exception(
@@ -4095,15 +4068,16 @@ class ActionDispatcher:
                     proposal_id=proposal_id,
                     allow_offline_token=True,
                     require_scoped=self._approval_require_scoped_replies,
+                    reply_code=code,
                 )
                 if response_kind == "invalid":
+                    shown = "<code>" if code else proposal_id  # never a code
                     logger.warning(
                         "ActionDispatcher: unrecognised local console approval "
-                        "input for proposal_id=%s: %r. Reply YES-%s or NO-%s.",
+                        "input for proposal_id=%s. Reply YES-%s or NO-%s.",
                         proposal_id,
-                        response,
-                        proposal_id,
-                        proposal_id,
+                        shown,
+                        shown,
                     )
                     if now_ms() >= deadline_ms:
                         return None
@@ -4137,83 +4111,67 @@ class ActionDispatcher:
                 "ActionDispatcher: failed to audit ignored local console command"
             )
 
-    async def _store_rejection_pattern(
+    async def _heard_phone_reply(
         self,
+        asked: str | tuple[str, ...],
+        window_seconds: int,
         store: Any,
-        action: str,
-        context: SkillContext,
-        operator_response: str,
-        durable: bool = False,
-    ) -> None:
-        """Persist a rejected Tier C pattern for future informational capping.
-
-        With *durable*, a busy or locked store is raised to the caller, which
-        retries, rather than the pattern being dropped.
-        """
-        if store is None:
-            return
-        if not hasattr(type(store), "store_rejection") or not hasattr(
-            type(store), "_build_rejection_pattern_key"
-        ):
-            return
-        store_rejection = getattr(store, "store_rejection", None)
-        key_builder = getattr(store, "_build_rejection_pattern_key", None)
-        if not callable(store_rejection) or not callable(key_builder):
-            return
-        if context is None or context.event is None or context.event.reading is None:
-            return
-
-        reading = context.event.reading
-        evt = context.event
-        trigger_name = ""
-        if isinstance(getattr(evt, "context", None), dict):
-            trigger_name = str(evt.context.get("__handler_trigger_name") or "")
-        if not trigger_name:
-            trigger_name = str(evt.sensor_id or "unknown_trigger")
-
-        try:
-            # A reading or timestamp outside what these buckets can represent
-            # records no pattern; the rejection itself has already resolved.
-            value_bucket = round(float(reading.value) * 2.0) / 2.0
-            dt = datetime.datetime.fromtimestamp(
-                evt.timestamp / 1000.0, tz=datetime.timezone.utc
+        proposal_id: str,
+        ask: ApprovalAsk,
+    ) -> tuple[str | None, InboundApprovalResponse | None, str]:
+        """A legacy ask's first reply naming its code, or None with why the wait
+        ended. A refused reply changes nothing: heard again from its start until the
+        window ends, once a second at most after a flood (tier-c-approval/v2)."""
+        code, refused = self._reply_codes.held(proposal_id), 0
+        listen_started, since_ms = time.monotonic(), now_ms()
+        while (left := window_seconds - (time.monotonic() - listen_started)) > 0:
+            if refused >= _MAX_REPLIES_PER_PROPOSAL:
+                await asyncio.sleep(1.0)
+            listen_task = asyncio.create_task(
+                self._listen_for_response(
+                    from_number=asked,
+                    timeout_seconds=max(1, math.ceil(left)),
+                    store=store,
+                    proposal_id=proposal_id,
+                    since_ms=since_ms,
+                ),
+                name=f"approval:{proposal_id}",
             )
-            hour_bucket = (dt.hour // 2) * 2
-            day_of_week = dt.weekday()
-            pattern_key = key_builder(
-                reading.sensor_type,
-                trigger_name,
-                action,
-                float(reading.value),
-                int(evt.timestamp),
+            try:
+                raw = await asyncio.wait_for(listen_task, timeout=left + 1.0)
+            except asyncio.TimeoutError:
+                listen_task.cancel()  # a no-op once it is done
+                break
+            except (Exception, asyncio.CancelledError) as exc:
+                if _cancelled_here(exc):
+                    raise
+                # A failed listener heard nothing; the ask resolves to its safe default.
+                logger.exception(
+                    "ActionDispatcher: approval reply listener raised for "
+                    "proposal_id=%s",
+                    proposal_id,
+                )
+                return None, None, APPROVAL_LISTENER_ENDED
+            inbound = raw if isinstance(raw, InboundApprovalResponse) else None
+            reply = raw if inbound is None else inbound.body
+            reply = None if reply is None else str(reply)
+            if reply is None:
+                if not ask.receipt.accepted:
+                    return None, None, APPROVAL_UNDELIVERED
+                end = self._unanswered_approval_end(listen_started, window_seconds)
+                return None, None, end
+            heard = classify_approval_response(
+                classifiable_reply(reply), reply_code=code
             )
-            maybe_coro = store_rejection(
-                pattern_key=pattern_key,
-                trigger_name=trigger_name,
-                proposed_action=action,
-                operator_response=operator_response,
-                device_id=str(evt.device_id or "unknown"),
-                sensor_type=str(reading.sensor_type or ""),
-                value_bucket=value_bucket,
-                time_of_day_hour=hour_bucket,
-                day_of_week=day_of_week,
-                expiry_days=int(self._config.get("rejection_expiry_days", 30)),
+            if heard != "invalid":
+                return reply, inbound, ""
+            refused += 1
+            logger.warning(
+                "ActionDispatcher: a reply to proposal_id=%s named no code of its "
+                "ask; it changes nothing",
+                proposal_id,
             )
-            if asyncio.iscoroutine(maybe_coro):
-                await maybe_coro
-            logger.info(
-                "Rejection stored for pattern %s — future identical patterns capped at Tier A",
-                pattern_key,
-            )
-        except Exception:
-            # A durable record is the writer's to retry or count lost; any
-            # failure swallowed here would read to it as a record written.
-            if durable:
-                raise
-            logger.exception(
-                "ActionDispatcher: failed to persist rejection pattern for action=%r",
-                action,
-            )
+        return None, None, APPROVAL_WINDOW_ELAPSED
 
     async def _listen_for_response(
         self,
@@ -4222,14 +4180,17 @@ class ActionDispatcher:
         store: Any = None,
         *,
         proposal_id: str,
+        since_ms: int | None = None,
     ) -> str | InboundApprovalResponse | None:
-        """A reply for *proposal_id*, or None (`listen_for_reply`)."""
+        """A reply for *proposal_id* since *since_ms*, or None (`listen_for_reply`)."""
         return await listen_for_reply(
-            (from_number, proposal_id),
+            (from_number, proposal_id, self._reply_codes.held(proposal_id)),
             timeout_seconds,
             store or self._state_store,
             self._alert_sender,
             self._clock,
+            authenticated_ingresses(self._approvers),
+            since_ms=since_ms,
         )
 
     # ── Helpers ───────────────────────────────────────────────────────────────
@@ -4242,7 +4203,7 @@ class ActionDispatcher:
         action: str,
         timeout_seconds: int,
         device_timezone: str = "Africa/Lagos",
-        proposal_id: str | None = None,
+        reply_code: str = "",
         received_at_ms: int | None = None,
         reading: Any = None,
         zone: str | None = None,
@@ -4264,8 +4225,7 @@ class ActionDispatcher:
             timeout_seconds: Auto-cancel window.
             device_timezone: IANA name for local times; WAT by default, so
                 operators in Nigeria see their own time, not UTC.
-            proposal_id: Short identifier operators can include in scoped
-                replies such as ``YES-AB12CD34``.
+            reply_code: The ask's reply code, named as ``YES-AB12CD34``, never the ID.
             zone: The zone the action is proposed on, when known.
             expires_at_ms: When the proposal expires; now plus the window
                 when not given.
@@ -4288,7 +4248,7 @@ class ActionDispatcher:
             detected=detected_time,
             timeout_seconds=(expires_ms - now) // 1000,
             expires_at=self._format_local_time(expires_ms, device_timezone)[-5:],
-            proposal_id=proposal_id or "",
+            reply_code=reply_code,
         )
 
     def _measured_line(

@@ -28,6 +28,7 @@ from ori.network.events import ActionTier, OriEvent, ReasoningResult, SensorRead
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.evidence import _ledger_schema as ledger_schema
 from ori.security.evidence import first_party, ledger
 from ori.security.evidence.authority_keys import (
@@ -299,6 +300,22 @@ async def _dispatch(state: str, tier: str, tmp_path: Path) -> dict[str, Any]:
             state_store=store,
             trigger_name="dangerous_overcurrent",
         )
+
+        def approving_reply(*_args: object, **_kwargs: object) -> str:
+            # The reply names the code the ask was actually issued with.
+            return f"YES-{dispatcher._reply_codes.held('AB12CD34')}"
+
+        async def approver_reply(
+            *_args: object, **_kwargs: object
+        ) -> InboundApprovalResponse:
+            return InboundApprovalResponse(
+                body=approving_reply(),
+                channel="sms",
+                from_number=seeded.sms_value,
+                received_at_ms=0,
+                ingress=PhoneIngress.MODEM,
+            )
+
         with (
             patch(
                 "ori.reasoning.action_dispatcher._generate_proposal_id",
@@ -307,18 +324,11 @@ async def _dispatch(state: str, tier: str, tmp_path: Path) -> dict[str, Any]:
             patch.object(
                 dispatcher,
                 "_listen_for_response",
-                new=AsyncMock(return_value="YES-AB12CD34"),
+                new=AsyncMock(side_effect=approving_reply),
             ),
             patch(
                 "ori.reasoning.action_dispatcher.next_approver_reply",
-                new=AsyncMock(
-                    return_value=InboundApprovalResponse(
-                        body="YES-AB12CD34",
-                        channel="sms",
-                        from_number=seeded.sms_value,
-                        received_at_ms=0,
-                    )
-                ),
+                new=AsyncMock(side_effect=approver_reply),
             ),
         ):
             started = time.monotonic()

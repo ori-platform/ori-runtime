@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3090,
+  "total": 3081,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -29,8 +29,6 @@
     "ori/actions/sms.py": {
       "ANN401": 3,
       "PLR0911": 2,
-      "PLR0912": 2,
-      "SIM102": 1,
       "SIM108": 1
     },
     "ori/actions/whatsapp.py": {
@@ -946,7 +944,6 @@
       "ANN401": 1
     },
     "tests/test_action_dispatcher.py": {
-      "ANN401": 3,
       "RET501": 5,
       "SIM117": 1
     },
@@ -1000,7 +997,7 @@
       "ANN401": 7
     },
     "tests/test_approval_decision_awaited.py": {
-      "ANN401": 31
+      "ANN401": 30
     },
     "tests/test_approval_reply_routing.py": {
       "ANN401": 10
@@ -1432,9 +1429,6 @@
     },
     "tests/test_smart_adapter.py": {
       "SIM117": 3
-    },
-    "tests/test_sms_webhook.py": {
-      "ANN401": 2
     },
     "tests/test_sqlite_connections_close_on_failure.py": {
       "ANN401": 9,

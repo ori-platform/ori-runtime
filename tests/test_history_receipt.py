@@ -575,7 +575,7 @@ def test_the_approval_body_names_both_clocks() -> None:
         action="open_protected_circuit",
         timeout_seconds=30,
         device_timezone="UTC",
-        proposal_id="AB12CD34",
+        reply_code="AB12CD34",
         received_at_ms=NOW,
         reading=SensorReading(
             "s", "current", 1.0, "ampere", NOW + 6 * HOUR, 1.0, producer_time="reported"
@@ -608,7 +608,7 @@ async def test_the_provider_template_slot_is_the_time_ori_proposed_not_the_devic
         context = SkillContext(
             skill=FakeSkill(), event=event, state_store=None, trigger_name="t"
         )
-        with patch.object(d, "_listen_for_response", new=AsyncMock(return_value="NO")):
+        with patch.object(d, "_listen_for_response", new=AsyncMock(return_value=None)):
             await d.dispatch(
                 "terminate_process",
                 "C",
@@ -616,7 +616,7 @@ async def test_the_provider_template_slot_is_the_time_ori_proposed_not_the_devic
                 _result(),
                 approval_timeout_seconds=10,
             )
-        sent = sender.send.await_args.kwargs["alert"]
+        sent = sender.send_exact.await_args.kwargs["alert"]
         assert sent.template_variables[2] == ActionDispatcher._format_local_time(
             NOW, "UTC"
         )

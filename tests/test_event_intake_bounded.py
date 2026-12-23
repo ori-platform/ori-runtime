@@ -859,7 +859,8 @@ class TestAHungTripHoldsNoGrowingRecords:
 
 
 class _Operator:
-    """An approver channel: *accept* decides delivery; the reply waits on release."""
+    """An approver channel: *accept* decides delivery; the reply, coded with
+    the ask's reply code, waits on release."""
 
     def __init__(self, *, accept: bool = True, reply: str | None = "YES") -> None:
         self.accept = accept
@@ -873,7 +874,11 @@ class _Operator:
         return self.accept
 
     async def listen_for_response(
-        self, *, from_number: str, timeout_seconds: int, proposal_id: str = ""
+        self,
+        from_number: str,
+        timeout_seconds: int,
+        proposal_id: str | None = None,
+        since_ms: int | None = None,
     ) -> str | None:
         await self.release.wait()
         if self.reply is None or not self.proposals:
@@ -913,6 +918,18 @@ def _asking_skill(tier: str) -> _Skill:
 class TestAnAskHandsOnTheLane:
     """The lane passes once the operator is asked; the event settles on the reply."""
 
+    @pytest.fixture(autouse=True)
+    def _modem_ingress(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The approver's reply arrives through the modem, an authenticated
+        ingress, as tier-c-approvers/v2 requires for a phone reply."""
+        from ori.reasoning import action_dispatcher as dispatcher_module
+        from ori.reasoning import tier_c_approvers
+        from ori.security.approvers.forms import PhoneIngress
+
+        modem = frozenset({PhoneIngress.MODEM})
+        for module in (tier_c_approvers, dispatcher_module):
+            monkeypatch.setattr(module, "authenticated_ingresses", lambda _p: modem)
+
     async def _asking_site(
         self, tmp_path: Path, operator: _Operator, tier: str = "C"
     ) -> tuple[Any, ...]:
@@ -927,13 +944,21 @@ class TestAnAskHandsOnTheLane:
 
         replied: list[str] = []
 
-        async def incoming(*_args: object) -> tuple[str, str, int] | None:
-            """The enrolled approver's reply, once released."""
-            if replied or not operator.release.is_set() or not operator.proposals:
+        async def incoming(
+            *_args: object, ingresses: frozenset[Any], **_kwargs: object
+        ) -> tuple[str, str, int, Any] | None:
+            """The enrolled approver's coded reply, once released, through an
+            authenticated ingress."""
+            if (
+                replied
+                or operator.reply is None
+                or not operator.release.is_set()
+                or not operator.proposals
+            ):
                 return None
             replied.append(operator.proposals[-1])
             body = f"{operator.reply}-{operator.proposals[-1]}"
-            return "+2348000000001", body, now_ms()
+            return "+2348000000001", body, now_ms(), next(iter(ingresses))
 
         # One enrolled Tier C approver, whose reply arrives through the store;
         # a Tier B ask goes to operator_contact and is answered by its sender.
@@ -1001,7 +1026,8 @@ class TestAnAskHandsOnTheLane:
     async def test_a_refused_ask_keeps_the_lane_until_settlement(
         self, tmp_path: Path
     ) -> None:
-        operator = _Operator(accept=False, reply=None)
+        # The ask's delivery is refused; a coded NO then settles it.
+        operator = _Operator(accept=False, reply="NO")
         store, coordinator, dispatcher, ran, notices, bus = await self._asking_site(
             tmp_path, operator
         )
