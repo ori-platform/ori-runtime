@@ -328,8 +328,10 @@ schedules and the cooldown it charges) runs in the reading's sensor lane:
   lane has already taken in, as when its Tier D act returned late, is
   superseded and counted, never evaluated after the newer one. Any Tier D plan
   either attempted settles as before, and nothing already issued or accepted
-  is cancelled. A waiting event evaluates only the skills still loaded when it
-  takes the lane.
+  is cancelled. Below Tier D an event evaluates only the skills its Tier D
+  discovery saw that are still loaded when each one's turn comes: a skill
+  added or reloaded meanwhile is first evaluated on the next reading, and the
+  skipped evaluation is not counted as superseded.
 - **Replacement is counted,** per sensor, and the waiting event's intake time
   is kept on the monotonic clock, so its age is known. Under overload a Tier A
   to C trigger that would match only a replaced reading does not fire, and its
@@ -344,7 +346,8 @@ schedules and the cooldown it charges) runs in the reading's sensor lane:
   (`device:channel`): the firmware ingest names a channel to the coordinator
   when it verifies a reading against the device registry, before publishing
   it. Every other sensor id shares one lane, so an arbitrary id creates no
-  state. A lane exists only while an event runs or waits in it.
+  state, and a late reading from one such id is superseded by a newer reading
+  from another. A lane exists only while an event runs or waits in it.
 
 What is guaranteed is that no lower-authority work runs ahead of a reading's
 Tier D check, and that lower work is bounded per sensor. A Tier D latency is

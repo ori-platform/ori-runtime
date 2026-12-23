@@ -363,10 +363,6 @@ class DispatchCoordinator:
             taken = await self._take_lane(key, intake)
             if not taken:
                 return
-            # A skill removed or reloaded while this event waited is not evaluated.
-            pending = [p for p in pending if any(on is p[0] for on in self._skills)]
-            if not pending:
-                return
             if notices:
                 # A head start, bounded: the rest of discovery runs skill
                 # hooks on this loop, and a hook that blocks it would
@@ -604,9 +600,16 @@ class DispatchCoordinator:
         return plans, pending
 
     async def _discover_rest(self, pending: list[_PendingSkill]) -> list[TriggerPlan]:
-        """Every other match, across the skills Tier D discovery evaluated."""
+        """Every other match, across the skills Tier D discovery evaluated.
+
+        A skill no longer loaded when its turn comes is skipped, so one removed
+        or reloaded while the event waited, or while earlier hooks ran, is not
+        evaluated for it.
+        """
         plans: list[TriggerPlan] = []
         for skill, event, rest in pending:
+            if not any(loaded is skill for loaded in self._skills):
+                continue
             try:
                 matches = await rest()
             except Exception:
