@@ -17,6 +17,8 @@ import unicodedata
 from collections.abc import Mapping
 from typing import Final
 
+from ori.utils.strict_json import unique_members
+
 DECLINED_EVENT_TYPE: Final = "TIER_C_DECLINED"
 
 _REGISTRY: Final = "registry_credential"
@@ -64,7 +66,7 @@ def _name(value: object, field: str) -> str:
 def _proposed(raw: object) -> dict[str, JsonValue]:
     """The authority snapshot's action, outcome and zone, as the proposal holds it."""
     try:
-        snapshot = json.loads(str(raw or ""))
+        snapshot = json.loads(str(raw or ""), object_pairs_hook=unique_members())
     except json.JSONDecodeError as exc:
         raise DeclinedUnavailableError(
             "the proposal's authority snapshot is not readable"

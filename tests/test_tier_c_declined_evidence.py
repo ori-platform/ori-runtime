@@ -584,6 +584,10 @@ class TestThePayloadIsTheContracts:
             ({"proposal_id": "p1ab2cd3"}, "proposal_id"),
             ({"authority_json": "{}"}, "zone_id"),
             ({"authority_json": "not json"}, "not readable"),
+            (
+                {"authority_json": '{"zone_id": "z1", "zone_id": "z2"}'},
+                "not readable",
+            ),
             ({"safe_default_intent_action": " "}, "safe_default.action"),
             ({"admitted_registry_revision": True}, "reply of record"),
             ({"admitted_registry_revision": 0}, "reply of record"),
