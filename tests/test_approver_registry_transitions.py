@@ -69,6 +69,7 @@ from ori.security.approvers.forms import (
     ENROL_DOMAIN,
     PHONE_CHANNELS,
     POSSESSION_DOMAIN,
+    PhoneIngress,
     b64,
     sha256_hex,
     signed_preimage,
@@ -94,6 +95,16 @@ CORPUS = json.loads(
     ).read_text(encoding="utf-8")
 )
 SCENARIOS = {s["name"]: s for s in CORPUS["scenarios"]}
+#: Scenarios this v1-era corpus expects a phone ORI-ENROL-V1 text to
+#: authorize through. tier-c-approvers/v2 replaced that: a phone enrolment text
+#: authorizes nothing, so the `phone_authorize` step answers
+#: `authorizer_unavailable` here.
+SUPERSEDED_BY_V2: frozenset[str] = frozenset(
+    {
+        # Its phone_authorize step expects phone_pending.
+        "whatsapp_candidate_refused_at_issue",
+    }
+)
 DEVICE = "edge-1"
 SITE = "site-1"
 
@@ -209,7 +220,9 @@ class Site:
             RunContext(
                 device_id=self.device,
                 verified_site_id=self.site,
-                authenticated_phone_channels=frozenset({"sms"} if self.sms else ()),
+                authenticated_ingresses=frozenset(
+                    {PhoneIngress.WEBHOOK} if self.sms else ()
+                ),
                 anchors=Anchors(
                     current=base64.b64decode(
                         CORPUS["provisioning_test_public_key_b64"]
@@ -623,6 +636,10 @@ async def store(tmp_path: Path):
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 async def test_every_scenario(store: StateStore, name: str) -> None:
     """Every step of the scenario, admission included, against the real store."""
+    if name in SUPERSEDED_BY_V2:
+        pytest.skip(
+            "superseded by tier-c-approvers/v2: phone ORI-ENROL-V1 authorizes nothing"
+        )
     scenario = SCENARIOS[name]
     assert scenario["initial_mode"] == "locked"
     site = Site(store, scenario)

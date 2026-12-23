@@ -39,6 +39,7 @@ from ori.runtime._gateway_wiring import (
 from ori.runtime._health import HealthSnapshot
 from ori.runtime._posture import posture_key_readback, report_key_enrolment_proof
 from ori.runtime_health_socket import RuntimeHealthSocketServer
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.approvers.wiring import prepare_registry_service
 from ori.security.evidence.first_party import RegistrationUnreadableError
 from ori.security.evidence.registration import status_after_recording
@@ -159,27 +160,34 @@ class OperatorServices(HealthSnapshot):
         logger.info("[runtime] health socket ready at %s", shown(bound_path))
 
     async def _prepare_approver_registry(self) -> Any:
-        """The registry service, with `sms` as its authenticated phone channel
-        only when the SMS webhook that started signs every request."""
+        """The registry service, with `sms` authenticated through each SMS
+        ingress that started and authenticates what it receives: the modem,
+        and a webhook that signs every request with a mandatory nonce
+        (tier-c-approvers/v2). Each message still carries its own ingress's
+        verdict."""
         webhook = self._sms_webhook_server
-        channels = (
-            frozenset({"sms"})
-            if webhook is not None and webhook.authenticates_each_request
-            else frozenset()
-        )
+        ingresses: set[PhoneIngress] = set()
+        if self._sms_modem_inbox is not None:
+            ingresses.add(PhoneIngress.MODEM)
+        if webhook is not None and webhook.authenticates_each_request:
+            ingresses.add(PhoneIngress.WEBHOOK)
         self._approver_registry = await prepare_registry_service(
             self._state_store,
             self._config,
-            authenticated_phone_channels=channels,
+            authenticated_ingresses=frozenset(ingresses),
             send_possession=self._send_possession_code,
         )
         return self._approver_registry
 
     async def _send_possession_code(self, channel: str, to: str, text: str) -> None:
-        """Send a possession code on its candidate's channel; `sms` only in v1."""
+        """Send a possession code on its candidate's channel; `sms` only in v1.
+
+        While `gsm.receive` is true it goes from the modem only, and is sent no
+        other way (runtime-config/v2).
+        """
         if channel != "sms" or self._sms_action is None:
             raise RuntimeError(f"no {channel} sender for a possession code")
-        if not await self._sms_action.send(text, to):
+        if not await self._sms_action.send_awaiting_reply(text, to):
             raise RuntimeError("the possession code was not accepted for sending")
 
     async def _start_operator_socket(self, deployment_profile: str) -> None:

@@ -733,6 +733,8 @@ async def _approval_run(
 
         sender = AsyncMock()
         sender.send = AsyncMock(side_effect=send)
+        # A Tier C ask goes out on SMS alone (`submit_ask`).
+        sender.send_exact = AsyncMock(side_effect=send)
         sender.listen_for_response = AsyncMock(side_effect=listen)
         dispatcher = ActionDispatcher(
             state_store=store,

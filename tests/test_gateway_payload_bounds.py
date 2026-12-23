@@ -57,6 +57,7 @@ from ori.gateway.payload_bounds import (
     RATE_EXCEEDED,
     REASONING_RESPONSE,
     REDELIVERY_DUE,
+    RELAY_ACCEPTANCE,
     RUNTIME_HEARTBEAT,
     IngressBound,
     IngressFamilies,
@@ -145,6 +146,8 @@ def test_every_case_is_the_bytes_its_construction_gives():
 #: Gateway-to-runtime families with no runtime subscriber, so nothing to bound.
 _NOT_SUBSCRIBED = {
     ALERT_DELIVERY_ACK,
+    # Record Relay is not built: the runtime publishes no batch and reads no answer.
+    RELAY_ACCEPTANCE,
 }
 
 

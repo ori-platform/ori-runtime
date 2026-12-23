@@ -5092,21 +5092,6 @@ class TestMessageComposition:
         assert "\nValue: " in msg
 
 
-class TestWebhookIngest:
-    async def test_ingest_sms_webhook_returns_false_without_sms_action(self):
-        runtime = OriRuntime(config_path="ori.yaml")
-        ok = await runtime.ingest_sms_webhook({"from": "+234", "text": "YES"})
-        assert ok is False
-
-    async def test_ingest_sms_webhook_delegates_to_sms_action(self):
-        runtime = OriRuntime(config_path="ori.yaml")
-        runtime._sms_action = AsyncMock()
-        runtime._sms_action.ingest_incoming_webhook.return_value = True
-        ok = await runtime.ingest_sms_webhook({"from": "+234", "text": "YES"})
-        assert ok is True
-        runtime._sms_action.ingest_incoming_webhook.assert_awaited_once()
-
-
 class TestWebhookServerStartup:
     async def test_runtime_starts_sms_webhook_when_enabled(self, tmp_path, monkeypatch):
         _patch_external(monkeypatch)

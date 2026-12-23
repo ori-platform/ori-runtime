@@ -26,24 +26,23 @@ import json
 import logging
 import os
 import time
-import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from ori.actions.alert_delivery import (
     AlertDeliveryReceipt,
-    AlertIntent,
     AlertSendReceipt,
     InboundApprovalResponse,
     InboundWhatsAppMessage,
     OutboundAlert,
     WhatsAppSessionReply,
-    build_outbound_alert,
 )
 from ori.actions.attempt_observation import begin_attempt, settle_attempt
-from ori.network.events import ReasoningResult
-from ori.reasoning.approval_replies import names_another_proposal
-from ori.reasoning.approval_sms import expiry_window, model_output_label
+from ori.reasoning.approval_replies import (
+    classifiable_reply,
+    classify_approval_response,
+    names_another_proposal,
+)
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -63,23 +62,6 @@ from ori.security.remote_commands.throttle import (
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
-
-# ── Approval message template (canonical form) ──────────────────────────────
-
-_APPROVAL_TEMPLATE = """\
-ORI ALERT — Action Required
-Device: {device_id}
-Proposal ID: {proposal_id}
-Time: {timestamp}
-
-OBSERVATION{observation_label}:
-{observation}
-
-PROPOSED ACTION:
-{action_description}
-
-Reply YES-{proposal_id} to approve  |  Reply NO-{proposal_id} to cancel
-Auto-cancel in {timeout} seconds if no response."""
 
 _WHATSAPP_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000
 _WHATSAPP_MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
@@ -409,9 +391,6 @@ class WhatsAppAction:
     Tier C approval orchestration lives in ``ActionDispatcher`` via
     ``AlertFailoverSender``. This class provides the transport primitives
     used there (``send`` and ``listen_for_response``).
-
-    ``send_approval_request`` is retained for standalone integrations and tests,
-    but is not used by the runtime's built-in approval workflow.
     """
 
     _POLL_INTERVAL_SECONDS: int = 5
@@ -528,63 +507,6 @@ class WhatsAppAction:
             )
             return None
 
-    async def send_approval_request(
-        self,
-        result: ReasoningResult,
-        action: str,
-        timeout_seconds: int,
-        to_number: str,
-        device_id: str = "ori-device",
-        proposal_id: str | None = None,
-    ) -> tuple[str, bool]:
-        """Format and send the canonical Tier C approval request.
-
-        Args:
-            result: The :class:`~ori.network.events.ReasoningResult` from the
-                Intelligence Elevator.
-            action: Human-readable description of the proposed action
-                (e.g. ``"trip_relay"``).
-            timeout_seconds: Seconds before the request auto-cancels.
-            to_number: Destination WhatsApp number
-                (e.g. ``"whatsapp:+234XXXXXXXXXX"``).
-            device_id: Device identifier shown in the alert header.
-
-        Returns:
-            ``(message, accepted)`` where ``message`` is the detailed SMS/audit
-            form and ``accepted`` reports provider submission only.
-        """
-        timestamp = datetime.datetime.now(tz=datetime.timezone.utc).strftime(
-            "%Y-%m-%d %H:%M:%S UTC"
-        )
-        resolved_proposal_id = (
-            str(proposal_id or "").strip().upper() or uuid.uuid4().hex[:8].upper()
-        )
-        message = _APPROVAL_TEMPLATE.format(
-            device_id=device_id,
-            proposal_id=resolved_proposal_id,
-            timestamp=timestamp,
-            observation=result.text,
-            observation_label=(
-                f" ({label.upper()})" if (label := model_output_label(result)) else ""
-            ),
-            action_description=action,
-            timeout=timeout_seconds,
-        )
-        alert = build_outbound_alert(
-            intent=AlertIntent.TIER_C_APPROVAL,
-            sms_body=message,
-            template_variables=(
-                action,
-                device_id,
-                timestamp,
-                resolved_proposal_id,
-                # This standalone form states every time in UTC.
-                expiry_window(timeout_seconds, None, "UTC"),
-            ),
-        )
-        receipt = await self.submit(alert, to_number)
-        return message, bool(receipt.accepted)
-
     async def listen_for_approval_response(
         self,
         from_number: str,
@@ -601,8 +523,10 @@ class WhatsAppAction:
             from_number: The operator's WhatsApp number to listen for
                 (e.g. ``"whatsapp:+234XXXXXXXXXX"``).
             timeout_seconds: Maximum seconds to wait before returning None.
-            proposal_id: The proposal listened for; a reply naming another
-                proposal is that proposal's, and is passed over.
+            proposal_id: The ask listened for, by its reply code; a reply
+                naming another is that ask's, and is passed over. So is one
+                naming no code: the provider keeps it, so a listener started
+                again from the same *since_ms* would only read it again.
             since_ms: Only consider messages received at or after this Unix
                 timestamp (milliseconds, UTC).  Defaults to the current time
                 at the moment the method is called.  Pass a timestamp captured
@@ -615,6 +539,7 @@ class WhatsAppAction:
         since_ms = since_ms if since_ms is not None else now_ms()
         deadline = time.monotonic() + timeout_seconds
         seen_remote_command_ids: set[str] = set()
+        refused_ids: set[str] = set()
         # The configured contact is the sender identity of what is fetched here.
         sender = normalize_configured_sender("whatsapp", from_number)
 
@@ -622,14 +547,14 @@ class WhatsAppAction:
             messages = await self._provider.get_incoming(from_number, since_ms)
             for inbound in messages:
                 reply = inbound.body
-                if names_another_proposal(reply, proposal_id):
-                    continue
                 command_payload = {"text": reply}
                 extracted_command = extract_remote_command_payload(
                     command_payload,
                     channel="whatsapp",
                     from_number=sender,
                 )
+                if _passed_over(inbound, proposal_id, extracted_command, refused_ids):
+                    continue
                 if extracted_command is not None:
                     command_id = str(extracted_command.get("command_id", "") or "")
                     if command_id and command_id in seen_remote_command_ids:
@@ -767,6 +692,38 @@ class WhatsAppAction:
             await self._remote_command_incident_handler(decision)
         except Exception:
             logger.exception("WhatsAppAction: remote command incident handler failed")
+
+
+def _passed_over(
+    inbound: InboundWhatsAppMessage,
+    code: str | None,
+    command: object,
+    refused: set[str],
+) -> bool:
+    """Whether the listener for the ask with *code* leaves *inbound* unread.
+
+    A reply naming another ask is that ask's. A reply that is no remote
+    *command* and names no code is one the dispatcher would refuse; the
+    provider keeps it, so a listen started again would only read it again.
+    It is reported once per listen (*refused*, its provider IDs).
+    """
+    if names_another_proposal(inbound.body, code):
+        return True
+    if not code or command is not None:
+        return False
+    heard = classify_approval_response(
+        classifiable_reply(inbound.body), reply_code=code
+    )
+    if heard != "invalid":
+        return False
+    if inbound.provider_message_id not in refused:
+        refused.add(inbound.provider_message_id)
+        logger.warning(
+            "WhatsAppAction.listen_for_approval_response: a reply sid=%s named "
+            "no code of its ask; it changes nothing",
+            inbound.provider_message_id,
+        )
+    return True
 
 
 def _provider_datetime_ms(value: object) -> int | None:

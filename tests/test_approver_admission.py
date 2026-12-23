@@ -16,10 +16,12 @@ from typing import Any
 import pytest
 
 from ori.reasoning.tier_c_approvers import next_approver_reply
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.approvers.registry import (
     ApproverRegistry,
     Cutoff,
     RegistryRefusedError,
+    RunContext,
 )
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
@@ -113,11 +115,19 @@ async def _phone_admission(
 
 
 def _counting(registry: Any, channels: frozenset[str]) -> Any:
-    """The same registry, counting only *channels* as authenticated."""
-    return ApproverRegistry(
-        dataclasses.replace(registry.context, authenticated_phone_channels=channels),
-        clock=lambda: 1_000_000,
-    )
+    """The same registry, counting only *channels* as authenticated: a stand-in
+    for a WhatsApp ingress this release does not have."""
+
+    class _Counted(RunContext):
+        @property
+        def authenticated_phone_channels(self) -> frozenset[str]:
+            return channels
+
+    fields = {
+        f.name: getattr(registry.context, f.name)
+        for f in dataclasses.fields(RunContext)
+    }
+    return ApproverRegistry(_Counted(**fields), clock=lambda: 1_000_000)
 
 
 async def test_an_sms_approver_is_admitted_on_an_authenticated_sms_channel(
@@ -138,6 +148,23 @@ async def test_an_sms_reply_the_registry_does_not_count_authenticated_is_refused
     assert refused.value.code == "ingress_unauthenticated"
 
 
+async def test_no_authenticated_ingress_admits_no_sms_reply(
+    store: StateStore,
+) -> None:
+    """With neither the modem nor a signing webhook, no Tier C reply is
+    admitted on `sms` (tier-c-approvers/v2)."""
+    seeded = await seed_sms_approver(store)
+    webhook_only = ApproverRegistry(
+        dataclasses.replace(
+            seeded.registry.context, authenticated_ingresses=frozenset()
+        ),
+        clock=lambda: 1_000_000,
+    )
+    with pytest.raises(RegistryRefusedError) as refused:
+        await _phone_admission(webhook_only, store, "sms", APPROVER_PHONE)
+    assert refused.value.code == "ingress_unauthenticated"
+
+
 async def test_an_sms_credential_never_answers_on_another_phone_channel(
     store: StateStore,
 ) -> None:
@@ -151,10 +178,29 @@ async def test_an_sms_credential_never_answers_on_another_phone_channel(
 async def test_a_reply_stored_before_the_proposal_opened_is_not_heard(
     store: StateStore,
 ) -> None:
-    await store.store_incoming_message("sms", APPROVER_PHONE, "YES-AB12CD34")
+    await store.store_incoming_message(
+        "sms", APPROVER_PHONE, "YES-AB12CD34", ingress=PhoneIngress.MODEM
+    )
     opened = now_ms() + 1
-    heard = await next_approver_reply(store, (APPROVER_PHONE,), opened, 0.3, "AB12CD34")
+    modem = frozenset({PhoneIngress.MODEM})
+    heard = await next_approver_reply(
+        store,
+        (APPROVER_PHONE,),
+        opened,
+        0.3,
+        "P1",
+        reply_code="AB12CD34",
+        ingresses=modem,
+    )
     assert heard is None
     assert (
-        await next_approver_reply(store, (APPROVER_PHONE,), 0, 0.3, "AB12CD34")
+        await next_approver_reply(
+            store,
+            (APPROVER_PHONE,),
+            0,
+            0.3,
+            "P1",
+            reply_code="AB12CD34",
+            ingresses=modem,
+        )
     ) is not None

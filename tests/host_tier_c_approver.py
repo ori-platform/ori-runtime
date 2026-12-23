@@ -4,8 +4,8 @@
 
 Those tests patch `_listen_for_response` with text replies. Under
 tier-c-approvers/v1 a host-state Tier C reply approves only as an enrolled
-approver's authenticated text, so here a remote text reply stands for that
-approver's text, and the ask goes to them. A console reply is still the
+approver's text the modem stored, so here a remote text reply stands for
+that approver's modem text, and the ask goes to them. A console reply is still the
 console, and still cannot approve. `tests/test_host_tier_c_approvers.py`
 drives the real rule through a real store.
 """
@@ -19,6 +19,7 @@ import pytest
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning import tier_c_approvers
+from ori.security.approvers.forms import PhoneIngress
 
 APPROVER = "+2348012345678"
 
@@ -31,6 +32,11 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(tier_c_approvers, "sms_approvers", enrolled)
     monkeypatch.setattr(tier_c_approvers, "channel_authenticated", lambda _p: True)
+    monkeypatch.setattr(
+        tier_c_approvers,
+        "authenticated_ingresses",
+        lambda _p: frozenset({PhoneIngress.MODEM}),
+    )
     real = tier_c_approvers.may_approve
 
     async def as_approver(
@@ -42,7 +48,11 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
     ) -> bool:
         if inbound is None and not console:
             inbound = InboundApprovalResponse(
-                body="", channel="sms", from_number=APPROVER, received_at_ms=0
+                body="",
+                channel="sms",
+                from_number=APPROVER,
+                received_at_ms=0,
+                ingress=PhoneIngress.MODEM,
             )
         return await real(tier, console, inbound, provider, store)
 
@@ -56,6 +66,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
         store: Any = None,
         *,
         proposal_id: str,
+        since_ms: int | None = None,
     ) -> Any:
         # The sender's reply to the ask stands for the approver's stored text.
         sender = getattr(self, "_alert_sender", None)
@@ -64,7 +75,12 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
                 from_number=APPROVER, timeout_seconds=timeout_seconds
             )
         return await listen(
-            self, from_number, timeout_seconds, store, proposal_id=proposal_id
+            self,
+            from_number,
+            timeout_seconds,
+            store,
+            proposal_id=proposal_id,
+            since_ms=since_ms,
         )
 
     monkeypatch.setattr(

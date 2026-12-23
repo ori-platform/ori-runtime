@@ -205,6 +205,8 @@ For a runtime with `device_id=dev-01`, the gateway integration uses:
 | LAN customer reply | gateway | runtime | `ori/dev-01/lan/reply` |
 | LAN disclosure check | gateway | runtime | `ori/dev-01/lan/disclosure/request` |
 | LAN disclosure decision | runtime | gateway | `ori/dev-01/lan/disclosure/response/+` |
+| Record relay batch (not built in the runtime) | runtime | gateway | `ori/dev-01/relay/batch` |
+| Record relay acceptance (not built in the runtime) | gateway | runtime | `ori/dev-01/relay/acceptance` |
 | Runtime posture record | runtime | gateway | `ori/dev-01/runtime/posture` |
 | Runtime node-state record | runtime | gateway | `ori/dev-01/runtime/node-state` |
 | Runtime alert delivery record | runtime | gateway | `ori/dev-01/runtime/alert-delivery` |
@@ -278,6 +280,8 @@ Publishers must set `retain=false` for:
 - `ori/{device_id}/lan/reply`
 - `ori/{device_id}/lan/disclosure/request`
 - `ori/{device_id}/lan/disclosure/response/{request_id}`
+- `ori/{device_id}/relay/batch`
+- `ori/{device_id}/relay/acceptance`
 - `ori/{device_id}/runtime/alert-delivery`
 - `ori/{device_id}/runtime/alert-delivery/ack`
 
@@ -346,6 +350,8 @@ topic write ori/dev-01/lan/proposal
 topic read  ori/dev-01/lan/reply
 topic read  ori/dev-01/lan/disclosure/request
 topic write ori/dev-01/lan/disclosure/response/+
+topic write ori/dev-01/relay/batch
+topic read  ori/dev-01/relay/acceptance
 topic write ori/dev-01/runtime/posture
 topic write ori/dev-01/runtime/node-state
 topic write ori/dev-01/runtime/alert-delivery
@@ -367,6 +373,8 @@ topic read  ori/dev-01/lan/proposal
 topic write ori/dev-01/lan/reply
 topic write ori/dev-01/lan/disclosure/request
 topic read  ori/dev-01/lan/disclosure/response/+
+topic read  ori/dev-01/relay/batch
+topic write ori/dev-01/relay/acceptance
 topic read  ori/dev-01/runtime/posture
 topic read  ori/dev-01/runtime/node-state
 topic read  ori/dev-01/runtime/alert-delivery

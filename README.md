@@ -279,7 +279,7 @@ triggers:
 
   - name: critical_fault
     condition: "load_current > rated_capacity * 3.0"
-    action_tier: C # → "Open protected load safety circuit? Reply YES-<proposal_id>/NO-<proposal_id>"
+    action_tier: C # → "Open protected load safety circuit? Reply YES-<reply_code>/NO-<reply_code>"
 
   - name: dangerous_overcurrent
     condition: "load_current > rated_capacity * 5.0"

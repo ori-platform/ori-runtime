@@ -88,7 +88,6 @@ class ApproverStore(StoreCore):
         try:
             for table in (
                 "approver_challenges",
-                "approver_phone_authorizations",
                 "approver_pending_phone",
                 "approver_invalidated_phone",
             ):

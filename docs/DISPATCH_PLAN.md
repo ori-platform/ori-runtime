@@ -781,8 +781,9 @@ The summary `CLAUDE.md` points to. The sections above hold the reasoning.
 4. **Local SLM** for what remains.
 5. **Dispatcher** admits against the resource an action drives, never its name:
    the same outcome coalesces, the opposite conflicts. Then A executes; B
-   executes (post_action) or asks; C asks for a scoped `YES-<proposal_id>` /
-   `NO-<proposal_id>`; D executes.
+   executes (post_action) or asks; C asks; D executes. A phone ask is answered
+   `YES-<reply_code>` / `NO-<reply_code>`, the console `YES-<proposal_id>` /
+   `NO-<proposal_id>`.
 
 ### The action dispatcher
 
@@ -821,6 +822,29 @@ ask's receipt unless a resend was accepted. A proposal whose every ask was
 refused still ends `undelivered`; one accepted by a resend and unanswered ends
 as an unanswered ask. There are no reminders: an accepted ask is never sent
 again.
+
+**While `actions.sms.gsm.receive` is true**, a Tier C ask on either workflow
+goes by SMS from the modem only, so the reply returns to the modem
+(runtime-config/v2); an ask the modem cannot send is refused, not sent over
+IP, and is resent as above. A Tier B ask keeps `actions.sms.transport`.
+
+**A phone reply counts only from an authenticated ingress, and only with its
+code** (tier-c-approvers/v2, tier-c-approval/v2). Each stored SMS reply
+records the ingress that received it, fixed when it is written. The
+authenticated ingresses are the modem (`actions.sms.gsm.receive: true`) and an
+SMS webhook that signs every request with a mandatory nonce; a token-only
+webhook stores no approval reply, so it answers no phone ask, Tier B
+included. Each phone ask, Tier B or C, draws an 8-character reply code, and a
+phone reply decides only as `YES-<reply_code>` or `NO-<reply_code>`: a bare
+reply, or one naming the proposal ID, is refused before admission, whatever
+`actions.approval_require_scoped_replies` says. The code is matched without
+regard to ASCII case, with leading ASCII whitespace and any trailing run of
+ASCII whitespace and full stops ignored; any other character makes the reply name no code. A phone decision
+records `operator_response` as null, and the code reaches no log, export,
+evidence or health surface.
+
+The local console answers an ask with the proposal ID instead, scoped as
+`actions.approval_require_scoped_replies` requires.
 
 On this workflow, the decision record (and a refusal's override) lands before
 the decision is reported. The override is begun as soon as the safe default

@@ -161,6 +161,10 @@ class _Harness:
         await drained(self.dispatcher)
         return outcome
 
+    def reply(self, verb: str) -> str:
+        """A phone reply naming the live ask's code, as tier-c-approval/v2 requires."""
+        return f"{verb}-{self.dispatcher._reply_codes.held(PROPOSAL)}"
+
     async def decision_rows(self) -> list[dict]:
         return await self.store.get_tier_c_decision_log()
 
@@ -185,7 +189,7 @@ class TestALateRefusalUsesNoSafeDefault:
 
         async def listen(**_k: Any) -> str:
             await h.displace()
-            return f"YES-{PROPOSAL}"
+            return h.reply("YES")
 
         try:
             outcome = await h.run(listen, tier=tier)
@@ -202,7 +206,7 @@ class TestALateRefusalUsesNoSafeDefault:
         assert len(decisions) == 1
         decision = decisions[0]
         assert decision["operator_decision"] == "approved"
-        assert decision["operator_response"] == f"YES-{PROPOSAL}"
+        assert decision["operator_response"] is None
         assert decision["safe_default_used"] is False
         assert decision["action_executed"] is False
         assert decision["action_taken"] == "refused_late_approval"
@@ -217,7 +221,7 @@ class TestALateRefusalUsesNoSafeDefault:
         h = await _harness(tmp_path)
 
         async def listen(**_k: Any) -> str:
-            return f"NO-{PROPOSAL}"
+            return h.reply("NO")
 
         try:
             outcome = await h.run(listen)
@@ -253,7 +257,7 @@ class TestALateRefusalUsesNoSafeDefault:
         async def listen(**_k: Any) -> str:
             await h.displace()
             await asyncio.sleep(2.5)
-            return f"YES-{PROPOSAL}"
+            return h.reply("YES")
 
         try:
             outcome = await h.run(listen, timeout=1)
@@ -281,7 +285,7 @@ class TestALateRefusalUsesNoSafeDefault:
 
         async def listen(**_k: Any) -> str:
             await h.displace()
-            return f"YES-{PROPOSAL}"
+            return h.reply("YES")
 
         try:
             with patch.object(h.store, "log_tier_c_decision", new=busy_once):
@@ -304,7 +308,7 @@ class TestALateRefusalUsesNoSafeDefault:
 
         async def listen(**_k: Any) -> str:
             await h.displace()
-            return f"YES-{PROPOSAL}"
+            return h.reply("YES")
 
         try:
             with patch.object(h.store, "log_tier_c_decision", new=refused):
@@ -333,7 +337,7 @@ class TestALateRefusalUsesNoSafeDefault:
 
         async def listen(**_k: Any) -> str:
             await h.displace()
-            return f"YES-{PROPOSAL}"
+            return h.reply("YES")
 
         try:
             with patch.object(h.dispatcher, "_defer_record", new=failing_defer):
@@ -342,7 +346,7 @@ class TestALateRefusalUsesNoSafeDefault:
         finally:
             await h.store.close()
         assert outcome.action_taken == "refused_late_approval"
-        assert outcome.operator_response == f"YES-{PROPOSAL}"
+        assert outcome.operator_response is None
         assert outcome.approved is True and outcome.executed is False
         assert outcome.safe_default_used is False
         assert h.ran == []
@@ -356,7 +360,7 @@ class TestALateRefusalUsesNoSafeDefault:
 
         async def listen(**_k: Any) -> str:
             await h.displace()
-            return f"NO-{PROPOSAL}"
+            return h.reply("NO")
 
         try:
             outcome = await h.run(listen)
@@ -406,7 +410,7 @@ class TestALateRefusalUsesNoSafeDefault:
 
         async def listen(**_k: Any) -> str:
             await h.displace()
-            return f"YES-{PROPOSAL}"
+            return h.reply("YES")
 
         try:
             outcome = await h.run(listen)
@@ -437,7 +441,7 @@ class TestALateRefusalIsAttestedAsApprovedAndNotExecuted:
 
         async def listen(**_k: Any) -> str:
             await h.displace()
-            return f"YES-{PROPOSAL}"
+            return h.reply("YES")
 
         try:
             outcome = await h.run(listen)
