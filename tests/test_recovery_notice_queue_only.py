@@ -35,6 +35,7 @@ from ori.runtime import OriRuntime
 from ori.startup_stages import StartupContext
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
+from tests.config_record import record_a_previous_start
 from tests.conftest import _mark_startup_complete
 from tests.waiting import wait_until
 
@@ -146,6 +147,7 @@ async def _open_proposal(tmp_path: Path, *, closed: bool = False) -> None:
             )
     finally:
         await store.close()
+    record_a_previous_start("dev-recovery-01")
 
 
 def _rows(tmp_path: Path, query: str) -> list[sqlite3.Row]:
