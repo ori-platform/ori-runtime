@@ -83,6 +83,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"_commissioned_actuator", "_safety_registry"},
         {
             "_build_safety_registry",
+            "_defer_line_acquisition",
             "_load_commissioning",
             "_start_registry_then_command",
         },

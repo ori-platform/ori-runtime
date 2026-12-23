@@ -284,6 +284,12 @@ class SafetyRegistry:
     async def restore(self) -> None:
         """Load durable state for every pair — active and orphaned alike —
         and issue the terminal-state-conditioned startup commands."""
+        await self.load_durable_state()
+        await self.issue_startup_commands()
+
+    async def load_durable_state(self) -> None:
+        """Load every pair's durable state, commanding nothing, so the start
+        knows which zones hold a latched trip before it touches any line."""
         journal_pairs = set(await self._journal.pairs())
         for pair in journal_pairs | set(self._active):
             entry = self._active.get(pair)
@@ -302,6 +308,10 @@ class SafetyRegistry:
             self._machines[pair] = machine
             if transition.startup_command == "deferred":
                 self._gates.setdefault(pair[0], DeferredStartupGate(deferred=True))
+
+    async def issue_startup_commands(self) -> None:
+        """The terminal-state-conditioned startup commands, after
+        `load_durable_state`: none to a zone with a tripped pair."""
         for zone_id in {p.zone_id for p in self._active.values()}:
             pairs = [m for k, m in self._machines.items() if k[0] == zone_id]
             if any(m.state == "tripped" for m in pairs):

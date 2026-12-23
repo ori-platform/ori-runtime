@@ -182,9 +182,10 @@ release is cut.
   the first start. All 20 cases of `orphan-adoption-v2.json`, vendored at
   ori-specs a34c613, pass through the trip-state machine and the registry;
   `lower-bound-v2.json` is not vendored until the lower-bound kind is
-  implemented. A restart sends no plain startup command to a zone with a
-  latched trip, active or orphaned: on a closed-terminal zone de_energised
-  would close the protected circuit. `binding_mismatch` reports a pair held
+  implemented. A restart loads durable trip state before it touches any
+  line: a closed-terminal zone with a latched trip, active or orphaned, has
+  its line left untaken (taking it de-energised would close the protected
+  circuit), and no zone with a latched trip gets the plain startup command. `binding_mismatch` reports a pair held
   under another binding or whose zone left the binding in force, not an
   orphan whose profile alone stopped activating. This is safety-profile/v1
   and, of v2, orphans and adoption only. Not yet implemented from v2: the

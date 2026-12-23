@@ -401,12 +401,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
                     device=context.config.device, security=context.config.security
                 ),
             )
-        defer_line_acquisition = (
-            zone is not None
-            and self._safety_registry is not None
-            and zone.zone_id in self._safety_registry.zones_with_active_pairs
-            and zone.mapping.get("de_energised_terminal_state") == "closed"
-        )
+        defer_line_acquisition = await self._defer_line_acquisition(zone)
         if (
             context.has_relay_config
             and zone is not None
@@ -415,8 +410,9 @@ class StartupFoundation(Commissioning, RemoteCommands):
         ):
             # Connecting acquires the line de-energised, which on this zone
             # closes the protected circuit — the act the registry defers
-            # until the first credible reading. The line stays untouched;
-            # the registry's first command is the acquisition.
+            # until the first credible reading, and never takes while a trip
+            # is latched. The line stays untouched; the registry's first
+            # command is the acquisition.
             context.relay_action = RelayAction()
             if not gpio_backend_importable() and requires_production_posture(
                 device=context.config.device, security=context.config.security
@@ -484,14 +480,32 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 )
         await self._start_registry_then_command(actuator, zone)
 
+    async def _defer_line_acquisition(self, zone: AcceptedZone | None) -> bool:
+        """Load durable trip state, then whether the zone's line is left
+        untaken: a closed-terminal zone the registry owns or holds latched,
+        where taking the line de-energised would close the protected circuit."""
+        registry = self._safety_registry
+        if registry is None:
+            return False
+        await registry.load_durable_state()
+        if zone is None:
+            return False
+        owned = registry.zones_with_active_pairs | registry.zones_held_tripped
+        return (
+            zone.zone_id in owned
+            and zone.mapping.get("de_energised_terminal_state") == "closed"
+        )
+
     async def _start_registry_then_command(
         self, actuator: CommissionedActuator | None, zone: AcceptedZone | None
     ) -> None:
-        """Restore the safety registry, then send the plain startup command
-        only where no active profile owns the zone and no trip is latched."""
+        """The registry's startup commands and adoption, over the durable
+        state already loaded, then the plain startup command only where no
+        active profile owns the zone and no trip is latched."""
         registry = self._safety_registry
         if registry is not None:
-            await registry.start()
+            await registry.issue_startup_commands()
+            await registry.adopt_orphans()
         if (
             actuator is not None
             and zone is not None

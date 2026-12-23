@@ -837,8 +837,21 @@ async def test_a_latched_trip_outside_an_active_profile_gets_no_startup_command(
     """De-energising a closed-terminal zone closes its protected circuit, so a
     restart sends no plain startup command to a zone with a latched trip."""
     pair = await _latch_a_closed_terminal_trip(tmp_path, monkeypatch, revise=revise)
+    from ori.actions.relay import RelayAction
+
+    # The acquisition itself drives the coil, so the proof is at the driver.
+    calls: list[str] = []
+    for name in ("connect", "acquire_at", "trigger", "release", "_take_line"):
+
+        async def _spy(
+            self: RelayAction, *a: object, _name: str = name, **k: object
+        ) -> None:
+            calls.append(_name)
+
+        monkeypatch.setattr(RelayAction, name, _spy)
     runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
     actuator = await _actuator_after_start(runtime)
+    assert calls == []
     assert actuator is not None
     assert actuator.last is None
     registry = runtime._safety_registry
