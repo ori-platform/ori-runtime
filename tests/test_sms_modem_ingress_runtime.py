@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -537,10 +537,10 @@ def _capture_proposal_ids(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     issue = ReplyCodes.issue
 
     def recording(
-        self: ReplyCodes, proposal_id: str, *args: object, **kw: object
+        self: ReplyCodes, proposal_id: str, live_ids: Iterable[str] = ()
     ) -> str:
         issued.append(proposal_id)
-        return issue(self, proposal_id, *args, **kw)
+        return issue(self, proposal_id, live_ids)
 
     monkeypatch.setattr(ReplyCodes, "issue", recording)
     return issued
