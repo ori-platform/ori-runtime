@@ -74,6 +74,7 @@ class MqttFirmwareTelemetrySubscriber:
         client_factory: Callable[..., Any] | None = None,
         liveness_supervisor: FirmwareLivenessSupervisor,
         on_connected: Callable[[], None] | None = None,
+        on_enrolled_channel: Callable[[str], None] | None = None,
     ) -> None:
         if not _PAHO_AVAILABLE or mqtt is None:
             raise RuntimeError("paho-mqtt is not installed")
@@ -92,6 +93,9 @@ class MqttFirmwareTelemetrySubscriber:
         self._topic = clean_topic
         self._qos = int(qos)
         self._deduplicator = deduplicator
+        # Told each verified reading's sensor id, so an enrolled channel's
+        # evaluation below Tier D runs in a lane of its own.
+        self._on_enrolled_channel = on_enrolled_channel
         # Required and concretely typed. This subscriber is the ONLY thing
         # that establishes supervision; accepting ``None`` here made the
         # whole liveness feature silently inert, and ``Any`` let a wrongly
@@ -236,6 +240,8 @@ class MqttFirmwareTelemetrySubscriber:
                     exc,
                 )
                 continue
+            if self._on_enrolled_channel is not None:
+                self._on_enrolled_channel(reading.sensor_id)
             event = OriEvent.published_reading(
                 reading, self._runtime_device_id, default_source="firmware"
             )

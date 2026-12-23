@@ -50,6 +50,12 @@ class FirmwareCommands(RuntimeCore):
         if reconciler is not None:
             reconciler.nudge()
 
+    def _add_enrolled_channel(self, sensor_id: str) -> None:
+        """Give a verified firmware channel its own lane; read when called."""
+        coordinator = self._dispatch_coordinator
+        if coordinator is not None:
+            coordinator.add_enrolled_channel(sensor_id)
+
     async def _drain_pending_firmware_confirmations(self) -> None:
         """Reconcile every outstanding confirmation obligation once, now.
 

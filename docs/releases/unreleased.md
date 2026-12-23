@@ -173,8 +173,9 @@ release is cut.
   in-flight holds, remainders and cooldown) runs one event at a time per
   configured sensor, through settlement, with one event waiting; a newer
   reading replaces the waiting one, which has started nothing below Tier D,
-  and the replacement is counted. Sensor ids outside the configuration share
-  one lane. Under overload, a Tier A to C trigger that would match only a
+  and the replacement is counted. Each enrolled firmware channel has its own
+  lane, named by the firmware ingest when it verifies a reading; other sensor
+  ids outside the configuration share one lane. Under overload, a Tier A to C trigger that would match only a
   replaced reading does not fire, and its hooks do not run. A waiting event is
   discarded and counted at shutdown, and `drain` has one deadline. Readings
   that join an unresolved holder write one contributor row per trigger, not

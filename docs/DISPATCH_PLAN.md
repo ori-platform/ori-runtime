@@ -335,9 +335,12 @@ schedules and the cooldown it charges) runs in the reading's sensor lane:
   when it takes the lane, its lower work. No context token crosses tasks.
   Completed-act foreclosure lasts until the event's lower work and its Tier D
   notices have settled, or, for a replaced event, until its notices have.
-- **Configured sensors only.** A configured sensor id has a lane of its own;
-  every other sensor id shares one lane, so an arbitrary id creates no state.
-  A lane exists only while an event runs or waits in it.
+- **Configured sensors and enrolled channels only.** A configured sensor id
+  has a lane of its own, and so does each enrolled firmware channel
+  (`device:channel`): the firmware ingest names a channel to the coordinator
+  when it verifies a reading against the device registry, before publishing
+  it. Every other sensor id shares one lane, so an arbitrary id creates no
+  state. A lane exists only while an event runs or waits in it.
 
 What is guaranteed is that no lower-authority work runs ahead of a reading's
 Tier D check, and that lower work is bounded per sensor. A Tier D latency is

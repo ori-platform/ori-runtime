@@ -14,6 +14,7 @@ import asyncio
 import contextvars
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
@@ -183,6 +184,8 @@ class _Dispatcher:
             object(),
         )
         self.refuse: set[str] = set()
+        # Sensors whose acts wait on release, whatever the action.
+        self.held_sensors: set[str] = set()
         self._inside: dict[tuple[str, str], int] = {}
         self.most_inside: dict[str, int] = {}
 
@@ -199,7 +202,7 @@ class _Dispatcher:
             self.most_inside.get(action, 0), self._inside[key]
         )
         try:
-            if action in self.held:
+            if action in self.held or str(event.sensor_id) in self.held_sensors:
                 await self.release.wait()
             elif action in self._slow:
                 await asyncio.sleep(self._delay_s)
@@ -282,6 +285,10 @@ def _reading(sensor_id: str, value: float) -> OriEvent:
         ),
         "test-device",
     )
+
+
+def _intake(coordinator: DispatchCoordinator, key: str | None) -> SensorIntake:
+    return coordinator.intake().get(key, SensorIntake(0, None))
 
 
 async def _settled(coordinator: DispatchCoordinator) -> None:
@@ -558,6 +565,135 @@ class TestTheSensorIdentitySet:
             hook.release.set()
         await _settled(coordinator)
         assert coordinator._lanes == {}
+
+
+class TestEnrolledFirmwareChannels:
+    async def test_one_channels_burst_never_supersedes_another_channel(
+        self,
+    ) -> None:
+        dispatcher = _Dispatcher()
+        dispatcher.held_sensors.add("fw-1:ch0")
+        coordinator, bus, dispatcher, _ = _site(
+            [_observer(_Hook(hold_s=0.0))], dispatcher=dispatcher, sensor_ids=[]
+        )
+        coordinator.add_enrolled_channel("fw-1:ch0")
+        coordinator.add_enrolled_channel("fw-1:ch1")
+        try:
+            burst = [_reading("fw-1:ch0", NORMAL) for _ in range(5)]
+            for event in burst:
+                await bus.publish(event)
+            await wait_until(
+                lambda: _intake(coordinator, "fw-1:ch0").superseded == 3,
+                what="the burst overrunning its own channel",
+            )
+            other = _reading("fw-1:ch1", NORMAL)
+            await bus.publish(other)
+            # Evaluated while the first channel's lane is held.
+            await wait_until(
+                lambda: str(other.event_id) in dispatcher.events_for("alert_whatsapp"),
+                what="the other channel's reading evaluated",
+            )
+            assert _intake(coordinator, "fw-1:ch0").superseded == 3
+            assert _intake(coordinator, "fw-1:ch1") == SensorIntake(0, None)
+            # An id neither configured nor enrolled shares the unconfigured lane.
+            dispatcher.held_sensors.add("fw-9:ch0")
+            await bus.publish(_reading("fw-9:ch0", NORMAL))
+            await wait_until(
+                lambda: None in coordinator._lanes, what="the unconfigured lane"
+            )
+            assert "fw-9:ch0" not in coordinator._lanes
+        finally:
+            dispatcher.release.set()
+        await _settled(coordinator)
+        ids = [str(e.event_id) for e in burst]
+        assert dispatcher.events_for("alert_whatsapp").count(ids[0]) == 1
+        assert ids[-1] in dispatcher.events_for("alert_whatsapp")
+
+    async def test_the_firmware_ingest_enrols_only_what_it_verified(
+        self, tmp_path: Path
+    ) -> None:
+        from ori.runtime._firmware_wiring import _build_firmware_telemetry_subscriber
+        from ori.security.firmware.liveness import FirmwareLivenessSupervisor
+        from ori.state.store import StateStore
+        from tests.firmware.test_liveness_composition import (
+            _cfg,
+            _provision,
+            _telemetry_message,
+        )
+
+        store = StateStore(str(tmp_path / "state.db"))
+        await store.open()
+        try:
+            coordinator, bus, _dispatcher, _ = _site([], sensor_ids=["ct"])
+            subscriber = _build_firmware_telemetry_subscriber(
+                _cfg(),
+                bus,
+                store,
+                None,
+                FirmwareLivenessSupervisor(),
+                on_enrolled_channel=coordinator.add_enrolled_channel,
+            )
+            assert subscriber is not None
+            message = _telemetry_message("telemetry_single_reading")
+            # Not yet registered: refused, and nothing is enrolled.
+            await subscriber._ingest_telemetry(message)
+            assert coordinator._sensor_ids == {"ct"}
+            await _provision(store)
+            await subscriber._ingest_telemetry(message)
+            assert coordinator._sensor_ids == {"ct", "ori-fw-7c9f2b3a:ch0"}
+        finally:
+            await store.close()
+
+
+class TestTheHandOverRace:
+    async def test_a_waiting_event_cancelled_as_it_is_handed_the_lane_hands_it_on(
+        self,
+    ) -> None:
+        dispatcher = _Dispatcher()
+        dispatcher.held_sensors.add("ct")
+        coordinator, bus, dispatcher, _ = _site(
+            [_observer(_Hook(hold_s=0.0))], dispatcher=dispatcher
+        )
+        first, waiting = _reading("ct", NORMAL), _reading("ct", NORMAL)
+        await bus.publish(first)
+        await wait_until(
+            lambda: dispatcher.events_for("alert_whatsapp") == [str(first.event_id)],
+            what="the first event's lower act",
+        )
+        await bus.publish(waiting)
+        await wait_until(
+            lambda: coordinator.intake()["ct"].waiting_age_s is not None,
+            what="the second event waiting",
+        )
+        (task,) = [
+            t
+            for t in coordinator._tasks
+            if t.get_name() == f"dispatch:{waiting.event_id}"
+        ]
+        handed = coordinator._leave_lane
+
+        def leave_and_cancel(key: str | None) -> None:
+            handed(key)
+            # The waiting future is resolved and its task has not resumed.
+            task.cancel()
+
+        coordinator._leave_lane = leave_and_cancel  # type: ignore[method-assign]
+        dispatcher.held_sensors.clear()
+        dispatcher.release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        coordinator._leave_lane = handed  # type: ignore[method-assign]
+        assert task.cancelled()
+        await wait_until(lambda: not coordinator._lanes, what="the lane passed on")
+        later = _reading("ct", NORMAL)
+        await bus.publish(later)
+        await wait_until(
+            lambda: str(later.event_id) in dispatcher.events_for("alert_whatsapp"),
+            what="a later reading running the lane",
+            deadline_s=5.0,
+        )
+        await _settled(coordinator)
+        assert str(waiting.event_id) not in dispatcher.events_for("alert_whatsapp")
+        assert _intake(coordinator, "ct") == SensorIntake(0, None)
 
 
 def _contributor(trigger: str, *, skill: str = "s") -> Contributor:

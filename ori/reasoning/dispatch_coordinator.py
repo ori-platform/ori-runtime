@@ -114,7 +114,7 @@ class DispatchCoordinator:
         # outside the configured set shares the one lane keyed None, so an
         # arbitrary id creates no lane and no counter of its own.
         self._lanes: dict[str | None, _Lane] = {}
-        self._sensor_ids: frozenset[str] | None = None
+        self._sensor_ids: set[str] | None = None
         self._superseded: dict[str | None, int] = {}
         # Waiting events cancelled, or refused a lane, as the coordinator closed.
         self._discarded = 0
@@ -151,7 +151,18 @@ class DispatchCoordinator:
 
         Until this is called every sensor id gets its own lane.
         """
-        self._sensor_ids = frozenset(str(s) for s in sensor_ids)
+        self._sensor_ids = {str(s) for s in sensor_ids}
+
+    def add_enrolled_channel(self, sensor_id: str) -> None:
+        """Give an enrolled firmware channel its own lane.
+
+        Called by the firmware ingest for a reading it verified against the
+        device registry, before the reading is published. The set is bounded
+        by the channels enrolled while the process runs; a revoked channel's
+        id stays and simply receives no readings.
+        """
+        if self._sensor_ids is not None:
+            self._sensor_ids.add(str(sensor_id))
 
     def intake(self) -> dict[str | None, SensorIntake]:
         """Per lane key, replacements counted and the waiting event's age.
