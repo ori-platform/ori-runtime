@@ -49,8 +49,8 @@ FIXTURE_PATH = (
     / "firmware_controller_profile_artifacts.json"
 )
 #: The reference firmware commit the fixture was copied from, byte for byte.
-SOURCE_COMMIT = "b0093f1dc69be976081990eca2da1e782f6cc88a"
-FIXTURE_SHA256 = "f099c88a33cbb7c3beace5dfee26067ab2c8a2775aa63e857d7d52153e67adfa"
+SOURCE_COMMIT = "d08432cf9e3df85fb6744cbb03f2605bf8800373"
+FIXTURE_SHA256 = "56252ec4e988d057ff30071671b6a53e3c351f79c5836f43e0eecec95b8f7925"
 ARTIFACTS = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 DEVICE = ARTIFACTS["device_id"]
 ENVELOPES = {envelope["name"]: envelope for envelope in ARTIFACTS["envelopes"]}
