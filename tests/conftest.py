@@ -307,8 +307,10 @@ def _install_gpio_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     a top-level import, a submodule import and an alias all reach the fake, and
     composite boards that build their parts from module globals get fakes too.
     Not covered: a class bound before this runs, which is why
-    `tests/test_no_real_gpio.py` requires production imports to be function-local.
-    `Device` and non-output classes are left alone.
+    `tests/test_no_real_gpio.py` requires ori/ and tests/ to import gpiozero
+    only inside functions. Also untouched: `Device`, non-output classes, and
+    pin-factory access (`Device.pin_factory.pin(n)`, `gpiozero.pins.*`),
+    which the hardened-posture check reads and ori/ never uses to drive a pin.
     """
     if _real_gpio_allowed():
         return

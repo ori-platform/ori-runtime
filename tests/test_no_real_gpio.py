@@ -3,8 +3,7 @@
 
 """The suite's GPIO fake covers the gpiozero output classes it can reach.
 
-Covered: every `OutputDevice` subclass on a loaded `gpiozero` module, however
-the production code imports it. Not covered: a class bound before the fixture
+Covered: every `OutputDevice` subclass on a loaded `gpiozero` module. Not covered: a class bound before the fixture
 runs, so `test_ori_imports_gpiozero_only_inside_functions` holds production to
 function-local imports. A stand-in package whose output classes record
 construction replaces gpiozero, so the fixture tests run without it.
@@ -172,48 +171,86 @@ def test_constructing_through_a_submodule_import_records_no_real_device(
     assert isinstance(submodule.OutputDevice(26), FakeGPIODevice)
 
 
-def module_level_gpiozero_imports(source: str) -> list[int]:
-    """Lines where module-level code imports gpiozero.
+_DYNAMIC_IMPORTERS = {"import_module", "__import__"}
 
-    Function and class bodies are skipped: a function-local import runs after
-    the fixture has replaced the classes.
+
+def _import_target_is_gpiozero(node: ast.AST) -> bool:
+    """Whether an import-time node loads gpiozero, or may and cannot be told."""
+    if isinstance(node, ast.Import):
+        return any(a.name.split(".")[0] == "gpiozero" for a in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return (node.module or "").split(".")[0] == "gpiozero" and not node.level
+    if isinstance(node, ast.Call):
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+        if name in _DYNAMIC_IMPORTERS:
+            arg = node.args[0] if node.args else None
+            if arg is None:
+                arg = next((k.value for k in node.keywords if k.arg == "name"), None)
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                return arg.value.split(".")[0] == "gpiozero"
+            return True  # unverifiable target
+    return False
+
+
+def _import_time_children(node: ast.AST) -> Iterator[ast.AST]:
+    """The child nodes whose code runs when the module is imported.
+
+    A function body and a lambda body wait for a call; everything else runs:
+    module and class bodies, decorators, defaults, class bases and keywords.
+    """
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+        args = node.args
+        yield from args.defaults
+        yield from (d for d in args.kw_defaults if d is not None)
+        if not isinstance(node, ast.Lambda):
+            yield from node.decorator_list
+        return
+    yield from ast.iter_child_nodes(node)
+
+
+def module_level_gpiozero_imports(source: str) -> list[int]:
+    """Lines where code that runs at import time loads gpiozero, or may.
+
+    A function-local import runs after the fixture has replaced the classes; a
+    module-level one, or one in a decorator or default, binds before it.
     """
     found: list[int] = []
 
-    def names_gpiozero(node: ast.AST) -> bool:
-        if isinstance(node, ast.Import):
-            return any(a.name.split(".")[0] == "gpiozero" for a in node.names)
-        if isinstance(node, ast.ImportFrom):
-            return (node.module or "").split(".")[0] == "gpiozero" and not node.level
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "import_module"
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
-        ):
-            return node.args[0].value.split(".")[0] == "gpiozero"
-        return False
-
     def walk(node: ast.AST) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
-                continue
-            if names_gpiozero(child):
+        for child in _import_time_children(node):
+            if _import_target_is_gpiozero(child):
                 found.append(child.lineno)  # type: ignore[attr-defined]
             walk(child)
 
     walk(ast.parse(source))
-    return found
+    return sorted(set(found))
 
 
-def test_ori_imports_gpiozero_only_inside_functions() -> None:
-    root = Path(__file__).resolve().parent.parent / "ori"
-    offenders = {
-        str(path.relative_to(root)): lines
+def _scan(root: Path, skip: set[Path]) -> dict[str, list[int]]:
+    return {
+        str(path): lines
         for path in sorted(root.rglob("*.py"))
-        if (lines := module_level_gpiozero_imports(path.read_text(encoding="utf-8")))
+        if path not in skip
+        and (lines := module_level_gpiozero_imports(path.read_text(encoding="utf-8")))
+    }
+
+
+def test_the_scan_reports_offenders_and_honours_the_skip(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.py"
+    bad.write_text("import gpiozero\n")
+    skipped = tmp_path / "skipped.py"
+    skipped.write_text("import gpiozero\n")
+    (tmp_path / "fine.py").write_text("def f():\n    import gpiozero\n")
+
+    assert _scan(tmp_path, {skipped}) == {str(bad): [1]}
+
+
+def test_ori_and_tests_import_gpiozero_only_inside_functions() -> None:
+    repo = Path(__file__).resolve().parent.parent
+    offenders = {
+        **_scan(repo / "ori", set()),
+        **_scan(repo / "tests", {Path(__file__).resolve()}),
     }
     assert not offenders, offenders
 
@@ -228,6 +265,17 @@ def test_ori_imports_gpiozero_only_inside_functions() -> None:
         "import importlib\nx = importlib.import_module('gpiozero.output_devices')\n",
         "try:\n    from gpiozero import LED\nexcept ImportError:\n    LED = None\n",
         "class A:\n    from gpiozero import LED\n",
+        "from importlib import import_module\nimport_module('gpiozero')\n",
+        "__import__('gpiozero.output_devices')\n",
+        "import importlib\nimportlib.import_module(NAME)\n",
+        "__import__(name='gpiozero')\n",
+        "def f(x=__import__('gpiozero')):\n    pass\n",
+        "def f(*, x=__import__('gpiozero')):\n    pass\n",
+        "@__import__('gpiozero').thing\ndef f():\n    pass\n",
+        "class A(__import__('gpiozero').Base):\n    pass\n",
+        "class A(metaclass=__import__('gpiozero').M):\n    pass\n",
+        "f = lambda x=__import__('gpiozero'): x\n",
+        "if True:\n    x = [__import__('gpiozero') for _ in 'a']\n",
     ],
 )
 def test_the_import_guard_flags_module_level_spellings(source: str) -> None:
