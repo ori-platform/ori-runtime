@@ -192,8 +192,11 @@ async def _run_start(
     runtime: Any = OriRuntime(config_path=str(_config(tmp_path)))
     sensors = asyncio.Event()
     stage = runtime._stage_sensors
+    sent_before_sensors: list[list[str]] = []
 
     async def sensors_stage(context: StartupContext) -> None:
+        if held is not None:
+            sent_before_sensors.append(held.safe_defaults())
         sensors.set()
         await stage(context)
 
@@ -206,7 +209,10 @@ async def _run_start(
                 lambda: sensors.is_set() or held.safe_defaults(),
                 what="the sensors stage while the provider is held",
             )
-            assert held.safe_defaults() == [], (
+            seen = (
+                sent_before_sensors[0] if sent_before_sensors else held.safe_defaults()
+            )
+            assert seen == [], (
                 "recovery entered the held provider send before the sensors stage"
             )
         except BaseException:
