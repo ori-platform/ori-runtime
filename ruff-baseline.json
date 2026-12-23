@@ -1483,7 +1483,7 @@
       "SIM117": 1
     },
     "tests/test_tier_c_governed_approval.py": {
-      "ANN401": 108,
+      "ANN401": 107,
       "C408": 1
     },
     "tests/test_tier_c_live_settlement.py": {
