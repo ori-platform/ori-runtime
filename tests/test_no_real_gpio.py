@@ -3,10 +3,11 @@
 
 """The suite's GPIO fake covers the gpiozero output classes it can reach.
 
-Covered: every `OutputDevice` subclass on a loaded `gpiozero` module. Not covered: a class bound before the fixture
-runs, so `test_ori_imports_gpiozero_only_inside_functions` holds production to
-function-local imports. A stand-in package whose output classes record
-construction replaces gpiozero, so the fixture tests run without it.
+Covered: every `OutputDevice` subclass on a loaded `gpiozero` module. Not
+covered: a class bound before the fixture runs, so
+`test_ori_and_tests_import_gpiozero_only_inside_functions` holds `ori/` and
+`tests/` to function-local imports. A stand-in package whose output classes
+record construction replaces gpiozero, so the fixture tests run without it.
 """
 
 from __future__ import annotations
@@ -213,7 +214,9 @@ def module_level_gpiozero_imports(source: str) -> list[int]:
     """Lines where code that runs at import time loads gpiozero, or may.
 
     A function-local import runs after the fixture has replaced the classes; a
-    module-level one, or one in a decorator or default, binds before it.
+    module-level one, or one in a decorator or default, binds before it. Direct
+    spellings only: an aliased importer, `exec` or a helper called at module
+    level is not followed.
     """
     found: list[int] = []
 
