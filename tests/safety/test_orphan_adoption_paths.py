@@ -629,3 +629,25 @@ async def test_a_zone_gone_from_the_binding_in_force_is_a_binding_mismatch(
     await registry.restore()
     view = pair_view(registry)
     assert view["orphaned"] is True and view["binding_mismatch"] is True
+
+
+def test_a_re_orphaned_adopted_pair_keeps_the_binding_its_open_was_accepted_under() -> (
+    None
+):
+    """An adoption moves the binding the pair is held under, never the one its
+    open was accepted under: re-orphaned, it still names the first."""
+    journal = [
+        {"intent": {**INTENT, "resolved": True}},
+        {"record": {"command_status": "command_issued", "binding_seq": 3}},
+        {"adoption": GOOD_ADOPTION},
+    ]
+    adopted = ZoneTripState(*PAIR)
+    adopted.startup("tripped", journal, binding_seq_in_force=5)
+    assert adopted.orphaned is False and adopted.held_binding_seq == 5
+    assert adopted.accepted_binding_seq == 3
+    assert adopted.accepted_open_under_binding_in_force is False
+    re_orphaned = ZoneTripState(*PAIR)
+    re_orphaned.startup("tripped", journal, binding_seq_in_force=6)
+    assert re_orphaned.orphaned is True and re_orphaned.held_binding_seq == 5
+    assert re_orphaned.accepted_binding_seq == 3
+    assert re_orphaned.command_status == "command_issued"
