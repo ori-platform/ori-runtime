@@ -6,7 +6,7 @@
 import json
 import logging
 import sqlite3
-from typing import Any
+from typing import Any, Literal
 
 from ori.security.approvers.lan_reply import LAN_CHANNEL
 from ori.security.approvers.registry import (
@@ -352,7 +352,7 @@ class TierCStore(StoreCore):
             if not token_id:
                 try:
                     admitted_by = _admission(
-                        registry, conn, row, ingress, presented, authenticated
+                        registry, conn, row, ingress, presented, authenticated, "yes"
                     )
                 except RegistryRefusedError as refused:
                     conn.rollback()
@@ -439,6 +439,101 @@ class TierCStore(StoreCore):
             )
             conn.commit()
             return "committed"
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+
+    async def refuse_tier_c_proposal(
+        self,
+        proposal_id: str,
+        *,
+        ingress_channel: str = "",
+        ingress_from: str = "",
+        ingress_message_id: str = "",
+        operator_response: str = "",
+        registry: ApproverRegistry | None = None,
+        presented: str = "",
+        authenticated: bool = False,
+    ) -> str:
+        """Admit an operator's `no`; one transaction, one answer.
+
+        ``rejected`` when the reply passes the same mapping and cutoff as an
+        approval: the proposal closes `rejected`, recording the credential,
+        epoch, registry revision and channel, with its safe-default intent.
+        ``refused:<code>`` when it does not, and ``closed:<state>`` when the
+        proposal is no longer open: either way nothing changes
+        (tier-c-approvers/v2). Raises when the store cannot answer, and the
+        reply then ends nothing.
+        """
+        return await self._run_write(
+            self._refuse_tier_c_proposal_sync,
+            proposal_id,
+            {
+                "ingress_channel": ingress_channel,
+                "ingress_from": ingress_from,
+                "ingress_message_id": ingress_message_id,
+                "operator_response": operator_response,
+            },
+            registry,
+            presented,
+            bool(authenticated),
+        )
+
+    def _refuse_tier_c_proposal_sync(
+        self,
+        proposal_id: str,
+        ingress: dict[str, str],
+        registry: ApproverRegistry | None,
+        presented: str,
+        authenticated: bool,
+    ) -> str:
+        assert self._conn is not None
+        conn = self._conn
+        now = now_ms()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT * FROM tier_c_proposals WHERE proposal_id = ?", (proposal_id,)
+            ).fetchone()
+            if row is None or str(row["decision_state"]) != "proposed":
+                conn.rollback()
+                return f"closed:{'none' if row is None else row['decision_state']}"
+            try:
+                admitted_by = _admission(
+                    registry, conn, row, ingress, presented, authenticated, "no"
+                )
+            except RegistryRefusedError as refused:
+                conn.rollback()
+                return f"refused:{refused.code}"
+            conn.execute(
+                """
+                UPDATE tier_c_proposals
+                   SET decision_state = 'rejected', state_reason = '',
+                       ingress_channel = ?, ingress_from = ?, ingress_message_id = ?,
+                       operator_response = ?, updated_at_ms = ?,
+                       admitted_credential_id = ?, admitted_identity_epoch = ?,
+                       admitted_registry_revision = ?
+                 WHERE proposal_id = ? AND decision_state = 'proposed'
+                """,
+                (
+                    ingress["ingress_channel"],
+                    ingress["ingress_from"],
+                    ingress["ingress_message_id"],
+                    ingress["operator_response"],
+                    now,
+                    admitted_by.credential_id,
+                    admitted_by.identity_epoch,
+                    admitted_by.registry_revision,
+                    proposal_id,
+                ),
+            )
+            self._append_tier_c_record(conn, proposal_id, "rejected", "", now)
+            self._insert_tier_c_intent(
+                conn, proposal_id, str(row["safe_default_action"]), "", now
+            )
+            conn.commit()
+            return "rejected"
         except BaseException:
             if conn.in_transaction:
                 conn.rollback()
@@ -1061,8 +1156,10 @@ def _admission(
     ingress: dict[str, str],
     presented: str,
     authenticated: bool,
+    answer: Literal["yes", "no"],
 ) -> Admission:
-    """The registry credential that may answer *row*, or the refusal."""
+    """The registry credential that may give *row* this *answer*, or the
+    refusal."""
     sequence = row["cutoff_credential_sequence"]
     epoch = row["cutoff_identity_epoch"]
     if registry is None or sequence is None or epoch is None:
@@ -1071,7 +1168,7 @@ def _admission(
         # A relayed reply is decided from its recorded bytes alone: the
         # twelve steps again, in this transaction.
         return lan_admission(
-            conn, registry, row, str(ingress.get("ingress_message_id") or "")
+            conn, registry, row, str(ingress.get("ingress_message_id") or ""), answer
         )
     return registry.admission(
         conn,

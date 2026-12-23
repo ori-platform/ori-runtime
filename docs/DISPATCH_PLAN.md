@@ -956,6 +956,12 @@ The limits:
 - A reply is an approval only inside one store transaction that matches binding
   and authority bytes, finds no unresolved dispatch of the same outcome on the
   zone, reserves a terminal record, and claims any v2 token.
+- A `no` ends the proposal only as a registry credential's reply of record
+  (tier-c-approvers/v2): the same mapping and eligibility cutoff as an
+  approval, in the transaction that closes it `rejected`, which records the
+  credential, identity epoch, registry revision and channel. A `no` that fails
+  either, the console's (it presents no registry key) among them, or one heard
+  after the deadline, changes nothing; the proposal runs to its expiry.
 - Dispatch follows at once with nothing written ahead of the executor; the
   marker lands beside it and the outcome after it.
 - Expired, rejected, blocked or changed: one non-actuating safe-default intent,

@@ -5,10 +5,10 @@
 A reply is recorded before the broker is acknowledged, and only when the
 twelve pre-admission steps pass in the recording transaction, so only an
 active credential's signed reply holds one of a proposal's slots. Consumption
-runs the steps again and surfaces only a reply that still passes them. A `yes` that surfaced is decided again inside
-tier-c-approval/v1 admission (`lan_admission`). The key (proposal, forwarded
-key, nonce) makes a republished reply idempotent and refuses a used nonce
-carrying other bytes.
+runs the steps again and surfaces only a reply that still passes them; a
+surfaced `yes` or `no` is decided again at its admission (`lan_admission`).
+The key (proposal, forwarded key, nonce) makes a republished reply idempotent
+and refuses a used nonce carrying other bytes.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from ori.security.approvers.forms import canonical, lan_key, spki_sha256
 from ori.security.approvers.lan_reply import (
@@ -105,8 +105,10 @@ def lan_admission(
     registry: ApproverRegistry,
     proposal: sqlite3.Row,
     key: str,
+    answer: Literal["yes", "no"],
 ) -> Admission:
-    """The credential a surfaced LAN `yes` admits under, decided again here.
+    """The credential a surfaced LAN reply giving *answer* admits under,
+    decided again here; a recorded reply giving the other answer is refused.
 
     Runs inside the admission transaction: the twelve steps, then the
     registry's own admission check against the proposal's cutoff. Raises
@@ -119,7 +121,8 @@ def lan_admission(
     verdict = _decide(conn, registry, reply, spki)
     if not verdict.passed:
         raise RegistryRefusedError(verdict.result)
-    if verdict.result != "eligible" or reply.get("proposal_id") != str(
+    wanted = "eligible" if answer == "yes" else "refusal"
+    if verdict.result != wanted or reply.get("proposal_id") != str(
         proposal["proposal_id"]
     ):
         raise RegistryRefusedError("proposal_mismatch")

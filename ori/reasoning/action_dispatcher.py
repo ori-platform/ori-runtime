@@ -132,6 +132,7 @@ from ori.reasoning.tier_c_settlement import (
     admit_reply,
     before_the_act,
     kept_after,
+    retry_notice,
 )
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.security.evidence.first_party import (
@@ -2256,9 +2257,9 @@ class ActionDispatcher:
         reason: str,
         safe_default_action: str,
     ) -> tuple[str, bool]:
-        """Record a rejection or expiry; the state the row holds, and whether
-        it is recorded. A row recovery closed first keeps recovery's close."""
-        if state not in (REJECTED, PROPOSAL_EXPIRED):
+        """Record an expiry: the state the row holds, and whether it is recorded.
+        A rejection is recorded at its admission; recovery's earlier close stands."""
+        if state != PROPOSAL_EXPIRED:
             return state, True
         elsewhere: list[str] = []
         recorded = await self._close_now(
@@ -2744,10 +2745,7 @@ class ActionDispatcher:
                         proposal_id,
                     )
                     continue
-                if kind == "reject":
-                    decision_state = REJECTED
-                    break
-                # An affirmative reply: expiry, then admission, in one transaction.
+                # Either answer: expiry, then admission, in one transaction.
                 if self._clock() > deadline:
                     decision_state = PROPOSAL_EXPIRED
                     self._governed_notify(
@@ -2756,8 +2754,7 @@ class ActionDispatcher:
                         f"proposal {proposal_id} had expired; not approved",
                     )
                     break
-                # The proposal's own zone: the facts are re-read for it, so the
-                # binding and authority in force are compared for that zone.
+                # The binding and authority now in force on the proposal's zone.
                 admission = await admit_reply(
                     self,
                     store,
@@ -2768,7 +2765,11 @@ class ActionDispatcher:
                     operator_response,
                     token_id,
                     resolved,
+                    answer="no" if kind == "reject" else "yes",
                 )
+                if admission == "rejected":
+                    decision_state = REJECTED
+                    break
                 if admission == "committed":
                     acted = await self._dispatch_admitted(
                         action,
@@ -2810,7 +2811,7 @@ class ActionDispatcher:
                     )
                     break
                 if admission == "duplicate" or admission.startswith("refused:"):
-                    # Already admitted, or refused: either way it approves nothing.
+                    # Already admitted, or refused: it approves and ends nothing.
                     logger.info("ActionDispatcher: %s reply %s", proposal_id, admission)
                     continue
                 if admission == "token_replayed":
@@ -2824,8 +2825,7 @@ class ActionDispatcher:
                 if admission.startswith("closed:"):
                     decision_state = admission.split(":", 1)[1]
                     break
-                # reservation_unavailable or store_unavailable: the proposal stays
-                # open and the operator is told to reply again while it lasts.
+                # Not committed: the proposal stays open to a reply sent again.
                 logger.error(
                     "ActionDispatcher: the approval of proposal %s was not committed (%s); "
                     "it is not an approval",
@@ -2835,7 +2835,7 @@ class ActionDispatcher:
                 self._governed_notify(
                     action,
                     context,
-                    f"approval {proposal_id} could not be recorded; reply again to approve",
+                    retry_notice(proposal_id, kind == "reject"),
                 )
                 state_reason = admission
 
