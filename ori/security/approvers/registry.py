@@ -557,7 +557,6 @@ class ApproverRegistry:
             "approver_credentials",
             "approver_tombstones",
             "approver_challenges",
-            "approver_phone_authorizations",
             "approver_pending_phone",
         ):
             conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names

@@ -998,19 +998,35 @@ async def test_a_phone_enrolment_text_authorizes_nothing_and_records_nothing(
     text = (
         f"ORI-ENROL-V1 {challenge['challenge_id']} {sha256_hex(canonical(challenge))}"
     )
+    before = await _every_row(store)
     outcome = await site.store.run_approver_operation(
         site.registry, "phone_text", "sms", APPROVER_PHONE, text, True
     )
     assert outcome.result["outcome"] == "authorizes_nothing"
-    assert await _phone_authorizations(store) == 0
+    assert await _every_row(store) == before
 
 
-async def _phone_authorizations(store: StateStore) -> int:
-    def count() -> int:
-        assert store._conn is not None
-        row = store._conn.execute(
-            "SELECT COUNT(*) FROM approver_phone_authorizations"
-        ).fetchone()
-        return int(row[0])
+async def _every_row(store: StateStore) -> dict[str, list[tuple[object, ...]]]:
+    """Every table's rows, so a test can show a text recorded nothing."""
 
-    return await store._run_write(count)
+    def read() -> dict[str, list[tuple[object, ...]]]:
+        conn = store._conn
+        assert conn is not None
+        names = [
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        ]
+        return {
+            name: sorted(
+                (
+                    tuple(row)
+                    for row in conn.execute(f'SELECT * FROM "{name}"')  # noqa: S608 - schema names
+                ),
+                key=repr,
+            )
+            for name in names
+        }
+
+    return await store._run_write(read)

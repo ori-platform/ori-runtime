@@ -188,17 +188,8 @@ def _load(store: StateStore, context: dict[str, Any]) -> None:
                 1 if held["state"] == "used" else 0,
             ),
         )
-    for authorization in context["phone_authorizations"]:
-        conn.execute(
-            "INSERT INTO approver_phone_authorizations (run_id, challenge_id,"
-            " challenge_sha256, authorizer_credential_id) VALUES (?, ?, ?, ?)",
-            (
-                RUN,
-                authorization["challenge_id"],
-                authorization["challenge_sha256"],
-                authorization["authorizer_credential_id"],
-            ),
-        )
+    # The runtime holds no phone authorizations (tier-c-approvers/v2), so a
+    # case's `phone_authorizations` context has nothing to load.
     for index, value in enumerate(context["pending_phone_values"]):
         conn.execute(
             "INSERT INTO approver_pending_phone (value, run_id, challenge_id,"
@@ -234,9 +225,6 @@ def _snapshot(store: StateStore) -> dict[str, Any]:
         "pending": {
             row[0] for row in conn.execute("SELECT value FROM approver_pending_phone")
         },
-        "authorizations": conn.execute(
-            "SELECT COUNT(*) FROM approver_phone_authorizations"
-        ).fetchone()[0],
     }
 
 
@@ -260,7 +248,6 @@ def _changes(
         assert request is not None
         changes.append(f"used:{request['challenge_id']}")
         assert after["challenges"] == {} and after["pending"] == set()
-        assert after["authorizations"] == 0
         assert after["credentials"] == set() and after["tombstones"] == set()
         assert header[1:] == (1, 0, 0)
     else:
@@ -279,7 +266,6 @@ def _changes(
             f"pending_phone_added:{v}" for v in after["pending"] - before["pending"]
         ]
         assert before["pending"] <= after["pending"]
-        assert after["authorizations"] == before["authorizations"]
         # credential_tombstoned is an active credential removed: one leaves
         # only by revocation, and revocation tombstones exactly what it removes.
         removed = before["credentials"] - after["credentials"]
@@ -322,10 +308,6 @@ async def _no_operation(*_args: Any) -> Any:
 
 @pytest.mark.parametrize("name", list(CASES))
 async def test_every_case(store: StateStore, tmp_path: Path, name: str) -> None:
-    if name in SUPERSEDED_BY_V2:
-        pytest.skip(
-            "superseded by tier-c-approvers/v2: phone ORI-ENROL-V1 authorizes nothing"
-        )
     case = CASES[name]
     context = case["context"]
     _load(store, context)
@@ -379,6 +361,11 @@ async def test_every_case(store: StateStore, tmp_path: Path, name: str) -> None:
     answer = await server.answer(received, caller)
     after = _snapshot(store)
 
+    if name in SUPERSEDED_BY_V2:
+        assert answer["ok"] is False, answer
+        assert answer["error"]["code"] == "authorizer_unavailable", answer
+        assert after["credentials"] == before["credentials"]
+        return
     expected = case["expected"]
     assert answer["ok"] is expected["ok"], answer
     if expected["ok"]:
