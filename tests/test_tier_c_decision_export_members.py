@@ -46,7 +46,7 @@ APPROVAL_PROVIDER_ID = "SM" + "a" * 32
 #: gateway-api/v2's export item member tables, as the vendored corpus carries them.
 EXPORT_ITEM_MEMBERS: dict[str, list[str]] = json.loads(
     (
-        Path(__file__).parent / "vectors" / "gateway_api" / "payload-members-v2.json"
+        Path(__file__).parent / "vectors" / "gateway_api" / "payload-members-v3.json"
     ).read_text()
 )["export_item_members"]
 CONTRACT_MEMBERS = frozenset(EXPORT_ITEM_MEMBERS["tier_c_decision_log"])

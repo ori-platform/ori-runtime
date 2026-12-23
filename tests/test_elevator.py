@@ -2253,8 +2253,7 @@ def _claiming(tier: str, source: str) -> ModelReply:
 
 @pytest.mark.parametrize("claimed", ["B", "C", "D"])
 async def test_a_gateway_claiming_a_tier_reaches_nothing(claimed, caplog):
-    """The claim is counted at receipt and goes no further: not into the
-    result, and not into the log."""
+    """The claim goes nowhere: not into the result, and not into the log."""
     gateway = AsyncMock()
     gateway.reason.return_value = _claiming(claimed, "gateway")
     elevator = IntelligenceElevator(
@@ -2285,44 +2284,24 @@ def _gateway_elevator(gateway: AsyncMock) -> IntelligenceElevator:
     return elevator
 
 
-@pytest.mark.parametrize(
-    ("claimed", "counted"), [("A", 0), ("B", 1), ("C", 1), ("D", 1)]
-)
-async def test_runtime_health_counts_each_accepted_claim_off_the_trigger_tier(
-    claimed, counted
-):
-    """runtime-health/v4 `reasoning.gateway_tier_overrides`: once per accepted
-    response whose claim differs from its matched trigger's tier, D included."""
+@pytest.mark.parametrize("claimed", ["A", "B", "C", "D"])
+async def test_runtime_health_counts_no_gateway_api_v3_response(claimed):
+    """runtime-health/v5: `gateway_tier_overrides` counts only a gateway-api/v2
+    response; a v3 reply claims no tier, so a claim reaching receipt counts
+    nothing, D included."""
     gateway = AsyncMock()
     gateway.reason.return_value = _claiming(claimed, "gateway")
     elevator = _gateway_elevator(gateway)
+    await elevator.reason(
+        _event(value=5.0),
+        _escalating_trigger("gateway"),
+        _mock_state_store(avg=None, history=[]),
+    )
+    gateway.reason.assert_awaited()
     assert elevator.gateway_tier.health() == {
         "state": "available",
         "gateway_tier_overrides": 0,
     }
-    await elevator.reason(
-        _event(value=5.0),
-        _escalating_trigger("gateway"),
-        _mock_state_store(avg=None, history=[]),
-    )
-    assert elevator.gateway_tier.health()["gateway_tier_overrides"] == counted
-
-
-async def test_a_claim_on_a_rejected_pattern_is_counted_before_the_cap(monkeypatch):
-    gateway = AsyncMock()
-    gateway.reason.return_value = _claiming("C", "gateway")
-    elevator = _gateway_elevator(gateway)
-
-    async def _rejected(*_args: object, **_kwargs: object) -> dict[str, str]:
-        return {"operator_response": "NO"}
-
-    monkeypatch.setattr(elevator, "_lookup_rejection_record", _rejected)
-    await elevator.reason(
-        _event(value=5.0),
-        _escalating_trigger("gateway"),
-        _mock_state_store(avg=None, history=[]),
-    )
-    assert elevator.gateway_tier.health()["gateway_tier_overrides"] == 1
 
 
 async def test_a_response_the_runtime_does_not_accept_is_not_counted():

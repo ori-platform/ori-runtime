@@ -35,7 +35,8 @@ class ModelReply:
     """A local or gateway model's response as received, before the normaliser.
 
     The `reported_*` members are what the model said beyond its text. Only
-    :func:`received` reads them, and they go no further than it.
+    :func:`received` reads one, `reported_action`, and it goes no further;
+    the reasoning-authority/v1 vectors fill the others.
     """
 
     text: str
@@ -49,15 +50,12 @@ class ModelReply:
 
 @dataclass(frozen=True, slots=True)
 class Receipt:
-    """A normalised result, and the two facts receipt may keep of a report.
-
-    `claimed_tier` exists only for runtime-health/v4's override count; the
-    action name only for an unmatched call, which may act on it at Tier A.
+    """A normalised result, and the one fact receipt may keep of a report:
+    the action name, only for an unmatched call, which may act on it at Tier A.
     """
 
     result: ReasoningResult
     reported_action: str | None
-    claimed_tier: str | None
 
 
 def requested_tier(escalate_to: object) -> str:
@@ -126,11 +124,9 @@ def received(raw: Any, *, tier: str, prompt: str = "") -> Receipt:
         prompt=prompt,
     )
     action = getattr(raw, "reported_action", None)
-    claimed = getattr(raw, "reported_action_tier", None)
     return Receipt(
         result=result,
         reported_action=action if isinstance(action, str) and action else None,
-        claimed_tier=claimed if isinstance(claimed, str) else None,
     )
 
 

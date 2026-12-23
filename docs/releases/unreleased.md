@@ -346,6 +346,18 @@ release is cut.
   rule. Otherwise the binding is refused at `proof_consistency` as
   `proof_contradiction`. Refs ori-runtime #633.
 
+- **Gateway MQTT is built against gateway-api/v3.** The gateway heartbeat
+  arrives on this device's own `ori/{device_id}/gateway/health`, verified
+  under this device's binding when `gateway.auth` is enabled; a heartbeat on
+  the site-wide `ori/gateway/health`, signed for another device or with an
+  empty `device_id` is refused. The gateway's reasoning reply is read for its
+  text and accounting only: `action_tier`, `confidence` and `proposed_action`
+  are no longer read, and a reply that omits `action_tier` is no longer
+  refused. The heartbeat's `sim_available` and the Tier C enrichment topics
+  are gone. `reasoning.gateway_tier_overrides` in runtime health stays 0
+  (runtime-health/v5). The gateway-api payload size and member corpora are
+  vendored at ori-specs 5a558d0. Closes #1395.
+
 ## Fixed
 
 - **A named but unset evidence secret no longer stops start.** The runtime
@@ -815,6 +827,16 @@ release is cut.
   signed version tag (`docs/linux-install.md`, *Moving a host from a release
   before runtime-release-bundle/v3*). After that install, automatic rollback
   to the earlier release is refused as `release_predates_contract`.
+
+- **Gateway: move the gateway and every runtime together.** gateway-api/v3
+  has no compatibility window. Give each runtime its own gateway secret
+  (`gateway.auth` on the runtime, one secret per device on the gateway; no two
+  devices share one), and upgrade the site's gateway to a release that speaks
+  gateway-api/v3 in the same change as its runtimes. A gateway still on v2
+  publishes no heartbeat this runtime subscribes to, so the runtime reads it
+  as unreachable and reasons without it.
+  Broker ACLs move the heartbeat grant to `ori/{device_id}/gateway/health`
+  and drop the enrichment topics (`docs/MQTT_SECURITY.md`).
 
 ## Known gaps in this release
 

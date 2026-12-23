@@ -80,7 +80,7 @@ Rationale:
 
 ## 2026-06-06 — Runtime-Gateway MQTT Envelopes Are Authenticated
 
-> **Status (2026-10-28):** Partly superseded. Replay protection is no longer in-memory: it is gateway-api/v2 Envelope Freshness and Replay, with a persistent replay store and floor (`ori/security/gateway_messages.py`), and signers take time from `ori/security/signing_clock.py`.
+> **Status (2026-10-28):** Partly superseded. Replay protection is no longer in-memory: it is gateway-api/v2 Envelope Freshness and Replay, with a persistent replay store and floor (`ori/security/gateway_messages.py`), and signers take time from `ori/security/signing_clock.py`. Under gateway-api/v3 (2026-12-23) the gateway heartbeat is per device on `ori/{device_id}/gateway/health`, signed under that device's secret with the topic's `device_id` and an empty `request_id`; `verify_broadcast` and the site-wide topic are gone.
 
 **Status:** Accepted
 
@@ -962,7 +962,7 @@ Rationale:
 
 ## 2026-06-10 — Gateway Heartbeat MQTT Subscription and Auth
 
-> **Status (2026-10-28):** Partly superseded. Staging and production refuse auth-disabled brokers, loopback included; only development accepts unsigned heartbeats. Replay protection is gateway-api/v2's persistent store.
+> **Status (2026-10-28):** Partly superseded. Staging and production refuse auth-disabled brokers, loopback included; only development accepts unsigned heartbeats. Replay protection is gateway-api/v2's persistent store. Under gateway-api/v3 (2026-12-23) the gateway heartbeat is per device on `ori/{device_id}/gateway/health`, signed under that device's secret with the topic's `device_id` and an empty `request_id`; `verify_broadcast` and the site-wide topic are gone.
 
 **Status:** Accepted
 
@@ -1039,6 +1039,8 @@ Security posture when `gateway.auth.enabled: false` (not recommended for product
 ## 2026-06-11 — Runtime Node Heartbeat Is Gateway Infrastructure, Not Sensor Data
 
 **Status:** Accepted
+
+> **Status (2026-12-23):** Partly superseded. The gateway heartbeat is per device on `ori/{device_id}/gateway/health` (gateway-api/v3).
 
 Rules:
 
@@ -2224,9 +2226,9 @@ it never chooses what runs, at what tier, or how sure it is.
 - **Normalised at receipt.** Local, gateway and hook results become a
   `ReasoningResult` of labelled text and `reasoning_source` (`rule`,
   `local_model`, `gateway_model`, `unavailable`). A reported action, tier or
-  confidence reaches no result, log row, operator surface or dispatch. The
-  only thing kept of a gateway's claimed tier is runtime-health/v4's
-  `gateway_tier_overrides` count.
+  confidence reaches no result, log row, operator surface or dispatch.
+  Under gateway-api/v3 the reply carries no tier, so nothing of one is kept;
+  runtime-health/v5's `gateway_tier_overrides` reports 0.
 - **Unmatched gateway reasoning.** An unmatched call may act only on an action
   the skill declares at Tier A that the registry also holds at Tier A, and only
   at Tier A. Any other reported action is not acted on, and nothing replaces

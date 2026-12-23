@@ -1,6 +1,6 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""gateway-api/v2 Payload Member Rule: one reading for every payload.
+"""gateway-api/v3 Payload Member Rule: one reading for every payload.
 
 Every payload between a runtime and a gateway is admitted here, after Payload
 Size and before any member is read, verified or routed. Two readers that
@@ -44,7 +44,7 @@ REASONS = (
 MAX_DEPTH = 32
 
 
-# The members gateway-api/v2 defines for each topic the runtime receives on:
+# The members gateway-api/v3 defines for each topic the runtime receives on:
 # the keys of its JSON examples and the names in its Field tables, in the
 # sections the Payload Member Rule names for the topic, with the Envelope
 # Members example. Checked against the vendored corpus, whose sets the
@@ -69,7 +69,6 @@ GATEWAY_HEALTH_MEMBERS: frozenset[str] = frozenset(
         "scheme",
         "signature",
         "signed_at_ms",
-        "sim_available",
         "source_cidrs_configured",
         "status",
         "timestamp_ms",
@@ -79,10 +78,8 @@ GATEWAY_HEALTH_MEMBERS: frozenset[str] = frozenset(
 )
 REASONING_RESPONSE_MEMBERS: frozenset[str] = frozenset(
     {
-        "action_tier",
         "auth",
         "ciphertext",
-        "confidence",
         "device_id",
         "encrypted",
         "encryption",
@@ -92,7 +89,6 @@ REASONING_RESPONSE_MEMBERS: frozenset[str] = frozenset(
         "latency_ms",
         "model",
         "nonce",
-        "proposed_action",
         "request_id",
         "scheme",
         "signature",

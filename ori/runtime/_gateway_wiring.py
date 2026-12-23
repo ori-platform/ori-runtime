@@ -23,7 +23,10 @@ from ori.gateway.envelope_auth import (
     build_gateway_message_auth as _build_gateway_message_auth,
 )
 from ori.gateway.evidence_inbound import MqttEvidenceInboundSubscriber
-from ori.gateway.heartbeat import MqttGatewayHeartbeatSubscriber
+from ori.gateway.heartbeat import (
+    MqttGatewayHeartbeatSubscriber,
+    gateway_health_topic,
+)
 from ori.gateway.lan_disclosure import LanDisclosureResponder, MqttLanDisclosureServer
 from ori.gateway.lan_reply_relay import LanProposalProjector, LanReplyRouter
 from ori.gateway.node_heartbeat import (
@@ -184,7 +187,7 @@ def build_gateway_heartbeat_subscriber(
         return None
     logger.info(
         "[runtime] MQTT gateway heartbeat subscriber enabled on %s (auth=%s)",
-        "ori/gateway/health",
+        gateway_health_topic(config.device.id),
         "enabled" if auth_enabled else "disabled",
     )
     return subscriber

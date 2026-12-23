@@ -51,7 +51,7 @@ SETS=(
   # travels, and versions independently of the evidence contracts. Vendored
   # here so the same drift check covers it, and pinned separately because it
   # has no reason to move when the evidence vectors do.
-  "gateway-api/vectors:tests/vectors/gateway_api:v2"
+  "gateway-api/vectors:tests/vectors/gateway_api:v3"
   # The inbound carriage of evidence-exchange/v3: which answer the runtime
   # gives decides whether the courier retires an artifact. Only the
   # retirement corpus is the runtime's; the return-path and site-health
