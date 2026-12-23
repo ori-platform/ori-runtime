@@ -550,7 +550,7 @@ class DispatchPlan:
         return [t for t in self.triggers if t.grants_tier_d]
 
 
-def note_ask_sent(context: Any) -> None:
+def note_ask_sent(context: object) -> None:
     """Mark the plan *context* dispatches for as having asked its operator.
 
     A dispatch outside the coordinator carries no plan and marks nothing.

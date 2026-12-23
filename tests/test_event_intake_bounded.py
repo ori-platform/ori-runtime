@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 import pytest
 
+from ori.actions.alert_delivery import OutboundAlert
 from ori.network.event_bus import EventBus
 from ori.network.events import ActionResult, OriEvent, SensorReading
 from ori.reasoning.dispatch_coordinator import DispatchCoordinator, SensorIntake
@@ -27,6 +28,7 @@ from ori.reasoning.dispatch_plan import (
     CLOSE_PROTECTED_CIRCUIT,
     OPEN_PROTECTED_CIRCUIT,
     BindingView,
+    TriggerPlan,
     resource_identity,
 )
 from ori.reasoning.elevator import IntelligenceElevator, SkillContext
@@ -865,7 +867,7 @@ class _Operator:
         self.proposals: list[str] = []
         self.release = asyncio.Event()
 
-    async def send(self, *, alert: Any, to_number: str) -> bool:
+    async def send(self, *, alert: OutboundAlert, to_number: str) -> bool:
         if alert.intent.value == "tier_c_approval":
             self.proposals.append(str(alert.template_variables[3]))
         return self.accept
@@ -913,7 +915,7 @@ class TestAnAskHandsOnTheLane:
 
     async def _asking_site(
         self, tmp_path: Path, operator: _Operator, tier: str = "C"
-    ) -> Any:
+    ) -> tuple[Any, ...]:
         from ori.state.store import StateStore
         from tests.test_tier_d_never_waits_on_evidence import _build, _Signer
 
@@ -942,7 +944,7 @@ class TestAnAskHandsOnTheLane:
         )
         notices: list[str] = []
 
-        async def notice(_action: str, context: Any) -> bool:
+        async def notice(_action: str, context: SkillContext) -> bool:
             notices.append(str(context.event.event_id))
             return True
 
@@ -1129,9 +1131,7 @@ class TestAWaitingEventEvaluatesOnlyLoadedSkills:
 
 
 class TestACopiedPlanCarriesNoLiveSignal:
-    def _plan(self) -> Any:
-        from ori.reasoning.dispatch_plan import TriggerPlan
-
+    def _plan(self) -> TriggerPlan:
         return TriggerPlan(
             skill_name="s",
             trigger_name="t",

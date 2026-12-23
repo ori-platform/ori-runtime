@@ -16,6 +16,7 @@ import contextlib
 import logging
 import sqlite3
 import threading
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -333,7 +334,7 @@ class TestTheAskSignalsTheCoordinatorsPlan:
     and never for a refused ask, so the coordinator hands the lane on only then."""
 
     async def _asking(
-        self, tmp_path: Any, operator: _Operator
+        self, tmp_path: Path, operator: _Operator
     ) -> tuple[Any, asyncio.Task[Any], StateStore, ActionDispatcher]:
         from ori.reasoning.dispatch_plan import TriggerPlan
 
@@ -371,7 +372,7 @@ class TestTheAskSignalsTheCoordinatorsPlan:
         return plan, task, store, dispatcher
 
     async def test_an_accepted_ask_marks_the_plan_before_the_reply(
-        self, tmp_path: Any
+        self, tmp_path: Path
     ) -> None:
         operator = _Operator(reply=None)
         plan, task, store, dispatcher = await self._asking(tmp_path, operator)
@@ -387,9 +388,9 @@ class TestTheAskSignalsTheCoordinatorsPlan:
             task.cancel()
             await store.close()
 
-    async def test_a_refused_ask_never_marks_the_plan(self, tmp_path: Any) -> None:
+    async def test_a_refused_ask_never_marks_the_plan(self, tmp_path: Path) -> None:
         class Refusing(_Operator):
-            async def send(self, *, alert: Any, to_number: str) -> bool:
+            async def send(self, *, alert: object, to_number: str) -> bool:
                 await super().send(alert=alert, to_number=to_number)
                 return False
 
