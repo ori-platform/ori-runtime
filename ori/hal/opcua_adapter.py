@@ -8,8 +8,8 @@ server sends one, is within the sensor's silence bound at the time of the read
 is accepted. A source timestamp only ever makes a value older; a value with
 none, or with one in the future, is timed by the read itself, so a server that
 sends none is judged on status alone. The age is this host's wall clock less
-the server's timestamp, so a server clock behind by more than the bound refuses
-every value.
+the server's timestamp: a server clock behind by more than the bound refuses
+every value, and one ahead accepts a value older than the bound by the skew.
 """
 
 import logging

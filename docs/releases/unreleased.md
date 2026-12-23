@@ -352,23 +352,24 @@ release is cut.
 
 ## Fixed
 
-- **An OPC UA value that is not Good, or that its own source timestamp shows
-  is older than its silence bound, is refused.**
-  The OPC UA adapter ignored a node's status code and source timestamp. It now
-  refuses, as a failed poll that the circuit breaker counts and the safety
-  registry never observes, a value whose status code is not Good (Uncertain
-  and Bad alike, or a code it cannot read) and a value whose source timestamp
-  is older than the sensor's silence bound (two poll intervals, never under
-  200 ms) at the time of the read. A source timestamp only ever makes a value
-  older: one in the future, or none, leaves the value timed by the read, so a
-  server that sends no source timestamp is judged on its status alone and a
-  value it caches is still accepted. The age is the runtime's wall clock less
-  the server's timestamp: a server clock behind the runtime's by more than the
-  bound refuses every value, and a runtime clock stepped back accepts an older
-  one by up to the step. The bare-value read fallback, which carries neither, is removed. Modbus RTU,
-  Solarman and Growatt registers carry neither, so those adapters and their
-  capability rows state that a value is only as fresh as the device serves
-  it. Closes ori-runtime #706.
+- **An OPC UA value that is not Good, or that its own source timestamp shows is
+  older than its silence bound, is refused.** The OPC UA adapter ignored a
+  node's status code and source timestamp. It now refuses, as a failed poll
+  that the circuit breaker counts and the safety registry never observes, a
+  value whose status code is not Good (Uncertain and Bad alike, or a code it
+  cannot read) and a value whose source timestamp is older than the sensor's
+  silence bound (two poll intervals, never under 200 ms) at the time of the
+  read. A source timestamp only ever makes a value older: one in the future,
+  or none, leaves the value timed by the read, so a server that sends no
+  source timestamp is judged on its status alone and a value it caches is
+  still accepted. The age is the runtime's wall clock less the server's
+  timestamp: a server clock behind the runtime's by more than the bound, or a
+  runtime clock stepped forward by more, refuses every value, and a server
+  clock ahead, or a runtime clock stepped back, accepts a value older than the
+  bound by up to the skew. The bare-value read fallback, which carries
+  neither, is removed. Modbus RTU, Solarman and Growatt registers carry
+  neither, so those adapters and their capability rows state that a value is
+  only as fresh as the device serves it. Closes ori-runtime #706.
 
 - **A named but unset evidence secret no longer stops start.** The runtime
   starts and reports the problem. An empty or unset `evidence.device_secret_env`
