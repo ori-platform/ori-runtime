@@ -7,7 +7,9 @@ The installer creates `data/config-set/` owner-only and gives it the service
 account, which locks it at every start. It then reads the record under the
 acceptance lock, never writing it, and refuses a corrupt record, or a missing
 one on an occupied installation (the occupancy rule the start applies,
-`ori/config_set/occupancy.py`). The document the installer writes is not
+`ori/config_set/occupancy.py`). On an installation holding only retired
+records it refuses to generate a document, so no identity is derived from the
+host there. The document the installer writes is not
 judged against the record here; the next start judges it.
 """
 
@@ -20,6 +22,7 @@ from ori.config_set.location import RECORD_DIRECTORY_NAME, RecordLocation
 from ori.config_set.lock import RecordLockError
 from ori.config_set.occupancy import installation_state
 from ori.config_set.start import holding_set
+from ori.config_set.transitions import Fresh
 
 
 def config_record_refusal(
@@ -50,4 +53,14 @@ async def _refusal(
         runtime_state=installation_state(location, str(config_path)),
         service_uid=service_uid,
     ) as held:
-        return held if isinstance(held, str) else None
+        if isinstance(held, str):
+            return held
+        if isinstance(held, Fresh) and held.retired and not config_path.exists():
+            # runtime-config-orchestration/v1: such a root licenses no
+            # host-derived identity, so the installer generates no document.
+            return (
+                "this installation holds only retired identities' records, so "
+                "it starts only under a presented ori.yaml for the new "
+                "device.id; the installer derives no identity here"
+            )
+        return None

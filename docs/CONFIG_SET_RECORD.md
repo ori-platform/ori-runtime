@@ -121,6 +121,9 @@ stopped (`ori/config_set/retire.py`):
   writer's temporary file, starts fresh for a `device.id` none of them names,
   whatever runtime state the retired identities left. Every retired
   `device.id` is refused, at start and for a binding.
+- Such an installation licenses no host-derived identity: the installers
+  generate no `ori.yaml` there, so the new identity starts only under a
+  presented document.
 - A retired record that cannot be read, or whose name is not its own
   `device_id`'s, refuses the start. A retired record beside anything else in
   the record directory, a live record included, makes it no fresh start: a

@@ -177,3 +177,22 @@ def test_the_command_refuses_a_release_that_is_not_active(
 
     monkeypatch.setattr(location_module, "record_location", refused)
     assert cli.main(["config-set", "retire-identity"]) == cli.EXIT_UNUSABLE
+
+
+def test_the_installer_derives_no_identity_where_only_retired_records_are(
+    tmp_path: Path,
+) -> None:
+    from ori.installer.config_record import config_record_refusal
+
+    data = tmp_path / "data"
+    records = data / "config-set"
+    records.mkdir(parents=True, mode=0o700)
+    (records / "record.json").write_bytes(encode(Unlatched("edge-0")))
+    asyncio.run(retire_identity(RecordLocation(records, data)))
+    (data / "ori_state.db").write_bytes(b"")
+    config = data / "ori.yaml"
+    refusal = config_record_refusal(config, None)
+    assert refusal is not None and "derives no identity" in refusal
+    # A presented document for the new device.id is decided by the start.
+    config.write_text("device: {id: edge-1}\n")
+    assert config_record_refusal(config, None) is None
