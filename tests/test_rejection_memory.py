@@ -110,6 +110,12 @@ def _elevator_config() -> object:
     )()
 
 
+def _held_code(dispatcher: ActionDispatcher) -> str:
+    """The reply code of the dispatcher's one open ask."""
+    (code,) = dispatcher._reply_codes._codes.values()
+    return code
+
+
 class TestRejectionMemory:
     @pytest.mark.asyncio
     async def test_store_and_lookup_rejection(self, store):
@@ -336,7 +342,6 @@ class TestRejectionMemory:
         install(monkeypatch)
         mock_sender = AsyncMock()
         mock_sender.send = AsyncMock(return_value=True)
-        mock_sender.listen_for_response = AsyncMock(return_value="NO")
 
         dispatcher = ActionDispatcher(
             state_store=store,
@@ -346,6 +351,10 @@ class TestRejectionMemory:
                 "approval_timeout_seconds": 30,
                 "rejection_expiry_days": 30,
             },
+        )
+        # The operator answers NO under the code the ask was issued with.
+        mock_sender.listen_for_response = AsyncMock(
+            side_effect=lambda **_: f"NO-{_held_code(dispatcher)}"
         )
         evt = _event(value=5.0)
         evt.context["__handler_trigger_name"] = "overcurrent_trip"

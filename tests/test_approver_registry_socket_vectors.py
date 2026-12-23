@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from ori.operator_socket import OperatorSocketServer, PeerCredentials
-from ori.security.approvers.forms import canonical, value_key
+from ori.security.approvers.forms import PhoneIngress, canonical, value_key
 from ori.security.approvers.registry import Anchors, ApproverRegistry, RunContext
 from ori.security.approvers.service import REGISTRY_ERRORS, RegistryService
 from ori.state.store import StateStore
@@ -28,6 +28,56 @@ from ori.state.store import StateStore
 VECTORS = Path(__file__).parent / "vectors" / "operator_socket"
 CORPUS = json.loads((VECTORS / "approver-registry-v3.json").read_text(encoding="utf-8"))
 CASES = {case["name"]: case for case in CORPUS["cases"]}
+#: Cases this v1-era corpus expects a phone ORI-ENROL-V1 text to authorize an
+#: enrolment through. tier-c-approvers/v2 replaced that: a phone enrolment
+#: text authorizes nothing, so each answers `authorizer_unavailable` here.
+SUPERSEDED_BY_V2: frozenset[str] = frozenset(
+    {
+        "enrol_lan_phone_authorizer",
+        "enrol_phone_authorizer_other_approver",
+        "enrol_phone_authorizer_not_preexisting",
+        "m_phone_lan_minted",
+        "m_phone_lan_own",
+        "m_phone_lan_other",
+        "m_phone_sms_minted",
+        "m_phone_sms_own",
+        "m_phone_sms_other",
+        "e_phone_not_preexisting",
+        "e_phone_eligible",
+        "enrol_phone_pending_for_value_phone_path",
+        "x_en_authorizer_not_preexisting_phone_lan_minted",
+        "x_en_possession_invalid_phone_lan_minted",
+        "x_en_signature_invalid_possession_phone_lan_minted",
+        "x_en_approver_revoked_phone_lan",
+        "x_en_credential_reused_phone_lan_minted",
+        "x_en_value_tombstoned_phone_lan_minted",
+        "x_en_duplicate_value_phone_lan_minted",
+        "x_en_authorizer_not_preexisting_phone_lan_own",
+        "x_en_possession_invalid_phone_lan_own",
+        "x_en_signature_invalid_possession_phone_lan_own",
+        "x_en_credential_reused_phone_lan_own",
+        "x_en_value_tombstoned_phone_lan_own",
+        "x_en_duplicate_value_phone_lan_own",
+        "x_en_authorizer_not_preexisting_phone_lan_other",
+        "x_en_authorizer_not_approver_phone_lan",
+        "x_en_authorizer_not_preexisting_phone_sms_minted",
+        "x_en_approver_revoked_phone_sms",
+        "x_en_credential_reused_phone_sms_minted",
+        "x_en_value_tombstoned_phone_sms_minted",
+        "x_en_duplicate_value_phone_sms_minted",
+        "x_en_phone_pending_for_value_phone_sms_minted",
+        "x_en_authorizer_not_preexisting_phone_sms_own",
+        "x_en_credential_reused_phone_sms_own",
+        "x_en_value_tombstoned_phone_sms_own",
+        "x_en_duplicate_value_phone_sms_own",
+        "x_en_phone_pending_for_value_phone_sms_own",
+        "x_en_authorizer_not_preexisting_phone_sms_other",
+        "x_en_authorizer_not_approver_phone_sms",
+        "enrol_phone_texts_own_first",
+        "enrol_phone_texts_other_first",
+        "enrol_phone_texts_later_unknown",
+    }
+)
 RUN = "run-under-test"
 NOW_MS = 10_000_000
 CODE = "AAAAAAAAAAAAAAAAAAAAAA=="
@@ -138,17 +188,8 @@ def _load(store: StateStore, context: dict[str, Any]) -> None:
                 1 if held["state"] == "used" else 0,
             ),
         )
-    for authorization in context["phone_authorizations"]:
-        conn.execute(
-            "INSERT INTO approver_phone_authorizations (run_id, challenge_id,"
-            " challenge_sha256, authorizer_credential_id) VALUES (?, ?, ?, ?)",
-            (
-                RUN,
-                authorization["challenge_id"],
-                authorization["challenge_sha256"],
-                authorization["authorizer_credential_id"],
-            ),
-        )
+    # The runtime holds no phone authorizations (tier-c-approvers/v2), so a
+    # case's `phone_authorizations` context has nothing to load.
     for index, value in enumerate(context["pending_phone_values"]):
         conn.execute(
             "INSERT INTO approver_pending_phone (value, run_id, challenge_id,"
@@ -184,9 +225,6 @@ def _snapshot(store: StateStore) -> dict[str, Any]:
         "pending": {
             row[0] for row in conn.execute("SELECT value FROM approver_pending_phone")
         },
-        "authorizations": conn.execute(
-            "SELECT COUNT(*) FROM approver_phone_authorizations"
-        ).fetchone()[0],
     }
 
 
@@ -210,7 +248,6 @@ def _changes(
         assert request is not None
         changes.append(f"used:{request['challenge_id']}")
         assert after["challenges"] == {} and after["pending"] == set()
-        assert after["authorizations"] == 0
         assert after["credentials"] == set() and after["tombstones"] == set()
         assert header[1:] == (1, 0, 0)
     else:
@@ -229,7 +266,6 @@ def _changes(
             f"pending_phone_added:{v}" for v in after["pending"] - before["pending"]
         ]
         assert before["pending"] <= after["pending"]
-        assert after["authorizations"] == before["authorizations"]
         # credential_tombstoned is an active credential removed: one leaves
         # only by revocation, and revocation tombstones exactly what it removes.
         removed = before["credentials"] - after["credentials"]
@@ -279,7 +315,11 @@ async def test_every_case(store: StateStore, tmp_path: Path, name: str) -> None:
     run = RunContext(
         device_id=context["device_id"],
         verified_site_id=context["verified_site_id"],
-        authenticated_phone_channels=frozenset(context["authenticated_phone_channels"]),
+        authenticated_ingresses=frozenset(
+            PhoneIngress.WEBHOOK
+            for channel in context["authenticated_phone_channels"]
+            if channel == "sms"
+        ),
         anchors=Anchors(
             current=_raw(anchors["current"]) if context["anchor_available"] else None,
             previous=_raw(anchors["previous"]),
@@ -321,6 +361,11 @@ async def test_every_case(store: StateStore, tmp_path: Path, name: str) -> None:
     answer = await server.answer(received, caller)
     after = _snapshot(store)
 
+    if name in SUPERSEDED_BY_V2:
+        assert answer["ok"] is False, answer
+        assert answer["error"]["code"] == "authorizer_unavailable", answer
+        assert after["credentials"] == before["credentials"]
+        return
     expected = case["expected"]
     assert answer["ok"] is expected["ok"], answer
     if expected["ok"]:

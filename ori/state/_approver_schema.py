@@ -52,13 +52,9 @@ CREATE TABLE IF NOT EXISTS approver_challenges (
     -- 1 when the runtime minted the candidate's approver ID.
     approver_minted INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS approver_phone_authorizations (
-    arrival INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id TEXT NOT NULL,
-    challenge_id TEXT NOT NULL,
-    challenge_sha256 TEXT NOT NULL,
-    authorizer_credential_id TEXT
-);
+-- No phone text authorizes an enrolment (tier-c-approvers/v2), so a store
+-- that held phone authorizations drops them.
+DROP TABLE IF EXISTS approver_phone_authorizations;
 CREATE TABLE IF NOT EXISTS approver_pending_phone (
     value TEXT PRIMARY KEY,
     run_id TEXT NOT NULL,

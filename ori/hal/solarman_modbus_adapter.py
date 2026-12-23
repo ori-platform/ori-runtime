@@ -1,6 +1,13 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+"""Profile-driven inverter registers over SolarmanV5, read on every poll.
+
+A Modbus register carries no status or timestamp, so a value is only as fresh
+as the datalogger and inverter serve it: one the datalogger keeps serving from
+its own cache after the inverter stops updating reads as current.
+"""
+
 import asyncio
 import logging
 from typing import Any, cast

@@ -12,9 +12,14 @@ SMS is the primary alert channel because:
 
 Approval workflow note
 ----------------------
-Africa's Talking delivers inbound SMS via webhook. This class supports
-Tier C approval listening when a webhook process stores inbound SMS into
-StateStore via :meth:`ingest_incoming_webhook`.
+Inbound SMS reach StateStore through the Africa's Talking webhook
+(:meth:`ingest_incoming_webhook`) and, while ``actions.sms.gsm.receive`` is
+true, through the modem (:meth:`read_modem_inbox`, then
+:meth:`ingest_modem_message`). Each stored reply is marked with its ingress.
+The modem's are authenticated, and the webhook's only while it signs every
+request with a mandatory nonce; it stores no other (tier-c-approvers/v2).
+While receive is true, a text whose reply returns to the modem goes from the
+modem only (runtime-config/v2).
 
 Usage
 -----
@@ -25,16 +30,19 @@ Usage
 import asyncio
 import logging
 import os
+import threading
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from ori.actions.alert_delivery import AlertSendReceipt, OutboundAlert
 from ori.actions.attempt_observation import begin_attempt, bool_receipt, settle_attempt
+from ori.actions.sms_pdu import ListedPdu, parse_listing
+from ori.hal.base import AdapterConnectionError, AdapterTimeoutError
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.approval_replies import names_another_proposal
 from ori.reasoning.tier_c_approvers import approver_registry
-from ori.security.approvers.forms import is_e164
+from ori.security.approvers.forms import PhoneIngress, is_e164
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -73,6 +81,13 @@ SENDER_BURST = 5
 ALLOWLISTED_RATE_PER_MINUTE = 30.0
 ALLOWLISTED_BURST = 10
 
+#: A PDU-mode listing of a full SIM or modem store, with room to spare; a
+#: longer one is not read past this.
+MAX_INBOX_LISTING_CHARS = 128 * 1024
+#: Long enough to read that bound at 115200 baud.
+LISTING_TIMEOUT_S = 30.0
+_LISTING_CHUNK = 4096
+
 _DELIVERED_REPORT_STATUSES = frozenset({"delivered", "success"})
 _TERMINAL_FAILURE_REPORT_STATUSES = frozenset({"failed", "rejected", "undelivered"})
 
@@ -83,6 +98,31 @@ try:
 except Exception:
     _serial_module = None
     _PYSERIAL_AVAILABLE = False
+
+
+class _Port(Protocol):
+    """The part of a pyserial port the modem sessions use."""
+
+    @property
+    def in_waiting(self) -> int:
+        """Bytes received and not yet read."""
+        raise NotImplementedError
+
+    def read(self, size: int = 1, /) -> bytes:
+        """Up to *size* bytes, fewer when the read timeout passes."""
+        raise NotImplementedError
+
+    def write(self, data: bytes, /) -> int | None:
+        """Queue *data* for the modem."""
+        raise NotImplementedError
+
+    def flush(self) -> None:
+        """Wait until everything written has been sent."""
+        raise NotImplementedError
+
+    def reset_input_buffer(self) -> None:
+        """Discard bytes received and not yet read."""
+        raise NotImplementedError
 
 
 class _Bucket:
@@ -116,7 +156,9 @@ class _ApprovalIngress:
     read when the reply arrives. Each allowlisted sender then has its own
     bucket, and one bucket over all of them backs the store; buckets exist only
     for senders that were allowlisted, so the state is bounded by the contacts
-    and the registry. Every refusal is counted by reason.
+    and the registry. Both are held per ingress, as the store's eviction is,
+    so no webhook traffic spends the modem's allowance for a Tier C reply.
+    Every refusal is counted by reason.
     """
 
     def __init__(
@@ -129,11 +171,16 @@ class _ApprovalIngress:
         self._clock = clock
         now = clock()
         self._senders = {
-            sender: _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+            (ingress, sender): _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+            for ingress in PhoneIngress
             for sender in allowed
         }
-        self._all = _Bucket(ALLOWLISTED_RATE_PER_MINUTE, ALLOWLISTED_BURST, now)
+        self._all = {
+            ingress: _Bucket(ALLOWLISTED_RATE_PER_MINUTE, ALLOWLISTED_BURST, now)
+            for ingress in PhoneIngress
+        }
         self.refusals: dict[str, int] = {
+            "ingress_unauthenticated": 0,
             "unlisted_sender": 0,
             "message_too_long": 0,
             "sender_rate_exceeded": 0,
@@ -157,9 +204,14 @@ class _ApprovalIngress:
         return count
 
     def refusal(
-        self, from_number: str, message: str, approvers: frozenset[str] = frozenset()
+        self,
+        from_number: str,
+        message: str,
+        ingress: PhoneIngress,
+        approvers: frozenset[str] = frozenset(),
     ) -> str | None:
-        """None when the reply may be stored; otherwise why it is refused."""
+        """None when the reply from *ingress* may be stored; otherwise why it
+        is refused."""
         if from_number not in self._allowed and from_number not in approvers:
             reason = "unlisted_sender"
         elif len(message) > MAX_APPROVAL_MESSAGE_CHARS:
@@ -167,18 +219,20 @@ class _ApprovalIngress:
         else:
             now = self._clock()
             sender = self._senders.setdefault(
-                from_number, _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now)
+                (ingress, from_number),
+                _Bucket(SENDER_RATE_PER_MINUTE, SENDER_BURST, now),
             )
+            shared = self._all[ingress]
             # Both are checked before either is spent, so a reply refused by
             # one bucket costs nothing from the other: an operator retrying
             # while the shared bucket is empty keeps their own allowance.
             if not sender.has_token(now):
                 reason = "sender_rate_exceeded"
-            elif not self._all.has_token(now):
+            elif not shared.has_token(now):
                 reason = "allowlisted_rate_exceeded"
             else:
                 sender.spend()
-                self._all.spend()
+                shared.spend()
                 return None
         self.refusals[reason] += 1
         return reason
@@ -298,6 +352,11 @@ class SMSAction:
         self._gsm_ready = bool(
             self._gsm_enabled and self._gsm_port and _PYSERIAL_AVAILABLE
         )
+        # Validated a boolean at load; nothing else turns receive on.
+        self._gsm_receive = gsm_cfg.get("receive") is True
+        # One serial session at a time, whether a send or a read, held by the
+        # worker thread so a cancelled caller never releases it early.
+        self._modem_session = threading.Lock()
 
         if self._ip_ready and self._transport in {"ip", "hybrid"}:
             try:
@@ -336,7 +395,31 @@ class SMSAction:
             ``True`` if Africa's Talking accepted the message, ``False``
             on any failure.  Never raises.
         """
-        transport_order = self._resolve_transport_order()
+        return await self._send_over(
+            self._resolve_transport_order(), message, to_number
+        )
+
+    async def send_awaiting_reply(self, message: str, to_number: str) -> bool:
+        """Send a text whose reply the runtime reads, such as ``ORI-POSSESS-V1``.
+
+        While ``gsm.receive`` is true it goes from the modem only, so the reply
+        returns to the modem; one the modem cannot send is sent no other way.
+        """
+        return await self._send_over(self._reply_transport_order(), message, to_number)
+
+    @property
+    def modem_receive(self) -> bool:
+        """Whether ``actions.sms.gsm.receive`` is true for this run."""
+        return self._gsm_receive
+
+    @property
+    def modem_ready(self) -> bool:
+        """Whether the modem is enabled, has a port and pyserial is present."""
+        return self._gsm_ready
+
+    async def _send_over(
+        self, transport_order: list[str], message: str, to_number: str
+    ) -> bool:
         if not transport_order:
             logger.warning(
                 "SMSAction.send: skipped (no available SMS transport). to=%r",
@@ -367,9 +450,15 @@ class SMSAction:
         alert: OutboundAlert,
         to_number: str,
     ) -> AlertSendReceipt:
-        """Submit the detailed SMS form and report provider acceptance only."""
+        """Submit the detailed SMS form and report provider acceptance only.
 
-        for transport in self._resolve_transport_order():
+        A Tier C ask goes as :meth:`send_awaiting_reply` sends."""
+        order = (
+            self._reply_transport_order()
+            if alert.tier_c_ask
+            else self._resolve_transport_order()
+        )
+        for transport in order:
             if transport == "ip":
                 begun = await begin_attempt("sms")
                 receipt = await self._submit_ip(alert.sms_body, to_number)
@@ -388,6 +477,13 @@ class SMSAction:
         return AlertSendReceipt.refused(
             channel="sms", error="provider_submission_failed"
         )
+
+    def _reply_transport_order(self) -> list[str]:
+        if not self._gsm_receive:
+            return self._resolve_transport_order()
+        if self._transport == "invalid":
+            return []
+        return ["gsm"] if self._gsm_ready else []
 
     def _resolve_transport_order(self) -> list[str]:
         if self._transport == "invalid":
@@ -538,6 +634,10 @@ class SMSAction:
         return await asyncio.to_thread(self._send_gsm_sync, message, to_number)
 
     def _send_gsm_sync(self, message: str, to_number: str) -> bool:
+        with self._modem_session:
+            return self._send_gsm_session(message, to_number)
+
+    def _send_gsm_session(self, message: str, to_number: str) -> bool:
         if not _PYSERIAL_AVAILABLE or _serial_module is None:
             return False
 
@@ -567,19 +667,8 @@ class SMSAction:
                 return False
             if not self._gsm_command(modem, "AT+CMGF=1", expect="OK"):
                 return False
-
-            # Unlock SIM only when required.
-            cpin = self._gsm_command(
-                modem, "AT+CPIN?", expect="OK", timeout_s=self._gsm_command_timeout_s
-            )
-            if cpin and "SIM PIN" in cpin and self._gsm_sim_pin:
-                if not self._gsm_command(
-                    modem,
-                    f'AT+CPIN="{self._gsm_sim_pin}"',
-                    expect="OK",
-                    timeout_s=self._gsm_command_timeout_s,
-                ):
-                    return False
+            if not self._gsm_unlock(modem):
+                return False
 
             prompt = self._gsm_command(
                 modem,
@@ -616,6 +705,23 @@ class SMSAction:
                 modem.close()
             except Exception:
                 logger.warning("SMSAction._send_gsm_sync: modem close failed")
+
+    def _gsm_unlock(self, modem: _Port) -> bool:
+        """Enter the SIM PIN only when the SIM asks for it; False if refused."""
+        cpin = self._gsm_command(
+            modem, "AT+CPIN?", expect="OK", timeout_s=self._gsm_command_timeout_s
+        )
+        if cpin and "SIM PIN" in cpin and self._gsm_sim_pin:
+            return (
+                self._gsm_command(
+                    modem,
+                    f'AT+CPIN="{self._gsm_sim_pin}"',
+                    expect="OK",
+                    timeout_s=self._gsm_command_timeout_s,
+                )
+                is not None
+            )
+        return True
 
     def _gsm_command(
         self,
@@ -661,6 +767,80 @@ class SMSAction:
         )
         return None
 
+    async def read_modem_inbox(self) -> list[ListedPdu]:
+        """List and delete every SMS the modem holds, off the event loop.
+
+        Raises AdapterConnectionError or AdapterTimeoutError when the modem
+        cannot be read; nothing is deleted then.
+        """
+        if not self._gsm_ready:
+            raise AdapterConnectionError("the modem is not ready")
+        return await asyncio.to_thread(self._read_inbox_sync)
+
+    def _read_inbox_sync(self) -> list[ListedPdu]:
+        with self._modem_session:
+            return self._read_inbox_session()
+
+    def _read_inbox_session(self) -> list[ListedPdu]:
+        if _serial_module is None:
+            raise AdapterConnectionError("pyserial is not available")
+        try:
+            modem = _serial_module.Serial(
+                port=self._gsm_port,
+                baudrate=self._gsm_baud,
+                timeout=self._gsm_timeout_s,
+                write_timeout=self._gsm_write_timeout_s,
+            )
+        except Exception as exc:
+            raise AdapterConnectionError("the modem port could not be opened") from exc
+        try:
+            for command in ("AT", "ATE0", "AT+CMGF=0"):
+                if self._gsm_command(modem, command, expect="OK") is None:
+                    raise AdapterTimeoutError(f"the modem did not answer {command}")
+            if not self._gsm_unlock(modem):
+                raise AdapterConnectionError("the SIM PIN was refused")
+            modem.reset_input_buffer()
+            modem.write(b"AT+CMGL=4\r")
+            modem.flush()
+            listing = self._gsm_read_listing(modem)
+            listed = parse_listing(listing)
+            # Deleted before any is judged: a message lost to a stop between
+            # the two approves and enrols nothing; one judged twice would be
+            # decided again as any repeat is.
+            for index in sorted({entry.index for entry in listed}):
+                if self._gsm_command(modem, f"AT+CMGD={index}", expect="OK") is None:
+                    logger.warning(
+                        "SMSAction: the modem did not delete message %d; it is "
+                        "read again and decided as a repeat",
+                        index,
+                    )
+            return listed
+        finally:
+            try:
+                modem.close()
+            except Exception:
+                logger.warning("SMSAction._read_inbox_session: modem close failed")
+
+    def _gsm_read_listing(self, modem: _Port) -> str:
+        """The listing up to its final result, bounded before it is held."""
+        deadline = time.monotonic() + LISTING_TIMEOUT_S
+        raw = b""
+        while time.monotonic() < deadline:
+            chunk = modem.read(min(modem.in_waiting or 1, _LISTING_CHUNK))
+            if not chunk:
+                continue
+            raw += chunk
+            if len(raw) > MAX_INBOX_LISTING_CHARS:
+                raise AdapterConnectionError("the modem listing is over its bound")
+            if not raw.endswith(b"\r\n"):
+                continue
+            last = raw[:-2].rsplit(b"\r\n", 1)[-1]
+            if last == b"OK":
+                return raw.decode("ascii", errors="replace")
+            if last == b"ERROR" or last.startswith((b"+CMS ERROR", b"+CME ERROR")):
+                raise AdapterConnectionError("the modem refused the listing")
+        raise AdapterTimeoutError("the modem listing did not complete")
+
     @property
     def approval_refusals(self) -> dict[str, int]:
         """Approval replies refused before storage, by reason.
@@ -669,12 +849,18 @@ class SMSAction:
         """
         return dict(self._approval_ingress.refusals)
 
-    async def ingest_incoming_webhook(self, payload: dict[str, Any]) -> bool:
-        """Apply one authenticated Africa's Talking callback in StateStore.
+    async def ingest_incoming_webhook(
+        self, payload: dict[str, Any], *, authenticated: bool = False
+    ) -> bool:
+        """Apply one Africa's Talking callback in StateStore.
 
         Delivery reports carry ``id`` and ``status``. Inbound messages carry:
             - ``from`` (or ``from_number``)
             - ``text`` (or ``message``)
+
+        *authenticated* is the webhook's own verdict: true only while it signs
+        every request with a mandatory nonce. A reply it did not authenticate
+        is never stored, so it answers no ask (tier-c-approvers/v2).
 
         Returns ``True`` when the message is persisted, otherwise ``False``.
         """
@@ -696,10 +882,12 @@ class SMSAction:
         from_number = _normalize_phone(raw_from)
         message = raw_text.strip(ASCII_WHITESPACE)
         if not from_number or not message:
+            # Never the text: a reply can carry an ask's reply code.
             logger.warning(
-                "SMSAction.ingest_incoming_webhook: invalid payload (from=%r text=%r)",
-                raw_from,
-                raw_text,
+                "SMSAction.ingest_incoming_webhook: invalid payload (sender %s, "
+                "text %s)",
+                "present" if from_number else "absent or not a number",
+                "present" if message else "empty",
             )
             return False
 
@@ -752,44 +940,80 @@ class SMSAction:
                     )
                 return True
 
-            approvers = await self._enrolled_approvers()
-            if from_number in approvers and not is_e164(raw_from):
-                # An approver's number counts only as sent: never coerced from
-                # another channel's prefix or punctuation (tier-c-approvers/v1).
-                self._approval_ingress.refusals["unlisted_sender"] += 1
-                refusal: str | None = "unlisted_sender"
-            else:
-                refusal = self._approval_ingress.refusal(
-                    from_number, message, approvers
-                )
-            if refusal is not None:
-                count = self._approval_ingress.take_log_line(refusal)
-                if count:
-                    # The sender is named only once it is a configured contact.
-                    logger.warning(
-                        "SMSAction.ingest_incoming_webhook: %d approval "
-                        "message(s) refused (%s) since the last report%s",
-                        count,
-                        refusal,
-                        f", latest from {from_number!r}"
-                        if refusal != "unlisted_sender"
-                        else "",
-                    )
+            if not authenticated:
+                self._approval_ingress.refusals["ingress_unauthenticated"] += 1
+                self._report_refusal("ingress_unauthenticated", from_number)
                 return False
-
-            await self._state_store.store_incoming_message(
-                channel="sms",
-                from_number=from_number,
-                message=message,
-                keep_unconsumed=MAX_UNCONSUMED_PER_SENDER,
-                retain_ms=INBOUND_RETENTION_MS,
+            return await self._store_approval_reply(
+                from_number, raw_from, message, PhoneIngress.WEBHOOK
             )
-            return True
         except Exception:
             logger.exception(
                 "SMSAction.ingest_incoming_webhook: failed to store inbound SMS"
             )
             return False
+
+    async def ingest_modem_message(self, sender: str, text: str) -> bool:
+        """Store one SMS read from the modem as an approval reply.
+
+        *sender* is the E.164 address the modem reported, and *text* the whole
+        decoded message. It meets the webhook's allowlist, size and rate
+        checks and is stored as the modem's; it carries no remote command.
+        """
+        message = text.strip(ASCII_WHITESPACE)
+        if self._state_store is None or not is_e164(sender) or not message:
+            return False
+        try:
+            return await self._store_approval_reply(
+                sender, sender, message, PhoneIngress.MODEM
+            )
+        except Exception:
+            logger.exception("SMSAction.ingest_modem_message: failed to store SMS")
+            return False
+
+    async def _store_approval_reply(
+        self, from_number: str, raw_from: str, message: str, ingress: PhoneIngress
+    ) -> bool:
+        """Store *message* for an approval listener, marked with the *ingress*
+        that received it, or refuse it; True if stored."""
+        assert self._state_store is not None
+        approvers = await self._enrolled_approvers()
+        if from_number in approvers and not is_e164(raw_from):
+            # An approver's number counts only as sent: never coerced from
+            # another channel's prefix or punctuation (tier-c-approvers/v1).
+            self._approval_ingress.refusals["unlisted_sender"] += 1
+            refusal: str | None = "unlisted_sender"
+        else:
+            refusal = self._approval_ingress.refusal(
+                from_number, message, ingress, approvers
+            )
+        if refusal is not None:
+            self._report_refusal(refusal, from_number)
+            return False
+        await self._state_store.store_incoming_message(
+            channel="sms",
+            from_number=from_number,
+            message=message,
+            ingress=ingress,
+            keep_unconsumed=MAX_UNCONSUMED_PER_SENDER,
+            retain_ms=INBOUND_RETENTION_MS,
+        )
+        return True
+
+    def _report_refusal(self, reason: str, from_number: str) -> None:
+        """Report a counted refusal of a reply before storage, rate-limited."""
+        count = self._approval_ingress.take_log_line(reason)
+        if count:
+            # The sender is named only once it is a configured contact.
+            logger.warning(
+                "SMSAction: %d approval message(s) refused (%s) since the "
+                "last report%s",
+                count,
+                reason,
+                f", latest from {from_number!r}"
+                if reason not in ("unlisted_sender", "ingress_unauthenticated")
+                else "",
+            )
 
     async def _enrolled_approvers(self) -> frozenset[str]:
         """The active `sms` approvers, whose replies may be stored; none when
@@ -808,9 +1032,14 @@ class SMSAction:
         from_number: str,
         timeout_seconds: int,
         proposal_id: str | None = None,
+        since_ms: int | None = None,
     ) -> str | None:
-        """Poll StateStore for inbound SMS approval responses. A reply naming
-        a proposal other than *proposal_id* is left unread for its own listener.
+        """Poll StateStore for inbound SMS approval responses received since
+        *since_ms*, now when not given. A reply naming an identifier other
+        than *proposal_id*, which for a phone ask is its reply code, is left
+        unread for its own listener. Every stored reply came from an
+        authenticated ingress: the webhook stores none it did not authenticate
+        (tier-c-approvers/v2).
 
         Returns:
             The first matching SMS body, or ``None`` on timeout / misconfig.
@@ -826,7 +1055,7 @@ class SMSAction:
         if not normalized_from:
             return None
 
-        since_ms = now_ms()
+        since_ms = now_ms() if since_ms is None else since_ms
         deadline = time.monotonic() + timeout_seconds
 
         while time.monotonic() < deadline:

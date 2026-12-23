@@ -22,6 +22,7 @@ from ori.gateway.export import GatewayExportResponder
 from ori.network.events import ActionTier, OriEvent, ReasoningResult, SensorReading
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
+from ori.security.approvers.forms import PhoneIngress
 from ori.state._tier_c import (
     _EXPORTED_RECEIPT_MEMBERS,
     _EXPORTED_RESULT_MEMBERS,
@@ -88,6 +89,8 @@ async def _approved_decision(
             accepted=True, channel="sms", provider_message_id=APPROVAL_PROVIDER_ID
         )
     )
+    # A Tier C ask goes by SMS alone, through the sender's exact-channel send.
+    sender.send_exact = sender.send
     dispatcher = ActionDispatcher(
         state_store=store,
         alert_sender=sender,
@@ -95,17 +98,19 @@ async def _approved_decision(
     )
     dispatcher.register_executor("terminate_process", AsyncMock(return_value=True))
     reply = InboundApprovalResponse(
-        body="YES-AB12CD34",
+        body="YES-RC12CD34",
         channel="sms",
         from_number=FROM_NUMBER,
         received_at_ms=12_345,
         provider_message_id=REPLY_PROVIDER_ID,
+        ingress=PhoneIngress.MODEM,
     )
     with (
         patch(
             "ori.reasoning.action_dispatcher._generate_proposal_id",
             return_value="AB12CD34",
         ),
+        patch("ori.reasoning.phone_replies.draw_reply_code", return_value="RC12CD34"),
         patch.object(
             dispatcher, "_listen_for_response", new=AsyncMock(return_value=reply)
         ),

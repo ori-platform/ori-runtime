@@ -1,17 +1,32 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+"""OPC UA sensor values, read from the server on every poll.
+
+Only a value whose status code is Good and whose source timestamp, when the
+server sends one, is within the sensor's silence bound at the time of the read
+is accepted. A source timestamp only ever makes a value older; a value with
+none, or with one in the future, is timed by the read itself, so a server that
+sends none is judged on status alone. The age is this host's wall clock less
+the server's timestamp: a server clock behind by more than the bound refuses
+every value, and one ahead accepts a value older than the bound by the skew.
+"""
+
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 from numbers import Real
 from typing import Any, cast
 
 from ori.hal.base import (
+    DEFAULT_POLL_INTERVAL_MS,
     AdapterConnectionError,
     AdapterReadError,
     BaseAdapter,
     HardwareCircuitBreaker,
     connection_error,
+    poll_interval_from,
+    silence_bound_ms,
 )
 from ori.hal.producer_paths import READ_CLOCK, producer_time_for
 from ori.network.events import SensorReading
@@ -25,6 +40,11 @@ CONFIG_SCHEMA = {
     "node_id": {"type": "string", "required": True},
 }
 CALIBRATION_SCHEMAS: dict[str, dict] = {}
+
+# OPC UA Part 4 (StatusCode): the top two bits of a status code are its severity, and
+# 00 is Good; Uncertain (01) and Bad (10, 11) are refused.
+_SEVERITY_MASK = 0xC000_0000
+_STATUS_CODE_MAX = 0xFFFF_FFFF
 
 try:
     from asyncua import Client as _AsyncUaClient  # type: ignore[import-untyped]
@@ -68,6 +88,7 @@ class OpcUaAdapter(BaseAdapter):
         self._node_id: str = ""
         self._client: Any = None
         self._node: Any = None
+        self._poll_interval_ms: int = DEFAULT_POLL_INTERVAL_MS
         self._breaker: HardwareCircuitBreaker | None = None
 
     @property
@@ -84,6 +105,9 @@ class OpcUaAdapter(BaseAdapter):
         sensor_type = str(config.get("sensor_type", "")).strip()
         url = str(config.get("url", "")).strip()
         node_id = str(config.get("node_id", "")).strip()
+        poll_interval_ms = poll_interval_from(
+            config, DEFAULT_POLL_INTERVAL_MS, self.adapter_name
+        )
 
         async with self._connecting(
             f"'{url}' node '{node_id}'", release=self._teardown
@@ -91,6 +115,7 @@ class OpcUaAdapter(BaseAdapter):
             self._sensor_type = sensor_type
             self._url = url
             self._node_id = node_id
+            self._poll_interval_ms = poll_interval_ms
             self._breaker = HardwareCircuitBreaker(self.adapter_name, config)
             try:
                 try:
@@ -124,6 +149,9 @@ class OpcUaAdapter(BaseAdapter):
         async with self._breaker:
             try:
                 raw_value = await self._read_node_value()
+                read_ms = now_ms()
+                self._refuse_not_good(raw_value)
+                self._refuse_older_than_bound(raw_value, read_ms)
                 value = self._coerce_to_float(raw_value)
             except AdapterReadError:
                 raise
@@ -138,7 +166,7 @@ class OpcUaAdapter(BaseAdapter):
                 sensor_type=self._sensor_type,
                 value=value,
                 unit="",
-                timestamp=now_ms(),
+                timestamp=read_ms,
                 quality=1.0,
                 metadata={
                     "source": "opcua",
@@ -170,6 +198,8 @@ class OpcUaAdapter(BaseAdapter):
         if self._node is None:
             raise AdapterReadError("OpcUaAdapter: node is not initialized")
 
+        # Only a DataValue carries the status code and source timestamp the
+        # read is judged by, so a bare value read is never a fallback.
         read_data_value = cast(
             Callable[[], Awaitable[Any]] | None,
             getattr(self._node, "read_data_value", None),
@@ -177,14 +207,49 @@ class OpcUaAdapter(BaseAdapter):
         if callable(read_data_value):
             return await read_data_value()
 
-        read_value = cast(
-            Callable[[], Awaitable[Any]] | None,
-            getattr(self._node, "read_value", None),
-        )
-        if callable(read_value):
-            return await read_value()
+        raise AdapterReadError("OpcUaAdapter: node has no read_data_value method")
 
-        raise AdapterReadError("OpcUaAdapter: node has no readable value method")
+    def _refuse_not_good(self, data_value: object) -> None:
+        """Refuse a value whose status code is not Good, or cannot be read."""
+        status = getattr(data_value, "StatusCode", None)
+        code = getattr(status, "value", status)
+        if (
+            isinstance(code, bool)
+            or not isinstance(code, int)
+            or not 0 <= code <= _STATUS_CODE_MAX
+        ):
+            raise AdapterReadError(
+                f"OpcUaAdapter: node '{self._node_id}' returned no readable status code"
+            )
+        if code & _SEVERITY_MASK:
+            raise AdapterReadError(
+                f"OpcUaAdapter: node '{self._node_id}' status 0x{code:08X} is not Good"
+            )
+
+    def _refuse_older_than_bound(self, data_value: object, read_ms: int) -> None:
+        """Refuse a value whose source timestamp is past the silence bound at *read_ms*.
+
+        A missing source timestamp, or one after *read_ms*, gives no evidence
+        that the value is older than the read, so the read's own time stands.
+        """
+        source = getattr(data_value, "SourceTimestamp", None)
+        if source is None:
+            return
+        if not isinstance(source, datetime):
+            raise AdapterReadError(
+                f"OpcUaAdapter: node '{self._node_id}' source timestamp "
+                f"{source!r} is not a time"
+            )
+        # asyncua returns a naive datetime in UTC.
+        if source.tzinfo is None:
+            source = source.replace(tzinfo=timezone.utc)
+        age_ms = read_ms - source.timestamp() * 1000.0
+        bound_ms = silence_bound_ms(self._poll_interval_ms)
+        if age_ms > bound_ms:
+            raise AdapterReadError(
+                f"OpcUaAdapter: node '{self._node_id}' value is {age_ms:.0f} ms old "
+                f"at the read (bound {bound_ms} ms); the server served a stale value"
+            )
 
     @classmethod
     def _coerce_to_float(cls, value: Any) -> float:

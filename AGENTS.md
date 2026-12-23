@@ -192,9 +192,11 @@ nothing), and a new skill loads with `SkillLoader().load_one(...)`.
       `SET_RELAY_MODE` is audit-only.
     - Previous HMAC secrets are verify-only, and a command accepted under one is
       audited distinctly.
-13. **Approval replies are not remote commands.** A Tier C reply must match the
-    active `proposal_id` (`YES-<id>` / `NO-<id>`); bare `YES`/`NO` approves
-    nothing unless `actions.approval_require_scoped_replies: false`. A structured
+13. **Approval replies are not remote commands.** A phone reply must name its
+    ask's reply code (`YES-<code>` / `NO-<code>`), whatever
+    `actions.approval_require_scoped_replies` says; the console names the
+    `proposal_id`, and bare `YES`/`NO` there approves nothing unless
+    `actions.approval_require_scoped_replies: false`. A structured
     command payload is never an approval. Unrecognised local-console input is
     logged and ignored until timeout, never converted to NO.
 14. **Gateway MQTT** is authenticated with its own secret, never a

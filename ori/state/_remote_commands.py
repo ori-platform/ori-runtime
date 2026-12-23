@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any, Optional
 
+from ori.security.approvers.forms import PhoneIngress
 from ori.state._core import (
     StoreCore,
     _audit_bindable,
@@ -27,13 +28,15 @@ class RemoteCommandStore(StoreCore):
         message: str,
         received_at_ms: int | None = None,
         *,
+        ingress: PhoneIngress,
         keep_unconsumed: int | None = None,
         retain_ms: int | None = None,
     ) -> None:
-        """Store one inbound message, bounding what the channel keeps.
+        """Store one inbound message from *ingress*, bounding what the channel keeps.
 
         With *keep_unconsumed*, only that many of the sender's newest unread
-        messages are kept; a listener reads the earliest it has not consumed
+        messages from this ingress are kept, so one ingress never evicts
+        another's; a listener reads the earliest it has not consumed
         since it began, so the newest replies are the ones that can still
         answer. With *retain_ms*, the channel's messages received longer ago
         than that are removed: no listener waits longer, so none can read them.
@@ -44,6 +47,7 @@ class RemoteCommandStore(StoreCore):
             from_number,
             message,
             received_at_ms if received_at_ms is not None else now_ms(),
+            PhoneIngress(ingress),
             keep_unconsumed,
             retain_ms,
         )
@@ -54,6 +58,7 @@ class RemoteCommandStore(StoreCore):
         from_number: str,
         message: str,
         received_at_ms: int,
+        ingress: PhoneIngress,
         keep_unconsumed: int | None = None,
         retain_ms: int | None = None,
     ) -> None:
@@ -61,10 +66,10 @@ class RemoteCommandStore(StoreCore):
         self._conn.execute(
             """
             INSERT INTO inbound_messages
-                (channel, from_number, message, received_at, consumed_at)
-            VALUES (?, ?, ?, ?, NULL)
+                (channel, from_number, message, received_at, consumed_at, ingress)
+            VALUES (?, ?, ?, ?, NULL, ?)
             """,
-            (channel, from_number, message, received_at_ms),
+            (channel, from_number, message, received_at_ms, ingress.value),
         )
         if keep_unconsumed is not None:
             self._conn.execute(
@@ -72,12 +77,13 @@ class RemoteCommandStore(StoreCore):
                 DELETE FROM inbound_messages
                 WHERE id IN (
                     SELECT id FROM inbound_messages
-                    WHERE channel = ? AND from_number = ? AND consumed_at IS NULL
+                    WHERE channel = ? AND from_number = ? AND ingress = ?
+                      AND consumed_at IS NULL
                     ORDER BY received_at DESC, id DESC
                     LIMIT -1 OFFSET ?
                 )
                 """,
-                (channel, from_number, max(1, int(keep_unconsumed))),
+                (channel, from_number, ingress.value, max(1, int(keep_unconsumed))),
             )
         if retain_ms is not None:
             self._conn.execute(
@@ -109,30 +115,38 @@ class RemoteCommandStore(StoreCore):
         senders: tuple[str, ...],
         since_ms: int,
         leave: Callable[[str], bool] | None = None,
-    ) -> Optional[tuple[str, str, int]]:
-        """The earliest unread reply from any of *senders* since *since_ms*,
-        consumed, as (sender, message, received_at_ms); None when there is none.
-        A reply *leave* matches stays unread for another listener."""
-        if not senders:
+        *,
+        ingresses: frozenset[PhoneIngress],
+    ) -> Optional[tuple[str, str, int, PhoneIngress]]:
+        """The earliest unread reply one of *ingresses* stored from any of
+        *senders* since *since_ms*, consumed, as (sender, message,
+        received_at_ms, ingress); None when there is none. A reply from another
+        ingress, or one *leave* matches, stays unread and unchanged."""
+        if not senders or not ingresses:
             return None
         marks = ",".join("?" for _ in senders)
-        return await self._run_write(
+        kinds = sorted(PhoneIngress(ingress).value for ingress in ingresses)
+        found = await self._run_write(
             self._consume_first,
-            f"channel = ? AND from_number IN ({marks})",
-            (channel, *senders, since_ms),
+            f"channel = ? AND from_number IN ({marks}) AND ingress IN "
+            f"({','.join('?' for _ in kinds)})",
+            (channel, *senders, *kinds, since_ms),
             leave,
         )
+        if found is None:
+            return None
+        return found[0], found[1], found[2], PhoneIngress(found[3])
 
     def _consume_first(
         self,
         match: str,
         params: tuple[Any, ...],
         leave: Callable[[str], bool] | None,
-    ) -> Optional[tuple[str, str, int]]:
+    ) -> Optional[tuple[str, str, int, str]]:
         assert self._conn is not None
         rows = self._conn.execute(
             f"""
-            SELECT id, from_number, message, received_at
+            SELECT id, from_number, message, received_at, ingress
             FROM inbound_messages
             WHERE {match}
               AND received_at >= ?
@@ -154,7 +168,12 @@ class RemoteCommandStore(StoreCore):
             (now_ms(), row["id"]),
         )
         self._conn.commit()
-        return str(row["from_number"]), str(row["message"]), int(row["received_at"])
+        return (
+            str(row["from_number"]),
+            str(row["message"]),
+            int(row["received_at"]),
+            str(row["ingress"]),
+        )
 
     # ─── webhook_replay_log ───────────────────────────────────────────────────
 
