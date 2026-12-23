@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -137,7 +138,10 @@ async def test_an_eligible_no_is_recorded_and_survives_a_restart(
     try:
         dispatcher = await _dispatcher(store, _OneNo(), journal)
         seeded = _seeded(dispatcher)
+        started = time.monotonic()
         outcome = await _propose(dispatcher, store)
+        # The admitted `no` ends the wait, well inside the 30 s window.
+        assert time.monotonic() - started < 10
         await _settle(dispatcher)
         epoch, revision = await _header(store)
         intents = await store.get_tier_c_safe_default_intents()

@@ -17,7 +17,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from ori.network.events import ActionResult
 from ori.reasoning.action_taken import NOT_PERFORMED, UNRECORDED_SUFFIX
@@ -171,16 +171,16 @@ async def admit_reply(
     token_id: str,
     resolved: Resolved,
     *,
-    refusal: bool = False,
+    answer: Literal["yes", "no"],
 ) -> str:
-    """Admit one reply, an approval or with *refusal* a `no`, and return the
-    store's answer.
+    """Admit one reply giving *answer* and return the store's answer.
 
     A store that cannot answer, or a call that cannot be built, leaves the reply
     unapproved, and a `no` then ends nothing. The write is shielded, so no
     cancellation abandons it: the caller waits for the store's own answer and
     its row names the approval only if that answer is `committed`.
     """
+    refusal = answer == "no"
     write = "refuse_tier_c_proposal" if refusal else "admit_tier_c_approval"
     if store is None or not hasattr(store, write):
         return "store_unavailable"
@@ -213,8 +213,8 @@ async def admit_reply(
         started.add_done_callback(_retrieve)
         return str(await asyncio.shield(started))
     except asyncio.CancelledError as exc:
-        answer = "" if admission is None else await _answer(admission, proposal_id)
-        committed = answer == "committed"
+        stored = "" if admission is None else await _answer(admission, proposal_id)
+        committed = stored == "committed"
         acted = resolved(
             executed=False,
             approved=True if committed else None,
@@ -231,6 +231,13 @@ async def admit_reply(
             proposal_id,
         )
         return "store_unavailable"
+
+
+def retry_notice(proposal_id: str, refusal: bool) -> str:
+    """What the operator is told when a reply could not be committed."""
+    if refusal:
+        return f"refusal {proposal_id} could not be recorded; reply NO again to refuse"
+    return f"approval {proposal_id} could not be recorded; reply again to approve"
 
 
 async def before_the_act(

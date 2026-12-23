@@ -131,6 +131,7 @@ from ori.reasoning.tier_c_settlement import (
     admit_reply,
     before_the_act,
     kept_after,
+    retry_notice,
 )
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.security.evidence.first_party import (
@@ -2254,9 +2255,9 @@ class ActionDispatcher:
         reason: str,
         safe_default_action: str,
     ) -> tuple[str, bool]:
-        """Record a rejection or expiry; the state the row holds, and whether
-        it is recorded. A row recovery closed first keeps recovery's close."""
-        if state not in (REJECTED, PROPOSAL_EXPIRED):
+        """Record an expiry: the state the row holds, and whether it is recorded.
+        A rejection is recorded at its admission; recovery's earlier close stands."""
+        if state != PROPOSAL_EXPIRED:
             return state, True
         elsewhere: list[str] = []
         recorded = await self._close_now(
@@ -2762,7 +2763,7 @@ class ActionDispatcher:
                     operator_response,
                     token_id,
                     resolved,
-                    refusal=kind == "reject",
+                    answer="no" if kind == "reject" else "yes",
                 )
                 if admission == "rejected":
                     decision_state = REJECTED
@@ -2822,8 +2823,7 @@ class ActionDispatcher:
                 if admission.startswith("closed:"):
                     decision_state = admission.split(":", 1)[1]
                     break
-                # reservation_unavailable or store_unavailable: the proposal stays
-                # open and the operator is told to reply again while it lasts.
+                # Not committed: the proposal stays open to a reply sent again.
                 logger.error(
                     "ActionDispatcher: the approval of proposal %s was not committed (%s); "
                     "it is not an approval",
@@ -2833,7 +2833,7 @@ class ActionDispatcher:
                 self._governed_notify(
                     action,
                     context,
-                    f"approval {proposal_id} could not be recorded; reply again to approve",
+                    retry_notice(proposal_id, kind == "reject"),
                 )
                 state_reason = admission
 

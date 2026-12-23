@@ -352,7 +352,7 @@ class TierCStore(StoreCore):
             if not token_id:
                 try:
                     admitted_by = _admission(
-                        registry, conn, row, ingress, presented, authenticated
+                        registry, conn, row, ingress, presented, authenticated, "yes"
                     )
                 except RegistryRefusedError as refused:
                     conn.rollback()
@@ -1156,7 +1156,7 @@ def _admission(
     ingress: dict[str, str],
     presented: str,
     authenticated: bool,
-    answer: Literal["yes", "no"] = "yes",
+    answer: Literal["yes", "no"],
 ) -> Admission:
     """The registry credential that may give *row* this *answer*, or the
     refusal."""

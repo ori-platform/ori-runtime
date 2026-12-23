@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3083,
+  "total": 3082,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -1484,7 +1484,7 @@
       "SIM117": 1
     },
     "tests/test_tier_c_governed_approval.py": {
-      "ANN401": 108,
+      "ANN401": 107,
       "C408": 1
     },
     "tests/test_tier_c_live_settlement.py": {
