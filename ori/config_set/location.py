@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 from typing import Final
 
-from ori.installer.paths import UnmanagedReleaseError, resolve_identity
+from ori.installer.paths import UnmanagedReleaseError, resolve_install_layout
 from ori.utils.path_utils import shown
 
 RECORD_DIRECTORY_NAME: Final = "config-set"
@@ -41,7 +41,7 @@ def record_directory(module_path: Path | None = None) -> Path:
         return _account_state_home() / "ori" / RECORD_DIRECTORY_NAME
     root = release.parent.parent
     try:
-        identity, _ = resolve_identity(root=root)
+        identity = resolve_install_layout(root=root)
     except (FileNotFoundError, UnmanagedReleaseError) as exc:
         raise RecordLocationError(
             f"the running release {shown(release)} is not an installation's "

@@ -125,6 +125,14 @@ def resolve_identity(
     *, scope: str | None = None, root: Path | None = None
 ) -> tuple[InstallIdentity, str]:
     """Return the installation's identity and its configured device id."""
+    identity = resolve_install_layout(scope=scope, root=root)
+    return identity, _device_id(identity.config_path)
+
+
+def resolve_install_layout(
+    *, scope: str | None = None, root: Path | None = None
+) -> InstallIdentity:
+    """The installation's identity from its layout alone; no document is read."""
     resolved_scope = scope or detect_scope(root)
     install_root = root or default_root(resolved_scope)
     current = install_root / "current"
@@ -157,7 +165,7 @@ def resolve_identity(
         unit_path=default_unit(resolved_scope),
         service_user=_service_user(resolved_scope),
     )
-    return identity, _device_id(config_path)
+    return identity
 
 
 def _service_user(scope: str) -> str | None:
