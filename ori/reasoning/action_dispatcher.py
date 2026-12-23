@@ -83,7 +83,7 @@ from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
 )
-from ori.reasoning.dispatch_plan import resource_identity
+from ori.reasoning.dispatch_plan import note_ask_sent, resource_identity
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
 from ori.reasoning.reasoning_authority import (
@@ -1498,6 +1498,7 @@ class ActionDispatcher:
         action: str,
         gate_token: Any,
         proposal_id: str,
+        context: SkillContext,
         resend: (
             tuple[Callable[[], Awaitable[Any]], float, Callable[[int], Any]] | None
         ) = None,
@@ -1505,8 +1506,9 @@ class ActionDispatcher:
         """Send the ask; return it and whether a console listens.
 
         Accepted for delivery, or a listening console, counts as asked at the
-        gate. With *resend* (who is enrolled now, the deadline, the ask for the
-        seconds left), a refused ask is resent until the proposal is ended.
+        gate and on *context*'s plan. With *resend* (who is enrolled now, the
+        deadline, the ask for the seconds left), a refused ask is resent until
+        the proposal is ended.
         """
         channel = str(self._config.get("primary_alert_channel", "sms"))
         if isinstance(recipients, str):
@@ -1518,12 +1520,10 @@ class ActionDispatcher:
             to: tuple[str, ...], alert: Any = approval_alert
         ) -> AlertSendReceipt:
             receipt = await submit_ask(sender, alert, to, channel, action)
-            if (
-                gate_token is not None
-                and self._resource_gate is not None
-                and (console or receipt.accepted)
-            ):
-                await self._resource_gate.mark_proposal(gate_token, proposal_id)
+            if console or receipt.accepted:
+                note_ask_sent(context)
+                if gate_token is not None and self._resource_gate is not None:
+                    await self._resource_gate.mark_proposal(gate_token, proposal_id)
             return receipt
 
         ask = ApprovalAsk(await send(recipients))
@@ -2988,6 +2988,7 @@ class ActionDispatcher:
             action,
             gate_token,
             proposal_id,
+            context,
             (lambda: sms_approvers(store, self._approvers), window[1], alert_for),
         )
         return approvers, ask, console
@@ -3617,7 +3618,6 @@ class ActionDispatcher:
                 None,
             )
 
-            # Send approval request (best-effort only when comms are available).
             store = self._resolve_state_store(context)
             who = partial(approval_contacts, tier, self._config, store, self._approvers)
             asked = await who()
@@ -3629,6 +3629,7 @@ class ActionDispatcher:
                 action,
                 gate_token,
                 proposal_id,
+                context,
                 resend,
             )
             progress.ask = ask

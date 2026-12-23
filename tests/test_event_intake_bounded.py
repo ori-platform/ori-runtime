@@ -18,6 +18,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
+import pytest
+
 from ori.network.event_bus import EventBus
 from ori.network.events import ActionResult, OriEvent, SensorReading
 from ori.reasoning.dispatch_coordinator import DispatchCoordinator, SensorIntake
@@ -852,3 +854,194 @@ class TestAHungTripHoldsNoGrowingRecords:
             ("trip_relay", "D", False, "False"),
             ("trip_relay", "D", True, "True"),
         ]
+
+
+class _Operator:
+    """An approver channel: *accept* decides delivery; the reply waits on release."""
+
+    def __init__(self, *, accept: bool = True, reply: str | None = "YES") -> None:
+        self.accept = accept
+        self.reply = reply
+        self.proposals: list[str] = []
+        self.release = asyncio.Event()
+
+    async def send(self, *, alert: Any, to_number: str) -> bool:
+        if alert.intent.value == "tier_c_approval":
+            self.proposals.append(str(alert.template_variables[3]))
+        return self.accept
+
+    async def listen_for_response(
+        self, *, from_number: str, timeout_seconds: int, proposal_id: str = ""
+    ) -> str | None:
+        await self.release.wait()
+        if self.reply is None or not self.proposals:
+            return None
+        return f"{self.reply}-{self.proposals[-1]}"
+
+
+def _asking_skill(tier: str) -> _Skill:
+    """A trigger at *tier* that asks, held while in flight, and a Tier A notice."""
+    return _Skill(
+        "asker",
+        [
+            {
+                "name": "candidate",
+                "condition": "value > 3.0",
+                "action_tier": tier,
+                "requires_approval": True,
+                "bypass_llm": True,
+                "cooldown_seconds": 600,
+            },
+            {
+                "name": "notice",
+                "condition": "value > 3.0",
+                "action_tier": "A",
+                "bypass_llm": True,
+                "cooldown_seconds": 0,
+            },
+        ],
+        {"candidate": ["terminate_process"], "notice": ["alert_whatsapp"]},
+        [
+            {"name": "terminate_process", "tier": tier},
+            {"name": "alert_whatsapp", "tier": "A"},
+        ],
+    )
+
+
+class TestAnAskHandsOnTheLane:
+    """The lane passes once the operator is asked; the event settles on the reply."""
+
+    async def _asking_site(
+        self, tmp_path: Path, operator: _Operator, tier: str = "C"
+    ) -> Any:
+        from ori.state.store import StateStore
+        from tests.test_tier_d_never_waits_on_evidence import _build, _Signer
+
+        store = StateStore(str(tmp_path / "state.db"))
+        await store.open()
+
+        async def enrolled(*_args: object) -> list[str]:
+            return ["+2348000000001"]
+
+        replied: list[str] = []
+
+        async def incoming(*_args: object) -> tuple[str, str, int] | None:
+            """The enrolled approver's reply, once released."""
+            if replied or not operator.release.is_set() or not operator.proposals:
+                return None
+            replied.append(operator.proposals[-1])
+            body = f"{operator.reply}-{operator.proposals[-1]}"
+            return "+2348000000001", body, now_ms()
+
+        # One enrolled Tier C approver, whose reply arrives through the store;
+        # a Tier B ask goes to operator_contact and is answered by its sender.
+        store.active_approver_values = enrolled  # type: ignore[method-assign]
+        store.consume_incoming_reply = incoming  # type: ignore[method-assign]
+        coordinator, dispatcher, ran = _build(
+            store, signer=_Signer(), approver=operator
+        )
+        notices: list[str] = []
+
+        async def notice(_action: str, context: Any) -> bool:
+            notices.append(str(context.event.event_id))
+            return True
+
+        dispatcher.register_executor("alert_whatsapp", notice)
+        coordinator.add_skill(_asking_skill(tier))
+        bus = EventBus()
+        bus.subscribe("current_clamp", coordinator.handle_event)
+        return store, coordinator, dispatcher, ran, notices, bus
+
+    @pytest.mark.parametrize(("tier", "reply"), [("C", "NO"), ("B", "YES")])
+    async def test_newer_readings_are_evaluated_while_an_approval_is_pending(
+        self, tmp_path: Path, tier: str, reply: str
+    ) -> None:
+        operator = _Operator(reply=reply)
+        store, coordinator, dispatcher, ran, notices, bus = await self._asking_site(
+            tmp_path, operator, tier
+        )
+        try:
+            first = _reading("ct", NORMAL)
+            scope = str(first.event_id)
+            await bus.publish(first)
+            await wait_until(lambda: operator.proposals, what="the ask")
+            await wait_until(lambda: not coordinator._lanes, what="the lane handed on")
+            later = [_reading("ct", NORMAL) for _ in range(3)]
+            for event in later:
+                await bus.publish(event)
+                await wait_until(
+                    lambda e=event: str(e.event_id) in notices,
+                    what="the newer reading evaluated",
+                )
+                # One event at a time per sensor still.
+                assert len(coordinator._lanes) <= 1
+            assert _intake(coordinator, "ct") == SensorIntake(0, None)
+            # The trigger's in-flight hold, not the lane, bounds the ask.
+            assert coordinator._in_flight == {("asker", "candidate")}
+            assert len(operator.proposals) == 1
+            # The asking event's scope still forecloses until the reply settles.
+            assert scope in coordinator.gate._scopes
+            assert not ran["terminate_process"].is_set()
+            operator.release.set()
+            await _settled(coordinator)
+            assert scope not in coordinator.gate._scopes
+            assert coordinator._in_flight == set()
+            # The reply decides as it always did.
+            assert ran["terminate_process"].is_set() is (reply == "YES")
+            if tier == "C":
+                decisions = await store.get_tier_c_decision_log()
+                assert [d["operator_decision"] for d in decisions] == ["rejected"]
+        finally:
+            operator.release.set()
+            await coordinator.drain(timeout=HOLD_S)
+            await store.close()
+
+    async def test_a_refused_ask_keeps_the_lane_until_settlement(
+        self, tmp_path: Path
+    ) -> None:
+        operator = _Operator(accept=False, reply=None)
+        store, coordinator, dispatcher, ran, notices, bus = await self._asking_site(
+            tmp_path, operator
+        )
+        try:
+            await bus.publish(_reading("ct", NORMAL))
+            await wait_until(lambda: operator.proposals, what="the refused ask")
+            assert "ct" in coordinator._lanes
+            waiting, newest = _reading("ct", NORMAL), _reading("ct", NORMAL)
+            await bus.publish(waiting)
+            await bus.publish(newest)
+            await wait_until(
+                lambda: _intake(coordinator, "ct").superseded == 1,
+                what="the waiting reading replaced behind the held lane",
+            )
+            assert str(waiting.event_id) not in notices
+            operator.release.set()
+            await wait_until(
+                lambda: str(newest.event_id) in notices, what="the newest evaluated"
+            )
+            await _settled(coordinator)
+            assert not ran["terminate_process"].is_set()
+        finally:
+            operator.release.set()
+            await coordinator.drain(timeout=HOLD_S)
+            await store.close()
+
+    async def test_the_signal_is_set_only_by_an_accepted_ask(self) -> None:
+        from ori.reasoning.dispatch_plan import TriggerPlan, note_ask_sent
+
+        plan = TriggerPlan(
+            skill_name="s",
+            trigger_name="t",
+            incident_tier="C",
+            bypass_llm=True,
+            first_party=True,
+            skill=None,
+        )
+        event = _reading("ct", NORMAL)
+        event.context = {"__trigger_plan": plan}
+        assert not plan.asked.is_set()
+        note_ask_sent(SimpleNamespace(event=_reading("ct", NORMAL)))
+        assert not plan.asked.is_set()
+        note_ask_sent(SimpleNamespace(event=event))
+        note_ask_sent(SimpleNamespace(event=event))
+        assert plan.asked.is_set()

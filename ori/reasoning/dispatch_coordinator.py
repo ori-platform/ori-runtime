@@ -63,6 +63,17 @@ _TIER_D_HEAD_START_S = 0.25
 _PendingSkill = tuple[Any, OriEvent, Callable[[], Awaitable[list[Any]]]]
 
 
+async def _settled_or_asked(task: asyncio.Task[Any], plan: TriggerPlan) -> None:
+    """Return once *task* is done or *plan* has asked its operator."""
+    if task.done() or plan.asked.is_set():
+        return
+    asked = asyncio.ensure_future(plan.asked.wait())
+    try:
+        await asyncio.wait({task, asked}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        asked.cancel()
+
+
 @dataclass
 class _Lane:
     """One sensor's work below Tier D: whether an event runs it, and the one waiting.
@@ -313,7 +324,7 @@ class DispatchCoordinator:
         scope = str(getattr(event, "event_id", "") or id(event))
         scope_token = self._gate.open_scope(scope) if immediate else None
         notices: list[asyncio.Task[Any]] = []
-        lower: list[asyncio.Task[Any]] = []
+        lower: list[tuple[asyncio.Task[Any], TriggerPlan]] = []
         plans: list[TriggerPlan] = []
         key: str | None = None
         taken = False
@@ -363,7 +374,7 @@ class DispatchCoordinator:
             for plan in later:
                 task = await self._schedule_remainder(plan, event)
                 if task is not None:
-                    lower.append(task)
+                    lower.append((task, plan))
             # Phase 4 — one owner for cooldown, charged against what was
             # reached by the plans that scheduled nothing.
             self._charge_cooldowns(later)
@@ -376,23 +387,27 @@ class DispatchCoordinator:
         scope: str,
         scope_token: contextvars.Token[str] | None,
         lane: tuple[str | None, ...],
-        lower: list[asyncio.Task[Any]],
+        lower: list[tuple[asyncio.Task[Any], TriggerPlan]],
         notices: list[asyncio.Task[Any]],
         plans: list[TriggerPlan],
     ) -> None:
         """Wait for the event's work, hand on the lane it took, then close its scope.
 
-        The lane passes once the lower work settles, so a slow notice does not
-        hold the next reading's evaluation; the scope closes once both have.
+        The lane passes once each lower task has settled or asked its operator,
+        so neither a slow notice nor a pending approval holds the next reading's
+        evaluation; the scope closes, and the holds release, once all of it has
+        settled.
         """
         try:
             try:
                 try:
-                    if lower:
-                        await asyncio.gather(*lower, return_exceptions=True)
+                    for task, plan in lower:
+                        await _settled_or_asked(task, plan)
                 finally:
                     for key in lane:
                         self._leave_lane(key)
+                if lower:
+                    await asyncio.gather(*(t for t, _ in lower), return_exceptions=True)
                 if notices:
                     await asyncio.gather(*notices, return_exceptions=True)
             finally:
