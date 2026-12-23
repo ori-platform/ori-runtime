@@ -82,7 +82,11 @@ def _config(tmp_path: Path) -> Path:
 
 
 class _HeldSend:
-    """Africa's Talking's synchronous `SMS.send`, blocked until released."""
+    """Africa's Talking's synchronous `SMS.send`, blocked until released.
+
+    The hold has no timeout: every test that holds it releases it in its
+    `finally`, so an inline send fails the test's own wait, never the hold's.
+    """
 
     def __init__(self, *, held: bool = True) -> None:
         self.entered = threading.Event()
@@ -98,7 +102,7 @@ class _HeldSend:
     def __call__(self, message: str, *_: object, **__: object) -> dict[str, object]:
         self.messages.append(message)
         self.entered.set()
-        self.release.wait(timeout=60)
+        self.release.wait()
         return {
             "SMSMessageData": {
                 "Recipients": [{"status": "Success", "messageId": "ATXid_1"}]
@@ -106,7 +110,12 @@ class _HeldSend:
         }
 
 
-async def _open_proposal(tmp_path: Path) -> None:
+async def _open_proposal(tmp_path: Path, *, closed: bool = False) -> None:
+    """Proposal P1330 left open; with *closed*, closed with its intent pending.
+
+    The closed form is what a process leaves when it dies between the close
+    and the safe default's first attempt: an intent and no outbox row.
+    """
     store = StateStore(str(tmp_path / "ori_state.db"))
     await store.open()
     try:
@@ -127,6 +136,14 @@ async def _open_proposal(tmp_path: Path) -> None:
             )
             == "committed"
         )
+        if closed:
+            assert await store.advance_tier_c_proposal(
+                "P1330",
+                "proposal_aborted_restart",
+                from_states=("proposed",),
+                reason="runtime_restart",
+                safe_default_action="alert_sms",
+            )
     finally:
         await store.close()
 
@@ -165,9 +182,13 @@ def _executed_actions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 async def _run_start(
-    tmp_path: Path,
+    tmp_path: Path, held: _HeldSend | None = None
 ) -> tuple[Any, asyncio.Event, asyncio.Task[None]]:
-    """A started runtime, the event its sensors stage sets, and its start task."""
+    """A started runtime, the event its sensors stage sets, and its start task.
+
+    With *held*, the sensors stage must come before any safe-default notice
+    enters the held send: a recovery that sends inline fails here, at once.
+    """
     runtime: Any = OriRuntime(config_path=str(_config(tmp_path)))
     sensors = asyncio.Event()
     stage = runtime._stage_sensors
@@ -179,6 +200,20 @@ async def _run_start(
     runtime._stage_sensors = sensors_stage
     complete = _mark_startup_complete(runtime)
     task = asyncio.ensure_future(runtime.start())
+    if held is not None:
+        try:
+            await wait_until(
+                lambda: sensors.is_set() or held.safe_defaults(),
+                what="the sensors stage while the provider is held",
+            )
+            assert held.safe_defaults() == [], (
+                "recovery entered the held provider send before the sensors stage"
+            )
+        except BaseException:
+            held.release.set()
+            await asyncio.wait_for(complete.wait(), timeout=60)
+            await _stop(runtime, task)
+            raise
     await asyncio.wait_for(complete.wait(), timeout=60)
     assert not task.done()
     return runtime, sensors, task
@@ -199,7 +234,7 @@ async def test_a_held_provider_does_not_hold_the_start(
     actions = _executed_actions(monkeypatch)
     runtime = task = None
     try:
-        runtime, sensors, task = await _run_start(tmp_path)
+        runtime, sensors, task = await _run_start(tmp_path, send)
         assert sensors.is_set()
         assert not send.release.is_set()
         (row,) = _outbox(tmp_path)
@@ -250,7 +285,7 @@ async def test_a_restart_inside_the_settlement_holds_the_notice_once(
     # The outbox row commits and the intent is never settled: what a crash
     # between the two leaves.
     monkeypatch.setattr(StateStore, "mark_tier_c_safe_default_intent", lost)
-    runtime, _, task = await _run_start(tmp_path)
+    runtime, _, task = await _run_start(tmp_path, send)
     try:
         assert len(_outbox(tmp_path)) == 1
         assert _intent(tmp_path) == "pending"
@@ -260,7 +295,7 @@ async def test_a_restart_inside_the_settlement_holds_the_notice_once(
 
     monkeypatch.setattr(StateStore, "mark_tier_c_safe_default_intent", real_mark)
     send.release.clear()
-    runtime, _, task = await _run_start(tmp_path)
+    runtime, _, task = await _run_start(tmp_path, send)
     try:
         assert len(_outbox(tmp_path)) == 1
         assert _intent(tmp_path) == "executed"
@@ -271,6 +306,86 @@ async def test_a_restart_inside_the_settlement_holds_the_notice_once(
         assert set(actions) == {"alert_sms"} and len(actions) >= 2
     finally:
         send.release.set()
+        await _stop(runtime, task)
+
+
+async def test_a_resumed_intent_is_queued_before_the_sensors_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    await _open_proposal(tmp_path, closed=True)
+    send = _HeldSend()
+    monkeypatch.setattr(africastalking.SMSService, "send", send)
+    actions = _executed_actions(monkeypatch)
+    runtime = task = None
+    try:
+        # Only the resumed intent settles here: the proposal is already closed.
+        runtime, _, task = await _run_start(tmp_path, send)
+        (row,) = _outbox(tmp_path)
+        assert row["original_ts"] == CREATED_AT
+        assert row["accepted_at_ms"] is None
+        assert _intent(tmp_path) == "executed"
+        assert actions == ["alert_sms"]
+        send.release.set()
+        await wait_until(
+            lambda: _outbox(tmp_path)[0]["accepted_at_ms"] is not None,
+            what="the queued notice's acceptance",
+        )
+        assert len(send.safe_defaults()) == 1
+    finally:
+        send.release.set()
+        if runtime is not None and task is not None:
+            await _stop(runtime, task)
+
+
+async def test_a_stop_interrupted_inside_the_settlement_holds_the_notice_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    send = _HeldSend(held=False)
+    monkeypatch.setattr(africastalking.SMSService, "send", send)
+    actions = _executed_actions(monkeypatch)
+    real_mark = StateStore.mark_tier_c_safe_default_intent
+
+    async def lost(self: StateStore, *_: object) -> None:
+        raise sqlite3.OperationalError("the process ended here")
+
+    runtime, _, task = await _run_start(tmp_path)
+    try:
+        assert (
+            await runtime._state_store.create_tier_c_proposal(
+                proposal_id="P1332",
+                device_id="dev-recovery-01",
+                action="trip_relay",
+                zone_id="zone-a",
+                outcome="open_protected_circuit",
+                trigger_name="overcurrent",
+                safe_default_action="alert_sms",
+                created_at_ms=CREATED_AT,
+                expires_at_ms=now_ms() + 300_000,
+            )
+            == "committed"
+        )
+        # The stop closes the proposal and sends its notice inline; the intent
+        # is never settled, as a process that dies after the row would leave it.
+        monkeypatch.setattr(StateStore, "mark_tier_c_safe_default_intent", lost)
+    finally:
+        await _stop(runtime, task)
+    (row,) = _outbox(tmp_path)
+    assert row["original_ts"] == CREATED_AT
+    assert _intent(tmp_path) == "pending"
+
+    monkeypatch.setattr(StateStore, "mark_tier_c_safe_default_intent", real_mark)
+    runtime, _, task = await _run_start(tmp_path)
+    try:
+        # The resumed intent finds the stop's row: one obligation, one row.
+        assert len(_outbox(tmp_path)) == 1
+        assert _intent(tmp_path) == "executed"
+        (proposal,) = _rows(tmp_path, "SELECT decision_state FROM tier_c_proposals")
+        assert proposal["decision_state"] == "proposal_aborted_restart"
+        assert actions == ["alert_sms", "alert_sms"]
+        assert len(send.safe_defaults()) == 1
+    finally:
         await _stop(runtime, task)
 
 
@@ -400,8 +515,11 @@ def test_only_recovery_at_start_asks_for_queue_only() -> None:
     )
     assert notice_delivery(queued) is NoticeDelivery.QUEUE_ONLY
     assert queued.event.timestamp == queued.event.received_at_ms == 5
+    # Every recovered context takes the proposal's time, whatever its delivery.
+    sent = recovery_context(None, {"created_at_ms": 5}, "t")
+    assert sent.event.timestamp == sent.event.received_at_ms == 5
 
-    # Every use of the queue-only member in ori/: its consumer, its context,
+    # Every use of the queue-only member in ori/: its definition, its consumer,
     # and the dispatcher's alias, which only start recovery reads.
     users = sorted(
         path.relative_to(ROOT).as_posix()
@@ -411,7 +529,6 @@ def test_only_recovery_at_start_asks_for_queue_only() -> None:
     assert users == [
         "ori/actions/alert_delivery.py",
         "ori/reasoning/action_dispatcher.py",
-        "ori/reasoning/tier_c_recovery_context.py",
         "ori/runtime/_alerts.py",
     ]
     tree = ast.parse((ROOT / "ori/reasoning/action_dispatcher.py").read_text())

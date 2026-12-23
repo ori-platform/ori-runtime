@@ -601,7 +601,8 @@ release is cut.
   marks it failed. The promise is custody, not timing: provider acceptance
   waits on the loop's retry interval, its receipt reconciliation, any backlog
   and the provider. The notice is held once in the outbox across a restart
-  that interrupts its settlement, but provider acceptance can still repeat,
+  that interrupts its settlement, at start or at a graceful stop, since it
+  takes the proposal's creation time; provider acceptance can still repeat,
   as for any queued notice, and handset delivery is not claimed. Every other
   alert, the safe default of a proposal closed at a graceful stop included,
   still makes its first attempt inline (ori-runtime #1330).

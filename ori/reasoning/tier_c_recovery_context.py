@@ -28,14 +28,14 @@ def recovery_context(
 ) -> RecoveredProposalContext:
     """A context for the proposal *row* names.
 
-    A queue-only notice takes the proposal's creation time, so the notice a
-    restart attempts again has the same outbox identity and is held once.
+    Its event time is the proposal's creation time, so a safe-default notice
+    attempted again after a restart, whichever path first attempted it, has
+    the same outbox identity and is held once.
     """
     at, received = now_ms(), 0
-    if delivery is NoticeDelivery.QUEUE_ONLY:
-        created = row.get("created_at_ms")
-        if isinstance(created, int) and created > 0:
-            at = received = created
+    created = row.get("created_at_ms")
+    if isinstance(created, int) and created > 0:
+        at = received = created
     return RecoveredProposalContext(
         skill=None,
         event=OriEvent(
