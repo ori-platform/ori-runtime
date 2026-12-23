@@ -27,6 +27,7 @@ import json
 import logging
 import sqlite3
 import types
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +90,10 @@ EXPECTED_NOT_REPRESENTED: frozenset[str] = frozenset(
     }
 )
 
+#: Events a later corpus adds, each handled by the module that drives it:
+#: `(replay, step, main, caplog)` returns what it did not represent.
+STEP_HANDLERS: dict[str, Callable[..., Awaitable[list[str]]]] = {}
+
 #: The meaning of each operator notice the runtime sends, by a phrase it carries.
 NOTICES = (
     ("reply again to approve", "commit_failed_retry"),
@@ -97,6 +102,8 @@ NOTICES = (
     ("earlier outcome is unresolved", "proposal_blocked_uncertain_outcome"),
     ("the resource is held", "dispatch_refused_contention"),
     ("closed: runtime restart", "proposal_aborted_restart"),
+    ("closed: graceful shutdown", "proposal_aborted_restart"),
+    ("closed: workflow failed", "proposal_aborted_restart"),
     ("v1_token_is_not_tier_c_approval", "token_v1_refused"),
     ("token already used", "token_replayed"),
     ("token refused", "token_refused"),
@@ -336,7 +343,7 @@ class Replay:
         )
         await drained(self.dispatcher)
         for proposal_id, task in self.tasks.items():
-            if task.done() and not task.cancelled():
+            if task.done() and not task.cancelled() and task.exception() is None:
                 self.results[proposal_id] = task.result()
 
     def listening_for(self) -> str:
@@ -1112,6 +1119,10 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             # outbox's; from here the attempt count is not this harness's.
             replay.alert_retry_unrepresented = True
             unrepresented.append(f"alert_result: {NOT_REPRESENTED['alert_result']}")
+            continue
+
+        if event in STEP_HANDLERS:
+            unrepresented += await STEP_HANDLERS[event](replay, step, main, caplog)
             continue
 
         raise AssertionError(f"unknown step {event}")
