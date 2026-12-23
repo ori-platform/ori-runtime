@@ -295,6 +295,7 @@ REVIEWED_OPERATOR_MESSAGES = frozenset(
         "[evidence] declined proposal not attested: %s",
         "[evidence] %d declined proposal(s) cannot be attested: %s",
         "[evidence] the declined-proposal scan failed (%s); the next start retries",
+        "[evidence] the declined-proposal scan did not finish within %.0fs; the next start retries",
         "[evidence] failed to record reconciliation for action id=%s",
         "[evidence] startup reconciliation: %d repaired, %d still unsigned",
         "[evidence] reconciliation scan failed",

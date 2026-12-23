@@ -11,6 +11,8 @@ and never at the cost of the decision or the safe default.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 import logging
 import sqlite3
@@ -18,12 +20,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ori.reasoning import tier_c_admission as adm
+from ori.reasoning import tier_c_declined
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.tier_c_declined import attest_declined_left_unattested
-from ori.security.evidence.chain import declined_event_id
+from ori.security.evidence.canonical import canonical_json
+from ori.security.evidence.chain import SCHEMA_VERSION, declined_event_id
 from ori.security.evidence.declined import (
+    DECLINED_EVENT_TYPE,
     DeclinedUnavailableError,
     declined_payload,
 )
@@ -510,13 +516,35 @@ class TestThePayloadIsTheContracts:
     @pytest.mark.parametrize(
         "row", _corpus_rows(), ids=lambda r: r["envelope"]["payload"]["proposal_id"]
     )
-    def test_each_corpus_row_is_reproduced(self, row: dict[str, Any]) -> None:
-        expected = row["envelope"]["payload"]
-        late = expected["attestation"] == "reconciled_late"
-        assert declined_payload(_store_row(expected), late=late) == expected
-        assert row["envelope"]["event_id"] == declined_event_id(
-            row["envelope"]["device_id"], expected["proposal_id"]
+    def test_each_corpus_row_is_reproduced_to_the_byte(
+        self, row: dict[str, Any]
+    ) -> None:
+        corpus = json.loads(CORPUS.read_text())
+        published = row["envelope"]
+        payload = declined_payload(
+            _store_row(published["payload"]),
+            late=published["payload"]["attestation"] == "reconciled_late",
         )
+        envelope = {
+            "device_id": published["device_id"],
+            "emitted_at_ms": published["emitted_at_ms"],
+            "event_id": declined_event_id(
+                published["device_id"], str(payload["proposal_id"])
+            ),
+            "event_type": DECLINED_EVENT_TYPE,
+            "payload": payload,
+            "prev_event_hash": published["prev_event_hash"],
+            "schema_version": SCHEMA_VERSION,
+            "sequence_num": published["sequence_num"],
+        }
+        signed = canonical_json(envelope)
+        assert signed.hex() == row["canonical_hex"]
+        assert hashlib.sha256(signed).hexdigest() == row["event_hash"]
+        key = Ed25519PrivateKey.from_private_bytes(
+            bytes.fromhex(corpus["device_seed_hex"])
+        )
+        signature = "ed25519:" + base64.b64encode(key.sign(signed)).decode("ascii")
+        assert signature == row["signature"]
 
     async def test_the_signed_row_carries_the_corpus_payload_bytes(
         self, tmp_path: Path
@@ -648,3 +676,149 @@ async def test_a_decision_with_no_recorded_time_is_refused(
     finally:
         attestor.close()
     assert _declined_rows(tmp_path) == []
+
+
+class TestTheProcessThatDecidedIt:
+    async def test_an_abort_resumed_by_the_same_start_is_at_emission(
+        self, tmp_path: Path
+    ) -> None:
+        path = str(tmp_path / "s.db")
+        await _left_open(path)
+        store = StateStore(path)
+        await store.open()
+        attestor = await _attestor(tmp_path)
+        journal: list[str] = []
+        mark = store.mark_tier_c_safe_default_intent
+        failures = [sqlite3.OperationalError("disk I/O error")]
+
+        async def mark_once_failing(proposal_id: str, outcome: str) -> None:
+            if failures:
+                raise failures.pop()
+            await mark(proposal_id, outcome)
+
+        store.mark_tier_c_safe_default_intent = mark_once_failing  # type: ignore[method-assign]
+        try:
+            dispatcher = await _dispatcher(store, _Operator(), journal, attestor)
+            await dispatcher.recover_tier_c_at_start(store)
+            await _settle(dispatcher)
+        finally:
+            await store.close()
+            attestor.close()
+        # The abort's attempt, then the same start's resume of its pending intent.
+        assert journal == ["act:log_to_dashboard", "act:log_to_dashboard"]
+        (row,) = _declined_rows(tmp_path)
+        payload = _conforming(row)
+        assert payload["decision"] == adm.PROPOSAL_ABORTED_RESTART
+        assert payload["attestation"] == "at_emission"
+
+    async def test_a_safe_default_settled_before_its_decision_yields_the_row(
+        self, tmp_path: Path
+    ) -> None:
+        """A live close that does not land leaves the safe default marked
+        against a still-open row; the start that closes it owes the row."""
+        path = str(tmp_path / "s.db")
+        store = StateStore(path)
+        await store.open()
+        attestor = await _attestor(tmp_path)
+        journal: list[str] = []
+
+        async def refuse_close(*args: object, **kwargs: object) -> bool:
+            raise sqlite3.OperationalError("disk I/O error")
+
+        store.advance_tier_c_proposal = refuse_close  # type: ignore[method-assign]
+        try:
+            dispatcher = await _dispatcher(
+                store, _Operator(delay_s=1.3), journal, attestor
+            )
+            outcome = await _propose(dispatcher, store, timeout=1)
+            await _settle(dispatcher)
+            (proposal,) = await store.get_tier_c_proposals()
+            (intent,) = await store.get_tier_c_safe_default_intents()
+        finally:
+            await store.close()
+            attestor.close()
+        assert proposal["decision_state"] == adm.PROPOSED
+        assert intent["outcome"] == "executed"
+        assert _declined_rows(tmp_path) == []
+
+        store = StateStore(path)
+        await store.open()
+        attestor = await _attestor(tmp_path)
+        try:
+            await attest_declined_left_unattested(attestor, store)
+            assert _declined_rows(tmp_path) == []
+            dispatcher = await _dispatcher(store, _Operator(), journal, attestor)
+            await dispatcher.recover_tier_c_at_start(store)
+            await _settle(dispatcher)
+        finally:
+            await store.close()
+            attestor.close()
+        # The safe default is not rerun; the decision this start made is attested.
+        assert journal == ["act:log_to_dashboard"]
+        (row,) = _declined_rows(tmp_path)
+        payload = _conforming(row)
+        assert payload["proposal_id"] == outcome.proposal_id
+        assert payload["decision"] == adm.PROPOSAL_ABORTED_RESTART
+        assert payload["attestation"] == "at_emission"
+        assert payload["safe_default"]["executed"] is True
+
+
+async def test_a_scan_that_never_answers_does_not_hold_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = StateStore(str(tmp_path / "s.db"))
+    await store.open()
+    attestor = await _attestor(tmp_path)
+    hung = asyncio.Event()
+
+    async def never(*_a: object, **_k: object) -> list[dict]:
+        await hung.wait()
+        return []
+
+    store.get_settled_declined_tier_c_proposals = never  # type: ignore[method-assign]
+    monkeypatch.setattr(tier_c_declined, "STARTUP_SCAN_BOUND_S", 0.05)
+    try:
+        with caplog.at_level(logging.WARNING):
+            await asyncio.wait_for(attest_declined_left_unattested(attestor, store), 5)
+    finally:
+        await store.close()
+        attestor.close()
+    assert any("did not finish" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_lost_seal_is_repaired_and_a_sealed_row_is_left(
+    tmp_path: Path,
+) -> None:
+    (first, *_) = _corpus_rows()
+    row = {
+        **_store_row(first["envelope"]["payload"]),
+        "decision_recorded_at_ms": 1751500800000,
+    }
+    attestor = await _attestor(tmp_path)
+    ledger = attestor._ledger
+    assert ledger is not None
+    seal = ledger.seal
+    seals: list[str] = []
+
+    def lost(*_a: object, **_k: object) -> object:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    def counted(chain_row: sqlite3.Row, *, sealed_at_ms: int) -> sqlite3.Row:
+        seals.append(str(chain_row["event_id"]))
+        return seal(chain_row, sealed_at_ms=sealed_at_ms)
+
+    event_id = declined_event_id(DEVICE, str(row["proposal_id"]))
+    try:
+        ledger.seal = lost  # type: ignore[method-assign]
+        assert await attestor.attest_tier_c_declined(row, late=False) is None
+        ledger.seal = counted  # type: ignore[method-assign]
+        assert await attestor.attest_tier_c_declined(row, late=True) is not None
+        sealed = await attestor._executor.run_async(ledger.find, event_id)
+        assert await attestor.attest_tier_c_declined(row, late=True) is not None
+    finally:
+        attestor.close()
+    assert sealed is not None
+    # Resealed once, for the lost seal; the sealed row is not verified again.
+    assert seals == [event_id]
+    (chain_row,) = _declined_rows(tmp_path)
+    assert json.loads(chain_row["payload_json"])["attestation"] == "at_emission"

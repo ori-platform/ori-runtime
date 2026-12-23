@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
+from typing import Protocol
 
 from ori.security.evidence.declined import DeclinedUnavailableError
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
@@ -20,6 +22,8 @@ from ori.security.evidence.policy import safe_failure_reason
 logger = logging.getLogger(__name__)
 
 ATTESTATION_BOUND_S = 10.0
+#: The start's scan, so a signer that never answers cannot hold the start.
+STARTUP_SCAN_BOUND_S = 30.0
 
 
 async def _attest(
@@ -74,6 +78,27 @@ async def attest_declined(
         logger.error("[evidence] declined proposal not attested: %s", reason)
 
 
+class Deferring(Protocol):
+    """The dispatcher's attestor and record writer, as a declined row needs them."""
+
+    _evidence_attestor: FirstPartyEvidenceAttestor | None
+
+    def _defer_record(
+        self, write: Callable[[], Awaitable[None]], *, label: str
+    ) -> None: ...
+
+
+def defer_declined(
+    dispatcher: Deferring, store: object, proposal_id: str, late: bool
+) -> None:
+    """Queue :func:`attest_declined` on the dispatcher's record writer."""
+    attestor = dispatcher._evidence_attestor
+    dispatcher._defer_record(
+        lambda: attest_declined(attestor, store, proposal_id, late=late),
+        label=f"tier_c_declined proposal_id={proposal_id}",
+    )
+
+
 async def attest_declined_left_unattested(
     attestor: FirstPartyEvidenceAttestor | None, store: object
 ) -> None:
@@ -81,14 +106,23 @@ async def attest_declined_left_unattested(
 
     Called at start before any proposal can be decided or settled, so every
     proposal it finds was decided by an earlier process. One already attested
-    is left as it is. Never raises.
+    is left as it is. Bounded, and never raises.
     """
     if attestor is None or store is None:
         return
     try:
-        refused = await _attest(attestor, store, "", late=True)
+        refused = await asyncio.wait_for(
+            _attest(attestor, store, "", late=True), STARTUP_SCAN_BOUND_S
+        )
     except asyncio.CancelledError:
         raise
+    except TimeoutError:
+        logger.warning(
+            "[evidence] the declined-proposal scan did not finish within %.0fs; "
+            "the next start retries",
+            STARTUP_SCAN_BOUND_S,
+        )
+        return
     except Exception as exc:
         logger.warning(
             "[evidence] the declined-proposal scan failed (%s); the next start retries",

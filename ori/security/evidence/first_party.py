@@ -407,8 +407,9 @@ class FirstPartyEvidenceAttestor:
         assert self._ledger is not None
         existing = self._chain.find_by_event_id(event_id)
         if existing is not None:
-            # Sealed again, as a retry of an append whose seal was lost.
-            self._ledger.seal(existing, sealed_at_ms=now_ms())
+            # Sealed again only when a crash lost its seal: a reseal re-verifies.
+            if self._ledger.find(event_id) is None:
+                self._ledger.seal(existing, sealed_at_ms=now_ms())
             return existing
         row: sqlite3.Row = self._append_and_seal_sync(
             event_id, emitted_at_ms, payload, event_type=DECLINED_EVENT_TYPE

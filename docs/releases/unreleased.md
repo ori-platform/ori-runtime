@@ -6,8 +6,8 @@ release is cut.
 ## Added
 
 - **Declined Tier C proposals are attested.** A proposal that closes as
-  `rejected`, `proposal_expired`, `proposal_aborted_restart`,
-  `approval_binding_changed` or `proposal_blocked_uncertain_outcome` is
+  `proposal_expired`, `proposal_aborted_restart`, or, on a turned-down `yes`,
+  `approval_binding_changed` or `proposal_blocked_uncertain_outcome`, is
   signed into the evidence chain as a `TIER_C_DECLINED` row (evidence/v3,
   *Declined Tier C proposals*) once its safe-default intent is marked executed
   or failed. The row's `event_id` derives from
@@ -16,14 +16,18 @@ release is cut.
   `yes` turned down as `approval_binding_changed` or
   `proposal_blocked_uncertain_outcome` now records the credential, identity
   epoch, registry revision and channel its admission used, or that an offline
-  token carried it, which the row's `replied_by` names. A process that
-  settles an earlier process's decision, and a start that finds a settled
-  proposal with no row, attest it `reconciled_late`; a proposal already
-  attested is never signed again, and the safe default is never rerun for it.
-  A signing or store failure is logged and changes neither the decision nor
-  the safe default. A `rejected` decision records no admitted credential yet,
-  so it is not attested: `replied_by` is required for it. Refs ori-runtime
-  #1205.
+  token carried it, which the row's `replied_by` names. A row is written
+  `at_emission` by the process that committed the decision and
+  `reconciled_late` by a later one: when a start resumes a safe default an
+  earlier process left pending, or when the evidence start stage, bounded,
+  finds a settled proposal with no row. A proposal already attested is never
+  signed again, and the safe default is never rerun for its row. A signing or
+  store failure is logged and changes neither the decision nor the safe
+  default. Two decisions yield no row, because evidence/v3 requires a
+  `replied_by` the store does not hold: `rejected`, since a `no` records no
+  admitted credential until ori-runtime #1193, and `approval_binding_changed`
+  closed by approver identity recovery (reason `identity_recovery`), which no
+  reply ended. Refs ori-runtime #1205.
 
 - **The Linux installer generates the evidence device secret.** `evidence.enabled`
   needs the secret named by `evidence.device_secret_env`, and nothing created
