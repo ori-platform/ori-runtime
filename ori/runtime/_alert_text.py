@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ori.actions.alert_delivery import AlertSendReceipt, NoticeKind, OutboundAlert
 from ori.config import Config
 from ori.reasoning.elevator import SkillContext
+from ori.reasoning.tier_c_recovery_context import ProposalContext
 from ori.utils.time_utils import now_ms
 
 SETUP_NOTIFICATION_MAX_CHARS = 320
@@ -202,8 +203,11 @@ def resolve_notice_kind(ctx: SkillContext) -> str:
 
     Read from the exact trigger the dispatch names, never from the action's
     declared tier, and never with the sensor-id fallback: a notice whose
-    trigger is absent, unmatched or community-owned is optional.
+    trigger is absent, unmatched or community-owned is optional. A Tier C safe
+    default's notice the dispatcher marks is ``protection_degraded``.
     """
+    if isinstance(ctx, ProposalContext) and ctx.protection_degraded:
+        return NoticeKind.PROTECTION_DEGRADED.value
     skill = getattr(ctx, "skill", None) if ctx else None
     name = getattr(ctx, "trigger_name", "") if ctx else ""
     if skill is None or getattr(skill, "first_party", False) is not True:

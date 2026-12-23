@@ -1,7 +1,7 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""The context a proposal read back from the store is settled under."""
+"""The context a Tier C proposal's notices are sent under."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -13,10 +13,15 @@ from ori.utils.time_utils import now_ms
 
 
 @dataclass(kw_only=True)
-class RecoveredProposalContext(SkillContext):
-    """A `SkillContext` with no live event, and how its notices are delivered."""
+class ProposalContext(SkillContext):
+    """A `SkillContext` a Tier C proposal's notices are sent under.
 
-    notice_delivery: NoticeDelivery
+    *protection_degraded* marks a safe default's notice as that mandatory kind
+    (alert-delivery/v3 *Notices*); only the dispatcher sets it.
+    """
+
+    notice_delivery: NoticeDelivery = NoticeDelivery.SEND_NOW
+    protection_degraded: bool = False
 
 
 def recovery_context(
@@ -25,7 +30,7 @@ def recovery_context(
     event_type: str,
     *,
     delivery: NoticeDelivery = NoticeDelivery.SEND_NOW,
-) -> RecoveredProposalContext:
+) -> ProposalContext:
     """A context for the proposal *row* names.
 
     Its event time is the proposal's creation time, so a safe-default notice
@@ -36,7 +41,7 @@ def recovery_context(
     created = row.get("created_at_ms")
     if isinstance(created, int) and created > 0:
         at = received = created
-    return RecoveredProposalContext(
+    return ProposalContext(
         skill=None,
         event=OriEvent(
             event_id=str(row.get("event_id") or row.get("proposal_id") or ""),
@@ -55,6 +60,6 @@ def recovery_context(
 
 def notice_delivery(ctx: object) -> NoticeDelivery:
     """Queue-only for a recovered proposal's queue-only context; else send now."""
-    if isinstance(ctx, RecoveredProposalContext):
+    if isinstance(ctx, ProposalContext):
         return ctx.notice_delivery
     return NoticeDelivery.SEND_NOW

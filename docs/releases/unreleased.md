@@ -201,6 +201,18 @@ release is cut.
 
 ## Changed
 
+- **A Tier C safe default's notice is mandatory unless the proposal was
+  rejected.** Under alert-delivery/v3 *Notices* (ori-specs #889), the notice a
+  Tier C proposal's safe default sends is stored `protection_degraded`, so no
+  preference or cap withholds it and runtime health counts it: on expiry, a
+  restart or stop abort, a changed binding, an unresolved outcome, a refusal
+  before any proposal row exists (the device policy's suppression of the act
+  among them), and in the host-state workflow a timeout or a reply refused
+  before admission. Only a proposal whose stored decision state is `rejected`,
+  or a host-state ask the operator answered no, keeps an `optional` notice; a
+  state that cannot be read is treated as not rejected. A Tier B ask's safe
+  default keeps an `optional` notice.
+
 - **A phone approval reply needs its ask's reply code** (tier-c-approval/v2,
   tier-c-approvers/v2). Each phone ask, Tier B or Tier C, carries an
   8-character code, the same on every resend, and a phone reply decides only

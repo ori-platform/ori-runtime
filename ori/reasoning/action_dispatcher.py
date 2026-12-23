@@ -128,6 +128,11 @@ from ori.reasoning.tier_c_approvers import (
 )
 from ori.reasoning.tier_c_decision_record import log_tier_c_decision
 from ori.reasoning.tier_c_recovery_context import recovery_context
+from ori.reasoning.tier_c_safe_default_notice import (
+    policy_fallback,
+    proposal_rejected,
+    run_safe_default,
+)
 from ori.reasoning.tier_c_settlement import (
     admit_reply,
     before_the_act,
@@ -1129,8 +1134,7 @@ class ActionDispatcher:
                 tier,
             )
 
-            action = safe_default_action
-            tier = ActionTier.INFORMATIONAL
+            action, tier, context = policy_fallback(safe_default_action, tier, context)
 
         # Nothing that records an act runs ahead of it, or ahead of the next
         # one: a busy store or a signer that never returns would otherwise hold
@@ -1994,7 +1998,7 @@ class ActionDispatcher:
         action_taken = ""
         executed = False
         try:
-            inner = await self._execute_immediately(safe_default_action, tier, context)
+            inner = await run_safe_default(self, safe_default_action, context, tier)
             action_taken = inner.action_taken
             executed = inner.executed
         except Exception:
@@ -2325,8 +2329,9 @@ class ActionDispatcher:
                 },
             )
             context = dataclasses.replace(context, event=named)
-        inner = await self._execute_immediately(
-            safe_default_action, ActionTier.INFORMATIONAL, context
+        rejected = await proposal_rejected(store, proposal_id)
+        inner = await run_safe_default(
+            self, safe_default_action, context, ActionTier.INFORMATIONAL, rejected
         )
         if store is not None and hasattr(store, "mark_tier_c_safe_default_intent"):
             done = "executed" if inner.executed else "failed"
@@ -2377,9 +2382,7 @@ class ActionDispatcher:
                 "zone and outcome to bind it to",
                 action,
             )
-            inner = await self._execute_immediately(
-                safe_default_action, ActionTier.INFORMATIONAL, context
-            )
+            inner = await run_safe_default(self, safe_default_action, context)
             refusal = ActionResult(
                 action_name=action,
                 tier=tier,
@@ -2412,9 +2415,7 @@ class ActionDispatcher:
                 action,
                 self._tier_c_recovery_failed,
             )
-            inner = await self._execute_immediately(
-                safe_default_action, ActionTier.INFORMATIONAL, context
-            )
+            inner = await run_safe_default(self, safe_default_action, context)
             self._governed_notify(
                 action,
                 context,
@@ -2452,9 +2453,7 @@ class ActionDispatcher:
                 "policy or relay.enabled does not permit it",
                 action,
             )
-            inner = await self._execute_immediately(
-                safe_default_action, ActionTier.INFORMATIONAL, context
-            )
+            inner = await run_safe_default(self, safe_default_action, context)
             refusal = ActionResult(
                 action_name=action,
                 tier=tier,
@@ -2608,9 +2607,7 @@ class ActionDispatcher:
                 )
                 self._governed_notify(action, context, "proposal could not be recorded")
                 taken = PROPOSAL_NOT_COMMITTED
-            inner = await self._execute_immediately(
-                safe_default_action, ActionTier.INFORMATIONAL, context
-            )
+            inner = await run_safe_default(self, safe_default_action, context)
             # No proposal was created, so no decision record exists for it
             # either: only the result and its action log row report the end.
             # A proposal the store could not commit makes no positive claim about
@@ -3842,8 +3839,8 @@ class ActionDispatcher:
                 progress.decision = (
                     _APPROVAL_END_DECISION[approval_end] if timed_out else "rejected"
                 )
-                inner = await self._execute_immediately(
-                    safe_default_action, tier, context
+                inner = await run_safe_default(
+                    self, safe_default_action, context, tier, response_kind == "reject"
                 )
                 action_taken = inner.action_taken
                 executed = inner.executed
