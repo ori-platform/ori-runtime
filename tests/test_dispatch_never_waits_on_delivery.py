@@ -157,6 +157,8 @@ class _Courier:
         self.publish_hangs = False
         self.release = threading.Event()
         self.published_types: set[str] = set()
+        #: The digest of each envelope answered, for the ledger to record.
+        self.answered: set[str] = set()
         self.on_connect: Any = None
         self.on_subscribe: Any = None
         self.on_disconnect: Any = None
@@ -195,6 +197,7 @@ class _Courier:
             "outcome": "queued" if self.answer == "queued" else "refused",
             "reason": "" if self.answer == "queued" else self.answer,
         }
+        self.answered.add(ack["artifact_digest"])
         self.on_message(self, None, SimpleNamespace(payload=json.dumps(ack).encode()))
 
     def loop_stop(self) -> None:
@@ -621,13 +624,19 @@ class _Site:
     async def _finish_dispatches(self) -> None:
         await settle(self._dispatches, what="the site's dispatched events")
 
-    async def settle(self) -> dict[str, Any]:
-        """Release what was held and read the evidence consequence."""
+    async def settle(self, *, answers_recorded: bool = False) -> dict[str, Any]:
+        """Release what was held and read the evidence consequence; with
+        *answers_recorded*, once each courier answer is on its ledger row."""
         self.release()
         await self._finish_dispatches()
         await self.coordinator.drain(timeout=_PROMPT_S * 3)
         await drained(self.dispatcher)
         await asyncio.sleep(0.2)
+        if answers_recorded:
+            await wait_until(
+                self._every_answer_recorded,
+                what="each courier answer on its ledger row",
+            )
         with sqlite3.connect(str(self.root / "evidence.db")) as ledger:
             failures = sorted(
                 {
@@ -652,6 +661,20 @@ class _Site:
             "delivery_failures": failures,
             "carried": sorted(self.courier.published_types),
         }
+
+    def _every_answer_recorded(self) -> bool:
+        """Each envelope the courier answered has that answer on its row."""
+        answered = sorted(self.courier.answered)
+        if not answered:
+            return True
+        marks = ",".join("?" * len(answered))
+        with sqlite3.connect(str(self.root / "evidence.db")) as ledger:
+            (unrecorded,) = ledger.execute(
+                "SELECT COUNT(*) FROM evidence_delivery_ledger"
+                f" WHERE courier_answer IS NULL AND envelope_digest IN ({marks})",
+                answered,
+            ).fetchone()
+        return unrecorded == 0
 
     async def close(self) -> None:
         self.release()
@@ -833,7 +856,9 @@ async def _prepare(site: _Site, case: str) -> threading.Thread | None:
     return None
 
 
-async def _run(case: str, root: Path) -> dict[str, Any]:
+async def _run(
+    case: str, root: Path, *, answers_recorded: bool = False
+) -> dict[str, Any]:
     _pi_sized_default_executor()
     async with _site(root, courier=_courier_for(case)) as site:
         delivering = await _prepare(site, case)
@@ -848,7 +873,7 @@ async def _run(case: str, root: Path) -> dict[str, Any]:
             delivering.join(_PROMPT_S)
         assert site.subscriber is not None
         shed = site.subscriber.shed_count
-        consequence = await site.settle()
+        consequence = await site.settle(answers_recorded=answers_recorded)
         return {
             "trip": tripped,
             "approved": approved,
@@ -919,7 +944,7 @@ def test_an_undelivered_act_is_signed_and_left_for_export(
     case: str, tmp_path: Path
 ) -> None:
     """The courier's answer lands on the ledger, beside acts already signed."""
-    evidence = asyncio.run(_run(case, tmp_path))["evidence"]
+    evidence = asyncio.run(_run(case, tmp_path, answers_recorded=True))["evidence"]
     carried, failures = _UNDELIVERED[case]
     assert evidence["attestation"] == ["signed", "signed"]
     assert evidence["pending_export"] >= 2
