@@ -107,11 +107,12 @@ def _recover_closing_proposals(
 ) -> Outcome:
     """Recovery, and the close of every open proposal, in one transaction.
 
-    No old cutoff crosses into the new epoch (tier-c-approvers/v1); a refused
-    recovery rolls back and closes nothing.
+    No old cutoff crosses into the new epoch (tier-c-approvers/v1); each open
+    proposal is aborted, unapproved, as nothing can serve it any more. A
+    refused recovery rolls back and closes nothing.
     """
     outcome: Outcome = recover(conn, *args)
     TierCStore.close_open_tier_c_proposals(
-        conn, "approval_binding_changed", "identity_recovery"
+        conn, "proposal_aborted_restart", "identity_recovery"
     )
     return outcome

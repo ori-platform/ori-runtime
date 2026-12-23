@@ -127,11 +127,13 @@ from ori.reasoning.tier_c_approvers import (
     sms_approvers,
 )
 from ori.reasoning.tier_c_decision_record import log_tier_c_decision
+from ori.reasoning.tier_c_declined import defer_declined
 from ori.reasoning.tier_c_recovery_context import recovery_context
 from ori.reasoning.tier_c_settlement import (
     admit_reply,
     before_the_act,
     kept_after,
+    named_context,
     retry_notice,
 )
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
@@ -2220,7 +2222,7 @@ class ActionDispatcher:
                     return True
                 if if_still_open and held is not None:
                     return False
-                if closed_elsewhere is not None and held == APPROVAL_BINDING_CHANGED:
+                if closed_elsewhere is not None and held == PROPOSAL_ABORTED_RESTART:
                     closed_elsewhere.append(held)
                     return True
                 logger.critical(
@@ -2281,6 +2283,7 @@ class ActionDispatcher:
         context: SkillContext,
         *,
         reason: str,
+        late: bool = False,
     ) -> ActionResult | None:
         """The proposal's one non-actuating safe default, attempted while pending.
 
@@ -2289,6 +2292,8 @@ class ActionDispatcher:
         that died between the row and the attempt leaves work the next start
         finishes rather than a record that says it was done. Returns what the
         safe default did, or None when this proposal's attempt was already made.
+        Once the intent has settled a declined proposal is attested, *late*
+        when an earlier process committed its decision.
         """
         outcome = "pending"
         if store is not None and hasattr(store, "ensure_tier_c_safe_default_intent"):
@@ -2306,26 +2311,13 @@ class ActionDispatcher:
                     proposal_id,
                 )
         if outcome != "pending":
+            # Settled already: the row may still be owed, never the safe default.
+            defer_declined(self, store, proposal_id, late)
             return None
-        # Every attempt of the safe default names its proposal: the alert text
-        # and the event context carry the identifier, so an alert and a log
-        # record can be tied back to the decision they follow.
-        event = getattr(context, "event", None)
-        if event is not None:
-            named = dataclasses.replace(
-                event,
-                context={
-                    **(dict(event.context) if isinstance(event.context, dict) else {}),
-                    "proposal_id": proposal_id,
-                    "operator_message": (
-                        f"ORI: proposal {proposal_id} {reason.replace('_', ' ')}; "
-                        f"safe default {safe_default_action}."
-                    ),
-                },
-            )
-            context = dataclasses.replace(context, event=named)
         inner = await self._execute_immediately(
-            safe_default_action, ActionTier.INFORMATIONAL, context
+            safe_default_action,
+            ActionTier.INFORMATIONAL,
+            named_context(context, proposal_id, reason, safe_default_action),
         )
         if store is not None and hasattr(store, "mark_tier_c_safe_default_intent"):
             done = "executed" if inner.executed else "failed"
@@ -2340,6 +2332,8 @@ class ActionDispatcher:
                     proposal_id,
                     done,
                 )
+            else:
+                defer_declined(self, store, proposal_id, late)
         return inner
 
     async def _governed_approval_workflow(
@@ -3362,6 +3356,7 @@ class ActionDispatcher:
             DISPATCH_OUTCOME_UNKNOWN,
             DISPATCH_NOT_PROVEN,
         )
+        aborted_here: set[str] = set()  # decided by this process: at emission
         for row in rows:
             proposal_id = str(row["proposal_id"])
             state = str(row["decision_state"])
@@ -3369,6 +3364,7 @@ class ActionDispatcher:
                 await self._abort_open_proposal(
                     store, row, reason="runtime_restart", delivery=_QUEUE
                 )
+                aborted_here.add(proposal_id)
                 counts["aborted_proposals"] += 1
                 continue
             if state == APPROVED_PENDING_DISPATCH:
@@ -3434,6 +3430,7 @@ class ActionDispatcher:
                         store, intent, "tier_c.safe_default_resumed", delivery=_QUEUE
                     ),
                     reason=str(intent.get("reason") or "runtime_restart"),
+                    late=str(intent["proposal_id"]) not in aborted_here,
                 )
                 if ran is not None:
                     counts["safe_defaults_resumed"] += 1

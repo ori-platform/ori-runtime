@@ -41,6 +41,10 @@ from ori.network.events import event_received_at_ms
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.action_taken import NOT_PERFORMED
 from ori.reasoning.elevator import SkillContext
+from ori.reasoning.tier_c_declined import (
+    attest_declined_snapshot,
+    read_declined_left_unattested,
+)
 from ori.reasoning.tier_c_recovery_context import notice_delivery
 from ori.runtime._alert_text import (
     message_from_context,
@@ -548,6 +552,18 @@ class StartupFoundation(Commissioning, RemoteCommands):
                         problem,
                     )
         self._evidence_attestor = context.evidence_attestor
+        # Read before the dispatcher exists, so it holds only what earlier
+        # processes settled; signed off the start's path, so no signer holds
+        # Tier D, and cancelled at stop before the attestor closes.
+        if context.evidence_attestor is not None:
+            left = await read_declined_left_unattested(self._state_store)
+            if left:
+                self._background_tasks.append(
+                    asyncio.create_task(
+                        attest_declined_snapshot(context.evidence_attestor, left),
+                        name="declined-attestation",
+                    )
+                )
 
         # The confirmation coordinator reconciles a locally-approved anchor
         # with the evidence store before its authority is treated as

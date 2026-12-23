@@ -52,6 +52,7 @@ EVENT_TYPES = frozenset(
         "UTILISATION_RECORD",
         "KEY_ROTATION",
         "SAFETY_ACTION_EXECUTED",
+        "TIER_C_DECLINED",
     }
 )
 
@@ -148,6 +149,13 @@ def attestation_event_id(device_id: str, action_log_id: int) -> str:
     """
     return str(
         uuid.uuid5(EVENT_ID_NAMESPACE, f"{device_id}:action_log:{int(action_log_id)}")
+    )
+
+
+def declined_event_id(device_id: str, proposal_id: str) -> str:
+    """Deterministic idempotency key for one declined Tier C proposal."""
+    return str(
+        uuid.uuid5(EVENT_ID_NAMESPACE, f"{device_id}:tier_c_declined:{proposal_id}")
     )
 
 
