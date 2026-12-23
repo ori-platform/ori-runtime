@@ -15,6 +15,7 @@ from typing import Any, cast
 from ori.actions.alert_delivery import (
     AlertIntent,
     AlertSendReceipt,
+    NoticeDelivery,
     NoticeKind,
     OutboundAlert,
     build_outbound_alert,
@@ -152,6 +153,7 @@ class AlertDelivery(RuntimeCore):
         skill_name: str = "",
         skill_is_first_party: bool = False,
         notice_kind: str = NoticeKind.OPTIONAL.value,
+        delivery: NoticeDelivery = NoticeDelivery.SEND_NOW,
     ) -> bool | str:
         """Durably record an alert, then attempt provider acceptance.
 
@@ -166,7 +168,9 @@ class AlertDelivery(RuntimeCore):
 
         *notice_kind* is the caller's, decided when the notice is created and
         stored on the row: a mandatory notice passes no preference or cap and
-        is never abandoned.
+        is never abandoned. Under `NoticeDelivery.QUEUE_ONLY` no attempt is made
+        here: True only once the row is committed, and the outbox loop makes
+        the first attempt.
         """
         if await self._withheld_by_preference(
             channel,
@@ -246,6 +250,7 @@ class AlertDelivery(RuntimeCore):
                 allow_failover=allow_failover,
                 notice_kind=notice_kind,
                 alert_class=alert_class,
+                delivery=delivery,
             )
 
     async def _first_send(
@@ -263,6 +268,7 @@ class AlertDelivery(RuntimeCore):
         allow_failover: bool,
         notice_kind: str,
         alert_class: str | None = None,
+        delivery: NoticeDelivery = NoticeDelivery.SEND_NOW,
     ) -> bool:
         """Queue the row, then make the first attempt: `_send_or_queue_alert`'s send."""
         inserted = False
@@ -289,6 +295,21 @@ class AlertDelivery(RuntimeCore):
                     channel,
                 )
                 return True
+
+        if delivery is NoticeDelivery.QUEUE_ONLY:
+            if not inserted:
+                logger.error(
+                    "[runtime] %s alert id=%s not queued: StateStore is unavailable",
+                    channel,
+                    alert_id,
+                )
+                return False
+            logger.info(
+                "[runtime] queued %s alert id=%s for the outbox loop's first attempt",
+                channel,
+                alert_id,
+            )
+            return True
 
         # Stamped only once a send is actually attempted. These timestamps are
         # published in the health snapshot, and a customer preference or a cap

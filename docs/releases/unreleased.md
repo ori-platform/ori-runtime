@@ -441,6 +441,25 @@ release is cut.
 
 ## Fixed
 
+- **An OPC UA value that is not Good, or that its own source timestamp shows is
+  older than its silence bound, is refused.** The OPC UA adapter ignored a
+  node's status code and source timestamp. It now refuses, as a failed poll
+  that the circuit breaker counts and the safety registry never observes, a
+  value whose status code is not Good (Uncertain and Bad alike, or a code it
+  cannot read) and a value whose source timestamp is older than the sensor's
+  silence bound (two poll intervals, never under 200 ms) at the time of the
+  read. A source timestamp only ever makes a value older: one in the future,
+  or none, leaves the value timed by the read, so a server that sends no
+  source timestamp is judged on its status alone and a value it caches is
+  still accepted. The age is the runtime's wall clock less the server's
+  timestamp: a server clock behind the runtime's by more than the bound, or a
+  runtime clock stepped forward by more, refuses every value, and a server
+  clock ahead, or a runtime clock stepped back, accepts a value older than the
+  bound by up to the skew. The bare-value read fallback, which carries
+  neither, is removed. Modbus RTU, Solarman and Growatt registers carry
+  neither, so those adapters and their capability rows state that a value is
+  only as fresh as the device serves it. Closes ori-runtime #706.
+
 - **A named but unset evidence secret no longer stops start.** The runtime
   starts and reports the problem. An empty or unset `evidence.device_secret_env`
   signs nothing, and health reports `signing_unavailable`. A
@@ -676,10 +695,24 @@ release is cut.
   before any event, so early Tier B and C decisions run under it until the
   fetch applies a newer one; the fetch and the refresh loop are one task.
   This does not bound shutdown, since a resolver call already running is not
-  stopped, and sensors still connect one after another. Tier C recovery at
-  start still awaits the delivery of a recovered proposal's safe-default
-  notice before the sensors stage, tracked as ori-runtime #1330
-  (ori-runtime #1328).
+  stopped, and sensors still connect one after another (ori-runtime #1328).
+- **Tier C recovery at start no longer waits on a safe-default notice's
+  provider.** A proposal an earlier process left open is still closed, and
+  its safe default settled, before the sensors stage, and nothing is
+  replayed. An `alert_sms` or `alert_whatsapp` safe default settled there,
+  including one whose intent an earlier process left pending, is now
+  committed to the alert outbox with its notice kind and channel, and its
+  first provider attempt is the outbox loop's, with the same channel
+  failover the inline attempt had. The intent is
+  marked executed only once the row is committed; an outbox write that fails
+  marks it failed. The promise is custody, not timing: provider acceptance
+  waits on the loop's retry interval, its receipt reconciliation, any backlog
+  and the provider. The notice is held once in the outbox across a restart
+  that interrupts its settlement, at start or at a graceful stop, since it
+  takes the proposal's creation time; provider acceptance can still repeat,
+  as for any queued notice, and handset delivery is not claimed. Every other
+  alert, the safe default of a proposal closed at a graceful stop included,
+  still makes its first attempt inline (ori-runtime #1330).
 
 - **Health's capability posture no longer reports what the runtime has not
   read.** runtime-health/v4's `capability_posture` block carries `state`
