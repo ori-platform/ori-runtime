@@ -2,12 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Gateway-signed reasoning responses verified by this runtime's own verifier.
 
-The fixture is what `ori-gateway`'s dispatcher emitted for a fixed clock and a
-published test secret, including confidences on either side of the `1e-4`
-boundary where Go and CPython spell a float differently. Verifying each one
-here proves the bytes the gateway signs are the bytes this runtime
-re-serialises — the inverse of the runtime-signed request fixture the gateway
-carries.
+The fixture is what `ori-gateway`'s dispatcher emitted under gateway-api/v3
+for a fixed clock and a published test secret: a reply and an error response,
+neither carrying an action, tier or confidence. Verifying each one here proves
+the bytes the gateway signs are the bytes this runtime re-serialises.
 """
 
 from __future__ import annotations
@@ -57,25 +55,11 @@ def test_every_gateway_signed_response_verifies_here(corpus):
             now_ms_value=corpus["signed_at_ms"] + 1,
         )
         assert verified["device_id"] == corpus["device_id"]
-        assert verified["confidence"] == case["emitted_confidence"], case["name"]
+        assert not {"action_tier", "confidence", "proposed_action"} & set(verified)
         if case.get("provider_error"):
             assert verified["error"]
         names.append(case["name"])
-    assert {
-        "below_agreement_zone_rounds_to_zero",
-        "half_unit_rounds_up",
-        "five_decimals_round_to_four",
-        "error_response",
-    } <= set(names)
-
-
-def test_confidence_arrives_in_the_agreement_zone(corpus):
-    """Every emitted confidence is exactly 0 or at least 1e-4, so CPython's
-    repr and Go's formatting agree and the signature survives re-serialisation."""
-    for case in corpus["cases"]:
-        emitted = case["response"]["confidence"]
-        assert emitted == 0 or emitted >= 1e-4, case["name"]
-        assert emitted == round(case["provider_confidence"], 4), case["name"]
+    assert set(names) == {"reply", "error_response"}
 
 
 @pytest.mark.parametrize(
@@ -83,12 +67,13 @@ def test_confidence_arrives_in_the_agreement_zone(corpus):
     [
         ("text", "forged", "invalid_signature"),
         ("action_tier", "D", "invalid_signature"),
-        ("confidence", 0.9999, "invalid_signature"),
         ("device_id", "site-b", "device_mismatch"),
     ],
 )
 def test_a_forged_field_is_refused(corpus, field, value, reason):
-    case = corpus["cases"][2]
+    """A member added or changed after signing breaks the signature, a tier
+    claim included."""
+    case = corpus["cases"][0]
     forged = dict(case["response"])
     forged[field] = value
     with pytest.raises(GatewayMessageAuthError, match=reason):

@@ -1,6 +1,6 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""docs/MQTT_SECURITY.md lists every gateway-api/v2 topic the runtime routes:
+"""docs/MQTT_SECURITY.md lists every gateway-api/v3 topic the runtime routes:
 the topic table and broker ACL example by direction, and the retain=false list
 with every topic the contract does not retain (gateway-api/v2, Topics)."""
 
@@ -18,7 +18,7 @@ GATEWAY_USER = "ori-gateway-site-a"
 TO_GATEWAY = "runtime_to_gateway"
 TO_RUNTIME = "gateway_to_runtime"
 
-# gateway-api/v2 Topics direction for every topic family in PAYLOAD_MAXIMA.
+# gateway-api/v3 Topics direction for every topic family in PAYLOAD_MAXIMA.
 DIRECTIONS = {
     pb.GATEWAY_HEALTH: TO_RUNTIME,
     pb.RUNTIME_HEARTBEAT: TO_GATEWAY,
@@ -28,8 +28,6 @@ DIRECTIONS = {
     pb.ALERT_DELIVERY_ACK: TO_RUNTIME,
     pb.REASONING_REQUEST: TO_GATEWAY,
     pb.REASONING_RESPONSE: TO_RUNTIME,
-    pb.ENRICHMENT_REQUEST: TO_GATEWAY,
-    pb.ENRICHMENT_RESPONSE: TO_RUNTIME,
     pb.EXPORT_REQUEST: TO_RUNTIME,
     pb.EXPORT_RESPONSE: TO_GATEWAY,
     pb.EVIDENCE_OUTBOUND: TO_GATEWAY,
@@ -40,6 +38,8 @@ DIRECTIONS = {
     pb.LAN_REPLY: TO_RUNTIME,
     pb.LAN_DISCLOSURE_REQUEST: TO_RUNTIME,
     pb.LAN_DISCLOSURE_RESPONSE: TO_GATEWAY,
+    pb.RELAY_BATCH: TO_GATEWAY,
+    pb.RELAY_ACCEPTANCE: TO_RUNTIME,
 }
 
 

@@ -388,9 +388,7 @@ class IntelligenceElevator:
                 event.sensor_id if event else "unknown",
             )
             return None
-        receipt = received(reply, tier="gateway", prompt=prompt)
-        self.gateway_tier.count(receipt.claimed_tier, rule_result)
-        return receipt
+        return received(reply, tier="gateway", prompt=prompt)
 
     async def _call_gateway_reasoner(
         self,

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """gateway-api/v2 Payload Size and Payload Volume, held by the runtime.
 
-The vendored `payload-size-v2.json` is the conformance test: the size cases go
+The vendored `payload-size-v3.json` is the conformance test: the size cases go
 through the runtime's own bounds, the paging cases through its page fitting,
 and the required replies are built by the runtime's own encoders at the bounds
 the `replies` cases name, at the 4096-byte floor.
@@ -44,7 +44,6 @@ from ori.gateway.node_heartbeat import (
 from ori.gateway.payload_bounds import (
     ACTIVE_TRIGGERS_MAX,
     ALERT_DELIVERY_ACK,
-    ENRICHMENT_RESPONSE,
     EVIDENCE_INBOUND,
     EVIDENCE_OUTBOUND_ACK,
     EXPORT_REQUEST,
@@ -58,6 +57,7 @@ from ori.gateway.payload_bounds import (
     RATE_EXCEEDED,
     REASONING_RESPONSE,
     REDELIVERY_DUE,
+    RELAY_ACCEPTANCE,
     RUNTIME_HEARTBEAT,
     IngressBound,
     IngressFamilies,
@@ -90,7 +90,7 @@ CORPUS = json.loads(
         pathlib.Path(__file__).parent
         / "vectors"
         / "gateway_api"
-        / "payload-size-v2.json"
+        / "payload-size-v3.json"
     ).read_text(encoding="utf-8")
 )
 SECRET = "payload-bounds-secret-0123456789abcdef"
@@ -146,7 +146,8 @@ def test_every_case_is_the_bytes_its_construction_gives():
 #: Gateway-to-runtime families with no runtime subscriber, so nothing to bound.
 _NOT_SUBSCRIBED = {
     ALERT_DELIVERY_ACK,
-    ENRICHMENT_RESPONSE,
+    # Record Relay is not built: the runtime publishes no batch and reads no answer.
+    RELAY_ACCEPTANCE,
 }
 
 
@@ -593,12 +594,11 @@ async def test_an_oversized_reasoning_response_is_never_read():
             {
                 "request_id": request["request_id"],
                 "device_id": "dev-01",
-                "action_tier": "A",
                 "text": "",
             }
         ).encode()
         return (
-            body[:-1] + b',"pad":"' + b"a" * PAYLOAD_MAXIMA[ENRICHMENT_RESPONSE] + b'"}'
+            body[:-1] + b',"pad":"' + b"a" * PAYLOAD_MAXIMA[REASONING_RESPONSE] + b'"}'
         )
 
     client = _ReasoningClient(answer)
@@ -1017,11 +1017,15 @@ def test_a_replay_is_refused_until_it_is_stale_whatever_the_ttl(ttl_ms, broadcas
             {"status": "healthy"},
             message_type="gateway.heartbeat",
             signed_at_ms=received + skew,
+            topic_device_id="dev-01",
         )
 
         def check(at: int) -> Any:
-            return auth.verify_broadcast(
-                payload, message_type="gateway.heartbeat", now_ms_value=at
+            return auth.verify(
+                payload,
+                message_type="gateway.heartbeat",
+                expected_device_id="dev-01",
+                now_ms_value=at,
             )
 
     else:
@@ -2174,9 +2178,13 @@ def test_a_key_is_kept_as_before_and_until_its_envelope_is_stale(
             {"status": "healthy"},
             message_type="gateway.heartbeat",
             signed_at_ms=signed_at,
+            topic_device_id="dev-01",
         )
-        auth.verify_broadcast(
-            payload, message_type="gateway.heartbeat", now_ms_value=received
+        auth.verify(
+            payload,
+            message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
+            now_ms_value=received,
         )
     else:
         payload = auth.sign(
