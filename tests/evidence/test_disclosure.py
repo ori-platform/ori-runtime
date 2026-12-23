@@ -287,6 +287,14 @@ REVIEWED_OPERATOR_MESSAGES = frozenset(
         "[confirmation] startup drain: %d of %d devices confirmed",
         "[confirmation] reconciled %d of %d outstanding obligations",
         "[evidence] failed to sign action_log id=%s tier=%s",
+        # Reviewed: a proposal identifier, a count, a sanitised failure
+        # category, and refusal reasons written in declined.py as fixed text
+        # beside the proposal's identifier and decision state.
+        "[evidence] failed to sign declined proposal %s",
+        "[evidence] declined proposal %s was not attested (%s); a later process attests it",
+        "[evidence] declined proposal not attested: %s",
+        "[evidence] %d declined proposal(s) cannot be attested: %s",
+        "[evidence] the declined-proposal scan failed (%s); the next start retries",
         "[evidence] failed to record reconciliation for action id=%s",
         "[evidence] startup reconciliation: %d repaired, %d still unsigned",
         "[evidence] reconciliation scan failed",

@@ -41,6 +41,7 @@ from ori.network.events import event_received_at_ms
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.action_taken import NOT_PERFORMED
 from ori.reasoning.elevator import SkillContext
+from ori.reasoning.tier_c_declined import attest_declined_left_unattested
 from ori.runtime._alert_text import (
     message_from_context,
     resolve_notice_kind,
@@ -542,6 +543,11 @@ class StartupFoundation(Commissioning, RemoteCommands):
                         problem,
                     )
         self._evidence_attestor = context.evidence_attestor
+        # Before the dispatcher exists, so every proposal found here was decided
+        # by an earlier process.
+        await attest_declined_left_unattested(
+            context.evidence_attestor, self._state_store
+        )
 
         # The confirmation coordinator reconciles a locally-approved anchor
         # with the evidence store before its authority is treated as

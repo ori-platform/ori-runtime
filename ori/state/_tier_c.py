@@ -15,6 +15,7 @@ from ori.security.approvers.registry import (
     Cutoff,
     RegistryRefusedError,
 )
+from ori.security.evidence.declined import DECLINED_DECISIONS, SETTLED_OUTCOMES
 from ori.state._core import (
     EXPORT_FETCH_MAX,
     StoreCore,
@@ -363,6 +364,9 @@ class TierCStore(StoreCore):
                 self._move_tier_c(
                     conn, proposal_id, "approval_binding_changed", "", now
                 )
+                self._record_reply_of_record(
+                    conn, proposal_id, ingress, token_id, admitted_by
+                )
                 self._insert_tier_c_intent(
                     conn,
                     proposal_id,
@@ -377,6 +381,9 @@ class TierCStore(StoreCore):
             ):
                 self._move_tier_c(
                     conn, proposal_id, "proposal_blocked_uncertain_outcome", "", now
+                )
+                self._record_reply_of_record(
+                    conn, proposal_id, ingress, token_id, admitted_by
                 )
                 self._insert_tier_c_intent(
                     conn,
@@ -443,6 +450,37 @@ class TierCStore(StoreCore):
             if conn.in_transaction:
                 conn.rollback()
             raise
+
+    @staticmethod
+    def _record_reply_of_record(
+        conn: sqlite3.Connection,
+        proposal_id: str,
+        ingress: dict[str, str],
+        token_id: str,
+        admitted_by: Admission | None,
+    ) -> None:
+        """The reply a turned-down `yes` closed the proposal with, as admitted."""
+        conn.execute(
+            """
+            UPDATE tier_c_proposals
+               SET ingress_channel = ?, ingress_from = ?, ingress_message_id = ?,
+                   operator_response = ?, offline_token_id = ?,
+                   admitted_credential_id = ?, admitted_identity_epoch = ?,
+                   admitted_registry_revision = ?
+             WHERE proposal_id = ?
+            """,
+            (
+                ingress.get("ingress_channel", ""),
+                ingress.get("ingress_from", ""),
+                ingress.get("ingress_message_id", ""),
+                ingress.get("operator_response", ""),
+                token_id,
+                None if admitted_by is None else admitted_by.credential_id,
+                None if admitted_by is None else admitted_by.identity_epoch,
+                None if admitted_by is None else admitted_by.registry_revision,
+                proposal_id,
+            ),
+        )
 
     @staticmethod
     def _move_tier_c(
@@ -679,6 +717,41 @@ class TierCStore(StoreCore):
              WHERE i.outcome = 'pending'
              ORDER BY i.created_at_ms, i.proposal_id
             """
+        )
+        names = [c[0] for c in cursor.description]
+        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+    async def get_settled_declined_tier_c_proposals(
+        self, proposal_id: str = ""
+    ) -> list[dict]:
+        """Declined proposals whose safe default settled, with the decision's time.
+
+        Each row is the proposal's columns, its intent's
+        ``safe_default_intent_action`` and ``safe_default_outcome``, and
+        ``decision_recorded_at_ms``, when the decision state was first recorded.
+        """
+        return await self._run_read(
+            self._get_settled_declined_tier_c_proposals_sync, proposal_id
+        )
+
+    def _get_settled_declined_tier_c_proposals_sync(
+        self, conn: sqlite3.Connection, proposal_id: str
+    ) -> list[dict]:
+        cursor = conn.execute(
+            f"""
+            SELECT p.*, i.action AS safe_default_intent_action,
+                   i.outcome AS safe_default_outcome,
+                   (SELECT MIN(r.recorded_at_ms) FROM tier_c_proposal_records AS r
+                     WHERE r.proposal_id = p.proposal_id
+                       AND r.decision_state = p.decision_state) AS decision_recorded_at_ms
+              FROM tier_c_proposals AS p
+              JOIN tier_c_safe_default_intents AS i ON i.proposal_id = p.proposal_id
+             WHERE p.decision_state IN ({",".join("?" for _ in DECLINED_DECISIONS)})
+               AND i.outcome IN ({",".join("?" for _ in SETTLED_OUTCOMES)})
+               AND (? = '' OR p.proposal_id = ?)
+             ORDER BY p.created_at_ms, p.proposal_id
+            """,
+            (*DECLINED_DECISIONS, *SETTLED_OUTCOMES, proposal_id, proposal_id),
         )
         names = [c[0] for c in cursor.description]
         return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]

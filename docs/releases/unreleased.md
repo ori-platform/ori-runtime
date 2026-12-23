@@ -5,6 +5,26 @@ release is cut.
 
 ## Added
 
+- **Declined Tier C proposals are attested.** A proposal that closes as
+  `rejected`, `proposal_expired`, `proposal_aborted_restart`,
+  `approval_binding_changed` or `proposal_blocked_uncertain_outcome` is
+  signed into the evidence chain as a `TIER_C_DECLINED` row (evidence/v3,
+  *Declined Tier C proposals*) once its safe-default intent is marked executed
+  or failed. The row's `event_id` derives from
+  `{device_id}:tier_c_declined:{proposal_id}`, its `emitted_at_ms` is when the
+  decision was recorded, and it carries exactly the contract's field set. A
+  `yes` turned down as `approval_binding_changed` or
+  `proposal_blocked_uncertain_outcome` now records the credential, identity
+  epoch, registry revision and channel its admission used, or that an offline
+  token carried it, which the row's `replied_by` names. A process that
+  settles an earlier process's decision, and a start that finds a settled
+  proposal with no row, attest it `reconciled_late`; a proposal already
+  attested is never signed again, and the safe default is never rerun for it.
+  A signing or store failure is logged and changes neither the decision nor
+  the safe default. A `rejected` decision records no admitted credential yet,
+  so it is not attested: `replied_by` is required for it. Refs ori-runtime
+  #1205.
+
 - **The Linux installer generates the evidence device secret.** `evidence.enabled`
   needs the secret named by `evidence.device_secret_env`, and nothing created
   it. `ori-install-linux install` now writes a random one into the service

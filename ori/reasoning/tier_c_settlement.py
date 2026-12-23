@@ -14,12 +14,13 @@ rather than waiting for a restart.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import time
 from collections.abc import Callable
 from typing import Any
 
-from ori.network.events import ActionResult
+from ori.network.events import ActionResult, OriEvent
 from ori.reasoning.action_taken import NOT_PERFORMED, UNRECORDED_SUFFIX
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import (
@@ -255,6 +256,31 @@ async def before_the_act(
         setattr(exc, "ori_acted", resolved(False, NOT_PERFORMED, False))  # noqa: B010
         raise
     return None
+
+
+def named_context(
+    context: SkillContext, proposal_id: str, reason: str, safe_default_action: str
+) -> SkillContext:
+    """*context* with its event naming the proposal a safe default follows.
+
+    The alert text and the event context carry the identifier, so an alert and
+    a log record can be tied back to the decision they follow.
+    """
+    event: OriEvent | None = getattr(context, "event", None)
+    if event is None:
+        return context
+    named = dataclasses.replace(
+        event,
+        context={
+            **dict(event.context or {}),
+            "proposal_id": proposal_id,
+            "operator_message": (
+                f"ORI: proposal {proposal_id} {reason.replace('_', ' ')}; "
+                f"safe default {safe_default_action}."
+            ),
+        },
+    )
+    return dataclasses.replace(context, event=named)
 
 
 def _stamp(safe: ActionResult | None) -> int | None:
