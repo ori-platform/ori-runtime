@@ -3925,6 +3925,7 @@ class TestTierCProposalsAcrossTheProcess:
         try:
             row = await store.get_tier_c_proposal("P1")
             intents = await store.get_tier_c_safe_default_intents("P1")
+            queued = await store.get_retryable_alerts(10)
         finally:
             await store.close()
         assert row is not None
@@ -3932,8 +3933,12 @@ class TestTierCProposalsAcrossTheProcess:
         assert [(i["action"], i["outcome"]) for i in intents] == [
             ("alert_sms", "executed")
         ]
-        # The provider was handed the notice, and it names the proposal.
-        assert any("P1" in body for body in submitted), submitted
+        # The notice is committed to the outbox, names the proposal, and its
+        # first attempt is the outbox loop's: the start made none.
+        assert [q["message"] for q in queued] == [
+            "ORI: proposal P1 runtime restart; safe default alert_sms."
+        ]
+        assert not any("safe default" in body for body in submitted), submitted
 
     async def test_a_failing_recovery_refuses_tier_c_and_lets_the_start_finish(
         self, minimal_config, monkeypatch, tmp_path
