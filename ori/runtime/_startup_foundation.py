@@ -74,6 +74,8 @@ from ori.security.commissioning.anchors import (
     anchor_collision,
     load_commissioning_anchors,
 )
+from ori.security.commissioning.binding import AcceptedZone
+from ori.security.commissioning.loader import CommissioningState, retained_zone
 from ori.security.commissioning.profiles import load_shipped_profile_set
 from ori.security.firmware.confirmation import FirmwareConfirmationCoordinator
 from ori.security.firmware.reading_age import measured_statement
@@ -287,6 +289,49 @@ class StartupFoundation(Commissioning, RemoteCommands):
             # because no GPIO relay executor is initialized on this target.
             context.relay_enabled = False
 
+    def _build_safety_registry(
+        self,
+        context: StartupContext,
+        commissioning_state: CommissioningState | None,
+    ) -> SafetyRegistry:
+        """The registry over the in-force zones, with the retained bindings
+        an orphaned trip's adoption is judged against."""
+        in_force = (
+            commissioning_state.in_force if commissioning_state is not None else None
+        )
+        in_force_zones = (
+            in_force.zones
+            if in_force is not None
+            and commissioning_state is not None
+            and commissioning_state.actuation_licensed
+            else ()
+        )
+        store = self._state_store
+        assert store is not None
+        self._safety_commander = ActuatorOutcomeCommander()
+        self._safety_alert_sink = SafetyAlertAdapter(self)
+        shipped_profiles = load_shipped_profile_set()
+        # The digest a governed Tier C proposal binds as the profile in force.
+        self._shipped_profile_digest = str(shipped_profiles.digest or "")
+        device_id = str(context.config.device.id)
+
+        async def lookup(binding_seq: int, zone_id: str) -> AcceptedZone | None:
+            return await retained_zone(store, device_id, binding_seq, zone_id)
+
+        return SafetyRegistry(
+            shipped_profiles,
+            in_force_zones,
+            TripJournal(store),
+            self._safety_commander,
+            alert_sink=self._safety_alert_sink,
+            poll_intervals_ms={
+                str(sensor.id): int(sensor.poll_interval_ms)
+                for sensor in context.config.sensors
+            },
+            binding_seq=in_force.binding_seq if in_force is not None else 0,
+            retained_zone=lookup,
+        )
+
     async def _stage_safety_envelope(self, context: StartupContext) -> None:
         # The binding is loaded before any pin is driven: the pin's polarity
         # and what its coil states do are commissioned facts, and the relay is
@@ -307,35 +352,8 @@ class StartupFoundation(Commissioning, RemoteCommands):
         # The safety registry activates release-shipped profiles on the
         # in-force zones before any pin is driven, and its refusals gate a
         # hardened start exactly as a missing hardware backend does.
-        in_force_zones = (
-            commissioning_state.in_force.zones
-            if commissioning_state is not None
-            and commissioning_state.actuation_licensed
-            and commissioning_state.in_force is not None
-            else ()
-        )
-        assert self._state_store is not None
-        self._safety_commander = ActuatorOutcomeCommander()
-        self._safety_alert_sink = SafetyAlertAdapter(self)
-        shipped_profiles = load_shipped_profile_set()
-        # The digest a governed Tier C proposal binds as the profile in force.
-        self._shipped_profile_digest = str(shipped_profiles.digest or "")
-        self._safety_registry = SafetyRegistry(
-            shipped_profiles,
-            in_force_zones,
-            TripJournal(self._state_store),
-            self._safety_commander,
-            alert_sink=self._safety_alert_sink,
-            poll_intervals_ms={
-                str(sensor.id): int(sensor.poll_interval_ms)
-                for sensor in context.config.sensors
-            },
-            binding_seq=(
-                commissioning_state.in_force.binding_seq
-                if commissioning_state is not None
-                and commissioning_state.in_force is not None
-                else 0
-            ),
+        self._safety_registry = self._build_safety_registry(
+            context, commissioning_state
         )
         safety_verdict = self._safety_registry.startup_verdict(
             hardened=requires_production_posture(

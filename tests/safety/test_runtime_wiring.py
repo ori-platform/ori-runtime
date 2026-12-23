@@ -644,3 +644,132 @@ async def test_a_quality_of_exactly_one_is_credible_to_the_registry(
     _runtime, (published, _history), observed = await _poll_once(tmp_path, 1.0)
     assert [(d.verdict, d.reason) for d in observed] == [("no_trip", None)]
     assert len(published) == 1
+
+
+def _binding_document(binding_seq: int = 1, supersedes: str | None = None) -> dict:
+    with tempfile.TemporaryDirectory() as scratch:
+        source = config_source_sha256(_write_config(Path(scratch)), SENSOR)
+    return local_gpio_binding(
+        device_id=DEVICE,
+        sensor_id=SENSOR,
+        gpio_pin=26,
+        active_high=False,
+        proof_method="actuate_and_observe",
+        control_proof_method="commanded_and_observed",
+        source_sha256=source,
+        binding_seq=binding_seq,
+        supersedes=supersedes,
+    )
+
+
+async def _orphan_a_crashed_trip(tmp_path: Path) -> tuple[str, str]:
+    """Start once under binding 1, leave the intent a crash between command
+    and record leaves, then present binding 2 with the same actuator."""
+    from ori.security.commissioning.binding import canonical_hash
+    from ori.state.store import StateStore, TripJournal
+
+    first = sign_envelope(_binding_document(), SEED)
+    target = tmp_path / BINDING_RELATIVE_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(first))
+    runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
+    registry = await _run_until(
+        runtime,
+        lambda: runtime._safety_registry if runtime._dispatcher is not None else None,
+    )
+    pair = (registry.activation.activated[0].zone_id, "fixture.overcurrent.v1")
+    assert runtime._state_store is not None
+    store = StateStore(db_path=str(runtime._state_store._db_path))
+    await store.open()
+    try:
+        await TripJournal(store).append_intent(
+            *pair,
+            attempt_id="crashed-1",
+            binding_seq=1,
+            outcome="open_protected_circuit",
+            created_at_ms=1756684800000,
+        )
+    finally:
+        await store.close()
+    second = _binding_document(
+        binding_seq=2, supersedes=canonical_hash(first["binding"])
+    )
+    target.write_text(json.dumps(sign_envelope(second, SEED)))
+    return pair
+
+
+async def _journal_after(runtime: OriRuntime, pair: tuple[str, str]) -> list[dict]:
+    from ori.state.store import StateStore, TripJournal
+
+    assert runtime._state_store is not None
+    store = StateStore(db_path=str(runtime._state_store._db_path))
+    await store.open()
+    try:
+        return (await TripJournal(store).load(*pair))[1]
+    finally:
+        await store.close()
+
+
+async def test_a_restart_under_a_revision_adopts_and_reopens_under_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real start: the orphan is adopted before the retry loop runs, and
+    the retry is a fresh open under the adopted binding."""
+    _patch_environment(tmp_path, monkeypatch, ratified=True)
+    pair = await _orphan_a_crashed_trip(tmp_path)
+    runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
+    key = "/".join(pair)
+
+    def _reopened():
+        registry = runtime._safety_registry
+        if registry is None or runtime._dispatcher is None:
+            return None
+        view = registry.health_snapshot()["pairs"].get(key)
+        return view if view and view["command_status"] != "command_pending" else None
+
+    view = await _run_until(runtime, _reopened)
+    assert view["orphaned"] is False
+    entries = await _journal_after(runtime, pair)
+    kinds = [next(iter(e)) for e in entries]
+    assert kinds[:2] == ["intent", "adoption"]
+    assert entries[1]["adoption"] == {
+        "trip_binding_seq": 1,
+        "trip_attempt_id": "crashed-1",
+        "binding_seq": 2,
+    }
+    later = [e["intent"] for e in entries[2:] if "intent" in e]
+    assert later and all(i["binding_seq"] == 2 for i in later)
+    assert all(i["outcome"] == "open_protected_circuit" for i in later)
+
+
+async def test_a_crash_during_adoption_on_the_real_start_actuates_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ori.state.store import TripJournal
+
+    _patch_environment(tmp_path, monkeypatch, ratified=True)
+    pair = await _orphan_a_crashed_trip(tmp_path)
+
+    async def die(self: TripJournal, *args: object, **kwargs: object) -> None:
+        raise RuntimeError("process died before the adoption record committed")
+
+    monkeypatch.setattr(TripJournal, "append_adoption", die)
+    runtime = OriRuntime(config_path=str(_write_config(tmp_path)))
+    key = "/".join(pair)
+    attempts: list[int] = []
+
+    def _settled():
+        registry = runtime._safety_registry
+        if registry is None or runtime._dispatcher is None:
+            return None
+        attempts.append(1)
+        # Several retry-loop passes run before the probe gives up waiting.
+        return registry.health_snapshot()["pairs"][key] if len(attempts) > 60 else None
+
+    view = await _run_until(runtime, _settled)
+    assert view["orphaned"] is True
+    assert view["command_status"] == "command_pending"
+    assert runtime._commissioned_actuator is not None
+    assert runtime._commissioned_actuator.last is None
+    entries = await _journal_after(runtime, pair)
+    assert [next(iter(e)) for e in entries] == ["intent"]

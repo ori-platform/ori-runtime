@@ -24,6 +24,7 @@ _NEWEST_IN_FORCE = (
 _NEWEST_RETAINED = (
     _BINDING_COLUMNS + " WHERE device_id = ? ORDER BY binding_seq DESC LIMIT 1"
 )
+_RETAINED_BY_SEQ = _BINDING_COLUMNS + " WHERE binding_seq = ? AND device_id = ?"
 
 
 class CommissioningStore(StoreCore):
@@ -237,6 +238,20 @@ class CommissioningStore(StoreCore):
         return await self._run_read(
             self._get_newest_commissioned_binding_sync, device_id
         )
+
+    async def get_commissioned_binding(
+        self, binding_seq: int, device_id: str
+    ) -> dict | None:
+        """The device's retained row for one binding_seq, retired or not."""
+        return await self._run_read(
+            self._get_commissioned_binding_sync, binding_seq, device_id
+        )
+
+    def _get_commissioned_binding_sync(
+        self, conn: sqlite3.Connection, binding_seq: int, device_id: str
+    ) -> dict | None:
+        row = conn.execute(_RETAINED_BY_SEQ, (binding_seq, device_id)).fetchone()
+        return self._binding_row(row)
 
     def _get_commissioned_binding_in_force_sync(
         self, conn: sqlite3.Connection

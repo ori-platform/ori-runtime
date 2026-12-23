@@ -199,7 +199,11 @@ async def test_resolving_one_pairs_intents_leaves_another_pairs(
             created_at_ms=1,
         )
     await journal.append_record(
-        "zone-a", "profile-a", command_status="command_issued", created_at_ms=2
+        "zone-a",
+        "profile-a",
+        command_status="command_issued",
+        binding_seq=1,
+        created_at_ms=2,
     )
 
     await journal.mark_resolved("zone-a", "profile-a")

@@ -160,6 +160,31 @@ release is cut.
   holds a record and the release hold below stands. Format:
   `docs/CONFIG_SET_RECORD.md`. Refs ori-runtime #332.
 
+- **An orphaned Tier D trip resumes only through adoption
+  (safety-profile/v2).** A pair latched under one commissioned binding and
+  loaded under another is orphaned: the retry loop makes no attempt for it,
+  reset is refused with `orphaned`, a reading, hazardous or not, moves
+  nothing, local retirement actuates nothing, and health reports the latched
+  trip, `binding_mismatch` and no accepted open under the binding in force.
+  At start, before any retry, the registry adopts the binding in force only
+  when the zone is in it, the zone's retained record in the binding the pair
+  is held under has the same actuator kind, every identity field and the
+  whole commissioned mapping, and the profile still activates there. The
+  adoption is a journal entry naming the trip's binding, its attempt id where
+  it has one, and the binding adopted; until it commits the pair stays
+  orphaned, so a crash during adoption actuates nothing. After it, each retry
+  is a fresh open under the adopted binding, reset needs a reading taken
+  after the adoption, and an open accepted under the earlier binding is never
+  re-issued nor reported as accepted under the new one. Trip records now name
+  the binding they were written under, which closes the case of a trip whose
+  intent append failed being retried under a revised binding. The
+  `safety_trip_journal` table gains a nullable `trip_binding_seq` column at
+  the first start. All 20 cases of `orphan-adoption-v2.json`, vendored at
+  ori-specs a34c613, pass through the trip-state machine and the registry;
+  `lower-bound-v2.json` is not vendored until the lower-bound kind is
+  implemented. No production path calls reset or orphan retirement yet, and
+  a retirement is not yet durable. Closes ori-runtime #819.
+
 ## Reasoning grants no authority (reasoning-authority/v1)
 
 - **A trigger's `escalate_to` is a request.** The runtime selects the highest
