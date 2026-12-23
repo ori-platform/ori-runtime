@@ -35,8 +35,10 @@ class _Variant:
 
 
 class _DataValue:
-    def __init__(self, value):
+    def __init__(self, value, status: object = 0, source: object = None):
         self.Value = _Variant(value)
+        self.StatusCode = status
+        self.SourceTimestamp = source
 
 
 class _FakeNode:
@@ -44,7 +46,9 @@ class _FakeNode:
         self._value = value
 
     async def read_data_value(self):
-        return self._value
+        if isinstance(self._value, _DataValue):
+            return self._value
+        return _DataValue(self._value)
 
 
 class _FakeClient:

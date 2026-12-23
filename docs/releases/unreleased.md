@@ -352,6 +352,19 @@ release is cut.
 
 ## Fixed
 
+- **An OPC UA server can no longer serve a stale or doubtful value as fresh.**
+  The OPC UA adapter ignored a node's status code and source timestamp. It now
+  refuses, as a failed poll that the circuit breaker counts and the safety
+  registry never observes, a value whose status code is not Good (Uncertain
+  and Bad alike, or a code it cannot read) and a value whose source timestamp
+  is older than the sensor's silence bound (two poll intervals, never under
+  200 ms) at the time of the read. A source timestamp only ever makes a value
+  older: one in the future, or none, leaves the value timed by the read. The
+  bare-value read fallback, which carries neither, is removed. Modbus RTU,
+  Solarman and Growatt registers carry neither, so those adapters and their
+  capability rows state that a value is only as fresh as the device serves
+  it. Closes ori-runtime #706.
+
 - **A named but unset evidence secret no longer stops start.** The runtime
   starts and reports the problem. An empty or unset `evidence.device_secret_env`
   signs nothing, and health reports `signing_unavailable`. A
