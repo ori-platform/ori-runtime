@@ -112,8 +112,10 @@ stopped (`ori/config_set/retire.py`):
 
 - Under the acceptance lock it renames `record.json` to
   `record.retired-<sha256 of device_id>.json`, kept for audit. It links the
-  new name first, so an existing retired record is never replaced, and a run
-  stopped after the link completes when run again.
+  new name first, so an existing retired record is never replaced. A run
+  stopped after the link completes when run again before the service starts;
+  once the service has rewritten `record.json`, the retire is refused until
+  the stray retired file is removed by hand.
 - A system installation's record is retired by root only; a user
   installation's by its account. No remote command, configuration or
   installer argument reaches it.

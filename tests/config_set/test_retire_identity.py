@@ -196,3 +196,11 @@ def test_the_installer_derives_no_identity_where_only_retired_records_are(
     # A presented document for the new device.id is decided by the start.
     config.write_text("device: {id: edge-1}\n")
     assert config_record_refusal(config, None) is None
+
+
+def test_a_temporary_beside_retired_records_still_starts_fresh(case: Case) -> None:
+    _retired_by(case, "edge-0")
+    (case.record_dir / ".record.json.0123456789abcdef.tmp").write_bytes(b"{}")
+    case.present(case.document(_doc(3, "c3"))[0])
+    report = _start(case, hardened=False)
+    assert (report.outcome, report.verdict) == ("start", "accepted")

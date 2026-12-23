@@ -247,7 +247,8 @@ def _add_config_set(
             "\n"
             "exit status:\n"
             "  0  the record was retired\n"
-            "  1  the record could not be retired; nothing was changed\n"
+            "  1  the record was not retired; run it again to complete a\n"
+            "     retire stopped after its link\n"
             "  2  the record's location could not be found\n"
         ),
         formatter_class=_formatter,
