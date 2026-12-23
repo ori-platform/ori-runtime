@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
@@ -289,6 +290,32 @@ def pytest_runtest_makereport(
     return report
 
 
+def _install_gpio_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace every real gpiozero output class, however it is reachable.
+
+    The rule is by identity: any attribute of the `gpiozero` package or of a
+    loaded `gpiozero.*` submodule whose value is one of the real output classes
+    is replaced. That covers a top-level name, a submodule definition, and an
+    alias, and needs no list of import spellings.
+    """
+    if _real_gpio_allowed():
+        return
+    try:
+        import gpiozero  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return  # Nothing here can reach a pin.
+
+    real = {
+        id(cls) for name in _OUTPUT_CLASSES if (cls := getattr(gpiozero, name, None))
+    }
+    for key, module in list(sys.modules.items()):
+        if module is None or not (key == "gpiozero" or key.startswith("gpiozero.")):
+            continue
+        for attr, value in list(vars(module).items()):
+            if id(value) in real:
+                monkeypatch.setattr(module, attr, FakeGPIODevice)
+
+
 @pytest.fixture(autouse=True)
 def no_real_gpio(monkeypatch: pytest.MonkeyPatch) -> None:
     """Refuse real GPIO for the whole suite unless a run opts in.
@@ -298,16 +325,7 @@ def no_real_gpio(monkeypatch: pytest.MonkeyPatch) -> None:
     already in place — a module-level skip that fires when gpiozero is *absent*,
     which is exactly backwards.
     """
-    if _real_gpio_allowed():
-        return
-    try:
-        import gpiozero  # pyright: ignore[reportMissingImports]
-    except ImportError:
-        return  # Nothing here can reach a pin.
-
-    for name in _OUTPUT_CLASSES:
-        if hasattr(gpiozero, name):
-            monkeypatch.setattr(gpiozero, name, FakeGPIODevice)
+    _install_gpio_fakes(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
