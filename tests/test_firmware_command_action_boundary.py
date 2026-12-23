@@ -955,10 +955,13 @@ PROPOSAL_ID = "FWB00001"
 #: Every proposal gets its own identifier (they are rows), so a leaf that
 #: carries one is compared across sources with the identifier normalised.
 _PROPOSAL_IDS = re.compile(r"FWB0\d{4}")
+#: A phone ask's reply code, drawn here as a counter so it folds like an ID.
+REPLY_CODE = "RPL00001"
+_REPLY_CODES = re.compile(r"RPL0\d{4}")
 
 
 def _norm(leaf: str) -> str:
-    return _PROPOSAL_IDS.sub(PROPOSAL_ID, leaf)
+    return _REPLY_CODES.sub(REPLY_CODE, _PROPOSAL_IDS.sub(PROPOSAL_ID, leaf))
 
 
 RUNTIME_KEY_ENV = "ORI_TEST_FWB_RUNTIME_COMMAND_SEED"
@@ -2376,6 +2379,11 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
     monkeypatch.setattr(
         "ori.reasoning.action_dispatcher._generate_proposal_id", _next_proposal_id
     )
+    codes = itertools.count(1)
+    monkeypatch.setattr(
+        "ori.reasoning.phone_replies.draw_reply_code",
+        lambda: f"{REPLY_CODE[:-4]}{next(codes):04d}",
+    )
     replies: dict[str, str] = {}
 
     async def _listen(*args: Any, **kwargs: Any) -> str | None:
@@ -2397,8 +2405,12 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
             for seen, leaf in hits
             if leaf.startswith("AlertFailoverSender.send[")
         )
-        reply = replies.get(label, "").replace(PROPOSAL_ID, current["id"])
-        return reply if proposed and reply else None
+        reply = replies.get(label, "")
+        if not (proposed and reply):
+            return None
+        # A phone reply names the code of the ask it answers, never the
+        # proposal ID (tier-c-approval/v2).
+        return reply.replace(PROPOSAL_ID, dispatcher._reply_codes.held(current["id"]))
 
     monkeypatch.setattr(dispatcher, "_listen_for_response", _listen)
     # A governed Tier C reply is an enrolled approver's text, heard from the

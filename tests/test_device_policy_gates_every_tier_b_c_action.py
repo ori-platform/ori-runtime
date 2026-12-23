@@ -22,7 +22,7 @@ from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
-from tests.test_late_refused_approval_record import PROPOSAL, TARGET, _event, _harness
+from tests.test_late_refused_approval_record import TARGET, _event, _harness
 from tests.test_tier_c_governed_approval import (
     _dispatcher,
     _Operator,
@@ -172,7 +172,7 @@ async def test_a_lease_that_lapses_during_the_ask_refuses_the_approved_action(
 
     async def listen(**_k: Any) -> str:
         _lapse(monkeypatch)
-        return f"YES-{PROPOSAL}"
+        return h.reply("YES")
 
     try:
         outcome = await h.run(listen, tier=tier)
@@ -224,7 +224,7 @@ async def test_an_action_the_policy_withholds_is_never_asked_for(
 
     async def listen(**kwargs: Any) -> str:
         asked.append(kwargs)
-        return f"YES-{PROPOSAL}"
+        return h.reply("YES")
 
     try:
         await h.run(listen, tier=tier)
@@ -265,7 +265,7 @@ async def test_a_policy_refusal_after_yes_forecloses_nothing(
 
     async def listen(**_k: Any) -> str:
         _lapse(monkeypatch)
-        return f"YES-{PROPOSAL}"
+        return h.reply("YES")
 
     try:
         outcome = await h.run(listen, tier=tier)

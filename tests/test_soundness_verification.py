@@ -11,6 +11,7 @@ from ori.reasoning.elevator import SkillContext
 from ori.reasoning.rule_engine import RuleEngine
 from ori.skills.loader import Skill, SkillLoader, SkillValidationError
 from tests.host_tier_c_approver import APPROVER, install
+from tests.test_action_dispatcher import _phone_reply
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +80,9 @@ async def test_tier_c_dispatch_upgrade():
     ctx = SkillContext(skill=skill, event=_event(), state_store=None)
 
     # Reasoning Result mistakenly tries to dispatch at Tier B
-    with patch.object(dispatcher, "_listen_for_response", return_value="no"):
+    with patch.object(
+        dispatcher, "_listen_for_response", new=_phone_reply(dispatcher, "NO-{code}")
+    ):
         await dispatcher.dispatch(
             action="relay",
             tier="B",  # Mismatched lower tier
@@ -95,8 +98,8 @@ async def test_tier_c_dispatch_upgrade():
         )
 
         # Dispatcher should have UPGRADED to C, entered _approval_workflow, and called send()
-        mock_sender.send.assert_called_once()
-        args, kwargs = mock_sender.send.call_args
+        mock_sender.send_exact.assert_called_once()
+        args, kwargs = mock_sender.send_exact.call_args
         assert kwargs["alert"].sms_body.startswith("Ori asks to relay ")
         assert kwargs["alert"].intent.value == "tier_c_approval"
 
@@ -119,7 +122,9 @@ async def test_dispatcher_never_downgrades_tier():
     )
     ctx = SkillContext(skill=skill, event=_event(), state_store=None)
 
-    with patch.object(dispatcher, "_listen_for_response", return_value="no"):
+    with patch.object(
+        dispatcher, "_listen_for_response", new=_phone_reply(dispatcher, "NO-{code}")
+    ):
         result = await dispatcher.dispatch(
             action="trip_relay",
             tier="C",
@@ -162,7 +167,9 @@ async def test_sender_keyword_validation():
     )
     ctx = SkillContext(skill=skill, event=_event(), state_store=None)
 
-    with patch.object(dispatcher, "_listen_for_response", return_value="no"):
+    with patch.object(
+        dispatcher, "_listen_for_response", new=_phone_reply(dispatcher, "NO-{code}")
+    ):
         await dispatcher.dispatch(
             action="any_action",
             tier="C",
@@ -178,8 +185,8 @@ async def test_sender_keyword_validation():
         )
 
         # Business-initiated sends carry a typed alert, never a raw body.
-        assert mock_sender.send.called
-        args, kwargs = mock_sender.send.call_args
+        assert mock_sender.send_exact.called
+        args, kwargs = mock_sender.send_exact.call_args
         assert "alert" in kwargs
         assert "to_number" in kwargs
         assert kwargs["alert"].intent.value == "tier_c_approval"
