@@ -1,6 +1,12 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+"""Modbus RTU meters over RS485 or UART, read on every poll.
+
+A Modbus register carries no status or timestamp, so a value is only as fresh
+as the meter serves it: one the meter has stopped updating reads as current.
+"""
+
 import asyncio
 import logging
 import struct

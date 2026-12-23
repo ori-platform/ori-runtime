@@ -313,7 +313,7 @@
       "ANN401": 1
     },
     "ori/reasoning/action_dispatcher.py": {
-      "ANN401": 64,
+      "ANN401": 63,
       "PLR0911": 3,
       "PLR0912": 6,
       "SIM102": 3

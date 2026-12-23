@@ -213,7 +213,9 @@ reason is the one the code carries today.
     closed with its safe default, which needs its executor; an approval with
     no outcome is recorded uncertain; none is replayed. No governed proposal
     is raised over proposals this process never settled, and a store that
-    cannot be read here fails Tier C closed, not the start.
+    cannot be read here fails Tier C closed, not the start. An alert safe
+    default settled here is committed to the alert outbox and its first
+    provider attempt left to the outbox loop, so no provider holds the start.
 
 The stage-level orderings among these are rows of the constraint table, and
 the order test holds them: 1 (safety envelope after configuration), 7

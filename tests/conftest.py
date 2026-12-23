@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
@@ -289,6 +290,58 @@ def pytest_runtest_makereport(
     return report
 
 
+def _gpiozero_modules() -> list[Any]:
+    return [
+        module
+        for key, module in list(sys.modules.items())
+        if module is not None and (key == "gpiozero" or key.startswith("gpiozero."))
+    ]
+
+
+def _install_gpio_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace the real gpiozero output classes on every loaded gpiozero module.
+
+    Covered: every `OutputDevice` subclass, and the names in `_OUTPUT_CLASSES`,
+    found as an attribute of the `gpiozero` package or of a loaded `gpiozero.*`
+    submodule, whatever the attribute is called. Replacement is by identity, so
+    a top-level import, a submodule import and an alias all reach the fake, and
+    composite boards that build their parts from module globals get fakes too.
+    Not covered: a class bound before this runs, which is why
+    `tests/test_no_real_gpio.py` requires ori/ and tests/ to import gpiozero
+    only inside functions. Also untouched: `Device`, non-output classes, and
+    pin-factory access (`Device.pin_factory.pin(n)`, `gpiozero.pins.*`),
+    which the hardened-posture check reads and ori/ never uses to drive a pin.
+    """
+    if _real_gpio_allowed():
+        return
+    try:
+        import gpiozero  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return  # Nothing here can reach a pin.
+
+    modules = _gpiozero_modules()
+    # Not only the package: a stale top-level attribute must not empty the set.
+    base = None
+    for module in (gpiozero, sys.modules.get("gpiozero.output_devices")):
+        candidate = getattr(module, "OutputDevice", None)
+        if isinstance(candidate, type) and candidate is not FakeGPIODevice:
+            base = candidate
+            break
+    real: set[int] = set()
+    for module in modules:
+        for name, value in list(vars(module).items()):
+            if not isinstance(value, type):
+                continue
+            if name in _OUTPUT_CLASSES or (
+                base is not None and issubclass(value, base)
+            ):
+                real.add(id(value))
+    for module in modules:
+        for name, value in list(vars(module).items()):
+            if id(value) in real:
+                monkeypatch.setattr(module, name, FakeGPIODevice)
+
+
 @pytest.fixture(autouse=True)
 def no_real_gpio(monkeypatch: pytest.MonkeyPatch) -> None:
     """Refuse real GPIO for the whole suite unless a run opts in.
@@ -298,16 +351,7 @@ def no_real_gpio(monkeypatch: pytest.MonkeyPatch) -> None:
     already in place — a module-level skip that fires when gpiozero is *absent*,
     which is exactly backwards.
     """
-    if _real_gpio_allowed():
-        return
-    try:
-        import gpiozero  # pyright: ignore[reportMissingImports]
-    except ImportError:
-        return  # Nothing here can reach a pin.
-
-    for name in _OUTPUT_CLASSES:
-        if hasattr(gpiozero, name):
-            monkeypatch.setattr(gpiozero, name, FakeGPIODevice)
+    _install_gpio_fakes(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
