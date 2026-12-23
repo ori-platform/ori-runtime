@@ -97,6 +97,7 @@ UNDECLARED = {
         "declares the contract."
     ),
     ("evidence", "chain-row-v3.json"): _WIRE_SCHEMA_ONLY,
+    ("evidence", "gap-record-v3.json"): _WIRE_SCHEMA_ONLY,
     ("evidence", "event-id.json"): _WIRE_SCHEMA_ONLY,
     ("evidence", "genesis.json"): _WIRE_SCHEMA_ONLY,
     ("evidence", "key-rotation.json"): _WIRE_SCHEMA_ONLY,

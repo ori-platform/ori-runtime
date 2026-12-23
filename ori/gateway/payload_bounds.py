@@ -40,6 +40,8 @@ LAN_PROPOSAL = "ori/{device_id}/lan/proposal"
 LAN_REPLY = "ori/{device_id}/lan/reply"
 LAN_DISCLOSURE_REQUEST = "ori/{device_id}/lan/disclosure/request"
 LAN_DISCLOSURE_RESPONSE = "ori/{device_id}/lan/disclosure/response/{request_id}"
+RELAY_BATCH = "ori/{device_id}/relay/batch"
+RELAY_ACCEPTANCE = "ori/{device_id}/relay/acceptance"
 
 #: The Payload Size table: a topic family's maximum in bytes, as delivered.
 PAYLOAD_MAXIMA: dict[str, int] = {
@@ -61,6 +63,8 @@ PAYLOAD_MAXIMA: dict[str, int] = {
     LAN_REPLY: 16384,
     LAN_DISCLOSURE_REQUEST: 16384,
     LAN_DISCLOSURE_RESPONSE: 16384,
+    RELAY_BATCH: 98304,
+    RELAY_ACCEPTANCE: 49152,
 }
 
 #: The lowest maximum a deployment may configure, which every required reply fits.

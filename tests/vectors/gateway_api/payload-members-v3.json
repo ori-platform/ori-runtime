@@ -455,6 +455,34 @@
       "text",
       "tokens_used"
     ],
+    "ori/{device_id}/relay/acceptance": [
+      "answer_b64",
+      "auth",
+      "ciphertext",
+      "device_id",
+      "encrypted",
+      "encryption",
+      "format",
+      "key_id",
+      "nonce",
+      "scheme",
+      "signature",
+      "signed_at_ms"
+    ],
+    "ori/{device_id}/relay/batch": [
+      "auth",
+      "batch_b64",
+      "ciphertext",
+      "device_id",
+      "encrypted",
+      "encryption",
+      "format",
+      "key_id",
+      "nonce",
+      "scheme",
+      "signature",
+      "signed_at_ms"
+    ],
     "ori/{device_id}/runtime/alert-delivery": [
       "alert_id",
       "attempt_seq",
@@ -2284,6 +2312,86 @@
       "expected": "case_variant_member"
     },
     {
+      "name": "clean_relay_batch",
+      "description": "The relay batch of its section's example.",
+      "payload_hex": "7b2261757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e6174757265223a22686d61632d7368613235363a3030222c227369676e65645f61745f6d73223a313738373030303030313030307d2c2262617463685f623634223a2265794a795a574e76636d527a496a70625858303d222c226465766963655f6964223a22736974652d612d656467652d3031227d",
+      "payload_text": "{\"auth\":{\"scheme\":\"hmac-sha256\",\"signature\":\"hmac-sha256:00\",\"signed_at_ms\":1787000001000},\"batch_b64\":\"eyJyZWNvcmRzIjpbXX0=\",\"device_id\":\"site-a-edge-01\"}",
+      "family": "ori/{device_id}/relay/batch",
+      "expected": "accept"
+    },
+    {
+      "name": "relay_batch_member_variant",
+      "description": "Batch_B64 in a relay batch, whose example names batch_b64.",
+      "payload_hex": "7b2261757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e6174757265223a22686d61632d7368613235363a3030222c227369676e65645f61745f6d73223a313738373030303030313030307d2c2242617463685f423634223a2265794a795a574e76636d527a496a70625858303d222c226465766963655f6964223a22736974652d612d656467652d3031227d",
+      "payload_text": "{\"auth\":{\"scheme\":\"hmac-sha256\",\"signature\":\"hmac-sha256:00\",\"signed_at_ms\":1787000001000},\"Batch_B64\":\"eyJyZWNvcmRzIjpbXX0=\",\"device_id\":\"site-a-edge-01\"}",
+      "family": "ori/{device_id}/relay/batch",
+      "expected": "case_variant_member"
+    },
+    {
+      "name": "relay_batch_nested_auth_variant",
+      "description": "A variant of signature inside auth in a relay batch.",
+      "payload_hex": "7b2261757468223a7b22736368656d65223a22686d61632d736861323536222c225369676e6174757265223a22686d61632d7368613235363a3030222c227369676e65645f61745f6d73223a313738373030303030313030307d2c2262617463685f623634223a2265794a795a574e76636d527a496a70625858303d222c226465766963655f6964223a22736974652d612d656467652d3031227d",
+      "payload_text": "{\"auth\":{\"scheme\":\"hmac-sha256\",\"Signature\":\"hmac-sha256:00\",\"signed_at_ms\":1787000001000},\"batch_b64\":\"eyJyZWNvcmRzIjpbXX0=\",\"device_id\":\"site-a-edge-01\"}",
+      "family": "ori/{device_id}/relay/batch",
+      "expected": "case_variant_member"
+    },
+    {
+      "name": "relay_batch_duplicate_member",
+      "description": "Two batch_b64 members in a relay batch.",
+      "payload_hex": "7b2261757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e6174757265223a22686d61632d7368613235363a3030222c227369676e65645f61745f6d73223a313738373030303030313030307d2c2262617463685f623634223a2265794a795a574e76636d527a496a70625858303d222c226465766963655f6964223a22736974652d612d656467652d3031222c2262617463685f623634223a2241413d3d227d",
+      "payload_text": "{\"auth\":{\"scheme\":\"hmac-sha256\",\"signature\":\"hmac-sha256:00\",\"signed_at_ms\":1787000001000},\"batch_b64\":\"eyJyZWNvcmRzIjpbXX0=\",\"device_id\":\"site-a-edge-01\",\"batch_b64\":\"AA==\"}",
+      "family": "ori/{device_id}/relay/batch",
+      "expected": "duplicate_member"
+    },
+    {
+      "name": "clean_relay_acceptance",
+      "description": "The relay answer of its section's example.",
+      "payload_hex": "7b22616e737765725f623634223a2265794a6962325235583252705a32567a64434936496e4e6f595449314e6a6f754c69346966513d3d222c2261757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e6174757265223a22686d61632d7368613235363a3030222c227369676e65645f61745f6d73223a313738373030303030313530307d2c226465766963655f6964223a22736974652d612d656467652d3031227d",
+      "payload_text": "{\"answer_b64\":\"eyJib2R5X2RpZ2VzdCI6InNoYTI1NjouLi4ifQ==\",\"auth\":{\"scheme\":\"hmac-sha256\",\"signature\":\"hmac-sha256:00\",\"signed_at_ms\":1787000001500},\"device_id\":\"site-a-edge-01\"}",
+      "family": "ori/{device_id}/relay/acceptance",
+      "expected": "accept"
+    },
+    {
+      "name": "relay_acceptance_member_variant",
+      "description": "Answer_B64 in a relay acceptance, whose example names answer_b64.",
+      "payload_hex": "7b22416e737765725f423634223a2265794a6962325235583252705a32567a64434936496e4e6f595449314e6a6f754c69346966513d3d222c2261757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e6174757265223a22686d61632d7368613235363a3030222c227369676e65645f61745f6d73223a313738373030303030313530307d2c226465766963655f6964223a22736974652d612d656467652d3031227d",
+      "payload_text": "{\"Answer_B64\":\"eyJib2R5X2RpZ2VzdCI6InNoYTI1NjouLi4ifQ==\",\"auth\":{\"scheme\":\"hmac-sha256\",\"signature\":\"hmac-sha256:00\",\"signed_at_ms\":1787000001500},\"device_id\":\"site-a-edge-01\"}",
+      "family": "ori/{device_id}/relay/acceptance",
+      "expected": "case_variant_member"
+    },
+    {
+      "name": "relay_acceptance_nested_auth_variant",
+      "description": "A variant of signed_at_ms inside auth in a relay acceptance.",
+      "payload_hex": "7b22616e737765725f623634223a2265794a6962325235583252705a32567a64434936496e4e6f595449314e6a6f754c69346966513d3d222c2261757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e6174757265223a22686d61632d7368613235363a3030222c225369676e65645f41745f4d73223a313738373030303030313530307d2c226465766963655f6964223a22736974652d612d656467652d3031227d",
+      "payload_text": "{\"answer_b64\":\"eyJib2R5X2RpZ2VzdCI6InNoYTI1NjouLi4ifQ==\",\"auth\":{\"scheme\":\"hmac-sha256\",\"signature\":\"hmac-sha256:00\",\"Signed_At_Ms\":1787000001500},\"device_id\":\"site-a-edge-01\"}",
+      "family": "ori/{device_id}/relay/acceptance",
+      "expected": "case_variant_member"
+    },
+    {
+      "name": "relay_acceptance_duplicate_member",
+      "description": "Two answer_b64 members in a relay acceptance.",
+      "payload_hex": "7b22616e737765725f623634223a2265794a6962325235583252705a32567a64434936496e4e6f595449314e6a6f754c69346966513d3d222c2261757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e6174757265223a22686d61632d7368613235363a3030222c227369676e65645f61745f6d73223a313738373030303030313530307d2c226465766963655f6964223a22736974652d612d656467652d3031222c22616e737765725f623634223a2241413d3d227d",
+      "payload_text": "{\"answer_b64\":\"eyJib2R5X2RpZ2VzdCI6InNoYTI1NjouLi4ifQ==\",\"auth\":{\"scheme\":\"hmac-sha256\",\"signature\":\"hmac-sha256:00\",\"signed_at_ms\":1787000001500},\"device_id\":\"site-a-edge-01\",\"answer_b64\":\"AA==\"}",
+      "family": "ori/{device_id}/relay/acceptance",
+      "expected": "duplicate_member"
+    },
+    {
+      "name": "relay_answer_member_not_a_batch_member",
+      "description": "Answer_B64 on the batch topic: answer_b64 is the acceptance topic's member, not the batch's.",
+      "payload_hex": "7b226465766963655f6964223a22736974652d612d656467652d3031222c22416e737765725f423634223a2241413d3d227d",
+      "payload_text": "{\"device_id\":\"site-a-edge-01\",\"Answer_B64\":\"AA==\"}",
+      "family": "ori/{device_id}/relay/batch",
+      "expected": "accept"
+    },
+    {
+      "name": "relay_batch_member_not_an_acceptance_member",
+      "description": "Batch_B64 on the acceptance topic: batch_b64 is the batch topic's member, not the acceptance's.",
+      "payload_hex": "7b226465766963655f6964223a22736974652d612d656467652d3031222c2242617463685f423634223a2241413d3d227d",
+      "payload_text": "{\"device_id\":\"site-a-edge-01\",\"Batch_B64\":\"AA==\"}",
+      "family": "ori/{device_id}/relay/acceptance",
+      "expected": "accept"
+    },
+    {
       "name": "clean_node_state_record",
       "description": "The node-state record of its section's example.",
       "payload_hex": "7b22626f6f745f67656e65726174696f6e223a372c226465766963655f6964223a22736974652d612d656467652d3031222c226973737565645f61745f6d73223a313738373030303030313030302c226b65795f6964656e74697479223a227368613235363a3030222c226e6f64655f73746174655f736571223a332c226e6f646573223a5b7b22616374697665223a7b22616e63686f725f65706f63685f6964223a227368613235363a3030222c226b65795f65706f63685f6964223a227368613235363a3031227d2c226465766963655f6964223a226f72692d66772d3763396632623361222c226c6173745f7472616e736974696f6e223a2270726f6d6f746564222c2270656e64696e67223a6e756c6c2c227265766f6b6564223a66616c73657d5d2c227369676e6174757265223a223030222c2276223a317d",
@@ -2405,6 +2513,22 @@
     },
     {
       "name": "envelope_variant_13",
+      "description": "Encrypted on ori/{device_id}/relay/acceptance.",
+      "payload_hex": "7b22456e63727970746564223a747275657d",
+      "payload_text": "{\"Encrypted\":true}",
+      "family": "ori/{device_id}/relay/acceptance",
+      "expected": "case_variant_member"
+    },
+    {
+      "name": "envelope_variant_14",
+      "description": "ENCRYPTED on ori/{device_id}/relay/batch.",
+      "payload_hex": "7b22454e43525950544544223a747275657d",
+      "payload_text": "{\"ENCRYPTED\":true}",
+      "family": "ori/{device_id}/relay/batch",
+      "expected": "case_variant_member"
+    },
+    {
+      "name": "envelope_variant_15",
       "description": "Auth on ori/{device_id}/runtime/alert-delivery.",
       "payload_hex": "7b2241757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
       "payload_text": "{\"Auth\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
@@ -2412,7 +2536,7 @@
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_14",
+      "name": "envelope_variant_16",
       "description": "ENCRYPTED on ori/{device_id}/runtime/alert-delivery/ack.",
       "payload_hex": "7b22454e43525950544544223a747275657d",
       "payload_text": "{\"ENCRYPTED\":true}",
@@ -2420,7 +2544,7 @@
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_15",
+      "name": "envelope_variant_17",
       "description": "Encrypted on ori/{device_id}/runtime/heartbeat.",
       "payload_hex": "7b22456e63727970746564223a747275657d",
       "payload_text": "{\"Encrypted\":true}",
@@ -2428,7 +2552,7 @@
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_16",
+      "name": "envelope_variant_18",
       "description": "AUTH on ori/{device_id}/runtime/node-state.",
       "payload_hex": "7b2241555448223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
       "payload_text": "{\"AUTH\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
@@ -2436,7 +2560,7 @@
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_17",
+      "name": "envelope_variant_19",
       "description": "Auth on ori/{device_id}/runtime/posture.",
       "payload_hex": "7b2241757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
       "payload_text": "{\"Auth\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
