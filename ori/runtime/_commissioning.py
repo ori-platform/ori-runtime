@@ -14,6 +14,11 @@ from ori.reasoning.dispatch_plan import (
     BindingView,
 )
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
+from ori.runtime._config_set_wiring import (
+    binding_commit,
+    held_set,
+    withhold_unlicensed,
+)
 from ori.runtime._constants import RECORD_STALL_MS
 from ori.runtime._core import RuntimeCore
 from ori.runtime._firmware_wiring import provisioning_anchor_key_set
@@ -148,7 +153,12 @@ class Commissioning(RuntimeCore):
             posture="production" if hardened else "development",
             profiles=profiles,
             store=self._state_store,
+            commit=binding_commit(),
         )
+        # The store holds the binding's body and the configuration record its
+        # position: only a binding both hold, at the accepted generation,
+        # licenses actuation, so the latch's withdrawal reaches the coil.
+        withhold_unlicensed(state, await held_set())
         self._commissioning_state = state
         if inventory.actuators and not state.actuation_licensed:
             if state.provisional is not None:

@@ -33,6 +33,9 @@ MAX_RECORD_BYTES: Final = 64 * 1024
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 #: The writer's uncommitted temporary file (`_commit.py`): never the record.
 TEMPORARY: Final = re.compile(r"\.record\.json\.[0-9a-f]{16}\.tmp\Z")
+#: A record `ori config-set retire-identity` retired, named by its device_id's
+#: SHA-256 so no device_id reaches a file name.
+RETIRED: Final = re.compile(r"record\.retired-[0-9a-f]{64}\.json\Z")
 _MAX_DEVICE_ID = 128
 
 
@@ -286,10 +289,18 @@ def open_directory(directory: Path) -> int:
     return os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 
 
-def _read_bytes(directory_fd: int) -> bytes | Corrupt | Missing:
+def retired_name(device_id: str) -> str:
+    """The file name *device_id*'s record is retired under."""
+    digest = hashlib.sha256(device_id.encode("utf-8")).hexdigest()
+    return f"record.retired-{digest}.json"
+
+
+def _read_bytes(
+    directory_fd: int, name: str = RECORD_NAME
+) -> bytes | Corrupt | Missing:
     try:
         fd = os.open(
-            RECORD_NAME,
+            name,
             os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
             dir_fd=directory_fd,
         )
@@ -322,6 +333,23 @@ def read_at(directory_fd: int) -> ReadOutcome:
         return Corrupt(f"the record is not a {SCHEMA} record: {exc}")
 
 
+def read_retired(directory_fd: int, name: str) -> Record | Corrupt:
+    """The retired record *name*; `Corrupt` unless it decodes and its name is
+    its own device_id's `retired_name`."""
+    data = _read_bytes(directory_fd, name)
+    if isinstance(data, Missing):
+        return Corrupt(f"the retired record {name} cannot be found")
+    if isinstance(data, Corrupt):
+        return Corrupt(f"the retired record {name} is refused: {data.reason}")
+    try:
+        record = decode(data)
+    except (ValueError, UnicodeDecodeError, RecursionError) as exc:
+        return Corrupt(f"the retired record {name} is not a {SCHEMA} record: {exc}")
+    if retired_name(record.device_id) != name:
+        return Corrupt(f"the retired record {name} is named for another device")
+    return record
+
+
 def read_record(directory: Path) -> ReadOutcome:
     """Read the record at *directory*; a missing directory is a missing record."""
     try:
@@ -341,21 +369,27 @@ def read_record(directory: Path) -> ReadOutcome:
 
 
 def occupied(directory: Path, runtime_state: Iterable[Path]) -> bool:
-    """Whether runtime state exists for the installation (orchestration/v1).
+    """Whether runtime state exists for the installation (orchestration/v1)."""
+    return bool(occupants(directory, runtime_state))
+
+
+def occupants(directory: Path, runtime_state: Iterable[Path]) -> list[Path]:
+    """The runtime state that occupies the installation, each path once.
 
     Any entry in the record directory counts but the writer's own uncommitted
     temporary file, which holds nothing accepted; so does any of
     *runtime_state* (the state store, the evidence key). An empty record
-    directory does not: creating it records nothing. A directory that cannot
-    be listed counts as occupied.
+    directory does not: creating it records nothing. A record directory that
+    cannot be listed, or is a symlink, counts itself.
     """
-    if any(os.path.lexists(path) for path in runtime_state):
-        return True
+    found = [path for path in runtime_state if os.path.lexists(path)]
     if not os.path.lexists(directory):
-        return False
+        return found
+    if os.path.islink(directory):
+        return [*found, directory]
     try:
         entries = os.listdir(directory)
     except OSError:
-        return True
-    held = [name for name in entries if not TEMPORARY.match(name)]
-    return bool(held) or os.path.islink(directory)
+        return [*found, directory]
+    held = sorted(name for name in entries if not TEMPORARY.match(name))
+    return [*found, *(directory / name for name in held)]

@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import copy
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -990,3 +991,28 @@ async def test_an_oversized_or_undecodable_file_leaves_the_binding_in_force(
         assert state.in_force is not None
         assert state.in_force.canonical_hash == accepted.in_force.canonical_hash
         assert state.actuation_licensed
+
+
+@pytest.mark.parametrize(
+    ("verdict", "stage"), [("inventory_ahead", "composition"), ("stale", "freshness")]
+)
+async def test_a_binding_the_set_does_not_accept_is_not_put_in_force(
+    tmp_path: Path, store: StateStore, verdict: str, stage: str
+) -> None:
+    """Verified, and held pending or refused by the configuration set: the
+    binding in force stays as it was, and the store retains nothing."""
+    retained: list[int] = []
+
+    async def commit(
+        binding: AcceptedBinding, retain: Callable[[], Awaitable[None]]
+    ) -> str:
+        retained.append(binding.binding_seq)
+        return verdict
+
+    _write(tmp_path, _envelope())
+    state = await _load(tmp_path, store, commit=commit)
+    assert retained == [1]
+    assert state.in_force is None and not state.actuation_licensed
+    assert state.last_verdict is not None
+    assert (state.last_verdict.stage, state.last_verdict.reason) == (stage, verdict)
+    assert await store.get_commissioned_binding_in_force() is None

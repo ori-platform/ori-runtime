@@ -44,6 +44,7 @@ from ori.installer.linux import (
 from ori.installer.release_policies import leave_policies
 from ori.security.release_bundles import RELEASE_MANIFEST, ExtractedReleaseBundle
 from ori.security.release_signature import operating_policies
+from tests.config_record import record_a_previous_start
 
 S1_POLICIES = operating_policies()
 
@@ -745,6 +746,40 @@ def test_composed_first_install_failure_attempts_all_rollback_steps(
     assert layout.release("2.3.0").exists() is stop_fails
 
 
+def _record_directory_made_by_root(
+    monkeypatch: pytest.MonkeyPatch, directory: Path
+) -> list[int]:
+    """Faked root: the record directory *directory* reads as root's own until
+    it is handed on; returns the uids it is handed to through its descriptor."""
+    real_fstat, real_fchown = os.fstat, os.fchown
+    handed: list[int] = []
+
+    def _is_directory(info: os.stat_result) -> bool:
+        try:
+            target = os.stat(directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return (info.st_dev, info.st_ino) == (target.st_dev, target.st_ino)
+
+    def _fstat(fd: int) -> os.stat_result:
+        info = real_fstat(fd)
+        if handed or not _is_directory(info):
+            return info
+        fields = list(info)
+        fields[4] = 0
+        return os.stat_result(fields)
+
+    def _fchown(fd: int, uid: int, gid: int) -> None:
+        if _is_directory(real_fstat(fd)):
+            handed.append(uid)
+            return
+        real_fchown(fd, uid, gid)
+
+    monkeypatch.setattr(os, "fstat", _fstat)
+    monkeypatch.setattr(os, "fchown", _fchown)
+    return handed
+
+
 def test_composed_reinstall_integrates_config_dac_and_live_health_socket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -802,6 +837,8 @@ def test_composed_reinstall_integrates_config_dac_and_live_health_socket(
             def restart(self) -> None:
                 if servers:
                     return
+                # The record the started runtime commits before it binds the socket.
+                record_a_previous_start("ori-01", layout.data / "config-set")
                 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 servers.append(server)
                 server.bind(str(socket_path))
@@ -839,6 +876,7 @@ def test_composed_reinstall_integrates_config_dac_and_live_health_socket(
             "ori.installer.linux.pwd.getpwnam", lambda _name: current_account
         )
         monkeypatch.setattr("ori.installer.linux.os.fchown", lambda *_args: None)
+        _record_directory_made_by_root(monkeypatch, layout.data / "config-set")
         bundle = ExtractedReleaseBundle(
             Path(root), "2.3.0", "linux-x86_64-python3.12", "3.12", 1, S1_POLICIES
         )
@@ -3574,6 +3612,11 @@ def test_system_config_is_owned_by_service_identity_without_ordering_dependency(
         "ori.installer.linux.os.fchown",
         lambda _descriptor, uid, gid: ownership.append((uid, gid)),
     )
+    record_owners: list[tuple[int, int] | None] = []
+    monkeypatch.setattr(
+        "ori.installer.linux.config_record_refusal",
+        lambda _path, owner: record_owners.append(owner),
+    )
 
     provision_runtime_config(
         values=InstallerConfigInput("ori-01", "Office", "Lagos"),
@@ -3585,6 +3628,7 @@ def test_system_config_is_owned_by_service_identity_without_ordering_dependency(
     )
 
     assert ownership == [(991, 992)]
+    assert record_owners == [(991, 992)]
     assert config_path.stat().st_mode & 0o777 == 0o600
 
 
@@ -3719,7 +3763,12 @@ def test_config_directory_sync_failure_restores_previous_config(
         )
     assert config_path.read_bytes() == existing
     assert config_path.stat().st_mode & 0o777 == 0o640
-    assert list(config_path.parent.iterdir()) == [config_path]
+    # The empty record directory the install created records nothing.
+    assert sorted(config_path.parent.iterdir()) == [
+        config_path.parent / "config-set",
+        config_path,
+    ]
+    assert list((config_path.parent / "config-set").iterdir()) == []
 
 
 def _deployed_config(config_path: Path) -> bytes:
@@ -4612,3 +4661,113 @@ def test_other_directories_in_bin_are_still_refused(tmp_path: Path) -> None:
     with pytest.raises(LinuxInstallError) as excinfo:
         _repair_relocated_shebangs(staging, destination)
     assert "plugins" in str(excinfo.value)
+
+
+def _provision(config_path: Path) -> Callable[[], None]:
+    return provision_runtime_config(
+        values=InstallerConfigInput("ori-01", "Office", "Lagos"),
+        config_path=config_path,
+        release_python=Path(sys.executable),
+        health_socket_path=config_path.parent / "health.sock",
+        environment={},
+    )
+
+
+def test_a_fresh_install_creates_the_record_directory_and_writes_no_record(
+    tmp_path: Path,
+) -> None:
+    config_path = (tmp_path / "data" / "ori.yaml").resolve()
+
+    _provision(config_path)
+
+    record_dir = config_path.parent / "config-set"
+    assert stat.S_IMODE(record_dir.stat().st_mode) == 0o700
+    assert list(record_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize("record", ["missing", "corrupt"])
+def test_an_occupied_install_the_record_does_not_hold_is_refused(
+    tmp_path: Path, record: str
+) -> None:
+    """A store a previous start left, with no record or a corrupt one: a start would refuse."""
+    config_path = (tmp_path / "data" / "ori.yaml").resolve()
+    config_path.parent.mkdir(mode=0o700)
+    (config_path.parent / "ori_state.db").write_bytes(b"")
+    if record == "corrupt":
+        (config_path.parent / "config-set").mkdir(mode=0o700)
+        (config_path.parent / "config-set" / "record.json").write_bytes(b"{}")
+
+    with pytest.raises(LinuxInstallError) as raised:
+        _provision(config_path)
+
+    assert raised.value.code == "config_validation_failed"
+    expected = "missing on an occupied" if record == "missing" else "is refused"
+    assert expected in raised.value.detail
+    assert not config_path.exists()
+
+
+def test_an_occupied_install_with_its_record_is_provisioned(tmp_path: Path) -> None:
+    config_path = (tmp_path / "data" / "ori.yaml").resolve()
+    config_path.parent.mkdir(mode=0o700)
+    (config_path.parent / "ori_state.db").write_bytes(b"")
+    record_a_previous_start("ori-01", config_path.parent / "config-set")
+    before = (config_path.parent / "config-set" / "record.json").read_bytes()
+
+    _provision(config_path)
+
+    assert config_path.exists()
+    assert (config_path.parent / "config-set" / "record.json").read_bytes() == before
+
+
+def test_a_record_directory_another_account_owns_is_refused_at_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Root gives the directory the service account; any other owner is refused."""
+    config_path = (tmp_path / "data" / "ori.yaml").resolve()
+    config_path.parent.mkdir(mode=0o700)
+    (config_path.parent / "config-set").mkdir(mode=0o700)
+    me = os.getuid()
+    monkeypatch.setattr("ori.installer.linux.os.geteuid", lambda: 0)
+    monkeypatch.setattr(
+        "ori.installer.linux.pwd.getpwnam",
+        lambda _user: SimpleNamespace(pw_uid=me + 1, pw_gid=os.getgid()),
+    )
+    monkeypatch.setattr("ori.installer.linux.os.fchown", lambda *_args: None)
+
+    with pytest.raises(LinuxInstallError) as raised:
+        provision_runtime_config(
+            values=InstallerConfigInput("ori-01", "Office", "Lagos"),
+            config_path=config_path,
+            release_python=Path(sys.executable),
+            health_socket_path=config_path.parent / "health.sock",
+            environment={},
+            service_profile=SystemdServiceProfile.system(),
+        )
+
+    assert "not owned by this account" in raised.value.detail
+    assert not config_path.exists()
+
+
+def test_a_system_install_gives_the_record_directory_to_the_service_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_path = (tmp_path / "data" / "ori.yaml").resolve()
+    account = SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid())
+
+    monkeypatch.setattr("ori.installer.linux.os.geteuid", lambda: 0)
+    monkeypatch.setattr("ori.installer.linux.pwd.getpwnam", lambda _user: account)
+    monkeypatch.setattr("ori.installer.linux.os.fchown", lambda *_args: None)
+    handed = _record_directory_made_by_root(
+        monkeypatch, config_path.parent / "config-set"
+    )
+
+    provision_runtime_config(
+        values=InstallerConfigInput("ori-01", "Office", "Lagos"),
+        config_path=config_path,
+        release_python=Path(sys.executable),
+        health_socket_path=config_path.parent / "health.sock",
+        environment={},
+        service_profile=SystemdServiceProfile.system(),
+    )
+
+    assert handed == [account.pw_uid]

@@ -129,6 +129,11 @@ class _Health:
         return {"device_id": "ori-01", "critical": False}
 
 
+def _env_path(layout: InstallLayout) -> Path:
+    """Outside `data/`, as the installer keeps it: anything else there occupies it."""
+    return layout.root.parent / "runtime.env"
+
+
 def _install(
     layout: InstallLayout,
     version: str,
@@ -138,7 +143,7 @@ def _install(
     values: InstallerConfigInput | None = None,
     argv_log: Path | None = None,
 ) -> bool:
-    env_file = layout.data / "runtime.env"
+    env_file = _env_path(layout)
     result = install_composed_release(
         layout=layout,
         bundle=ExtractedReleaseBundle(
@@ -385,7 +390,7 @@ def _with_webhook(layout: InstallLayout, extra: str = "") -> bytes:
 
 
 def _write_env(layout: InstallLayout, text: str) -> None:
-    (layout.data / "runtime.env").write_text(text, encoding="utf-8")
+    _env_path(layout).write_text(text, encoding="utf-8")
 
 
 def test_upgrade_resolves_a_variable_from_the_service_environment_file(

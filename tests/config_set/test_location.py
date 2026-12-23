@@ -65,6 +65,22 @@ def test_current_pointing_outside_the_releases_is_refused(tmp_path: Path) -> Non
         record_directory(root / "releases" / "2.6.0" / _MODULE)
 
 
+def test_a_managed_location_reads_no_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record's place comes from the layout, never from parsing ori.yaml."""
+    root = tmp_path / "ori"
+    _install(root, "2.6.0", current="2.6.0")
+    (root / "data" / "ori.yaml").write_text("device: {id: other-device}\n")
+
+    def _refuse(*_a: object, **_k: object) -> None:
+        raise AssertionError("the record location read a configuration document")
+
+    monkeypatch.setattr("ori.installer.paths.read_config_document", _refuse)
+    module = root / "releases" / "2.6.0" / _MODULE
+    assert record_directory(module) == root.resolve() / "data" / "config-set"
+
+
 def test_an_unmanaged_run_keeps_the_record_per_account(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

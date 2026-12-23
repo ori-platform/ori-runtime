@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -22,8 +21,7 @@ import re
 import sqlite3
 import sys
 import tempfile
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +34,7 @@ from ori.config import (
     requires_production_posture,
 )
 from ori.config._fields import parse_config_url
+from ori.config_set.transitions import SetState
 from ori.gateway.mqtt_security import parse_gateway_broker_endpoint
 from ori.network.events import StoredReading
 from ori.operator_socket import (
@@ -68,6 +67,12 @@ from ori.security.commissioning.binding import (
     parse_document,
     verify_binding_envelope,
 )
+from ori.security.commissioning.delivery import (
+    DeliveryRefusedError,
+    delivery_admission,
+    require_licensed_in_force,
+    staged_verdict,
+)
 from ori.security.commissioning.loader import (
     BINDING_RELATIVE_PATH,
     DeclaredInventory,
@@ -75,6 +80,7 @@ from ori.security.commissioning.loader import (
     is_the_binding_in_force,
     read_binding_text,
     retained_envelope,
+    set_verdict_stage,
     verifier_context,
 )
 from ori.security.commissioning.profiles import (
@@ -1040,49 +1046,20 @@ async def _commissioning_deliver(
         raise BridgeError("profile_set_error", str(exc)) from exc
 
     prov = provisioning_anchor(config.security)
-    with _delivery_lock(Path(config_path).resolve().parent):
-        return await _deliver_admitted(
-            config,
-            text,
-            anchors=anchors,
-            profiles=profiles,
-            prov=prov,
-            force=force,
-            config_path=config_path,
-        )
-
-
-@contextmanager
-def _delivery_lock(config_dir: Path) -> Generator[None, None, None]:
-    """One delivery at a time, from reading the binding in force to the write.
-
-    Held on the configuration directory itself, so a refused delivery leaves no
-    file behind. Without it a second delivery could stage a document between
-    this one's check and its write, and be overwritten without --force.
-    """
     try:
-        descriptor = os.open(config_dir, os.O_RDONLY)
-    except OSError as exc:
-        raise BridgeError("binding_unreadable", str(exc)) from exc
-    try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise BridgeError(
-                "delivery_in_progress",
-                "another delivery to this device is in progress; retry when it finishes",
-            ) from None
-        except OSError as exc:
-            # A filesystem that cannot take the lock cannot serialize admission,
-            # so nothing is delivered rather than delivered unserialized.
-            raise BridgeError(
-                "delivery_lock_unavailable",
-                f"cannot lock {config_dir} to admit a delivery ({exc}); the "
-                "configuration directory must be on a local filesystem",
-            ) from exc
-        yield
-    finally:
-        os.close(descriptor)
+        async with delivery_admission(config_path) as held:
+            return await _deliver_admitted(
+                config,
+                text,
+                anchors=anchors,
+                profiles=profiles,
+                prov=prov,
+                force=force,
+                config_path=config_path,
+                held=held,
+            )
+    except DeliveryRefusedError as exc:
+        raise BridgeError(exc.code, str(exc), stage=exc.stage) from None
 
 
 async def _deliver_admitted(
@@ -1094,6 +1071,7 @@ async def _deliver_admitted(
     prov: Mapping[str, bytes] | None,
     force: bool,
     config_path: str,
+    held: SetState,
 ) -> dict[str, Any]:
     device_id = str(config.device.id)
     in_force = await _in_force_binding(config)
@@ -1108,6 +1086,7 @@ async def _deliver_admitted(
         raise _refused(refusal.stage, refusal.reason, anchors=anchors) from None
 
     if in_force is not None and is_the_binding_in_force(document, in_force):
+        require_licensed_in_force(held, in_force, config_path)
         return {
             "device_id": device_id,
             "accepted": True,
@@ -1117,9 +1096,7 @@ async def _deliver_admitted(
             "binding_hash": in_force.canonical_hash,
             "binding_seq_in_force": in_force.binding_seq,
             "state": "in_force",
-            "message": (
-                "this document is already the binding in force; nothing to install"
-            ),
+            "message": "this document is the binding in force; nothing to install",
         }
 
     try:
@@ -1139,6 +1116,9 @@ async def _deliver_admitted(
         accepted = verify_binding_envelope(document, context)
     except BindingRefusedError as refusal:
         raise _refused(refusal.stage, refusal.reason, anchors=anchors) from None
+    verdict = staged_verdict(held, accepted, config_path)
+    if verdict not in ("accepted", "inventory_ahead"):
+        raise _refused(set_verdict_stage(verdict), verdict, anchors=anchors)
 
     target = Path(config_path).resolve().parent / BINDING_RELATIVE_PATH
     payload = text.encode("utf-8")
@@ -1166,7 +1146,9 @@ async def _deliver_admitted(
         "binding_seq": accepted.binding_seq,
         "binding_hash": accepted.canonical_hash,
         "binding_seq_in_force": in_force.binding_seq if in_force else 0,
-        "state": "provisional" if provisional else "in_force",
+        "state": "provisional"
+        if provisional
+        else ("pending" if verdict == "inventory_ahead" else "in_force"),
         "unproven_zones": sorted(
             zone.zone_id for zone in accepted.zones if not zone.in_force_eligible
         ),

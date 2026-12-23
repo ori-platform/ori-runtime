@@ -13,6 +13,7 @@ belong to the provisioning service / Android shell.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import http.client
 import json
 import os
@@ -36,6 +37,16 @@ from urllib.request import (
 from ori.config import Config, ConfigValidationError
 from ori.config._document import read_config_bytes
 from ori.config._env import ENV_NAME_RE
+from ori.config_set.location import (
+    RecordLocation,
+    RecordLocationError,
+    record_location,
+    service_uid,
+)
+from ori.config_set.lock import RecordLockError
+from ori.config_set.occupancy import installation_state
+from ori.config_set.start import candidate_refusal, holding_set
+from ori.config_set.transitions import SetState
 from ori.utils.net_utils import is_loopback_host
 from ori.utils.path_utils import shown
 from ori.utils.strict_json import unique_members
@@ -115,32 +126,56 @@ def install_signed_config(
             f"generated config exceeds {_MAX_SOURCE_CONFIG_BYTES} bytes"
         )
 
-    destination_parent = destination_path.parent
-    destination_parent.mkdir(parents=True, exist_ok=True)
-    result = _verify_with_runtime_loader(
-        source_bytes=source_bytes,
-        destination_parent=destination_parent,
-    )
-    if dry_run:
-        return ConfigInstallResult(
-            destination=destination_path,
-            device_id=result.device.id,
-            signer_id=str(result.security["config_signature"].get("signer_id") or ""),
-            signed_at_ms=result.security["config_signature"].get("signed_at_ms"),
-            dry_run=True,
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        location = record_location()
+        result = asyncio.run(
+            _install_under_lock(location, source_bytes, destination_path, dry_run)
         )
-
-    _atomic_write(destination_path, source_bytes)
+    except (RecordLocationError, RecordLockError) as exc:
+        raise ConfigInstallError(
+            f"the configuration record cannot be held: {exc}"
+        ) from None
+    except OSError as exc:
+        raise ConfigInstallError(f"the install could not complete: {exc}") from None
     return ConfigInstallResult(
         destination=destination_path,
         device_id=result.device.id,
         signer_id=str(result.security["config_signature"].get("signer_id") or ""),
         signed_at_ms=result.security["config_signature"].get("signed_at_ms"),
+        dry_run=dry_run,
     )
 
 
+async def _install_under_lock(
+    location: RecordLocation, source_bytes: bytes, destination: Path, dry_run: bool
+) -> Config:
+    """Verify and replace *destination* with the record's acceptance lock held.
+
+    The record is read and never written: a document a start would refuse over
+    it is refused here, and the runtime decides the installed one when it next
+    starts.
+    """
+    async with holding_set(
+        directory=location.directory,
+        runtime_state=installation_state(location, str(destination)),
+        service_uid=service_uid(location),
+    ) as held:
+        if isinstance(held, str):
+            raise ConfigInstallError(f"the install is refused: {held}")
+        config = await asyncio.to_thread(
+            _verify_with_runtime_loader,
+            source_bytes=source_bytes,
+            destination_parent=destination.parent,
+            held=held,
+        )
+        if not dry_run:
+            await asyncio.to_thread(_atomic_write, destination, source_bytes)
+    return config
+
+
 def _verify_with_runtime_loader(
-    *, source_bytes: bytes, destination_parent: Path
+    *, source_bytes: bytes, destination_parent: Path, held: SetState
 ) -> Config:
     fd = -1
     temp_path: Path | None = None
@@ -157,6 +192,7 @@ def _verify_with_runtime_loader(
             fh.flush()
             os.fsync(fh.fileno())
         config = Config.load(str(temp_path))
+        refusal = candidate_refusal(held, str(temp_path))
     except ConfigValidationError as exc:
         raise ConfigInstallError(f"generated config failed validation: {exc}") from exc
     finally:
@@ -173,6 +209,10 @@ def _verify_with_runtime_loader(
     if not isinstance(signature_cfg, dict) or signature_cfg.get("verified") is not True:
         raise ConfigInstallError(
             "generated config must carry a verified config_signature"
+        )
+    if refusal is not None:
+        raise ConfigInstallError(
+            f"the configuration record refuses the generated config: {refusal}"
         )
     return config
 

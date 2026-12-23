@@ -40,7 +40,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/gateway/reasoning.py::MqttGatewayReasoner._round_trip": 246,
     "ori/reasoning/rule_engine.py::RuleEngine.evaluate_all": 225,
     "ori/state/_migrations.py::StoreMigrations._migrate_sync": 180,
-    "ori/installer/linux.py::provision_runtime_config": 181,
+    "ori/installer/linux.py::provision_runtime_config": 180,
     "ori/reasoning/action_dispatcher.py::ActionDispatcher._execute_immediately": 172,
     "ori/state/_firmware.py::FirmwareStore._upsert_firmware_device_anchor_sync": 196,
     "ori/security/commissioning/proof_operation.py::ProofOperation._command": 194,

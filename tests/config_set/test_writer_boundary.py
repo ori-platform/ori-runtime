@@ -5,7 +5,7 @@
 
 Validation, the doctor, dry runs and candidate loads never advance the latch or
 the generation, because nothing but `ori/config_set/start.py` names the writer,
-and nothing yet names the start step's two committing entry points.
+and only the runtime's start names the start step's committing entry points.
 """
 
 from __future__ import annotations
@@ -15,29 +15,38 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWED = {"ori/config_set/_commit.py", "ori/config_set/start.py"}
-#: Who may call `accept_presented` or `accept_binding`: nobody yet.
-ENTRY_CALLERS: set[str] = set()
+#: Who may call `accept_presented` or `accept_binding`: the runtime's start.
+ENTRY_CALLERS = {"ori/runtime/_config_set_wiring.py"}
 ENTRY_POINTS = ("accept_presented", "accept_binding")
+#: The runtime's wrapper of `accept_presented`, and who may name it: the
+#: module defining it and the configuration stage.
+WRAPPER = ("accept_configuration",)
+WRAPPER_CALLERS = {
+    "ori/runtime/_config_set_wiring.py",
+    "ori/runtime/_startup_foundation.py",
+}
 LIMIT = (
     "this scan is lexical: it sees imports, names, attributes and string "
     "constants in ori/ and scripts/, never a name built at run time"
 )
 
 
-def _names_an_entry_point(tree: ast.AST) -> bool:
+def _names_an_entry_point(
+    tree: ast.AST, entry_points: tuple[str, ...] = ENTRY_POINTS
+) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and any(
-            alias.name in ENTRY_POINTS for alias in node.names
+            alias.name in entry_points for alias in node.names
         ):
             return True
         if isinstance(node, ast.Name | ast.Attribute):
             name = node.id if isinstance(node, ast.Name) else node.attr
-            if name in ENTRY_POINTS:
+            if name in entry_points:
                 return True
         if (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
-            and any(entry in node.value for entry in ENTRY_POINTS)
+            and any(entry in node.value for entry in entry_points)
         ):
             return True
     return False
@@ -86,7 +95,7 @@ def test_only_the_start_step_names_the_record_writer() -> None:
     assert offenders == [], f"{offenders} name the record writer; {LIMIT}"
 
 
-def test_nothing_calls_the_committing_entry_points_yet() -> None:
+def test_only_the_runtime_start_calls_the_committing_entry_points() -> None:
     offenders = [
         relative
         for relative, tree in _sources()
@@ -95,6 +104,25 @@ def test_nothing_calls_the_committing_entry_points_yet() -> None:
         and _names_an_entry_point(tree)
     ]
     assert offenders == [], f"{offenders} reach a committing entry point; {LIMIT}"
+
+
+def test_only_the_configuration_stage_calls_the_runtime_wrapper() -> None:
+    offenders = [
+        relative
+        for relative, tree in _sources()
+        if relative not in WRAPPER_CALLERS and _names_an_entry_point(tree, WRAPPER)
+    ]
+    assert offenders == [], f"{offenders} reach accept_configuration; {LIMIT}"
+
+
+def test_the_wrapper_scan_sees_each_spelling() -> None:
+    for source in (
+        "from ori.runtime._config_set_wiring import accept_configuration",
+        "wiring.accept_configuration(path, admit=check)",
+        "getattr(wiring, 'accept_configuration')",
+    ):
+        assert _names_an_entry_point(ast.parse(source), WRAPPER), source
+    assert not _names_an_entry_point(ast.parse("accept_presented(d)"), WRAPPER)
 
 
 def test_the_scan_sees_each_spelling() -> None:

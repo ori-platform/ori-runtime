@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from ori.config._config import Config
 from ori.config._fields import ConfigValidationError
 from ori.config._provisioning import ProvisioningDocument
 from ori.config_set import _commit, start
@@ -430,3 +431,33 @@ def test_a_v2_document_with_no_config_digest_is_malformed(
     report = _start(case, hardened=False)
     assert (report.outcome, report.verdict) == ("refuse", "malformed")
     assert read_record(case.record_dir) == Missing()
+
+
+def test_a_refused_admission_leaves_the_accepted_generation(case: Case) -> None:
+    """A host check that refuses the decided Config commits nothing, so the
+    accepted generation is not advanced past a document the start refused."""
+    case.present(case.document(_doc(3, "c3"))[0])
+    assert _start(case).outcome == "start"
+    before = (case.record_dir / "record.json").read_bytes()
+    case.present(case.document(_doc(4, "c4"))[0])
+    seen: list[Config] = []
+
+    def _refuse(config: Config) -> None:
+        seen.append(config)
+        raise ConfigValidationError("simulated host refusal")
+
+    report = asyncio.run(
+        start.accept_presented(
+            directory=case.record_dir,
+            config_path=str(case.config),
+            runtime_state=(case.store,),
+            admit=_refuse,
+            wait_s=1.0,
+        )
+    )
+    assert report.outcome == "refuse" and report.reason == "simulated host refusal"
+    assert len(seen) == 1 and report.config is None
+    assert (case.record_dir / "record.json").read_bytes() == before
+    assert (_start(case).outcome, _start(case).verdict) == ("start", "accepted")
+    stored = read_record(case.record_dir)
+    assert isinstance(stored, Latched) and stored.provisioning.generation == 4

@@ -355,6 +355,19 @@ def no_real_gpio(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def config_record_per_test(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Give each test its own unmanaged configuration record.
+
+    An unmanaged run keeps one record per account, under `XDG_STATE_HOME`, so
+    without this every start in the suite would share the developer's record
+    and the second device id would be refused as another device's.
+    """
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("xdg-state")))
+
+
+@pytest.fixture(autouse=True)
 def no_child_outlives_its_test() -> Iterator[None]:
     """Fail a test that leaves a running child no Supervised holds.
 

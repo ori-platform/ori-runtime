@@ -17,6 +17,13 @@ from ori.config import ConfigValidationError, read_config_document
 from ori.doctor import InstallIdentity
 from ori.utils.path_utils import shown
 
+# The system service runs as one account, under one name, everywhere. `postgres`
+# and `docker` are not per-host choices, and neither is this: a fixed name is
+# what lets documentation, unit files, permission checks, support answers and an
+# operator's own muscle memory all refer to the same thing. A configurable name
+# buys nothing an operator wants and costs a variable that every one of those
+# has to carry.
+SERVICE_USER = "ori-runtime"
 SERVICE_NAME = "ori-runtime.service"
 SYSTEM_ROOT = Path("/opt/ori")
 SYSTEM_UNIT = Path("/etc/systemd/system") / SERVICE_NAME
@@ -125,6 +132,14 @@ def resolve_identity(
     *, scope: str | None = None, root: Path | None = None
 ) -> tuple[InstallIdentity, str]:
     """Return the installation's identity and its configured device id."""
+    identity = resolve_install_layout(scope=scope, root=root)
+    return identity, _device_id(identity.config_path)
+
+
+def resolve_install_layout(
+    *, scope: str | None = None, root: Path | None = None
+) -> InstallIdentity:
+    """The installation's identity from its layout alone; no document is read."""
     resolved_scope = scope or detect_scope(root)
     install_root = root or default_root(resolved_scope)
     current = install_root / "current"
@@ -146,7 +161,7 @@ def resolve_identity(
 
     data = install_root / "data"
     config_path = data / "ori.yaml"
-    identity = InstallIdentity(
+    return InstallIdentity(
         scope=resolved_scope,
         version=active.name,
         install_root=install_root,
@@ -157,7 +172,6 @@ def resolve_identity(
         unit_path=default_unit(resolved_scope),
         service_user=_service_user(resolved_scope),
     )
-    return identity, _device_id(config_path)
 
 
 def _service_user(scope: str) -> str | None:

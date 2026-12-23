@@ -51,11 +51,22 @@ class AcceptanceLock:
         return read_at(self._fd)
 
 
-def _open_controlled(directory: Path) -> int:
-    """Create the directory owner-only if absent, then open it and check who controls it."""
+def _open_controlled(directory: Path, service_uid: int | None) -> int:
+    """Create the directory owner-only if absent, then open it and check who controls it.
+
+    It must be owned by this account. Running as root, a directory owned by
+    *service_uid*, the installation's service account, is accepted too; no
+    other owner ever is. A directory root has just created is handed to
+    *service_uid* through its no-follow descriptor, once that descriptor shows
+    the directory root created: root's own, mode 0700.
+    """
+    euid = os.geteuid()
+    service = service_uid if euid == 0 else None
+    created = False
     with contextlib.suppress(FileExistsError):
         os.makedirs(directory.parent, mode=0o700, exist_ok=True)
         os.mkdir(directory, 0o700)
+        created = True
     try:
         fd = open_directory(directory)
     except OSError as exc:
@@ -63,22 +74,43 @@ def _open_controlled(directory: Path) -> int:
             f"the record directory {shown(directory)} cannot be opened as a "
             f"directory: {os.strerror(exc.errno or 0)}"
         ) from None
-    info = os.fstat(fd)
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
+    try:
+        info = os.fstat(fd)
+        if created and service is not None:
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != euid
+                or stat.S_IMODE(info.st_mode) != 0o700
+            ):
+                raise RecordLockError(
+                    f"the record directory {shown(directory)} changed while it "
+                    "was being created"
+                )
+            os.fchown(fd, service, -1)
+            info = os.fstat(fd)
+        if info.st_uid not in {euid, service} or stat.S_IMODE(info.st_mode) & 0o022:
+            raise RecordLockError(
+                f"the record directory {shown(directory)} is not owned by this "
+                "account, or others may write to it"
+            )
+    except BaseException:
         os.close(fd)
-        raise RecordLockError(
-            f"the record directory {shown(directory)} is not owned by this "
-            "account, or others may write to it"
-        )
+        raise
     return fd
 
 
 @contextlib.asynccontextmanager
 async def acquire(
-    directory: Path, *, wait_s: float = DEFAULT_WAIT_S
+    directory: Path,
+    *,
+    wait_s: float = DEFAULT_WAIT_S,
+    service_uid: int | None = None,
 ) -> AsyncGenerator[AcceptanceLock, None]:
-    """Hold the acceptance lock on *directory*, waiting at most *wait_s*."""
-    fd = await asyncio.to_thread(_open_controlled, directory)
+    """Hold the acceptance lock on *directory*, waiting at most *wait_s*.
+
+    *service_uid* matters only to root: see `_open_controlled`.
+    """
+    fd = await asyncio.to_thread(_open_controlled, directory, service_uid)
     try:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait_s

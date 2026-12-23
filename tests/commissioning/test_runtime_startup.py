@@ -43,6 +43,7 @@ from tests.commissioning.signing import (
     public_key_b64,
     sign_envelope,
 )
+from tests.config_record import record_a_previous_start
 
 SEED = EPHEMERAL_SEED
 DEVICE = "bench-runtime-01"
@@ -287,6 +288,8 @@ async def test_hardened_posture_refuses_declared_hardware_without_a_binding(
     monkeypatch.delenv(COMMISSIONING_ANCHOR_ENV, raising=False)
     config = Config.load(str(_write_config(tmp_path)))
     config.device.deployment_profile = "production"
+    # The configuration stage, which records the set, is not run here.
+    record_a_previous_start(DEVICE)
     runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
     store = StateStore(db_path=str(tmp_path / "state.db"))
     await store.open()
@@ -307,6 +310,8 @@ async def test_hardened_posture_starts_with_an_accepted_demonstrated_binding(
     _write_binding(tmp_path, proof_method="actuate_and_observe")
     config = Config.load(str(_write_config(tmp_path)))
     config.device.deployment_profile = "production"
+    # The configuration stage, which records the set, is not run here.
+    record_a_previous_start(DEVICE)
     runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
     store = StateStore(db_path=str(tmp_path / "state.db"))
     await store.open()
@@ -495,6 +500,8 @@ async def test_a_provisional_binding_is_retained_apart_from_the_one_in_force(
     monkeypatch.setenv(COMMISSIONING_ANCHOR_ENV, public_key_b64(SEED))
     _write_binding(tmp_path, control_proof_method="undemonstrated")
     config = Config.load(str(_write_config(tmp_path)))
+    # The configuration stage, which records the set, is not run here.
+    record_a_previous_start(DEVICE)
     runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
     store = StateStore(db_path=str(tmp_path / "state.db"))
     await store.open()
@@ -534,6 +541,8 @@ async def test_a_retained_binding_with_an_unproven_leg_is_retired_on_load(
     """A row retained before the leg existed proves half a chain, so it is not in force."""
     monkeypatch.setenv(COMMISSIONING_ANCHOR_ENV, public_key_b64(SEED))
     config = Config.load(str(_write_config(tmp_path)))
+    # The configuration stage, which records the set, is not run here.
+    record_a_previous_start(DEVICE)
     runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
     store = StateStore(db_path=str(tmp_path / "state.db"))
     await store.open()

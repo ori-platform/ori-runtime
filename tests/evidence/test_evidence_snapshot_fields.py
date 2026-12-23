@@ -10,6 +10,7 @@ verifier at the attestor's construction seam, which these tests install.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import json
 import sqlite3
@@ -18,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from ori import cli
 from ori.runtime import OriRuntime
 from ori.security.evidence.disposition import (
     DispositionScope,
@@ -211,9 +213,7 @@ async def test_another_identitys_copies_are_served_as_foreign(site_root: Path) -
     assert waiting_ids == [DEVICE] * len(waiting_ids) and len(waiting_ids) >= 2
     waiting = len(waiting_ids)
 
-    config.write_text(
-        config.read_text().replace(f"id: {DEVICE}", "id: replacement-01", 1)
-    )
+    await _replace_identity(config)
     runtime, task = await _started(config)
     try:
         assert (await _evidence(runtime))["foreign_identity_pending_count"] == waiting
@@ -330,9 +330,7 @@ async def test_a_stop_is_named_and_a_replacement_identity_recovers(
     retained = _outbox_rows(site_root)
     assert retained
 
-    config.write_text(
-        config.read_text().replace(f"id: {DEVICE}", "id: replacement-01", 1)
-    )
+    await _replace_identity(config)
     runtime, task = await _started(config)
     try:
         replaced = await _snapshot(runtime)
@@ -344,6 +342,20 @@ async def test_a_stop_is_named_and_a_replacement_identity_recovers(
     finally:
         await _stopped(runtime, task)
     assert set(_outbox_rows(site_root)) >= set(retained)
+
+
+async def _replace_identity(config: Path) -> None:
+    """Re-provision the device under a replacement identity on this installation.
+
+    Renaming `device.id` under the retired identity's configuration record is
+    refused until `ori config-set retire-identity` retires that record.
+    """
+    config.write_text(
+        config.read_text().replace(f"id: {DEVICE}", "id: replacement-01", 1)
+    )
+    with pytest.raises(AssertionError, match="bound to device"):
+        await _started(config)
+    assert await asyncio.to_thread(cli.main, ["config-set", "retire-identity"]) == 0
 
 
 def _outbox_rows(files: Path) -> list[str]:

@@ -18,24 +18,29 @@ writer.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from ori.config._config import Config
 from ori.config._fields import ConfigValidationError
+from ori.config._posture import requires_production_posture
 from ori.config._provisioning import ProvisioningDocument, decide_provisioning_document
 from ori.config_set._commit import commit_record
 from ori.config_set.lock import DEFAULT_WAIT_S, AcceptanceLock, RecordLockError, acquire
 from ori.config_set.record import (
+    RETIRED,
+    TEMPORARY,
     AcceptedProvisioning,
     BindingPosition,
     Corrupt,
     Latched,
     Missing,
-    occupied,
+    occupants,
+    read_retired,
     require_device_id,
 )
 from ori.config_set.transitions import (
@@ -47,15 +52,14 @@ from ori.config_set.transitions import (
     SetState,
     actuation_licensed,
     as_record,
-    binding_freshness,
-    binding_predecessor,
-    compose_binding,
+    decide_binding,
     decide_provisioning,
     inventory_mismatch,
     start_outcome,
 )
 from ori.security.commissioning.anchors import AnchorError
 from ori.security.config_anchors_v2 import load_config_anchors
+from ori.utils.path_utils import shown
 
 Outcome = Literal["start", "start_degraded", "refuse", "anchor_collision", "shared_key"]
 
@@ -124,9 +128,10 @@ def _anchor_refusal() -> tuple[Outcome, str] | None:
         load_config_anchors()
     except AnchorError as exc:
         reason = str(exc).split(":", 1)[0]
+        message = f"the anchor set is refused: {exc}"
         if reason in ("anchor_collision", "shared_key"):
-            return reason, str(exc)  # type: ignore[return-value]
-        return "refuse", str(exc)
+            return reason, message  # type: ignore[return-value]
+        return "refuse", message
     return None
 
 
@@ -138,13 +143,37 @@ def _state_under(
     if isinstance(read, Corrupt):
         return f"the configuration record is refused: {read.reason}"
     if isinstance(read, Missing):
-        if occupied(lock.directory, runtime_state):
+        retired = _retired_only(lock)
+        if isinstance(retired, str):
+            return retired
+        if retired:
+            return Fresh(retired)
+        held = occupants(lock.directory, runtime_state)
+        if held:
             return (
-                "the configuration record is missing on an occupied installation; "
-                "it is never read as unlatched"
+                "the configuration record is missing on an occupied installation "
+                f"({', '.join(shown(path) for path in held)}); it is never read "
+                "as unlatched"
             )
         return Fresh()
     return read
+
+
+def _retired_only(lock: AcceptanceLock) -> frozenset[str] | str:
+    """The retired device_ids when the record directory holds retired records
+    and nothing else but the writer's temporaries; empty otherwise, or why a
+    retired record is refused. The store and evidence key a retired identity
+    left stay, so they do not occupy the installation then."""
+    names = [n for n in os.listdir(lock.directory_fd) if not TEMPORARY.match(n)]
+    if not names or not all(RETIRED.match(name) for name in names):
+        return frozenset()
+    retired: set[str] = set()
+    for name in names:
+        record = read_retired(lock.directory_fd, name)
+        if isinstance(record, Corrupt):
+            return f"the configuration record is refused: {record.reason}"
+        retired.add(record.device_id)
+    return frozenset(retired)
 
 
 def _arrival(document: ProvisioningDocument) -> ProvisioningArrival:
@@ -203,6 +232,27 @@ def _decide_document(state: SetState, config_path: str) -> _Decided:
     return _Decided(decision.verdict, decision.state, "", document, config)
 
 
+def presented_state(state: SetState, config_path: str) -> SetState | str:
+    """The set after the start decides *config_path* over *state*, or why it refuses.
+
+    Read-only, for the installer's and delivery's pre-checks under the lock.
+    The start's anchor-set and host checks are not run here.
+    """
+    try:
+        decided = _decide_document(state, config_path)
+    except RecordBoundError as exc:
+        return str(exc)
+    if decided.config is None:
+        return decided.reason or f"the presented document is refused: {decided.verdict}"
+    return decided.state
+
+
+def candidate_refusal(state: SetState, config_path: str) -> str | None:
+    """Why the start would refuse *config_path* presented over *state*, or None."""
+    after = presented_state(state, config_path)
+    return after if isinstance(after, str) else None
+
+
 def _refused(reason: str, verdict: str | None = None) -> StartReport:
     return StartReport("refuse", verdict, reason, None, None)
 
@@ -212,20 +262,24 @@ async def accept_presented(
     directory: Path,
     config_path: str,
     runtime_state: tuple[Path, ...],
-    hardened: bool,
+    hardened: bool | None = None,
+    admit: Callable[[Config], None] | None = None,
     wait_s: float = DEFAULT_WAIT_S,
 ) -> StartReport:
     """Decide the presented provisioning document at start and commit the set.
 
-    Every refusal is a `refuse` report, the record directory's and the
-    commit's included; nothing is committed for a refused document.
+    *admit* runs on the decided Config before the commit, under the lock; a
+    `ConfigValidationError` it raises refuses the document. *hardened*
+    defaults to the decided Config's posture. Every refusal is a `refuse`
+    report, the record directory's and the commit's included; nothing is
+    committed for a refused document.
     """
     collided = await asyncio.to_thread(_anchor_refusal)
     if collided is not None:
         return StartReport(collided[0], None, collided[1], None, None)
     try:
         return await _accept_under_lock(
-            directory, config_path, runtime_state, hardened, wait_s
+            directory, config_path, runtime_state, hardened, admit, wait_s
         )
     except (RecordLockError, OSError) as exc:
         return _refused(f"the configuration record cannot be held: {exc}")
@@ -235,7 +289,8 @@ async def _accept_under_lock(
     directory: Path,
     config_path: str,
     runtime_state: tuple[Path, ...],
-    hardened: bool,
+    hardened: bool | None,
+    admit: Callable[[Config], None] | None,
     wait_s: float,
 ) -> StartReport:
     async with acquire(directory, wait_s=wait_s) as lock:
@@ -264,6 +319,13 @@ async def _accept_under_lock(
                 state,
                 view_of(state),
             )
+        if admit is not None:
+            try:
+                admit(decided.config)
+            except ConfigValidationError as exc:
+                return StartReport(
+                    "refuse", None, str(exc), state, view_of(state), document
+                )
         after = decided.state
         if after != state or isinstance(state, Fresh):
             record = as_record(after, _arrival(document).device_id)
@@ -272,7 +334,11 @@ async def _accept_under_lock(
         after,
         document_accepted=True,
         hardware=declares_actuating_hardware(document.data),
-        hardened=hardened,
+        hardened=hardened
+        if hardened is not None
+        else requires_production_posture(
+            device=decided.config.device, security=decided.config.security
+        ),
     )
     return StartReport(
         outcome,
@@ -283,6 +349,23 @@ async def _accept_under_lock(
         document,
         decided.config,
     )
+
+
+@contextlib.asynccontextmanager
+async def holding_set(
+    *,
+    directory: Path,
+    runtime_state: tuple[Path, ...],
+    service_uid: int | None = None,
+    wait_s: float = DEFAULT_WAIT_S,
+) -> AsyncGenerator[SetState | str, None]:
+    """The accepted set, or why a start would refuse, with the lock held throughout.
+
+    For the installer's and delivery's pre-checks: they decide over the set and
+    replace a presented artifact under the lock, and never write the record.
+    """
+    async with acquire(directory, wait_s=wait_s, service_uid=service_uid) as lock:
+        yield await asyncio.to_thread(_state_under, lock, runtime_state)
 
 
 async def load_set(
@@ -301,19 +384,24 @@ async def accept_binding(
     directory: Path,
     arrival: BindingArrival,
     revision: Callable[[BindingPosition | None], str | None],
+    retain: Callable[[], Awaitable[None]] | None = None,
+    store_in_force: bool = False,
     wait_s: float = DEFAULT_WAIT_S,
 ) -> Decision:
     """Decide a binding that passed its own stages before freshness, and commit it.
 
-    *revision* is the binding contract's retained-zone revision check, given the
-    predecessor the set names; it returns that contract's verdict or None. An
-    arrival whose device id no record can hold is `malformed`. Raises
-    `RecordBoundError` for another device's record, and `ValueError` for a
-    record the start would refuse or a record directory that cannot be locked,
-    read or written.
+    The decision is `decide_binding`'s; *revision* is the binding contract's
+    retained-zone revision check, given the predecessor the set names, and
+    *store_in_force* marks the store's binding in force presented again.
+    *retain* writes an `accepted` binding's body to the state store under the
+    lock, before its position is committed. Raises `RecordBoundError` for
+    another device's record, and `ValueError` for a record the start would
+    refuse or a record directory that cannot be locked, read or written.
     """
     try:
-        return await _bind_under_lock(directory, arrival, revision, wait_s)
+        return await _bind_under_lock(
+            directory, arrival, revision, retain, store_in_force, wait_s
+        )
     except (RecordLockError, OSError) as exc:
         raise ValueError(f"the configuration record cannot be held: {exc}") from None
 
@@ -322,23 +410,19 @@ async def _bind_under_lock(
     directory: Path,
     arrival: BindingArrival,
     revision: Callable[[BindingPosition | None], str | None],
+    retain: Callable[[], Awaitable[None]] | None,
+    store_in_force: bool,
     wait_s: float,
 ) -> Decision:
     async with acquire(directory, wait_s=wait_s) as lock:
         state = await asyncio.to_thread(_state_under, lock, ())
         if isinstance(state, str):
             raise ValueError(state)
-        try:
-            require_device_id(arrival.device_id)
-        except ValueError:
-            return Decision("malformed", state)
-        stale = binding_freshness(state, arrival)
-        if stale is not None:
-            return Decision(stale, state)
-        refused = revision(binding_predecessor(state))
-        if refused is not None:
-            return Decision(refused, state)
-        decision = compose_binding(state, arrival)
+        decision = decide_binding(
+            state, arrival, revision, store_in_force=store_in_force
+        )
+        if decision.verdict == "accepted" and retain is not None:
+            await retain()
         if decision.state != state:
             record = as_record(decision.state, arrival.device_id)
             await asyncio.to_thread(commit_record, lock, record)

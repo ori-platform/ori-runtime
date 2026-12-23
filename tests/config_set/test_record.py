@@ -250,6 +250,38 @@ def test_a_directory_others_may_write_is_refused(tmp_path: Path) -> None:
         asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    ("euid", "service_uid", "admitted"),
+    [
+        # Root admits the installation's service account, and no other owner.
+        (0, "owner", True),
+        (0, "another", False),
+        (0, None, False),
+        # Any other account admits only itself, whatever service account is named.
+        ("another", "owner", False),
+    ],
+)
+def test_only_root_admits_a_directory_the_service_account_owns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, euid, service_uid, admitted
+) -> None:
+    """D1: root, as the installer, may lock the record dir it gave the service account."""
+    directory = tmp_path / "set"
+    directory.mkdir(mode=0o700)
+    owner = os.stat(directory).st_uid
+    uids = {"owner": owner, "another": owner + 1, None: None, 0: 0}
+    monkeypatch.setattr(lock.os, "geteuid", lambda: uids[euid])
+
+    async def run() -> None:
+        async with lock.acquire(directory, wait_s=0.2, service_uid=uids[service_uid]):
+            pass
+
+    if admitted:
+        asyncio.run(run())
+    else:
+        with pytest.raises(lock.RecordLockError, match="not owned by this account"):
+            asyncio.run(run())
+
+
 def test_a_symlink_in_place_of_the_directory_is_refused(tmp_path: Path) -> None:
     (tmp_path / "elsewhere").mkdir(mode=0o700)
     (tmp_path / "set").symlink_to(tmp_path / "elsewhere")

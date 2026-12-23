@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from ori.config_set.transitions import BindingVerdict
 from ori.security.commissioning.anchors import CommissioningAnchors
 from ori.security.commissioning.binding import (
     AcceptedBinding,
@@ -119,6 +121,37 @@ class BindingStore(Protocol):
 
     async def clear_provisional_binding(self) -> None:
         """Drop the provisional record."""
+
+
+class BindingCommit(Protocol):
+    """Decides a binding against the configuration set's record and commits its
+    position; *retain* writes its body to the store first. *store_in_force*
+    marks the store's binding in force presented again. Returns the set's
+    verdict."""
+
+    async def __call__(
+        self,
+        binding: AcceptedBinding,
+        retain: Callable[[], Awaitable[None]],
+        *,
+        store_in_force: bool = False,
+    ) -> BindingVerdict: ...
+
+
+#: The stage each set verdict on a binding is reported at, one entry per verdict.
+SET_VERDICT_STAGES: dict[BindingVerdict, str] = {
+    "accepted": "accepted",
+    "inventory_ahead": "composition",
+    "inventory_behind": "composition",
+    "stale": "freshness",
+    "malformed": "parses",
+}
+
+
+def set_verdict_stage(verdict: BindingVerdict) -> str:
+    """The stage a set verdict on a binding is reported at; `KeyError` for any
+    other token."""
+    return SET_VERDICT_STAGES[verdict]
 
 
 @dataclass(frozen=True)
@@ -419,8 +452,14 @@ async def load_commissioning_state(
     posture: Posture,
     profiles: ProfileSet,
     store: BindingStore,
+    commit: BindingCommit | None = None,
 ) -> CommissioningState:
-    """Reload the binding in force, then present the file beside the config if any."""
+    """Reload the binding in force, then present the file beside the config if any.
+
+    With *commit*, an accepted binding, and the binding in force presented
+    again, is decided against the configuration set's record as well; a
+    binding the set does not accept leaves the binding in force unchanged.
+    """
     state = CommissioningState(anchors=anchors, inventory=inventory)
     row = await store.get_commissioned_binding_in_force()
     retained = _readable(row, state, "in force")
@@ -468,8 +507,19 @@ async def load_commissioning_state(
     presented_seq = _presented_seq(document)
     if state.in_force is not None and is_the_binding_in_force(document, state.in_force):
         # The file is the document already in force, byte for byte; there is
-        # nothing to re-decide and nothing to retain twice.
-        state.last_verdict = Verdict("accepted", "accepted", presented_seq, now_ms())
+        # nothing to re-verify and nothing to retain twice. The set decides it
+        # again: before the latch that records one only the store holds.
+        verdict: BindingVerdict = "accepted"
+        if commit is not None:
+            verdict = await commit(
+                state.in_force, _nothing_to_retain, store_in_force=True
+            )
+        state.last_verdict = Verdict(
+            set_verdict_stage(verdict),
+            verdict,
+            presented_seq,
+            now_ms(),
+        )
         return state
 
     try:
@@ -512,6 +562,16 @@ async def load_commissioning_state(
         )
         return state
 
+    return await _apply_accepted(state, accepted, store, commit)
+
+
+async def _apply_accepted(
+    state: CommissioningState,
+    accepted: AcceptedBinding,
+    store: BindingStore,
+    commit: BindingCommit | None,
+) -> CommissioningState:
+    """Retain a verified binding: provisional, or in force once the set accepts it."""
     state.last_verdict = Verdict("accepted", "accepted", accepted.binding_seq, now_ms())
     if not accepted.in_force_eligible:
         await store.retain_provisional_binding(
@@ -534,18 +594,35 @@ async def load_commissioning_state(
         )
         return state
 
-    await store.retain_commissioned_binding(
-        binding_seq=accepted.binding_seq,
-        canonical_hash=accepted.canonical_hash,
-        device_id=accepted.device_id,
-        inventory_generation=accepted.inventory_generation,
-        signer_id=accepted.signer_id,
-        supersedes=accepted.supersedes,
-        canonical_json=accepted.canonical_bytes.decode("utf-8"),
-        signature=accepted.signature,
-        zones_json=_zones_json(accepted),
-    )
-    await store.clear_provisional_binding()
+    async def _retain() -> None:
+        await store.retain_commissioned_binding(
+            binding_seq=accepted.binding_seq,
+            canonical_hash=accepted.canonical_hash,
+            device_id=accepted.device_id,
+            inventory_generation=accepted.inventory_generation,
+            signer_id=accepted.signer_id,
+            supersedes=accepted.supersedes,
+            canonical_json=accepted.canonical_bytes.decode("utf-8"),
+            signature=accepted.signature,
+            zones_json=_zones_json(accepted),
+        )
+        await store.clear_provisional_binding()
+
+    if commit is None:
+        await _retain()
+    else:
+        verdict = await commit(accepted, _retain)
+        if verdict != "accepted":
+            state.last_verdict = Verdict(
+                set_verdict_stage(verdict), verdict, accepted.binding_seq, now_ms()
+            )
+            logger.warning(
+                "[commissioning] binding %d verified, and the configuration set "
+                "holds it as %s; binding in force unchanged",
+                accepted.binding_seq,
+                verdict,
+            )
+            return state
     state.in_force = accepted
     state.provisional = None
     state.problems = [p for p in state.problems if p != "binding_missing"]
@@ -556,6 +633,10 @@ async def load_commissioning_state(
         len(accepted.zones),
     )
     return state
+
+
+async def _nothing_to_retain() -> None:
+    """The binding in force is already the store's."""
 
 
 def is_the_binding_in_force(
