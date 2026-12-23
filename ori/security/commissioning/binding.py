@@ -964,10 +964,12 @@ def st_proof_consistency(b: dict[str, Any], ctx: VerifierContext) -> None:
     # onto wiring nobody proved.
     for zone in b["zones"]:
         for was in _retained_matches(zone, ctx.accepted_zone_state):
+            # Changed means different canonical bytes: -0.0 against 0.0 is a
+            # change though the numbers compare equal (commissioned-safety-binding/v3).
             changed = (
-                was.identity != zone["actuator"]["identity"]
-                or was.mapping != zone["actuator"]["commissioned_mapping"]
-                or was.sensor != zone["sensor"]
+                _differs(was.identity, zone["actuator"]["identity"])
+                or _differs(was.mapping, zone["actuator"]["commissioned_mapping"])
+                or _differs(was.sensor, zone["sensor"])
             )
             if not changed:
                 continue
@@ -989,6 +991,11 @@ def st_proof_consistency(b: dict[str, Any], ctx: VerifierContext) -> None:
                 and leg["performed_at_ms"] <= was.control_proof_at_ms
             ):
                 raise BindingRefusedError("proof_consistency", "stale_proof")
+
+
+def _differs(retained: object, presented: object) -> bool:
+    """Whether two field values have different canonical bytes."""
+    return canonical_json(retained) != canonical_json(presented)
 
 
 def _same_actuator(retained: dict[str, Any], identity: dict[str, Any]) -> bool:
