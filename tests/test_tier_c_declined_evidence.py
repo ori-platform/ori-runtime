@@ -288,20 +288,19 @@ class TestEachDecisionIsAttested:
             payload["replied_by"]["credential_id"] == proposal["admitted_credential_id"]
         )
 
-    async def test_a_rejection_with_no_reply_of_record_is_not_attested(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    async def test_a_rejection_is_attested_with_its_refuser(
+        self, tmp_path: Path
     ) -> None:
-        """`replied_by` is required for `rejected`; a decision that records no
-        admitted credential yields no row rather than a non-conforming one."""
+        """A no is admitted as a yes is, so `rejected` carries the credential
+        that refused as its required `replied_by`."""
         store = StateStore(str(tmp_path / "s.db"))
         await store.open()
         attestor = await _attestor(tmp_path)
         journal: list[str] = []
         try:
             dispatcher = await _dispatcher(store, _Operator("NO"), journal, attestor)
-            with caplog.at_level(logging.ERROR):
-                outcome = await asyncio.wait_for(_propose(dispatcher, store), 10)
-                await _settle(dispatcher)
+            outcome = await asyncio.wait_for(_propose(dispatcher, store), 10)
+            await _settle(dispatcher)
             (proposal,) = await store.get_tier_c_proposals()
         finally:
             await store.close()
@@ -309,13 +308,14 @@ class TestEachDecisionIsAttested:
         assert proposal["decision_state"] == adm.REJECTED
         assert journal == ["act:log_to_dashboard"]
         assert outcome.approved is False
-        assert _declined_rows(tmp_path) == []
-        assert any(
-            "no conforming reply of record" in r.getMessage() for r in caplog.records
+        (row,) = _declined_rows(tmp_path)
+        payload = _conforming(row)
+        assert payload["decision"] == adm.REJECTED
+        assert payload["replied_by"]["kind"] == "registry_credential"
+        assert (
+            payload["replied_by"]["credential_id"] == proposal["admitted_credential_id"]
         )
 
-
-class TestRestart:
     async def test_a_restart_abort_is_attested_at_emission_once(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
