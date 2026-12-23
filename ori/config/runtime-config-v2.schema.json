@@ -128,7 +128,7 @@
         "timezone": {
           "type": "string",
           "default": "",
-          "description": "IANA name. Resolution order: this value, host timezone, UTC."
+          "description": "IANA name. Required under production posture, as runtime-config/v2 Production posture states. Otherwise the resolution order is this value, host timezone, UTC."
         }
       },
       "required": true

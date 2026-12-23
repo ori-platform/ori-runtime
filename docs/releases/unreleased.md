@@ -799,6 +799,17 @@ release is cut.
 
 ## Known gaps in this release
 
+- The evidence producer still attests only Tier C and Tier D action rows, in
+  the payload shape evidence/v3 had before ori-platform/ori-specs#842.
+  The amended version refuses that shape. It attests every dispatched row
+  under an exact field set and adds `ACTION_RECORDED`. The vendored
+  `chain-row-v3.json` and the runtime's corpus checker follow the amendment.
+  The producer adopts it together with the evidence authority's verifier,
+  as the contract's producer gate requires (ori-runtime#1398).
+- The vendored runtime-config schema says `device.timezone` is required
+  under production posture. Start does not yet refuse a missing one
+  (ori-runtime#1399).
+
 - A firmware device's provisioning grant cannot be confirmed, so no firmware
   command is signed: no contract yet registers a firmware anchor with the
   evidence authority (ori-platform/ori-specs#748). Actuation through the
