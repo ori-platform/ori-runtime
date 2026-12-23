@@ -32,12 +32,15 @@ from ori.config._provisioning import ProvisioningDocument, decide_provisioning_d
 from ori.config_set._commit import commit_record
 from ori.config_set.lock import DEFAULT_WAIT_S, AcceptanceLock, RecordLockError, acquire
 from ori.config_set.record import (
+    RETIRED,
+    TEMPORARY,
     AcceptedProvisioning,
     BindingPosition,
     Corrupt,
     Latched,
     Missing,
     occupants,
+    read_retired,
     require_device_id,
 )
 from ori.config_set.transitions import (
@@ -140,6 +143,11 @@ def _state_under(
     if isinstance(read, Corrupt):
         return f"the configuration record is refused: {read.reason}"
     if isinstance(read, Missing):
+        retired = _retired_only(lock)
+        if isinstance(retired, str):
+            return retired
+        if retired:
+            return Fresh(retired)
         held = occupants(lock.directory, runtime_state)
         if held:
             return (
@@ -149,6 +157,23 @@ def _state_under(
             )
         return Fresh()
     return read
+
+
+def _retired_only(lock: AcceptanceLock) -> frozenset[str] | str:
+    """The retired device_ids when the record directory holds retired records
+    and nothing else but the writer's temporaries; empty otherwise, or why a
+    retired record is refused. The store and evidence key a retired identity
+    left stay, so they do not occupy the installation then."""
+    names = [n for n in os.listdir(lock.directory_fd) if not TEMPORARY.match(n)]
+    if not names or not all(RETIRED.match(name) for name in names):
+        return frozenset()
+    retired: set[str] = set()
+    for name in names:
+        record = read_retired(lock.directory_fd, name)
+        if isinstance(record, Corrupt):
+            return f"the configuration record is refused: {record.reason}"
+        retired.add(record.device_id)
+    return frozenset(retired)
 
 
 def _arrival(document: ProvisioningDocument) -> ProvisioningArrival:

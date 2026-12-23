@@ -96,6 +96,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_doctor(commands)
     _add_status(commands)
     _add_config(commands)
+    _add_config_set(commands)
     _add_skills(commands)
     _add_install(commands)
     _add_uninstall(commands)
@@ -216,6 +217,72 @@ def _add_config(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
     )
     validate.set_defaults(handler=_run_config_validate)
     parser.set_defaults(handler=_require_subcommand, parser=parser)
+
+
+def _add_config_set(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    parser = commands.add_parser(
+        "config-set",
+        help="act on this installation's configuration record",
+        description="Act on the configuration record of the running release.",
+        formatter_class=_formatter,
+        allow_abbrev=False,
+    )
+    subcommands = parser.add_subparsers(dest="subcommand", metavar="<subcommand>")
+    retire = subcommands.add_parser(
+        "retire-identity",
+        help="retire the record of a device identity being replaced",
+        description=(
+            "Retire the configuration record of the device identity being "
+            "replaced, the runtime's step of evidence-exchange's identity "
+            "replacement. Stop the service first. The record is kept beside "
+            "the next one, renamed; the next start accepts a new device.id, "
+            "never the retired one. A system installation's record is retired "
+            "by root only."
+        ),
+        epilog=(
+            "examples:\n"
+            "  sudo ori config-set retire-identity\n"
+            "\n"
+            "exit status:\n"
+            "  0  the record was retired\n"
+            "  1  the record could not be retired; nothing was changed\n"
+            "  2  the record's location could not be found\n"
+        ),
+        formatter_class=_formatter,
+        allow_abbrev=False,
+    )
+    retire.add_argument(
+        "--json", action="store_true", help="emit one JSON document on stdout"
+    )
+    retire.set_defaults(handler=_run_retire_identity)
+    parser.set_defaults(handler=_require_subcommand, parser=parser)
+
+
+def _run_retire_identity(args: argparse.Namespace) -> int:
+    import asyncio
+
+    from ori.config_set.location import RecordLocationError, record_location
+    from ori.config_set.lock import RecordLockError
+    from ori.config_set.retire import RetireError, retire_identity
+
+    try:
+        location = record_location()
+    except RecordLocationError as exc:
+        print(f"ori: {exc}", file=sys.stderr)
+        return EXIT_UNUSABLE
+    try:
+        device_id = asyncio.run(retire_identity(location))
+    except (RetireError, RecordLockError, OSError) as exc:
+        print(f"ori: the record was not retired: {exc}", file=sys.stderr)
+        return EXIT_FAILED
+    _emit(
+        args,
+        {"retired_device_id": device_id},
+        f"Retired the configuration record of device {device_id!r}.",
+    )
+    return EXIT_OK
 
 
 def _add_skills(

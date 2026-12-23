@@ -32,7 +32,11 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Fresh:
-    """No record on a genuinely empty installation: unlatched, holding nothing."""
+    """No record on a genuinely empty installation, or on one holding only
+    retired records: unlatched, holding nothing. *retired* names the retired
+    records' device_ids, which are never accepted again."""
+
+    retired: frozenset[str] = frozenset()
 
 
 SetState = Fresh | Unlatched | Latched
@@ -50,7 +54,8 @@ Withheld = Literal["not_accepted", "withdrawn", "inventory_mismatch"]
 
 
 class RecordBoundError(Exception):
-    """The record belongs to another device; re-identity goes through an empty root."""
+    """The record belongs to another device, or the device was retired here;
+    re-identity goes through `ori config-set retire-identity`."""
 
 
 @dataclass(frozen=True)
@@ -78,7 +83,14 @@ class Decision:
 
 
 def _bound(state: SetState, device_id: str) -> None:
-    if not isinstance(state, Fresh) and state.device_id != device_id:
+    if isinstance(state, Fresh):
+        if device_id in state.retired:
+            raise RecordBoundError(
+                f"the device {device_id!r} was retired on this installation, "
+                "and a retired identity is never accepted again"
+            )
+        return
+    if state.device_id != device_id:
         raise RecordBoundError(
             f"the configuration record is bound to device {state.device_id!r}, "
             f"and the artifact names {device_id!r}"

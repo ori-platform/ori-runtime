@@ -793,6 +793,10 @@ release is cut.
   remove `ori_state.db` and `ori_evidence.key` beside `ori.yaml`. There the
   record is per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`;
   set `XDG_STATE_HOME` per configuration to run two devices on one account.
+  To replace the device identity on the same installation, stop the service
+  and run `ori config-set retire-identity` (root on a system installation)
+  before starting under the new `device.id`; the retired identity is refused
+  from then on (docs/CONFIG_SET_RECORD.md).
 
 - **An unattended re-run that would change the interpreter target now
   stops.** A host that has gained `python3.13` or `python3.12` since its last

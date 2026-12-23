@@ -100,7 +100,36 @@ posture, when any of these exists (`ori/config_set/occupancy.py`):
 The refusal names each entry that occupies the installation.
 
 An empty record directory records nothing, so it does not count. Nothing
-clears the record.
+clears the record; `ori config-set retire-identity` retires it (below).
+
+## Replacing the device identity
+
+evidence-exchange's identity replacement re-provisions the device under a new
+`device.id` on the same installation, keeping the retired identity's evidence
+store. Renaming `device.id` under the record is refused as another device's.
+The runtime's step is `ori config-set retire-identity`, run with the service
+stopped (`ori/config_set/retire.py`):
+
+- Under the acceptance lock it renames `record.json` to
+  `record.retired-<sha256 of device_id>.json`, kept for audit. It links the
+  new name first, so an existing retired record is never replaced, and a run
+  stopped after the link completes when run again.
+- A system installation's record is retired by root only; a user
+  installation's by its account. No remote command, configuration or
+  installer argument reaches it.
+- A record directory that holds only retired records, beside nothing but the
+  writer's temporary file, starts fresh for a `device.id` none of them names,
+  whatever runtime state the retired identities left. Every retired
+  `device.id` is refused, at start and for a binding.
+- A retired record that cannot be read, or whose name is not its own
+  `device_id`'s, refuses the start. A retired record beside anything else in
+  the record directory, a live record included, makes it no fresh start: a
+  live record binds its device as before.
+
+Limit: the record directory belongs to the service account, which can already
+rewrite `record.json` itself, so the record and its retired copies bind what
+an installer, a delivery or a presented document can do, never that account.
+"Root only" refuses the command, not the account's own file writes.
 
 Limits:
 
