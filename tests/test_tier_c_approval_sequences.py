@@ -261,6 +261,8 @@ class Replay:
         monkeypatch.setattr(dispatcher_module, "_generate_proposal_id", self._next_id)
         monkeypatch.setattr(dispatcher_module, "next_approver_reply", self._sms_reply)
         self.seeded: Any = None
+        # Set by a corpus whose replies arrive through a real phone ingress.
+        self.phone_ingest: Callable[..., Awaitable[list[str]]] | None = None
 
     # ── the world ──────────────────────────────────────────────────────────
     def _next_id(self, *_: Any) -> str:
@@ -806,6 +808,9 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             replay.wall_ms = int(step["wall_ms"])
             target = str(step.get("proposal", main))
             assert replay.dispatcher is not None and replay.store is not None
+            if replay.phone_ingest is not None and "receive_path" in step:
+                unrepresented += await replay.phone_ingest(step, main, caplog)
+                continue
             if not step.get("authenticated", True):
                 # Ingress drops an unauthenticated reply before the dispatcher.
                 unrepresented += await _check(replay, step, main, caplog)

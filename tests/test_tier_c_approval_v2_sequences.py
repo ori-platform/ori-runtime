@@ -27,10 +27,14 @@ from typing import Any
 
 import pytest
 
+from ori.actions.sms import SMSAction
 from ori.network.events import ActionResult
+from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning import tier_c_admission as adm
 from ori.reasoning import tier_c_settlement
 from ori.reasoning.elevator import SkillContext
+from ori.reasoning.tier_c_approvers import next_approver_reply
+from tests.approvers_seed import APPROVER_PHONE
 from tests.test_tier_c_approval_sequences import (
     STEP_HANDLERS,
     VECTORS,
@@ -47,15 +51,21 @@ ADMISSION_V2 = json.loads(
     (VECTORS / "tier_c_approval_v2" / "admission-v2.json").read_text()
 )
 
-#: Sequences whose replies differ by `receive_path`: the store's reader decides
-#: which ingress a text may approve through, and the v1 harness feeds replies
-#: past that reader, so they are not driven here.
-PHONE_INGRESS_SEQUENCES: frozenset[str] = frozenset(
+#: Sequences whose replies carry a `receive_path`.
+RECEIVE_PATH_SEQUENCES: frozenset[str] = frozenset(
     seq["name"]
     for seq in ADMISSION_V2["sequences"]
     if any("receive_path" in step for step in seq["steps"])
 )
 
+#: Those with a reply through the WhatsApp provider poll, which no Tier C ask
+#: listens to: the governed workflow hears only the `sms` store and the LAN
+#: (`next_approver_reply`), and the ingress type has no WhatsApp member.
+WHATSAPP_POLL_SEQUENCES: frozenset[str] = frozenset(
+    seq["name"]
+    for seq in ADMISSION_V2["sequences"]
+    if any(step.get("receive_path") == "whatsapp_poll" for step in seq["steps"])
+)
 
 #: Sequences whose expectation the runtime does not meet, with what differs. The
 #: runtime closes a late-reply expiry through the same path as every unapproved
@@ -79,9 +89,21 @@ class V2Replay(Replay):
     proposal is open and a settlement failure at the executor's gate."""
 
     def __init__(
-        self, tmp_path: Path, proposal: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+        self,
+        tmp_path: Path,
+        proposal: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        phone_ingress: bool = False,
     ) -> None:
         super().__init__(tmp_path, proposal, monkeypatch)
+        self.empty_polls = 0
+        self.sms: SMSAction | None = None
+        if phone_ingress:
+            self.phone_ingest = self._ingest
+            monkeypatch.setattr(
+                dispatcher_module, "next_approver_reply", self._real_reader
+            )
         self.workflow_failure = asyncio.Event()
         self.settlement_failure = False
         real = tier_c_settlement.refuse_before_act
@@ -94,9 +116,77 @@ class V2Replay(Replay):
 
         monkeypatch.setattr(tier_c_settlement, "refuse_before_act", refuse_before_act)
 
+    async def _real_reader(self, *args: object, **kwargs: object) -> object:
+        """The production reader of the `sms` store, noted as listening."""
+        proposal_id = str(args[4])
+        self.replies.setdefault(proposal_id, asyncio.Queue())
+        self.listening[proposal_id] = self.listening.get(proposal_id, 0) + 1
+        try:
+            return await next_approver_reply(*args, **kwargs)
+        finally:
+            self.listening[proposal_id] -= 1
+
+    async def _ingest(
+        self, step: dict[str, Any], main: str, caplog: pytest.LogCaptureFixture
+    ) -> list[str]:
+        """A reply, written the way the ingress it names writes it."""
+        assert self.sms is not None and self.dispatcher is not None
+        decision = "YES" if step["decision"] == "yes" else "NO"
+        code = self.dispatcher._reply_codes._codes[main]
+        text = {
+            "reply_code": f"{decision}-{code}",
+            "proposal_id": f"{decision}-{main}",
+            "bare": decision,
+        }[step["names"]]
+        path = step["receive_path"]
+        before = self.empty_polls
+        if path == "modem":
+            stored = await self.sms.ingest_modem_message(APPROVER_PHONE, text)
+        else:
+            claims = set(step.get("claims", ()))
+            payload: dict[str, Any] = {"from": APPROVER_PHONE, "text": text}
+            if "provider_verified_body" in claims:
+                payload["provider_verified"] = True
+            if "bridge_authenticated" in claims:
+                payload["bridge_authenticated"] = True
+            # A token-only webhook is never an authenticating ingress, whatever
+            # its token verified; a signed one is as its own verification went.
+            stored = await self.sms.ingest_incoming_webhook(
+                payload,
+                authenticated=path == "webhook_signed" and bool(step["authenticated"]),
+            )
+        if stored:
+
+            async def read() -> bool:
+                task = self.tasks.get(main)
+                return (
+                    self.empty_polls >= before + 2
+                    or task is None
+                    or task.done()
+                    or await self.state_of(main) != adm.PROPOSED
+                )
+
+            await wait_until(read, what="the stored reply to be read or left")
+        await self.at_rest("phone ingress reply")
+        return await _check(self, step, main, caplog)
+
     async def start(self, *, recover: bool) -> None:
         await super().start(recover=recover)
-        assert self.dispatcher is not None
+        assert self.dispatcher is not None and self.store is not None
+        self.sms = SMSAction(
+            state_store=self.store,
+            allowed_senders={APPROVER_PHONE},
+            approvers=lambda: self.seeded,
+        )
+        real_consume = self.store.consume_incoming_reply
+
+        async def consume(*args: object, **kwargs: object) -> object:
+            found = await real_consume(*args, **kwargs)
+            if found is None:
+                self.empty_polls += 1
+            return found
+
+        self.store.consume_incoming_reply = consume  # type: ignore[method-assign]
         real_listen = self.dispatcher._governed_listen
 
         async def listen(*args: object, **kwargs: object) -> object:
@@ -244,15 +334,16 @@ async def test_admission_v2_sequence(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    if sequence["name"] in PHONE_INGRESS_SEQUENCES:
+    if sequence["name"] in WHATSAPP_POLL_SEQUENCES:
         pytest.skip(
-            "receive_path is decided at the store's reader, which this harness "
-            "replaces with the replies it feeds"
+            "no Tier C ask listens to the WhatsApp provider poll: the governed "
+            "workflow reads only the sms store and the LAN"
         )
     replay = V2Replay(
         tmp_path,
         {**ADMISSION_V2["proposal"], **sequence.get("proposal", {})},
         monkeypatch,
+        phone_ingress=sequence["name"] in RECEIVE_PATH_SEQUENCES,
     )
     try:
         unrepresented = await _bounded_run(replay, sequence, caplog)
@@ -266,8 +357,8 @@ def test_every_deviation_names_a_sequence_of_the_corpus() -> None:
     assert set(DEVIATIONS) <= {seq["name"] for seq in ADMISSION_V2["sequences"]}
 
 
-def test_the_driven_set_is_the_ten_sequences_without_a_receive_path() -> None:
-    assert len(ADMISSION_V2["sequences"]) - len(PHONE_INGRESS_SEQUENCES) == 10
+def test_the_receive_path_sequences_are_the_six_the_corpus_names() -> None:
+    assert len(RECEIVE_PATH_SEQUENCES) == 6 and len(WHATSAPP_POLL_SEQUENCES) == 2
     events = {
         step["event"] for seq in ADMISSION_V2["sequences"] for step in seq["steps"]
     }
