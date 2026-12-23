@@ -202,9 +202,10 @@ physical protection.
 
 Limits, each failing closed:
 
-- **A crash after the first binding after the latch.** Its body reaches the
-  store and the record commit is lost. The record and the store cannot tell
-  this from a binding retained before the latch, so it stays unlicensed, and
+- **A crash while a binding is accepted under the latch,** the first or any
+  later revision. Its body reaches the store and the record commit is lost.
+  The record and the store cannot tell this from a binding the record never
+  accepted, so it stays unlicensed, and
   a re-issued binding cannot pass both checks: the store expects it to
   supersede the stranded binding, the record the predecessor it names.
 - **A lost store with the record intact.** The record's accepted binding

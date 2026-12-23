@@ -142,7 +142,7 @@ release is cut.
   establishes an accepted position: that binding, unless the record names it,
   is refused as `stale`. Two cases stay unlicensed and require a separately
   defined recovery procedure: a crash between the store write and the record
-  commit of the first binding after the latch, and a lost store beside an
+  commit of any binding accepted under the latch, and a lost store beside an
   intact record whose accepted binding names a predecessor.
   `ori commissioning deliver` decides as the next start does, the presented
   document and then the binding, under its lock (`stale` and
