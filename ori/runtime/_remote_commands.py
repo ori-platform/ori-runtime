@@ -54,13 +54,6 @@ logger = logging.getLogger("ori.runtime")
 class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
     """Receiving, gating, executing and auditing remote commands."""
 
-    async def ingest_sms_webhook(self, payload: dict[str, Any]) -> bool:
-        """Store one inbound SMS webhook payload for approval workflows."""
-        if self._sms_action is None:
-            logger.warning("[runtime] SMSAction is not initialised")
-            return False
-        return await self._sms_action.ingest_incoming_webhook(payload)
-
     async def _handle_remote_command(
         self, command: RemoteCommand
     ) -> RemoteCommandExecutionResult:

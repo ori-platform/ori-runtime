@@ -838,8 +838,8 @@ included. Each phone ask, Tier B or C, draws an 8-character reply code, and a
 phone reply decides only as `YES-<reply_code>` or `NO-<reply_code>`: a bare
 reply, or one naming the proposal ID, is refused before admission, whatever
 `actions.approval_require_scoped_replies` says. The code is matched without
-regard to ASCII case, with surrounding ASCII whitespace and trailing full stops
-ignored; any other character makes the reply name no code. A phone decision
+regard to ASCII case, with leading ASCII whitespace and any trailing run of
+ASCII whitespace and full stops ignored; any other character makes the reply name no code. A phone decision
 records `operator_response` as null, and the code reaches no log, export,
 evidence or health surface.
 
