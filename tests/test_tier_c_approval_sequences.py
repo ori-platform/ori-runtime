@@ -45,6 +45,7 @@ from ori.reasoning.elevator import SkillContext
 from ori.reasoning.resource_gate import Admission
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.security import offline_tokens as offline_tokens_module
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.offline_tokens import V2_SIGNATURE_DOMAIN, OfflineTierCTokenVerifier
 from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
@@ -171,7 +172,10 @@ class _Operator:
 
     async def send(self, *, alert: Any, to_number: str) -> bool:
         if alert.intent.value == "tier_c_approval":
-            self._h.proposed.add(str(alert.template_variables[3]))
+            # The ask carries the reply code; the harness tracks proposal ids.
+            code = str(alert.template_variables[3])
+            held = self._h.dispatcher._reply_codes._codes if self._h.dispatcher else {}
+            self._h.proposed.add(next((p for p, c in held.items() if c == code), code))
         else:
             self.notices.append(alert.sms_body)
         return True
@@ -265,6 +269,7 @@ class Replay:
             channel="sms",
             from_number=APPROVER_PHONE,
             received_at_ms=self.wall_ms,
+            ingress=PhoneIngress.MODEM,
         )
 
     async def await_reply(self, proposal_id: str) -> Any:
@@ -805,8 +810,12 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             decision = "YES" if step["decision"] == "yes" else "NO"
             if step["path"] == "offline_token":
                 reply = replay.token_text(step["token"])
-            else:
+            elif step["path"] == "console":
+                # The console is no phone channel: it names the proposal ID.
                 reply = f"{decision}-{target}"
+            else:
+                codes = replay.dispatcher._reply_codes._codes
+                reply = f"{decision}-{codes.get(target, target)}"
             state_before = await replay.state_of(target)
             task = replay.tasks.get(target)
             listening = (

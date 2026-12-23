@@ -28,8 +28,8 @@ LIMIT = (
 )
 
 OVERSIZE_CEILINGS: dict[str, int] = {
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._run_approval_workflow": 423,
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._run_governed_workflow": 403,
+    "ori/reasoning/action_dispatcher.py::ActionDispatcher._run_approval_workflow": 368,
+    "ori/reasoning/action_dispatcher.py::ActionDispatcher._run_governed_workflow": 402,
     "ori/config/_config.py::Config._interpret": 210,
     "ori/config/_gateway.py::parse_gateway": 305,
     "ori/reasoning/elevator.py::IntelligenceElevator.reason_and_dispatch": 218,

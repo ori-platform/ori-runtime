@@ -975,6 +975,7 @@ def test_the_measured_line_claims_a_measurement_only_for_a_reported_time(
         action="open_protected_circuit",
         timeout_seconds=30,
         device_timezone="UTC",
+        reply_code="AB12CD34",
         reading=reading,
     )
     line = next(row for row in body.splitlines() if row.startswith("Measured: "))

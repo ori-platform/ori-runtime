@@ -857,6 +857,7 @@ def _bare_runtime() -> OriRuntime:
     runtime._config = None
     runtime._device_id = "dev-1"
     runtime._sms_webhook_server = None
+    runtime._sms_modem_inbox = None
     runtime._sms_action = None
     runtime._approver_registry = None
     return runtime
@@ -1502,7 +1503,7 @@ async def test_registry_operations_are_served_over_the_socket(
         context = RunContext(
             device_id="edge-1",
             verified_site_id="site-1",
-            authenticated_phone_channels=frozenset(),
+            authenticated_ingresses=frozenset(),
             anchors=Anchors(current=None),
             run_id="run",
         )
@@ -1552,7 +1553,11 @@ async def test_a_store_fault_preparing_the_registry_leaves_the_socket_serving(
 
     with caplog.at_level(logging.CRITICAL, logger="ori.security.approvers.wiring"):
         assert (
-            await prepare_registry_service(runtime._state_store, runtime._config)
+            await prepare_registry_service(
+                runtime._state_store,
+                runtime._config,
+                authenticated_ingresses=frozenset(),
+            )
             is None
         )
     assert any(

@@ -25,7 +25,7 @@ import pytest
 from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning.action_dispatcher import ActionDispatcher, ActionTier
 from ori.state.store import StateStore
-from tests.test_action_dispatcher import _context, _result
+from tests.test_action_dispatcher import _context, _phone_reply, _result
 from tests.waiting import drained, wait_until
 
 
@@ -85,15 +85,6 @@ async def _propose(d: ActionDispatcher, store: Any, reply: Any) -> Any:
         )
 
 
-def _proposal_reply(reply: str) -> AsyncMock:
-    """A listener answering *reply* scoped to the proposal it is asked about."""
-
-    async def listen(**kwargs: Any) -> str:
-        return f"{reply}-{kwargs['proposal_id']}"
-
-    return AsyncMock(side_effect=listen)
-
-
 @pytest.mark.parametrize(
     ("reply", "decision"),
     [
@@ -106,7 +97,11 @@ async def test_the_decision_is_durable_when_the_result_returns(
     tmp_path: Path, reply: str | None, decision: str
 ) -> None:
     async with _rig(tmp_path) as (d, store, db):
-        listen = _proposal_reply(reply) if reply else AsyncMock(return_value=None)
+        listen = (
+            _phone_reply(d, f"{reply}-{{code}}")
+            if reply
+            else AsyncMock(return_value=None)
+        )
         result = await _propose(d, store, listen)
         # Read before any drain: the row is already there.
         assert _decisions(db) == [decision]
@@ -132,7 +127,7 @@ async def test_a_late_refusal_records_the_approval_before_returning(
             "late_refusal",
             new=AsyncMock(return_value="refused_policy"),
         ):
-            result = await _propose(d, store, _proposal_reply("YES"))
+            result = await _propose(d, store, _phone_reply(d, "YES-{code}"))
         assert result.approved is True and result.executed is False
         assert _decisions(db) == ["approved"]
         d._executors["terminate_process"].assert_not_awaited()
@@ -166,7 +161,7 @@ async def test_a_store_held_past_its_busy_timeout_still_takes_the_decision(
 
         releasing = asyncio.create_task(release())
         try:
-            await _propose(d, store, _proposal_reply("NO"))
+            await _propose(d, store, _phone_reply(d, "NO-{code}"))
         finally:
             await releasing
             holder.close()
@@ -184,7 +179,7 @@ async def test_a_full_record_queue_does_not_drop_the_decision(tmp_path: Path) ->
         for _ in range(d._records.ceiling + 1):
             d._records.submit(held, label="filler")
         try:
-            await _propose(d, store, _proposal_reply("NO"))
+            await _propose(d, store, _phone_reply(d, "NO-{code}"))
             assert _decisions(db) == ["rejected"]
             assert _overrides(db) == 1
             assert d.decision_records_lost() == 0
@@ -198,7 +193,7 @@ async def test_a_refused_override_is_a_lost_action_record_not_a_lost_decision(
     async with _rig(tmp_path) as (d, store, db):
         refusing = AsyncMock(side_effect=sqlite3.DatabaseError("disk I/O error"))
         with patch.object(store, "log_override", new=refusing):
-            result = await _propose(d, store, _proposal_reply("NO"))
+            result = await _propose(d, store, _phone_reply(d, "NO-{code}"))
         # Not a lock: the store may have committed, so it is not retried.
         assert refusing.await_count == 1
         assert _decisions(db) == ["rejected"]
@@ -214,7 +209,7 @@ async def test_a_permanently_refused_decision_never_runs_the_act_again(
     async with _rig(tmp_path) as (d, store, db):
         refusing = AsyncMock(side_effect=sqlite3.DatabaseError("disk I/O error"))
         with patch.object(store, "log_tier_c_decision", new=refusing):
-            result = await _propose(d, store, _proposal_reply("YES"))
+            result = await _propose(d, store, _phone_reply(d, "YES-{code}"))
         assert refusing.await_count == 1
         assert d.decision_records_lost() == 1
         assert result.approved is True
@@ -236,7 +231,9 @@ async def test_a_caller_cancelled_mid_write_leaves_the_decision_landing(
             await real(**fields)
 
         with patch.object(store, "log_tier_c_decision", new=slow):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "NO-{code}"))
+            )
             await writing.wait()
             proposal.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -272,7 +269,9 @@ async def test_a_write_still_running_at_shutdown_is_counted_unknown(
             patch.object(store, "log_tier_c_decision", new=stuck),
             patch.object(d._awaited, "close", new=close_now),
         ):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "NO-{code}"))
+            )
             await writing.wait()
             proposal.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -315,7 +314,9 @@ async def test_a_caller_cancelled_mid_override_leaves_the_override_landing(
             await real(**fields)
 
         with patch.object(store, "log_override", new=slow):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "NO-{code}"))
+            )
             await writing.wait()
             proposal.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -360,7 +361,7 @@ async def test_an_act_followed_by_a_fault_records_its_decision_before_returning(
 ) -> None:
     async with _rig(tmp_path) as (d, store, db):
         with patch.object(d._awaited, "start", new=_first_decision_start_fails(d)):
-            result = await _propose(d, store, _proposal_reply("YES"))
+            result = await _propose(d, store, _phone_reply(d, "YES-{code}"))
         assert result.approved is True
         assert _decisions(db) == ["approved"]
         d._executors["terminate_process"].assert_awaited_once()
@@ -383,7 +384,9 @@ async def test_a_cancellation_while_recording_after_a_fault_keeps_the_act(
             patch.object(d._awaited, "start", new=_first_decision_start_fails(d)),
             patch.object(store, "log_tier_c_decision", new=slow),
         ):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("YES")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "YES-{code}"))
+            )
             await writing.wait()
             proposal.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -411,7 +414,7 @@ async def test_an_approval_error_is_recorded_before_the_result_returns(
             ),
             patch.object(store, "log_tier_c_decision", new=slow),
         ):
-            result = await _propose(d, store, _proposal_reply("YES"))
+            result = await _propose(d, store, _phone_reply(d, "YES-{code}"))
         assert result.operator_response == "approval_error"
         assert _decisions(db) == ["approval_error"]
         d._executors["terminate_process"].assert_not_awaited()
@@ -436,7 +439,9 @@ async def test_a_cancellation_while_recording_an_approval_error_keeps_the_safe_d
             ),
             patch.object(store, "log_tier_c_decision", new=slow),
         ):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("YES")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "YES-{code}"))
+            )
             await writing.wait()
             proposal.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -479,7 +484,7 @@ async def test_a_slow_override_lands_before_the_result_returns(tmp_path: Path) -
             await real(**fields)
 
         with patch.object(store, "log_override", new=slow):
-            await _propose(d, store, _proposal_reply("NO"))
+            await _propose(d, store, _phone_reply(d, "NO-{code}"))
         assert _overrides(db) == 1
 
 
@@ -488,7 +493,11 @@ async def test_a_decision_write_that_cannot_begin_still_leaves_the_override(
     tmp_path: Path, reply: str | None
 ) -> None:
     async with _rig(tmp_path) as (d, store, db):
-        listen = _proposal_reply(reply) if reply else AsyncMock(return_value=None)
+        listen = (
+            _phone_reply(d, f"{reply}-{{code}}")
+            if reply
+            else AsyncMock(return_value=None)
+        )
         with patch.object(d._awaited, "start", new=_first_decision_start_fails(d)):
             await _propose(d, store, listen)
         assert len(_decisions(db)) == 1
@@ -524,7 +533,11 @@ async def test_a_fault_after_the_safe_default_still_leaves_both_records(
     tmp_path: Path, fault: str, reply: str | None, decision: str
 ) -> None:
     async with _rig(tmp_path) as (d, store, db):
-        listen = _proposal_reply(reply) if reply else AsyncMock(return_value=None)
+        listen = (
+            _phone_reply(d, f"{reply}-{{code}}")
+            if reply
+            else AsyncMock(return_value=None)
+        )
         if fault == "clock":
             injected = _clock_fails_after(d, "log_to_dashboard")
         else:
@@ -551,7 +564,7 @@ async def test_a_clock_fault_after_an_approved_act_never_runs_the_safe_default(
 ) -> None:
     async with _rig(tmp_path) as (d, store, db):
         with _clock_fails_after(d, "terminate_process"):
-            result = await _propose(d, store, _proposal_reply("YES"))
+            result = await _propose(d, store, _phone_reply(d, "YES-{code}"))
         assert result.approved is True
         assert _decisions(db) == ["approved"]
         d._executors["terminate_process"].assert_awaited_once()
@@ -572,7 +585,7 @@ async def test_after_a_failed_decision_start_a_slow_override_lands_before_return
             patch.object(store, "log_override", new=slow),
             patch.object(d._awaited, "start", new=_first_decision_start_fails(d)),
         ):
-            await _propose(d, store, _proposal_reply("NO"))
+            await _propose(d, store, _phone_reply(d, "NO-{code}"))
         assert _overrides(db) == 1
 
 
@@ -596,7 +609,7 @@ async def test_a_write_that_cancels_itself_is_counted_lost(
             raise asyncio.CancelledError
 
         with patch.object(store, write, new=cancelled):
-            result = await _propose(d, store, _proposal_reply("NO"))
+            result = await _propose(d, store, _phone_reply(d, "NO-{code}"))
         assert result.approved is False
         assert d.record_backlog()["lost"] == 1
         assert d.decision_records_lost() == (1 if write == "log_tier_c_decision" else 0)
@@ -648,7 +661,7 @@ async def test_a_clock_fault_after_an_approval_errors_safe_default_still_records
             ),
             _clock_fails_after(d, "log_to_dashboard"),
         ):
-            result = await _propose(d, store, _proposal_reply("YES"))
+            result = await _propose(d, store, _phone_reply(d, "YES-{code}"))
         assert result.operator_response == "approval_error"
         assert _decisions(db) == ["approval_error"]
         d._executors["log_to_dashboard"].assert_awaited_once()
@@ -676,7 +689,9 @@ async def test_a_write_cut_while_waiting_to_retry_is_lost_not_unknown(
             raise sqlite3.OperationalError("database is locked")
 
         with patch.object(store, "log_tier_c_decision", new=locked):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "NO-{code}"))
+            )
             await refused.wait()
             await wait_until(lambda: _overrides(db) == 1, what="the override")
             await wait_until(lambda: d._awaited._between, what="the retry wait")
@@ -698,7 +713,9 @@ async def test_a_write_cut_at_shutdown_is_not_the_callers_cancellation(
             await asyncio.Event().wait()
 
         with patch.object(store, "log_tier_c_decision", new=stuck):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("NO")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "NO-{code}"))
+            )
             await writing.wait()
             await wait_until(lambda: _overrides(db) == 1, what="the override")
             # The override's row is committed before its write task ends; cut
@@ -732,7 +749,9 @@ async def test_an_approval_error_write_cut_at_shutdown_is_not_an_unhandled_failu
             ),
             patch.object(store, "log_tier_c_decision", new=stuck),
         ):
-            proposal = asyncio.create_task(_propose(d, store, _proposal_reply("YES")))
+            proposal = asyncio.create_task(
+                _propose(d, store, _phone_reply(d, "YES-{code}"))
+            )
             await writing.wait()
             cut = await d._awaited.close(grace_s=0)
             assert cut == 1
@@ -753,7 +772,7 @@ async def test_a_store_error_whose_text_raises_is_lost_not_unhandled(
     async with _rig(tmp_path) as (d, store, db):
         refusing = AsyncMock(side_effect=Unprintable())
         with patch.object(store, "log_tier_c_decision", new=refusing):
-            result = await _propose(d, store, _proposal_reply("NO"))
+            result = await _propose(d, store, _phone_reply(d, "NO-{code}"))
         assert refusing.await_count == 1
         assert d.decision_records_lost() == 1
         assert _overrides(db) == 1

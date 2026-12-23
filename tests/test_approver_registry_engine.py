@@ -24,6 +24,7 @@ from ori.security.approvers.forms import (
     ENROL_DOMAIN,
     POSSESSION_DOMAIN,
     REVOKE_DOMAIN,
+    PhoneIngress,
     b64,
     canonical,
     sha256_hex,
@@ -92,7 +93,7 @@ class Site:
             RunContext(
                 device_id=device,
                 verified_site_id="site-1",
-                authenticated_phone_channels=frozenset({"sms"}),
+                authenticated_ingresses=frozenset(PhoneIngress),
                 anchors=Anchors(current=anchor),
                 run_id="run",
             ),

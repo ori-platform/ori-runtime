@@ -64,12 +64,18 @@ class _FlakyOperator:
         self.accepted: list[str] = []
         self.notices: list[str] = []
         self.proposals = self.accepted  # what the shared harness waits on
+        #: Each asked proposal's reply code, as its ask carried it.
+        self.codes: dict[str, str] = {}
+        self.reply_codes: Any = None
 
     async def send(self, *, alert: Any, to_number: str) -> Any:
         if alert.intent.value != "tier_c_approval":
             self.notices.append(alert.sms_body)
             return True
-        proposal_id = str(alert.template_variables[3])
+        code = str(alert.template_variables[3])
+        held = getattr(self.reply_codes, "_codes", {})
+        proposal_id = next((p for p, c in held.items() if c == code), code)
+        self.codes[proposal_id] = code
         self.asks.append((to_number, proposal_id, alert.sms_body))
         self.minutes.append(_minutes_left(str(alert.template_variables[4])))
         if len(self.asks) <= self.refuse:
@@ -87,7 +93,7 @@ class _FlakyOperator:
             return None
         self.replies -= 1
         proposal = (self.accepted or [self.asks[0][1]])[-1]
-        return f"{self.reply}-{proposal}"
+        return f"{self.reply}-{self.codes[proposal]}"
 
 
 @pytest.fixture(autouse=True)
@@ -233,7 +239,7 @@ class TestTheResendNeverOutlivesTheProposal:
                 raise RuntimeError("injected while listening")
 
             dispatcher._safe_default_intent = slow_intent  # type: ignore[method-assign]
-            with patch.object(dispatcher_module, "storable_reply", broken):
+            with patch.object(dispatcher_module, "classifiable_reply", broken):
                 with contextlib.suppress(RuntimeError):
                     await _propose(dispatcher, store, timeout=5)
             await _settle(dispatcher)
@@ -414,6 +420,7 @@ async def _run_legacy(
             alert_sender=operator,
             config={"operator_contact": "+2348000000000"},
         )
+        operator.reply_codes = dispatcher._reply_codes
 
         async def terminate(*_args: Any, **_kwargs: Any) -> bool:
             ran.append(f"terminate_process after {len(operator.asks)} asks")

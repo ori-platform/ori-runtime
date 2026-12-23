@@ -4,6 +4,7 @@
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import itertools
 import json
 import sqlite3
@@ -32,6 +33,7 @@ from ori.reasoning.action_taken import NO_EXECUTOR
 from ori.reasoning.approval_replies import classify_approval_response
 from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.elevator import SkillContext
+from ori.security.approvers.forms import PhoneIngress
 from ori.security.offline_tokens import TokenVerificationResult
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import APPROVER, install
@@ -45,6 +47,25 @@ def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
+
+
+def _phone_reply(d: ActionDispatcher, reply: object) -> AsyncMock:
+    """A listener answering *reply* for the ask it is asked about.
+
+    A phone reply decides only when it names the ask's reply code
+    (tier-c-approval/v2), which the dispatcher draws per ask. ``{code}`` in a
+    text reply, or in an inbound reply's body, stands for that code.
+    """
+
+    async def listen(**kwargs: object) -> object:
+        code = d._reply_codes.held(str(kwargs["proposal_id"]))
+        if isinstance(reply, str):
+            return reply.replace("{code}", code)
+        if isinstance(reply, InboundApprovalResponse):
+            return dataclasses.replace(reply, body=reply.body.replace("{code}", code))
+        return reply
+
+    return AsyncMock(side_effect=listen)
 
 
 def _ms() -> int:
@@ -149,7 +170,7 @@ class TestParseApprovalResponse:
             == "invalid"
         )
 
-    async def test_string_false_scoped_reply_config_allows_legacy_bare_yes(self):
+    async def test_string_false_scoped_reply_config_never_allows_a_bare_phone_yes(self):
         d = ActionDispatcher(config={"approval_require_scoped_replies": "false"})
         exec_mock = AsyncMock()
         d.register_executor("terminate_process", exec_mock)
@@ -160,11 +181,11 @@ class TestParseApprovalResponse:
                 ActionTier.HARD_PHYSICAL,
                 _context(),
                 _result(),
-                approval_timeout_seconds=10,
+                approval_timeout_seconds=1,
             )
 
-        assert result.approved is True
-        exec_mock.assert_awaited_once()
+        assert result.approved is False
+        exec_mock.assert_not_awaited()
 
     def test_scoped_yes_matching_proposal_returns_true(self):
         assert (
@@ -525,8 +546,8 @@ class TestMissingExecutorNeverReportsExecution:
         ],
     )
     async def test_no_executor_reports_not_executed(self, action, tier):
-        d = ActionDispatcher(config={"approval_require_scoped_replies": "false"})
-        with patch.object(d, "_listen_for_response", new=AsyncMock(return_value="YES")):
+        d = ActionDispatcher()
+        with patch.object(d, "_listen_for_response", new=_phone_reply(d, "YES-{code}")):
             result = await d.dispatch(
                 action,
                 tier,
@@ -540,8 +561,8 @@ class TestMissingExecutorNeverReportsExecution:
 
     async def test_approved_tier_c_without_executor_is_not_recorded_as_taken(self):
         """The case that sealed a false attestation: approval is not execution."""
-        d = ActionDispatcher(config={"approval_require_scoped_replies": "false"})
-        with patch.object(d, "_listen_for_response", new=AsyncMock(return_value="YES")):
+        d = ActionDispatcher()
+        with patch.object(d, "_listen_for_response", new=_phone_reply(d, "YES-{code}")):
             result = await d.dispatch(
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
@@ -763,7 +784,7 @@ class TestTierC:
             patch.object(
                 d,
                 "_listen_for_response",
-                new=AsyncMock(return_value="YES-AB12CD34"),
+                new=_phone_reply(d, "YES-{code}"),
             ),
         ):
             result = await d.dispatch(
@@ -782,7 +803,7 @@ class TestTierC:
         d = ActionDispatcher()
         ctx = _context()
 
-        with patch.object(d, "_listen_for_response", new=AsyncMock(return_value="NO")):
+        with patch.object(d, "_listen_for_response", new=_phone_reply(d, "NO-{code}")):
             result = await d.dispatch(
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
@@ -793,14 +814,14 @@ class TestTierC:
             )
 
         assert result.approved is False
-        assert result.operator_response == "NO"
+        assert result.operator_response is None
         assert result.action_taken == "log_to_dashboard"
 
     async def test_tier_c_timeout_executes_safe_default(self):
         d = ActionDispatcher()
         ctx = _context()
 
-        async def slow_listen(**_kwargs: Any) -> None:
+        async def slow_listen(**_kwargs: object) -> None:
             await asyncio.sleep(999)
             return None  # pragma: no cover
 
@@ -846,7 +867,7 @@ class TestTierC:
 
         assert result.approved is False
         assert result.action_taken == "log_to_dashboard"
-        assert captured["timeout"] == 61.0
+        assert captured["timeout"] == pytest.approx(61.0, abs=0.5)
 
     async def test_tier_c_timeout_escalates_to_secondary(self):
         mock_sender = AsyncMock()
@@ -859,7 +880,7 @@ class TestTierC:
         )
         ctx = _context()
 
-        async def slow_listen(**_kwargs: Any) -> None:
+        async def slow_listen(**_kwargs: object) -> None:
             await asyncio.sleep(999)
             return None  # pragma: no cover
 
@@ -890,7 +911,7 @@ class TestTierC:
             patch.object(
                 d,
                 "_listen_for_response",
-                new=AsyncMock(return_value="YES-AB12CD34"),
+                new=_phone_reply(d, "YES-{code}"),
             ),
         ):
             result = await d.dispatch(
@@ -915,7 +936,7 @@ class TestTierC:
             patch.object(
                 d,
                 "_listen_for_response",
-                new=AsyncMock(return_value="YES-AB12CD34"),
+                new=_phone_reply(d, "YES-{code}"),
             ),
         ):
             result = await d.dispatch(
@@ -926,7 +947,7 @@ class TestTierC:
                 approval_timeout_seconds=10,
             )
 
-        assert result.operator_response == "YES-AB12CD34"
+        assert result.operator_response is None
 
     async def test_tier_c_scoped_yes_matches_proposal_id_and_is_logged(self, tmp_path):
         store = StateStore(db_path=str(tmp_path / "proposal-id.db"))
@@ -949,7 +970,7 @@ class TestTierC:
                 patch.object(
                     d,
                     "_listen_for_response",
-                    new=AsyncMock(return_value="YES-AB12CD34"),
+                    new=_phone_reply(d, "YES-{code}"),
                 ),
             ):
                 result = await d.dispatch(
@@ -963,13 +984,16 @@ class TestTierC:
             assert result.approved is True
             assert result.proposal_id == "AB12CD34"
             exec_mock.assert_awaited_once()
-            sent_alert = sender.send.await_args.kwargs["alert"]
+            sent_alert = sender.send_exact.await_args.kwargs["alert"]
             assert sent_alert.intent.value == "tier_c_approval"
+            # The ask carries its own reply code, never the proposal ID.
+            code = sent_alert.template_variables[3]
+            assert code != "AB12CD34" and len(code) == 8
             assert (
-                "\nReply YES-AB12CD34 to approve or NO-AB12CD34 to cancel.\n"
+                f"\nReply YES-{code} to approve or NO-{code} to cancel.\n"
                 in sent_alert.sms_body
             )
-            assert sent_alert.template_variables[3] == "AB12CD34"
+            assert "AB12CD34" not in sent_alert.sms_body
             # WhatsApp states the window as the SMS does (#1204).
             assert sent_alert.template_variables[4].startswith("under 1 min, at ")
             assert "\nExpires in under 1 min, at " in sent_alert.sms_body
@@ -1007,11 +1031,11 @@ class TestTierC:
                 _context(),
                 _result(),
                 safe_default_action="log_to_dashboard",
-                approval_timeout_seconds=10,
+                approval_timeout_seconds=1,
             )
 
         assert result.approved is False
-        assert result.operator_response == "YES-WRONG999"
+        assert result.operator_response is None
         assert result.action_taken == "log_to_dashboard"
         assert result.proposal_id == "AB12CD34"
         safe_default.assert_awaited_once()
@@ -1038,14 +1062,45 @@ class TestTierC:
                 _context(),
                 _result(),
                 safe_default_action="log_to_dashboard",
-                approval_timeout_seconds=10,
+                approval_timeout_seconds=1,
             )
 
         assert result.approved is False
-        assert result.operator_response == "YES"
+        assert result.operator_response is None
         assert result.action_taken == "log_to_dashboard"
         assert result.proposal_id == "AB12CD34"
         safe_default.assert_awaited_once()
+
+    async def test_tier_c_phone_yes_naming_the_proposal_id_does_not_approve(self):
+        """The proposal ID is public on the LAN; it is not the reply code."""
+        d = ActionDispatcher()
+        action = AsyncMock()
+        d.register_executor("terminate_process", action)
+        d.register_executor("log_to_dashboard", AsyncMock())
+
+        with (
+            patch(
+                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                return_value="AB12CD34",
+            ),
+            patch.object(
+                d,
+                "_listen_for_response",
+                new=AsyncMock(return_value="YES-AB12CD34"),
+            ),
+        ):
+            result = await d.dispatch(
+                "terminate_process",
+                ActionTier.HARD_PHYSICAL,
+                _context(),
+                _result(),
+                safe_default_action="log_to_dashboard",
+                approval_timeout_seconds=1,
+            )
+
+        assert result.approved is False
+        assert result.operator_response is None
+        action.assert_not_awaited()
 
     async def test_tier_c_logged_to_store(self):
         store = _mock_store()
@@ -1083,7 +1138,7 @@ class TestTierC:
             config={"device_timezone": "Africa/Lagos", "relay_enabled": True}
         )
 
-        with patch.object(d, "_listen_for_response", new=AsyncMock(return_value="NO")):
+        with patch.object(d, "_listen_for_response", new=_phone_reply(d, "NO-{code}")):
             result = await d.dispatch(
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
@@ -1106,7 +1161,7 @@ class TestTierC:
         assert kwargs["trigger_name"] == "overcurrent"
         assert kwargs["proposed_action"] == "terminate_process"
         assert kwargs["operator_decision"] == "rejected"
-        assert kwargs["operator_response"] == "NO"
+        assert kwargs["operator_response"] is None
         assert kwargs["safe_default_action"] == "log_to_dashboard"
         assert kwargs["safe_default_used"] is True
         assert kwargs["action_taken"] == "log_to_dashboard"
@@ -1118,11 +1173,12 @@ class TestTierC:
         ctx = SkillContext(skill=FakeSkill(), event=_event(), state_store=store)
         dispatcher = ActionDispatcher()
         response = InboundApprovalResponse(
-            body="YES-AB12CD34",
+            body="YES-{code}",
             channel="sms",
             from_number=APPROVER,
             received_at_ms=12_345,
             provider_message_id="SM" + "c" * 32,
+            ingress=PhoneIngress.MODEM,
         )
 
         with (
@@ -1133,7 +1189,7 @@ class TestTierC:
             patch.object(
                 dispatcher,
                 "_listen_for_response",
-                new=AsyncMock(return_value=response),
+                new=_phone_reply(dispatcher, response),
             ),
         ):
             result = await dispatcher.dispatch(
@@ -1147,7 +1203,7 @@ class TestTierC:
         assert result.approved is True
         await drained(dispatcher)
         fields = store.log_tier_c_decision.await_args.kwargs
-        assert fields["operator_response"] == "YES-AB12CD34"
+        assert fields["operator_response"] is None
         assert fields["operator_response_channel"] == "sms"
         assert fields["operator_response_provider_message_id"] == "SM" + "c" * 32
         assert fields["operator_response_from_number"] == APPROVER
@@ -1265,18 +1321,21 @@ class TestTierC:
                 from_number=operator,
                 message=_structured_remote_command_text("local-ignored-command"),
                 received_at_ms=10_000,
+                ingress=PhoneIngress.MODEM,
             )
             await store.store_incoming_message(
                 channel="local_console",
                 from_number=operator,
                 message="maybe",
                 received_at_ms=10_001,
+                ingress=PhoneIngress.MODEM,
             )
             await store.store_incoming_message(
                 channel="local_console",
                 from_number=operator,
                 message="YES-AB12CD34",
                 received_at_ms=10_002,
+                ingress=PhoneIngress.MODEM,
             )
 
             d = ActionDispatcher(
@@ -1331,6 +1390,7 @@ class TestTierC:
                 from_number=operator,
                 message=f"ORI_COMMAND {_structured_remote_command_text('local-only-command')}",
                 received_at_ms=10_000,
+                ingress=PhoneIngress.MODEM,
             )
 
             d = ActionDispatcher(
@@ -1386,7 +1446,7 @@ class TestTierC:
             patch.object(
                 d,
                 "_listen_for_response",
-                new=AsyncMock(return_value="YES-AB12CD34"),
+                new=_phone_reply(d, "YES-{code}"),
             ) as remote_listener,
             patch.object(
                 d,
@@ -1513,6 +1573,7 @@ class TestApprovalMessageFormat:
             result=_result(text="AC unit drawing 40% above baseline."),
             action="close_gas_valve",
             timeout_seconds=300,
+            reply_code="AB12CD34",
             device_timezone="Africa/Lagos",
         )
         assert "dev-lagos-01" in msg
@@ -1525,6 +1586,7 @@ class TestApprovalMessageFormat:
             result=_result(text="Dangerous overcurrent detected."),
             action="trip_relay",
             timeout_seconds=60,
+            reply_code="AB12CD34",
         )
         assert "Dangerous overcurrent detected." in msg
 
@@ -1536,6 +1598,7 @@ class TestApprovalMessageFormat:
             result=_result(),
             action="close_gas_valve",
             timeout_seconds=300,
+            reply_code="AB12CD34",
         )
         assert "close_gas_valve" in msg
 
@@ -1547,6 +1610,7 @@ class TestApprovalMessageFormat:
             result=_result(source="gateway_model"),
             action="a",
             timeout_seconds=300,
+            reply_code="AB12CD34",
         )
         assert "\nWhy (gateway model output): Load is 40% above baseline.\n" in msg
         assert "onfidence" not in msg
@@ -1559,6 +1623,7 @@ class TestApprovalMessageFormat:
             result=_result(),
             action="a",
             timeout_seconds=120,
+            reply_code="AB12CD34",
         )
         assert "Expires in 2 min, at " in msg
 
@@ -1570,6 +1635,7 @@ class TestApprovalMessageFormat:
             result=_result(),
             action="a",
             timeout_seconds=300,
+            reply_code="AB12CD34",
         )
         assert "YES" in msg
         assert "NO" in msg
@@ -1583,6 +1649,7 @@ class TestApprovalMessageFormat:
             result=_result(text="Overcurrent detected.", source="rule"),
             action="close_gas_valve",
             timeout_seconds=300,
+            reply_code="AB12CD34",
         )
         assert "\nWhy: Overcurrent detected.\n" in msg
 
@@ -1606,6 +1673,7 @@ class TestApprovalMessageFormat:
             result=result,
             action="close_gas_valve",
             timeout_seconds=300,
+            reply_code="AB12CD34",
         )
         assert "\nWhy: Detailed explanation of the fault pattern.\n" in msg
         assert "\nObserved: Short summary.\n" in msg
@@ -1620,6 +1688,7 @@ class TestApprovalMessageFormat:
             result=_result(),
             action="a",
             timeout_seconds=300,
+            reply_code="AB12CD34",
             device_timezone="Africa/Lagos",
         )
         assert "UTC" not in msg
@@ -1657,6 +1726,7 @@ class TestApprovalMessageFormat:
             result=_result(),
             action="a",
             timeout_seconds=300,
+            reply_code="AB12CD34",
             device_timezone="UTC",
             reading=reading,
         )
@@ -1666,6 +1736,7 @@ class TestApprovalMessageFormat:
             result=_result(),
             action="a",
             timeout_seconds=300,
+            reply_code="AB12CD34",
             device_timezone="Africa/Lagos",
             reading=reading,
         )
@@ -1834,9 +1905,7 @@ class TestCancellationHandling:
                 "ori.reasoning.action_dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
-            patch.object(
-                d, "_listen_for_response", new=AsyncMock(return_value="YES-AB12CD34")
-            ),
+            patch.object(d, "_listen_for_response", new=_phone_reply(d, "YES-{code}")),
         ):
             task = asyncio.create_task(
                 d.dispatch(
@@ -2487,9 +2556,7 @@ class TestOfflineTokenApproval:
                     patch.object(d, "_tier_c_comms_available", return_value=True)
                 )
                 stack.enter_context(
-                    patch.object(
-                        d, "_listen_for_response", new=AsyncMock(return_value=reply)
-                    )
+                    patch.object(d, "_listen_for_response", new=_phone_reply(d, reply))
                 )
                 for extra in patches:
                     stack.enter_context(extra(d))
@@ -2519,7 +2586,7 @@ class TestOfflineTokenApproval:
             reply="YES-XY\ud8001",
             patches=(
                 lambda _d: patch(
-                    "ori.reasoning.action_dispatcher._generate_proposal_id",
+                    "ori.reasoning.phone_replies.draw_reply_code",
                     return_value="XYUD8001",
                 ),
             ),
@@ -2592,12 +2659,8 @@ class TestOfflineTokenApproval:
     async def test_a_fault_after_an_approved_act_reports_the_act(self, tmp_path):
         result, action, safe_default, _ = await self._remote_dispatch(
             tmp_path,
-            reply="YES-P0000001",
+            reply="YES-{code}",
             patches=(
-                lambda _d: patch(
-                    "ori.reasoning.action_dispatcher._generate_proposal_id",
-                    return_value="P0000001",
-                ),
                 lambda d: patch.object(
                     d, "_log_tier_c_decision", side_effect=RuntimeError("boom")
                 ),
@@ -2624,22 +2687,17 @@ class TestOfflineTokenApproval:
         # The enrolled approver's text; a sender or channel that is not theirs
         # is refused, and its decision is still recorded.
         fields = {
-            "body": "YES-P0000001",
+            "body": "YES-{code}",
             "channel": "sms",
             "from_number": APPROVER,
             "received_at_ms": 1,
             "provider_message_id": "m1",
+            "ingress": PhoneIngress.MODEM,
         } | overrides
         theirs = not ({"from_number", "channel"} & set(overrides))
         result, action, _, decisions = await self._remote_dispatch(
             tmp_path,
             reply=InboundApprovalResponse(**fields),
-            patches=(
-                lambda _d: patch(
-                    "ori.reasoning.action_dispatcher._generate_proposal_id",
-                    return_value="P0000001",
-                ),
-            ),
         )
         assert result.approved is theirs
         assert action.await_count == int(theirs)
@@ -2716,7 +2774,7 @@ class TestOfflineTokenApproval:
 
     async def test_a_late_refusal_survives_an_indicator_fault(self):
         class _Gate:
-            async def mark_proposal(self, _token: Any, _proposal_id: str) -> None:
+            async def mark_proposal(self, _token: object, _proposal_id: str) -> None:
                 return None
 
             async def reply_admitted(self, _token: object) -> bool:
@@ -2741,9 +2799,7 @@ class TestOfflineTokenApproval:
         d.register_executor("log_to_dashboard", safe_default)
         with (
             patch.object(d, "_tier_c_comms_available", return_value=True),
-            patch.object(
-                d, "_listen_for_response", new=AsyncMock(return_value="YES-P0000001")
-            ),
+            patch.object(d, "_listen_for_response", new=_phone_reply(d, "YES-{code}")),
             patch(
                 "ori.reasoning.action_dispatcher._generate_proposal_id",
                 return_value="P0000001",
@@ -2759,7 +2815,7 @@ class TestOfflineTokenApproval:
                 gate_token=object(),
             )
         assert result.action_taken == "refused_late_approval"
-        assert result.operator_response == "YES-P0000001"
+        assert result.operator_response is None
         assert result.safe_default_used is False
         assert result.approved is True and result.executed is False
         action.assert_not_awaited()

@@ -513,7 +513,9 @@ actions:
   # For Nigeria: use sms as primary (Africa's Talking — no approval required)
   # For UK/EU:   use whatsapp as primary
   primary_alert_channel: sms
-  approval_require_scoped_replies: true # Tier C replies must be YES-<proposal_id> / NO-<proposal_id>
+  # Local console replies must be YES-<proposal_id> / NO-<proposal_id>. A phone
+  # reply decides only as YES-<reply_code> / NO-<reply_code>, whatever this says.
+  approval_require_scoped_replies: true
   operator_contact: "${OWNER_PHONE_NUMBER}"          # WHO receives alerts; Tier C asks enrolled approvers
   secondary_contact: ""                              # Optional escalation contact
   setup_notifications:
@@ -554,6 +556,8 @@ actions:
       timeout_s: 5.0
       command_timeout_s: 3.0
       write_timeout_s: 3.0
+      receive: false                 # true: read Tier C replies and enrolment texts from this modem; Tier C asks and ORI-POSSESS-V1 texts then go from it only
+                                     # true: the first read lists every message stored on the SIM (AT+CMGL=4) and deletes each; save any you need first
     incoming_webhook:
       enabled: false                 # set true when exposing a public webhook endpoint
       host: "127.0.0.1"

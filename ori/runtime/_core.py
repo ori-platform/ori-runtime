@@ -12,6 +12,7 @@ from typing import Any
 from ori.actions.alert_failover import AlertFailoverSender
 from ori.actions.commissioned_actuator import CommissionedActuator
 from ori.actions.sms import SMSAction
+from ori.actions.sms_modem_inbox import ModemInbox
 from ori.config import Config
 from ori.firmware_mqtt_operator import FirmwareMqttOperatorServer
 from ori.gateway.evidence_inbound import MqttEvidenceInboundSubscriber
@@ -103,8 +104,8 @@ class RuntimeCore:
         # The direct SMS a failure notice's retries fall back to.
         self._tier_d_last_resort: Any = None
         self._sms_webhook_server: SMSWebhookServer | None = None
-        # The approver registry the operator socket serves, once it is bound;
-        # the SMS webhook hands it registry texts.
+        self._sms_modem_inbox: ModemInbox | None = None
+        # The registry the operator socket serves; each SMS ingress hands it texts.
         self._approver_registry: Any = None
         self._dispatcher: ActionDispatcher | None = None
         self._event_bus: EventBus | None = None

@@ -242,6 +242,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_start_firmware_command_egress",
             "_start_gateway_export_responder_if_enabled",
             "_start_lan_reply_relay",
+            "_start_sms_modem_receive_if_enabled",
             "_start_sms_webhook_if_enabled",
             "_start_telemetry_export_if_enabled",
         },

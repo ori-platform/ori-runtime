@@ -1223,7 +1223,6 @@ class TestReasonAndDispatch:
             }
             alert_sender = AsyncMock()
             alert_sender.send = AsyncMock(return_value=True)
-            alert_sender.listen_for_response = AsyncMock(return_value="YES-AB12CD34")
             dispatcher = ActionDispatcher(
                 state_store=store,
                 alert_sender=alert_sender,
@@ -1232,6 +1231,12 @@ class TestReasonAndDispatch:
                     "device_timezone": "Africa/Lagos",
                     "relay_enabled": True,
                 },
+            )
+            # The operator answers under the code the ask was issued with.
+            alert_sender.listen_for_response = AsyncMock(
+                side_effect=lambda **_: (
+                    f"YES-{dispatcher._reply_codes.held('AB12CD34')}"
+                )
             )
             elevator = IntelligenceElevator()
 
@@ -1259,7 +1264,8 @@ class TestReasonAndDispatch:
             assert row["trigger_name"] == "overcurrent_shutdown_candidate"
             assert row["proposed_action"] == "terminate_process"
             assert row["operator_decision"] == "approved"
-            assert row["operator_response"] == "YES-AB12CD34"
+            # A phone decision records no reply text: it would carry the code.
+            assert row["operator_response"] is None
             assert row["approval_timeout_seconds"] == 30
             assert row["safe_default_used"] is False
         finally:

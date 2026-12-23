@@ -54,6 +54,10 @@ __all__ = ["store"]
 
 DEVICE = "edge-1"
 SECRET = "lan-relay-test-secret-0123456789abcdef"
+#: The SMS side of a listener: a LAN reply names the proposal, never a code,
+#: and no SMS ingress is read here.
+CODE = "AB12CD34"
+NO_INGRESS: frozenset[Any] = frozenset()
 
 
 def _auth(secret: str = SECRET) -> GatewayMessageAuthenticator:
@@ -107,7 +111,14 @@ async def test_a_relayed_yes_is_recorded_heard_and_admitted(store: StateStore) -
     routed = await _router(store, site).route(_envelope(await _reply(site)))
     assert _result(routed) == "recorded"
     heard = await next_approver_reply(
-        store, (), 0, 1.0, PROPOSAL, lan_registry=lambda: site.registry
+        store,
+        (),
+        0,
+        1.0,
+        PROPOSAL,
+        lan_registry=lambda: site.registry,
+        reply_code=CODE,
+        ingresses=NO_INGRESS,
     )
     assert heard is not None and heard.body == f"YES-{PROPOSAL}"
     assert await _admit(site, heard.provider_message_id) == "committed"
@@ -533,11 +544,27 @@ async def test_a_listener_opened_before_the_relay_hears_it_once_it_runs(
     await store.record_lan_reply(await _reply(site), _spki(), site.registry)
     source = lan_reply_source(lambda: service)
     # No SMS approver and no relay yet: nothing could be heard, so no wait.
-    alone = next_approver_reply(store, (), 0, 5.0, PROPOSAL, lan_registry=source)
+    alone = next_approver_reply(
+        store,
+        (),
+        0,
+        5.0,
+        PROPOSAL,
+        lan_registry=source,
+        reply_code=CODE,
+        ingresses=NO_INGRESS,
+    )
     assert await asyncio.wait_for(alone, timeout=DEADLINE_S) is None
     listening = asyncio.create_task(
         next_approver_reply(
-            store, ("+2348000000000",), 0, 5.0, PROPOSAL, lan_registry=source
+            store,
+            ("+2348000000000",),
+            0,
+            5.0,
+            PROPOSAL,
+            lan_registry=source,
+            reply_code=CODE,
+            ingresses=NO_INGRESS,
         )
     )
     await asyncio.sleep(0.3)
