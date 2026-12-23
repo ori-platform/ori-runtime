@@ -398,7 +398,7 @@ class TestTheAskSignalsTheCoordinatorsPlan:
         plan, task, store, dispatcher = await self._asking(tmp_path, operator)
         try:
             await wait_until(lambda: operator.proposals, what="the refused ask")
-            await asyncio.wait({task}, timeout=HOLD_S * 4)
+            await settle({task}, what="the refused ask's dispatch")
             assert not plan.asked.is_set()
             await _settle(dispatcher)
         finally:

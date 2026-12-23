@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import random
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -24,7 +24,7 @@ from ori.reasoning.dispatch_plan import (
     TriggerPlan,
     resource_identity,
 )
-from ori.reasoning.elevator import IntelligenceElevator
+from ori.reasoning.elevator import IntelligenceElevator, SkillContext
 from ori.reasoning.resource_gate import (
     _ARBITRATION_SCOPE,
     FORECLOSED_BY_COMPLETED_ACT,
@@ -659,8 +659,9 @@ class TestTheDispatcherMarksAnAskOnlyWhenOneWentOut:
             first_party=True,
             skill=None,
         )
-        context = SimpleNamespace(
-            event=SimpleNamespace(context={"__trigger_plan": plan})
+        context = cast(
+            SkillContext,
+            SimpleNamespace(event=SimpleNamespace(context={"__trigger_plan": plan})),
         )
 
         _receipt, listening = await dispatcher._ask_operator(
