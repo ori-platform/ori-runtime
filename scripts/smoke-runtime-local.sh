@@ -8,7 +8,8 @@ cd "$ROOT_DIR"
 
 CONFIG_FILE="${1:-}"
 RUN_SECONDS="${2:-8}"
-LOG_FILE="${3:-ori-local.log}"
+SMOKE_DIR="$ROOT_DIR/.smoke"
+LOG_FILE="${3:-$SMOKE_DIR/ori-local.log}"
 PRETTY_MODE="${ORI_PRETTY_LOGS:-auto}"
 
 if [[ -z "$CONFIG_FILE" ]]; then
@@ -76,24 +77,41 @@ fi
 source .venv/bin/activate
 export ORI_AUTOLOAD_DOTENV="${ORI_AUTOLOAD_DOTENV:-true}"
 
-# Each smoke run starts from an empty installation: the state store and the
-# evidence key the layout fixes beside the config, and this script's own
-# configuration record (an XDG_STATE_HOME of its own under .smoke/).
-CONFIG_DIR="$(cd "$(dirname "$CONFIG_FILE")" && pwd)"
-STATE_HOME="$ROOT_DIR/.smoke/state"
-rm -f "$LOG_FILE" "$CONFIG_DIR/ori_state.db" "$CONFIG_DIR/ori_state.db-wal" \
-  "$CONFIG_DIR/ori_state.db-shm" "$CONFIG_DIR/ori_evidence.key"
-rm -rf "$STATE_HOME"
+# Each smoke run starts from an empty installation of its own, under .smoke/
+# only: nothing beside the caller's config is read as state or deleted. The
+# config is copied into .smoke/conf/ (with its .env when ORI_AUTOLOAD_DOTENV
+# is set), so the runtime's store, evidence key and log land there, and its
+# configuration record under .smoke/state. Relative paths in the copied
+# config anchor to .smoke/conf/, not to the original's directory.
+SMOKE_CONF="$SMOKE_DIR/conf"
+STATE_HOME="$SMOKE_DIR/state"
+SOURCE_DIR="$(cd "$(dirname "$CONFIG_FILE")" && pwd)"
+SMOKE_CONFIG="$SMOKE_CONF/$(basename "$CONFIG_FILE")"
+if [[ "$SOURCE_DIR" == "$SMOKE_CONF" ]]; then
+  echo "❌ Pass the original config, not the copy in $SMOKE_CONF."
+  exit 1
+fi
+rm -rf "$SMOKE_CONF" "$STATE_HOME"
+mkdir -p "$SMOKE_CONF" "$(dirname "$LOG_FILE")"
+cp "$CONFIG_FILE" "$SMOKE_CONFIG"
+case "${ORI_AUTOLOAD_DOTENV}" in
+  1|true|TRUE|yes|YES|on|ON)
+    if [[ -f "$SOURCE_DIR/.env" ]]; then
+      cp "$SOURCE_DIR/.env" "$SMOKE_CONF/.env"
+      chmod 600 "$SMOKE_CONF/.env"
+    fi
+    ;;
+esac
 export XDG_STATE_HOME="$STATE_HOME"
 
 print_color "$C_BLUE" "▶ Running runtime smoke test"
-echo "  config:   $CONFIG_FILE"
+echo "  config:   $CONFIG_FILE (run as $SMOKE_CONFIG)"
 echo "  duration: ${RUN_SECONDS}s"
 echo "  log:      $LOG_FILE"
-echo "  state:    $CONFIG_DIR/ori_state.db (removed first), record under $STATE_HOME"
+echo "  state:    $SMOKE_CONF, record under $STATE_HOME"
 echo "  pretty:   ${PRETTY_MODE}"
 
-python -m ori.runtime --config "$CONFIG_FILE" >"$LOG_FILE" 2>&1 &
+python -m ori.runtime --config "$SMOKE_CONFIG" >"$LOG_FILE" 2>&1 &
 RUNTIME_PID=$!
 
 sleep "$RUN_SECONDS"

@@ -399,7 +399,9 @@ kill -HUP "$(pgrep -f 'python -m ori.runtime' | head -n 1)"
 ### Smoke Tests
 
 ```bash
-# Full runtime smoke test (auto-selects config by platform if arg #1 is omitted)
+# Full runtime smoke test (auto-selects config by platform if arg #1 is omitted).
+# It runs a copy of the config in .smoke/conf/ with its own state and record
+# under .smoke/, and never touches the state beside the config you pass.
 bash scripts/smoke-runtime-local.sh
 
 # Linux explicit config (recommended)

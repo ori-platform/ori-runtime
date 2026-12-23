@@ -254,3 +254,23 @@ async def test_the_start_runs_on_the_decided_config_without_reloading(
     context = StartupContext()
     await runtime._stage_configuration(context)
     assert len(loads) == 1 and context.config is loads[0]
+
+
+@pytest.mark.parametrize("kind", ["directory", "symlink"])
+async def test_a_binding_name_that_is_no_regular_file_occupies_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    data = _managed(tmp_path / "ori", monkeypatch)
+    config = _document(data / "ori.yaml", "site-a-01")
+    binding = data / "commissioning" / "binding.json"
+    binding.parent.mkdir()
+    if kind == "directory":
+        binding.mkdir()
+    else:
+        (tmp_path / "elsewhere.json").write_bytes(b"{}")
+        binding.symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(
+        ConfigValidationError, match=r"occupied installation \(.*binding\.json"
+    ):
+        await _start(config)
+    assert not (data / "config-set" / "record.json").exists()

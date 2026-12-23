@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Final
 
@@ -73,7 +74,8 @@ def _data_root_entries(data: Path) -> tuple[Path, ...]:
 def _presented_binding_entries(directory: Path) -> list[Path]:
     """What `commissioning/` holds besides the presented binding and its temporaries.
 
-    A symlink or an entry that cannot be listed counts itself.
+    Only regular files are exempt. A symlink or an entry that cannot be listed
+    counts itself.
     """
     if os.path.islink(directory) or not os.path.isdir(directory):
         return [directory]
@@ -84,5 +86,15 @@ def _presented_binding_entries(directory: Path) -> list[Path]:
     return [
         directory / name
         for name in sorted(names)
-        if name != BINDING_NAME and not BINDING_TEMPORARY.match(name)
+        if not _presented_binding_file(directory, name)
     ]
+
+
+def _presented_binding_file(directory: Path, name: str) -> bool:
+    """*name* is the binding or a deliver temporary, and a regular file."""
+    if name != BINDING_NAME and not BINDING_TEMPORARY.match(name):
+        return False
+    try:
+        return stat.S_ISREG(os.lstat(directory / name).st_mode)
+    except OSError:
+        return False
