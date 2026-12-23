@@ -12,6 +12,11 @@ from ori.security.approvers.forms import PhoneIngress
 _INGRESS_CHECK = "CHECK (ingress IN ({}))".format(
     ", ".join(f"'{value.value}'" for value in PhoneIngress)
 )
+# The same on a fresh store and a migrated one: a release from before the
+# column, rolled back onto either, still stores its replies, as the webhook's.
+_INGRESS_COLUMN = (
+    f"ingress TEXT NOT NULL DEFAULT '{PhoneIngress.WEBHOOK.value}' {_INGRESS_CHECK}"
+)
 
 INBOUND_DDL = f"""
 CREATE TABLE IF NOT EXISTS inbound_messages (
@@ -21,7 +26,7 @@ CREATE TABLE IF NOT EXISTS inbound_messages (
     message             TEXT    NOT NULL,
     received_at         INTEGER NOT NULL,
     consumed_at         INTEGER,
-    ingress             TEXT    NOT NULL {_INGRESS_CHECK}
+    {_INGRESS_COLUMN}
 );
 
 CREATE INDEX IF NOT EXISTS idx_inbound_lookup
@@ -59,8 +64,5 @@ def migrate_inbound_messages(conn: sqlite3.Connection) -> None:
     conn.executescript(INBOUND_DDL)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(inbound_messages)")}
     if "ingress" not in columns:
-        conn.execute(
-            "ALTER TABLE inbound_messages ADD COLUMN ingress TEXT NOT NULL "
-            f"DEFAULT '{PhoneIngress.WEBHOOK.value}' {_INGRESS_CHECK}"
-        )
+        conn.execute(f"ALTER TABLE inbound_messages ADD COLUMN {_INGRESS_COLUMN}")
     conn.executescript(_INGRESS_FIXED)
