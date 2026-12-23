@@ -83,7 +83,7 @@ from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
 )
-from ori.reasoning.dispatch_plan import resource_identity
+from ori.reasoning.dispatch_plan import note_ask_sent, resource_identity
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.phone_replies import ReplyCodes, is_phone_reply
 from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
@@ -92,7 +92,7 @@ from ori.reasoning.reasoning_authority import (
     plan_defaults,
 )
 from ori.reasoning.rejection_pattern import store_rejection_pattern
-from ori.reasoning.resource_gate import Admission, Contributor
+from ori.reasoning.resource_gate import Admission, Contributor, GateDecision
 from ori.reasoning.tier_c_admission import (
     APPROVAL_BINDING_CHANGED,
     APPROVED_PENDING_DISPATCH,
@@ -132,6 +132,7 @@ from ori.reasoning.tier_c_settlement import (
     admit_reply,
     before_the_act,
     kept_after,
+    retry_notice,
 )
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.security.evidence.first_party import (
@@ -869,16 +870,16 @@ class ActionDispatcher:
         joined: ActionResult,
         context: SkillContext,
         record: asyncio.Future[ActionResult] | None,
-        holder: Any,
+        decision: GateDecision,
     ) -> None:
         """Hand a contributor's row to the writer once its holder's row is handed over.
 
-        The writer takes records in the order they become writable, so the
-        holder's row is written first, and a holder still deciding or still
-        driving its executor never appears missing. The joiner itself does not
-        wait: it has already returned.
+        The writer takes records as they become writable, so the holder's row
+        lands first and one still deciding or driving never appears missing.
+        The joiner has already returned. A repeat of its trigger writes none.
         """
-        if record is None:
+        holder = decision.token
+        if record is None or not decision.recorded:
             return
         _stamp_correlation_id(joined, context)
         holder_record = (
@@ -1279,7 +1280,7 @@ class ActionDispatcher:
                 if holder_key:
                     meta.kind = "contributor"
                     meta.contributed_to = holder_key
-                    self._record_after_holder(joined, context, record, holder)
+                    self._record_after_holder(joined, context, record, decision)
                 else:
                     # Every dispatch reserves a key, so this is unreachable; if it
                     # were not, nothing truthful could be written for the join.
@@ -1506,6 +1507,7 @@ class ActionDispatcher:
         action: str,
         gate_token: Any,
         proposal_id: str,
+        context: SkillContext,
         resend: (
             tuple[Callable[[], Awaitable[Any]], float, Callable[[int], Any]] | None
         ) = None,
@@ -1513,8 +1515,8 @@ class ActionDispatcher:
         """Send the ask; return it and whether a console listens.
 
         Accepted for delivery, or a listening console, counts as asked at the
-        gate. With *resend* (who is enrolled now, the deadline, the ask for the
-        seconds left), a refused ask is resent until the proposal is ended.
+        gate and on *context*'s plan. With *resend* (enrolled now, deadline, ask
+        for the seconds left), a refused ask is resent until the proposal ends.
         """
         channel = str(self._config.get("primary_alert_channel", "sms"))
         if isinstance(recipients, str):
@@ -1526,12 +1528,10 @@ class ActionDispatcher:
             to: tuple[str, ...], alert: Any = approval_alert
         ) -> AlertSendReceipt:
             receipt = await submit_ask(sender, alert, to, channel, action)
-            if (
-                gate_token is not None
-                and self._resource_gate is not None
-                and (console or receipt.accepted)
-            ):
-                await self._resource_gate.mark_proposal(gate_token, proposal_id)
+            if console or receipt.accepted:
+                note_ask_sent(context)
+                if gate_token is not None and self._resource_gate is not None:
+                    await self._resource_gate.mark_proposal(gate_token, proposal_id)
             return receipt
 
         ask = ApprovalAsk(await send(recipients))
@@ -2257,9 +2257,9 @@ class ActionDispatcher:
         reason: str,
         safe_default_action: str,
     ) -> tuple[str, bool]:
-        """Record a rejection or expiry; the state the row holds, and whether
-        it is recorded. A row recovery closed first keeps recovery's close."""
-        if state not in (REJECTED, PROPOSAL_EXPIRED):
+        """Record an expiry: the state the row holds, and whether it is recorded.
+        A rejection is recorded at its admission; recovery's earlier close stands."""
+        if state != PROPOSAL_EXPIRED:
             return state, True
         elsewhere: list[str] = []
         recorded = await self._close_now(
@@ -2745,10 +2745,7 @@ class ActionDispatcher:
                         proposal_id,
                     )
                     continue
-                if kind == "reject":
-                    decision_state = REJECTED
-                    break
-                # An affirmative reply: expiry, then admission, in one transaction.
+                # Either answer: expiry, then admission, in one transaction.
                 if self._clock() > deadline:
                     decision_state = PROPOSAL_EXPIRED
                     self._governed_notify(
@@ -2757,8 +2754,7 @@ class ActionDispatcher:
                         f"proposal {proposal_id} had expired; not approved",
                     )
                     break
-                # The proposal's own zone: the facts are re-read for it, so the
-                # binding and authority in force are compared for that zone.
+                # The binding and authority now in force on the proposal's zone.
                 admission = await admit_reply(
                     self,
                     store,
@@ -2769,7 +2765,11 @@ class ActionDispatcher:
                     operator_response,
                     token_id,
                     resolved,
+                    answer="no" if kind == "reject" else "yes",
                 )
+                if admission == "rejected":
+                    decision_state = REJECTED
+                    break
                 if admission == "committed":
                     acted = await self._dispatch_admitted(
                         action,
@@ -2811,7 +2811,7 @@ class ActionDispatcher:
                     )
                     break
                 if admission == "duplicate" or admission.startswith("refused:"):
-                    # Already admitted, or refused: either way it approves nothing.
+                    # Already admitted, or refused: it approves and ends nothing.
                     logger.info("ActionDispatcher: %s reply %s", proposal_id, admission)
                     continue
                 if admission == "token_replayed":
@@ -2825,8 +2825,7 @@ class ActionDispatcher:
                 if admission.startswith("closed:"):
                     decision_state = admission.split(":", 1)[1]
                     break
-                # reservation_unavailable or store_unavailable: the proposal stays
-                # open and the operator is told to reply again while it lasts.
+                # Not committed: the proposal stays open to a reply sent again.
                 logger.error(
                     "ActionDispatcher: the approval of proposal %s was not committed (%s); "
                     "it is not an approval",
@@ -2836,7 +2835,7 @@ class ActionDispatcher:
                 self._governed_notify(
                     action,
                     context,
-                    f"approval {proposal_id} could not be recorded; reply again to approve",
+                    retry_notice(proposal_id, kind == "reject"),
                 )
                 state_reason = admission
 
@@ -3005,6 +3004,7 @@ class ActionDispatcher:
             action,
             gate_token,
             proposal_id,
+            context,
             (lambda: sms_approvers(store, self._approvers), window[1], alert_for),
         )
         return approvers, ask, console
@@ -3631,7 +3631,6 @@ class ActionDispatcher:
                 self._approval_alert, context, result, action, ids, None
             )
 
-            # Send approval request (best-effort only when comms are available).
             store = self._resolve_state_store(context)
             who = partial(approval_contacts, tier, self._config, store, self._approvers)
             asked = await who()
@@ -3643,6 +3642,7 @@ class ActionDispatcher:
                 action,
                 gate_token,
                 proposal_id,
+                context,
                 resend,
             )
             progress.ask = ask

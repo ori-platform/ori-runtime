@@ -241,6 +241,23 @@ release is cut.
 
 ## Changed
 
+- **Event intake is bounded below Tier D, and Tier D still runs on every
+  reading.** Tier D discovery, its attempt and its incident's notices run for
+  each reading as before. The rest of a reading's work (hooks, history reads,
+  in-flight holds, remainders and cooldown) runs one event at a time per
+  configured sensor, until that work has settled or its operator was asked
+  (a refused ask keeps the lane), with one event waiting; a newer reading
+  replaces the waiting one, which has started nothing below Tier D, a reading
+  older than one its lane has taken in is superseded, and both are counted. Each enrolled firmware channel has its own
+  lane, named by the firmware ingest when it verifies a reading; other sensor
+  ids outside the configuration share one lane. Under overload, a Tier A to C trigger that would match only a
+  replaced reading does not fire, and its hooks do not run. A waiting event is
+  discarded and counted at shutdown, and `drain` has one deadline. Readings
+  that join an unresolved holder write one contributor row per trigger, not
+  one per reading, and each joining event still forecloses while open. The
+  counts are held for runtime-health/v5's `event_intake` block, which this
+  release does not serve yet. Refs ori-runtime #661.
+
 - **A phone approval reply needs its ask's reply code** (tier-c-approval/v2,
   tier-c-approvers/v2). Each phone ask, Tier B or Tier C, carries an
   8-character code, the same on every resend, and a phone reply decides only
@@ -261,6 +278,20 @@ release is cut.
   path called and which asked for `YES-<proposal_id>`, is removed.
   tier-c-approvers/v2's webhook corpus is vendored at ori-specs 2b002db and
   driven through both ingresses. Refs ori-specs #758.
+
+- **A Tier C `no` is admitted, and recorded, as an approval is**
+  (tier-c-approvers/v2, Proposal cutoff and admission). A governed
+  proposal's `no` passes the same registry mapping and eligibility cutoff as
+  a `yes`, in the transaction that closes the proposal `rejected`, and the
+  row records the refusing credential, identity epoch, registry revision,
+  channel and sender, so whose reply ended it survives a restart. A relayed
+  LAN `no` is decided again from its recorded bytes. A `no` that fails the
+  mapping or cutoff, from a credential revoked after the proposal opened
+  among them, changes nothing, and the proposal runs to its expiry and safe
+  default; so does the local console's `no`, which presents no registry key,
+  and a `no` heard after the proposal's deadline. A `no` the store cannot
+  commit ends nothing either. Host-state Tier C approvals keep their
+  workflow. Closes #1193.
 
 - **Every bundled trigger has a cooldown.** Nine bundled triggers declared
   `cooldown_seconds: 0`, so while their condition held every reading sent the

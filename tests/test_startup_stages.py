@@ -208,6 +208,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
     ),
     "services": (
         {
+            "_add_enrolled_channel",
             "_background_tasks",
             "_deduplicator",
             "_firmware_alarm_tracker",

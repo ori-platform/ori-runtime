@@ -1361,7 +1361,9 @@ def test_shutdown_ends_the_coordinator_s_work_before_the_store_closes(
     log = _shutdown_log(runtime, monkeypatch)
     held: list[str] = []
 
-    async def dispatch_event(self: DispatchCoordinator, event: OriEvent) -> None:
+    async def dispatch_event(
+        self: DispatchCoordinator, event: OriEvent, **_: object
+    ) -> None:
         held.append(str(event.event_id))
         try:
             await asyncio.Event().wait()
@@ -1449,7 +1451,9 @@ def test_an_event_delivered_after_the_cancel_is_not_dispatched(
     log = _shutdown_log(runtime, monkeypatch)
     dispatched: list[str] = []
 
-    async def dispatch_event(self: DispatchCoordinator, event: OriEvent) -> None:
+    async def dispatch_event(
+        self: DispatchCoordinator, event: OriEvent, **_: object
+    ) -> None:
         dispatched.append(str(event.event_id))
 
     monkeypatch.setattr(DispatchCoordinator, "dispatch_event", dispatch_event)
