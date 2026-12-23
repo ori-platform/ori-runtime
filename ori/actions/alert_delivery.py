@@ -40,6 +40,18 @@ class NoticeKind(str, Enum):
     PROTECTION_DEGRADED = "protection_degraded"
 
 
+class NoticeDelivery(Enum):
+    """When a notice's first provider attempt is made, after its outbox row commits.
+
+    ``QUEUE_ONLY`` is for the safe-default notices Tier C recovery settles at
+    start: the committed row is the obligation, and the outbox loop makes the
+    first attempt, so the start never waits on a provider.
+    """
+
+    SEND_NOW = "send_now"
+    QUEUE_ONLY = "queue_only"
+
+
 def notice_is_mandatory(kind: object) -> bool:
     """Whether a notice of *kind* may never be withheld or abandoned.
 
