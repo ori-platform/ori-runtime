@@ -109,7 +109,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"_configure_alert_outbox"},
     ),
     "evidence": (
-        {"_evidence_posture_problems", "_state_store"},
+        {"_background_tasks", "_evidence_posture_problems", "_state_store"},
         {
             "_evidence_attestor",
             "_evidence_posture_problems",

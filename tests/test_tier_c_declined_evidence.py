@@ -25,7 +25,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ori.reasoning import tier_c_admission as adm
 from ori.reasoning import tier_c_declined
 from ori.reasoning.action_dispatcher import ActionDispatcher
-from ori.reasoning.tier_c_declined import attest_declined_left_unattested
+from ori.reasoning.tier_c_declined import (
+    attest_declined_snapshot,
+    read_declined_left_unattested,
+)
 from ori.security.evidence.canonical import canonical_json
 from ori.security.evidence.chain import SCHEMA_VERSION, declined_event_id
 from ori.security.evidence.declined import (
@@ -46,7 +49,7 @@ from tests.test_tier_c_governed_approval import (
     _propose,
     _settle,
 )
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, settle, wait_until
 
 CORPUS = Path(__file__).parent / "vectors" / "evidence" / "chain-row-v3.json"
 SNAPSHOT = json.dumps(
@@ -82,6 +85,11 @@ def _conforming(row: dict[str, Any]) -> dict[str, Any]:
     assert _declined_rule_violated(row["event_type"], payload) is None, payload
     assert row["event_id"] == declined_event_id(DEVICE, payload["proposal_id"])
     return dict(payload)
+
+
+async def _scan(attestor: FirstPartyEvidenceAttestor, store: StateStore) -> None:
+    """What a start does: read what earlier processes left, then sign it."""
+    await attest_declined_snapshot(attestor, await read_declined_left_unattested(store))
 
 
 async def _dispatcher(
@@ -319,7 +327,7 @@ class TestRestart:
             await store.open()
             attestor = await _attestor(tmp_path)
             try:
-                await attest_declined_left_unattested(attestor, store)
+                await _scan(attestor, store)
                 dispatcher = await _dispatcher(store, _Operator(), [], attestor)
                 await dispatcher.recover_tier_c_at_start(store)
                 await _settle(dispatcher)
@@ -350,8 +358,8 @@ class TestRestart:
             )
             await store.mark_tier_c_safe_default_intent("P1AB2CD3", "failed")
             attestor = await _attestor(tmp_path)
-            await attest_declined_left_unattested(attestor, store)
-            await attest_declined_left_unattested(attestor, store)
+            await _scan(attestor, store)
+            await _scan(attestor, store)
             attestor.close()
         finally:
             await store.close()
@@ -380,7 +388,7 @@ class TestRestart:
                 from_states=(adm.PROPOSED,),
                 safe_default_action="log_to_dashboard",
             )
-            await attest_declined_left_unattested(attestor, store)
+            await _scan(attestor, store)
             assert _declined_rows(tmp_path) == []
             dispatcher = await _dispatcher(store, _Operator(), journal, attestor)
             await dispatcher.recover_tier_c_at_start(store)
@@ -417,7 +425,7 @@ class TestAttestationNeverReachesTheDecision:
             (intent,) = await store.get_tier_c_safe_default_intents()
             assert _declined_rows(tmp_path) == []
             attestor._executor.run_async = original  # type: ignore[method-assign]
-            await attest_declined_left_unattested(attestor, store)
+            await _scan(attestor, store)
         finally:
             await store.close()
             attestor.close()
@@ -448,7 +456,7 @@ class TestAttestationNeverReachesTheDecision:
             await _settle(dispatcher)
             (proposal,) = await store.get_tier_c_proposals()
             lost = dispatcher._records.lost
-            await attest_declined_left_unattested(attestor, store)
+            await _scan(attestor, store)
         finally:
             await store.close()
             attestor.close()
@@ -614,35 +622,21 @@ class TestThePayloadIsTheContracts:
         assert "replied_by" not in declined_payload(row, late=False)
 
 
-async def test_the_evidence_stage_attests_what_an_earlier_process_left(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The scan runs where the runtime starts evidence, before any dispatcher."""
-    from types import SimpleNamespace
+class TestTheEvidenceStage:
+    """The start reads what earlier processes left and signs it off its path."""
 
-    from ori.runtime import OriRuntime, _evidence_wiring, _startup_foundation
-    from ori.startup_stages import StartupContext
+    async def _stage(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[Any, StateStore, FirstPartyEvidenceAttestor]:
+        from types import SimpleNamespace
 
-    path = str(tmp_path / "s.db")
-    await _left_open(path)
-    store = StateStore(path)
-    await store.open()
-    attestor = FirstPartyEvidenceAttestor(
-        db_path=str(tmp_path / "evidence.db"),
-        key_path=str(tmp_path / "evidence.key"),
-        device_secret="install-secret-for-declined-tests",
-        device_id=DEVICE,
-    )
-    for module in (_startup_foundation, _evidence_wiring):
-        monkeypatch.setattr(module, "build_evidence_attestor", lambda _c: attestor)
-        monkeypatch.setattr(module, "evidence_posture_problems", lambda *_a: [])
-    runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
-    runtime._state_store = store
-    context = StartupContext()
-    context.config = SimpleNamespace(  # type: ignore[assignment]
-        gateway=SimpleNamespace(firmware_commands={})
-    )
-    try:
+        from ori.runtime import OriRuntime, _evidence_wiring, _startup_foundation
+        from ori.startup_stages import StartupContext
+
+        path = str(tmp_path / "s.db")
+        await _left_open(path)
+        store = StateStore(path)
+        await store.open()
         await store.advance_tier_c_proposal(
             "P1AB2CD3",
             adm.PROPOSAL_ABORTED_RESTART,
@@ -650,12 +644,74 @@ async def test_the_evidence_stage_attests_what_an_earlier_process_left(
             safe_default_action="log_to_dashboard",
         )
         await store.mark_tier_c_safe_default_intent("P1AB2CD3", "executed")
-        await runtime._stage_evidence(context)
-    finally:
+        attestor = FirstPartyEvidenceAttestor(
+            db_path=str(tmp_path / "evidence.db"),
+            key_path=str(tmp_path / "evidence.key"),
+            device_secret="install-secret-for-declined-tests",
+            device_id=DEVICE,
+        )
+        for module in (_startup_foundation, _evidence_wiring):
+            monkeypatch.setattr(module, "build_evidence_attestor", lambda _c: attestor)
+            monkeypatch.setattr(module, "evidence_posture_problems", lambda *_a: [])
+        runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
+        runtime._state_store = store
+        context = StartupContext()
+        context.config = SimpleNamespace(  # type: ignore[assignment]
+            gateway=SimpleNamespace(firmware_commands={})
+        )
+        await asyncio.wait_for(runtime._stage_evidence(context), DEADLINE_S)
+        return runtime, store, attestor
+
+    async def test_the_rows_it_read_are_signed_after_the_stage(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runtime, store, attestor = await self._stage(tmp_path, monkeypatch)
+        try:
+            await settle(runtime._background_tasks, what="the declined attestation")
+        finally:
+            await store.close()
+            attestor.close()
+        (row,) = _declined_rows(tmp_path)
+        assert _conforming(row)["attestation"] == "reconciled_late"
+
+    async def test_a_hung_signer_holds_neither_the_stage_nor_the_stop(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def hung(*_a: object, **_k: object) -> int | None:
+            started.set()
+            await release.wait()
+            return None
+
+        monkeypatch.setattr(FirstPartyEvidenceAttestor, "attest_tier_c_declined", hung)
+        # The stage returns, bounded by DEADLINE_S, with the signing still held.
+        runtime, store, attestor = await self._stage(tmp_path, monkeypatch)
+        try:
+            await wait_until(started.is_set, what="the signing task started")
+            (task,) = [t for t in runtime._background_tasks if not t.done()]
+            assert task.get_name() == "declined-attestation"
+            await asyncio.wait_for(runtime._cancel_background_tasks(), DEADLINE_S)
+            assert task.cancelled()
+        finally:
+            await store.close()
+            attestor.close()
+        assert _declined_rows(tmp_path) == []
+
+    async def test_nothing_to_sign_starts_no_task(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def nothing(*_a: object, **_k: object) -> list[dict]:
+            return []
+
+        monkeypatch.setattr(
+            StateStore, "get_settled_declined_tier_c_proposals", nothing
+        )
+        runtime, store, attestor = await self._stage(tmp_path, monkeypatch)
         await store.close()
         attestor.close()
-    (row,) = _declined_rows(tmp_path)
-    assert _conforming(row)["attestation"] == "reconciled_late"
+        assert runtime._background_tasks == []
 
 
 @pytest.mark.parametrize("recorded", [None, 0, "1751500800000"])
@@ -745,7 +801,7 @@ class TestTheProcessThatDecidedIt:
         await store.open()
         attestor = await _attestor(tmp_path)
         try:
-            await attest_declined_left_unattested(attestor, store)
+            await _scan(attestor, store)
             assert _declined_rows(tmp_path) == []
             dispatcher = await _dispatcher(store, _Operator(), journal, attestor)
             await dispatcher.recover_tier_c_at_start(store)
@@ -763,12 +819,11 @@ class TestTheProcessThatDecidedIt:
         assert payload["safe_default"]["executed"] is True
 
 
-async def test_a_scan_that_never_answers_does_not_hold_the_start(
+async def test_a_snapshot_read_that_never_answers_is_bounded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     store = StateStore(str(tmp_path / "s.db"))
     await store.open()
-    attestor = await _attestor(tmp_path)
     hung = asyncio.Event()
 
     async def never(*_a: object, **_k: object) -> list[dict]:
@@ -776,13 +831,13 @@ async def test_a_scan_that_never_answers_does_not_hold_the_start(
         return []
 
     store.get_settled_declined_tier_c_proposals = never  # type: ignore[method-assign]
-    monkeypatch.setattr(tier_c_declined, "STARTUP_SCAN_BOUND_S", 0.05)
+    monkeypatch.setattr(tier_c_declined, "SNAPSHOT_BOUND_S", 0.05)
     try:
         with caplog.at_level(logging.WARNING):
-            await asyncio.wait_for(attest_declined_left_unattested(attestor, store), 5)
+            rows = await asyncio.wait_for(read_declined_left_unattested(store), 5)
     finally:
         await store.close()
-        attestor.close()
+    assert rows == []
     assert any("did not finish" in r.getMessage() for r in caplog.records)
 
 

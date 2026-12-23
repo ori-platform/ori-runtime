@@ -19,8 +19,9 @@ release is cut.
   token carried it, which the row's `replied_by` names. A row is written
   `at_emission` by the process that committed the decision and
   `reconciled_late` by a later one: when a start resumes a safe default an
-  earlier process left pending, or when the evidence start stage, bounded,
-  finds a settled proposal with no row. A proposal already attested is never
+  earlier process left pending, or for a settled proposal with no row, which
+  the evidence start stage reads, bounded, and signs in a tracked background
+  task, so no signer holds the start. A proposal already attested is never
   signed again, and the safe default is never rerun for its row. A signing or
   store failure is logged and changes neither the decision nor the safe
   default. Two decisions yield no row, because evidence/v3 requires a
