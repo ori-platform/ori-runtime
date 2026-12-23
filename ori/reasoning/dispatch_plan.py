@@ -18,6 +18,7 @@ actions.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -500,12 +501,20 @@ class TriggerPlan:
     # Whether this plan's non-Tier D actions wait out the trigger's cooldown or
     # in-flight hold while its Tier D act is attempted anyway.
     remainder_held: bool = False
+    # Set once an operator was asked about one of this plan's actions: the ask
+    # was accepted for delivery, or a console listens. Its sensor's lane is
+    # handed on then, not when the reply settles.
+    asked: asyncio.Event = field(
+        default_factory=asyncio.Event, compare=False, repr=False
+    )
 
     def __getstate__(self) -> dict[str, Any]:
         # A copy, as a hook's context takes of the event carrying this plan,
-        # holds the plan's data and not the live skill, which does not copy.
+        # holds the plan's data and not the live skill, which does not copy;
+        # nor the live signal, which a copy must not set.
         state = dict(self.__dict__)
         state["skill"] = None
+        state["asked"] = asyncio.Event()
         return state
 
     @property
@@ -539,3 +548,17 @@ class DispatchPlan:
     @property
     def tier_d_triggers(self) -> list[TriggerPlan]:
         return [t for t in self.triggers if t.grants_tier_d]
+
+
+def note_ask_sent(context: object) -> None:
+    """Mark the plan *context* dispatches for as having asked its operator.
+
+    A dispatch outside the coordinator carries no plan and marks nothing.
+    Setting it again changes nothing.
+    """
+    event_context = getattr(getattr(context, "event", None), "context", None)
+    plan = (
+        event_context.get("__trigger_plan") if isinstance(event_context, dict) else None
+    )
+    if isinstance(plan, TriggerPlan):
+        plan.asked.set()

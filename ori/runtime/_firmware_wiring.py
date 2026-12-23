@@ -76,6 +76,7 @@ def _build_firmware_telemetry_subscriber(
     profiles: ControllerProfileLibrary | None = None,
     alarms: ControllerAlarmTracker | None = None,
     reading_age: ReadingAgeTracker | None = None,
+    on_enrolled_channel: Callable[[str], None] | None = None,
 ) -> MqttFirmwareTelemetrySubscriber | None:
     """Instantiate the signed firmware telemetry subscriber when configured."""
     firmware_cfg = firmware_telemetry_config(config)
@@ -98,6 +99,7 @@ def _build_firmware_telemetry_subscriber(
             deduplicator=deduplicator,
             liveness_supervisor=liveness_supervisor,
             on_connected=on_connected,
+            on_enrolled_channel=on_enrolled_channel,
         )
     except Exception:
         logger.exception("[runtime] invalid firmware telemetry MQTT configuration")
@@ -210,6 +212,7 @@ def build_firmware_liveness_stack(
     profiles: ControllerProfileLibrary | None = None,
     alarms: ControllerAlarmTracker | None = None,
     reading_age: ReadingAgeTracker | None = None,
+    on_enrolled_channel: Callable[[str], None] | None = None,
 ) -> tuple[
     FirmwareLivenessSupervisor,
     MqttFirmwareTelemetrySubscriber | None,
@@ -242,6 +245,7 @@ def build_firmware_liveness_stack(
         profiles=profiles,
         alarms=alarms,
         reading_age=reading_age,
+        on_enrolled_channel=on_enrolled_channel,
     )
     # The same table the gate matches nonces against, for the same reason as
     # the shared supervisor: a second one would bound nothing.

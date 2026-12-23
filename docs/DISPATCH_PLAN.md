@@ -309,6 +309,54 @@ So admission has two phases, and the first is **event-wide**:
 Without phase 1, "Tier D is attempted first" is true only within a skill, which
 is not what it claims and not what the decision tree promises.
 
+### Intake below Tier D is bounded per sensor
+
+Tier D discovery and its attempt run for every reading the coordinator takes
+in, and a Tier D incident's own notices are scheduled in that phase, so they
+are never replaced. Everything else for the reading (the rest of discovery,
+with its hooks and history reads, the in-flight holds, every remainder it
+schedules and the cooldown it charges) runs in the reading's sensor lane:
+
+- **One event runs a lane, one waits.** The event running it owns its lower
+  work, and the lane passes to the waiting event once each task of that work
+  has settled or asked its operator (the ask accepted for delivery, or a
+  console listening), whichever is first. A refused ask keeps the lane. The
+  trigger's in-flight hold and the resource gate bound a pending ask, and the
+  event's scope still closes only once all of its work has settled. A newer
+  reading replaces only the waiting event, which has taken no hold below
+  Tier D, charged no cooldown and run no hook. A reading older than one its
+  lane has already taken in, as when its Tier D act returned late, is
+  superseded and counted, never evaluated after the newer one. Any Tier D plan
+  either attempted settles as before, and nothing already issued or accepted
+  is cancelled. Below Tier D an event evaluates only the skills its Tier D
+  discovery saw that are still loaded when each one's turn comes: a skill
+  added or reloaded meanwhile is first evaluated on the next reading, and the
+  skipped evaluation is not counted as superseded.
+- **Replacement is counted,** per sensor, and the waiting event's intake time
+  is kept on the monotonic clock, so its age is known. Under overload a Tier A
+  to C trigger that would match only a replaced reading does not fire, and its
+  hooks do not run, so skill state they would update is not updated.
+- **One scope, one task.** The event's arbitration scope is opened and closed
+  once, in the event's own dispatch task, which runs both its Tier D phase and,
+  when it takes the lane, its lower work. No context token crosses tasks.
+  Completed-act foreclosure lasts until the event's lower work and its Tier D
+  notices have settled, or, for a replaced event, until its notices have.
+- **Configured sensors and enrolled channels only.** A configured sensor id
+  has a lane of its own, and so does each enrolled firmware channel
+  (`device:channel`): the firmware ingest names a channel to the coordinator
+  when it verifies a reading against the device registry, before publishing
+  it. Every other sensor id shares one lane, so an arbitrary id creates no
+  state, and a late reading from one such id is superseded by a newer reading
+  from another. A lane exists only while an event runs or waits in it.
+
+What is guaranteed is that no lower-authority work runs ahead of a reading's
+Tier D check, and that lower work is bounded per sensor. A Tier D latency is
+measured under a declared workload (`tests/test_event_intake_bounded.py`,
+sensor count times rate), not promised unconditionally: above the loop's
+processing capacity no design can promise it. History admission is unchanged
+and admits every reading; the safety registry still observes polled readings
+before any of this.
+
 ### The gate
 
 One runtime-global gate keyed by `resource_key`, shared across skills and
@@ -428,7 +476,16 @@ authority. A joiner is recorded as a contributor: `record_kind = 'contributor'`,
 not executed, no approval, no authority snapshot, never attested, and
 `contributed_to` naming the `record_key` the holder reserved before acting. It
 is written after the holder's row and returns without waiting on the holder's
-outcome. A failed or uncertain shared attempt is visible on the holder's row
+outcome. One contributor row is written per trigger on a holder, the holder's
+own trigger counting as written: repeat readings that join a holder still in
+flight write none, so a hung executor holds no growing set of rows. Each
+joining event's claim on the act is kept while that event is open, so it still
+forecloses as below; a claim whose event has closed is dropped at the next
+join, except the first of its trigger. The in-memory claims stay bounded
+because every bundled trigger, Tier D included, declares a cooldown
+(`tests/test_bundled_trigger_cooldowns.py`) and Tier D is first-party only: a
+Tier D trigger with no cooldown, held open by a hung notice, would keep one
+claim per reading. A failed or uncertain shared attempt is visible on the holder's row
 and through the holder's own handling; nothing yet degrades safety status on a
 joiner's behalf when the attempt it joined fails, so that remains a gap, not a
 property.
@@ -559,7 +616,9 @@ reported as outcome unknown, not lost. A lost operator-decision record makes
 health critical; any other lost record degrades it.
 
 Before that drain, a graceful stop closes the dispatch coordinator to new events,
-then cancels and joins the dispatch and reasoning work it scheduled. An act that
+then cancels and joins the dispatch and reasoning work it scheduled. An event
+waiting for its sensor lane is discarded and counted; a running one settles its
+scope and holds as it is cancelled. `drain` waits for both under one deadline. An act that
 is interrupted writes its record before the writer closes, and an event that
 arrives after the coordinator closes, such as a firmware reading verified late,
 is logged and not dispatched. Tier D work already running is shielded and keeps
