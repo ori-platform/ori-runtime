@@ -1,7 +1,7 @@
 {
-  "contract": "ori-specs/gateway-api/v2.md#payload-size",
+  "contract": "ori-specs/gateway-api/v3.md#payload-size",
   "version": 2,
-  "comment": "Golden vectors for gateway-api/v2 Payload Size. Build each payload from its construction and length, confirm its SHA-256, and apply the topic's maximum, or the configured maximum when one is given, before anything else: the verdict is admitted, payload_too_large, or configuration_refused for a configured maximum above the table or below the floor.",
+  "comment": "Golden vectors for gateway-api/v3 Payload Size. Build each payload from its construction and length, confirm its SHA-256, and apply the topic's maximum, or the configured maximum when one is given, before anything else: the verdict is admitted, payload_too_large, or configuration_refused for a configured maximum above the table or below the floor.",
   "constructions": {
     "json_object": "{\"pad\":\" then 'a' repeated then \"}",
     "invalid_utf8": "the byte 0xFF repeated"
@@ -9,7 +9,7 @@
   "cases": [
     {
       "name": "gateway_health_at_maximum",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": null,
       "construction": "json_object",
@@ -20,7 +20,7 @@
     },
     {
       "name": "gateway_health_one_over",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": null,
       "construction": "json_object",
@@ -31,7 +31,7 @@
     },
     {
       "name": "gateway_health_four_times",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": null,
       "construction": "json_object",
@@ -42,7 +42,7 @@
     },
     {
       "name": "gateway_health_invalid_utf8_one_over",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": null,
       "construction": "invalid_utf8",
@@ -53,7 +53,7 @@
     },
     {
       "name": "gateway_health_configured_half_at",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": 8192,
       "construction": "json_object",
@@ -64,7 +64,7 @@
     },
     {
       "name": "gateway_health_configured_half_over",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": 8192,
       "construction": "json_object",
@@ -75,7 +75,7 @@
     },
     {
       "name": "gateway_health_configured_above_table",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": 16385,
       "construction": "json_object",
@@ -86,7 +86,7 @@
     },
     {
       "name": "gateway_health_configured_below_floor",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "direction": "gateway_to_runtime",
       "configured_maximum": 4095,
       "construction": "json_object",
@@ -351,182 +351,6 @@
     {
       "name": "reasoning_response_configured_below_floor",
       "topic": "ori/{device_id}/reasoning/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": 4095,
-      "construction": "json_object",
-      "length": 4095,
-      "sha256": "210260f892464ec0a18ff601a02de4c0973605cf3192a67015f3969991842af7",
-      "verdict": "configuration_refused",
-      "note": "configuration never lowers a maximum below the floor"
-    },
-    {
-      "name": "tier_c_enrichment_request_at_maximum",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": null,
-      "construction": "json_object",
-      "length": 262144,
-      "sha256": "18a17a484369bcd3e016509f7db203b92d448211128bec99b53728858b0df110",
-      "verdict": "admitted",
-      "note": "exactly the maximum"
-    },
-    {
-      "name": "tier_c_enrichment_request_one_over",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": null,
-      "construction": "json_object",
-      "length": 262145,
-      "sha256": "826ab7501a568478ba94582982dd564123c2ae49d550174db530f5ff1aaf38cc",
-      "verdict": "payload_too_large",
-      "note": "one byte over the maximum"
-    },
-    {
-      "name": "tier_c_enrichment_request_four_times",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": null,
-      "construction": "json_object",
-      "length": 1048576,
-      "sha256": "0f00198b5070cb184acf8a320bd9d958587bed862f10d5e1319d2c8e4df3cacd",
-      "verdict": "payload_too_large",
-      "note": "refused without reading past the length"
-    },
-    {
-      "name": "tier_c_enrichment_request_invalid_utf8_one_over",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": null,
-      "construction": "invalid_utf8",
-      "length": 262145,
-      "sha256": "3572153d4befe766816e50b52097b45c54288a0c52bd199a9c083d788c9613e8",
-      "verdict": "payload_too_large",
-      "note": "size is decided before the Payload Member Rule's invalid_unicode"
-    },
-    {
-      "name": "tier_c_enrichment_request_configured_half_at",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": 131072,
-      "construction": "json_object",
-      "length": 131072,
-      "sha256": "d701186756b2143081089e7fd73fde59321f7968ffff9bb2fd82b68c8e0307ff",
-      "verdict": "admitted",
-      "note": "a configured lower maximum admits a payload at it"
-    },
-    {
-      "name": "tier_c_enrichment_request_configured_half_over",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": 131072,
-      "construction": "json_object",
-      "length": 131073,
-      "sha256": "255d3a050ed0047f6edb8034a6b918d56ba59d239ffecde71827e98ed8b1ec02",
-      "verdict": "payload_too_large",
-      "note": "a configured lower maximum refuses a conforming payload above it"
-    },
-    {
-      "name": "tier_c_enrichment_request_configured_above_table",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": 262145,
-      "construction": "json_object",
-      "length": 262144,
-      "sha256": "18a17a484369bcd3e016509f7db203b92d448211128bec99b53728858b0df110",
-      "verdict": "configuration_refused",
-      "note": "configuration may lower a maximum, never raise it"
-    },
-    {
-      "name": "tier_c_enrichment_request_configured_below_floor",
-      "topic": "ori/{device_id}/tier_c/enrichment/request",
-      "direction": "runtime_to_gateway",
-      "configured_maximum": 4095,
-      "construction": "json_object",
-      "length": 4095,
-      "sha256": "210260f892464ec0a18ff601a02de4c0973605cf3192a67015f3969991842af7",
-      "verdict": "configuration_refused",
-      "note": "configuration never lowers a maximum below the floor"
-    },
-    {
-      "name": "tier_c_enrichment_response_at_maximum",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": null,
-      "construction": "json_object",
-      "length": 262144,
-      "sha256": "18a17a484369bcd3e016509f7db203b92d448211128bec99b53728858b0df110",
-      "verdict": "admitted",
-      "note": "exactly the maximum"
-    },
-    {
-      "name": "tier_c_enrichment_response_one_over",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": null,
-      "construction": "json_object",
-      "length": 262145,
-      "sha256": "826ab7501a568478ba94582982dd564123c2ae49d550174db530f5ff1aaf38cc",
-      "verdict": "payload_too_large",
-      "note": "one byte over the maximum"
-    },
-    {
-      "name": "tier_c_enrichment_response_four_times",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": null,
-      "construction": "json_object",
-      "length": 1048576,
-      "sha256": "0f00198b5070cb184acf8a320bd9d958587bed862f10d5e1319d2c8e4df3cacd",
-      "verdict": "payload_too_large",
-      "note": "refused without reading past the length"
-    },
-    {
-      "name": "tier_c_enrichment_response_invalid_utf8_one_over",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": null,
-      "construction": "invalid_utf8",
-      "length": 262145,
-      "sha256": "3572153d4befe766816e50b52097b45c54288a0c52bd199a9c083d788c9613e8",
-      "verdict": "payload_too_large",
-      "note": "size is decided before the Payload Member Rule's invalid_unicode"
-    },
-    {
-      "name": "tier_c_enrichment_response_configured_half_at",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": 131072,
-      "construction": "json_object",
-      "length": 131072,
-      "sha256": "d701186756b2143081089e7fd73fde59321f7968ffff9bb2fd82b68c8e0307ff",
-      "verdict": "admitted",
-      "note": "a configured lower maximum admits a payload at it"
-    },
-    {
-      "name": "tier_c_enrichment_response_configured_half_over",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": 131072,
-      "construction": "json_object",
-      "length": 131073,
-      "sha256": "255d3a050ed0047f6edb8034a6b918d56ba59d239ffecde71827e98ed8b1ec02",
-      "verdict": "payload_too_large",
-      "note": "a configured lower maximum refuses a conforming payload above it"
-    },
-    {
-      "name": "tier_c_enrichment_response_configured_above_table",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "direction": "gateway_to_runtime",
-      "configured_maximum": 262145,
-      "construction": "json_object",
-      "length": 262144,
-      "sha256": "18a17a484369bcd3e016509f7db203b92d448211128bec99b53728858b0df110",
-      "verdict": "configuration_refused",
-      "note": "configuration may lower a maximum, never raise it"
-    },
-    {
-      "name": "tier_c_enrichment_response_configured_below_floor",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
       "direction": "gateway_to_runtime",
       "configured_maximum": 4095,
       "construction": "json_object",
@@ -2062,16 +1886,8 @@
       "name": "reasoning_error",
       "topic": "ori/{device_id}/reasoning/response",
       "configured_maximum": 4096,
-      "length": 2130,
-      "sha256": "41f62b2bf9d0b4f83947e69d7b4665d1d58f08659568eb77c7e2793fbd919861",
-      "verdict": "admitted"
-    },
-    {
-      "name": "enrichment_error",
-      "topic": "ori/{device_id}/tier_c/enrichment/response",
-      "configured_maximum": 4096,
-      "length": 2076,
-      "sha256": "efe51620ddc4ddebd6a67f66ac642e4a6cebfb415ecbb10dffd3baefbb1628e1",
+      "length": 2072,
+      "sha256": "88632f2b74e23a89d8da5c3e9996a7f8b68aaa6bf074de8090d85e6b6a7c13f8",
       "verdict": "admitted"
     },
     {
@@ -2092,10 +1908,10 @@
     },
     {
       "name": "gateway_heartbeat",
-      "topic": "ori/gateway/health",
+      "topic": "ori/{device_id}/gateway/health",
       "configured_maximum": 4096,
-      "length": 538,
-      "sha256": "53fc1009809af2799515934a58145d701bb8a1a8c86ceae0d5a10c441142e0d4",
+      "length": 516,
+      "sha256": "754c036b0e3e433af18af9b89e23a29089ffb2857c514261b849a4a0a5d48cd3",
       "verdict": "admitted"
     },
     {

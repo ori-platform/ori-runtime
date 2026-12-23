@@ -55,14 +55,14 @@ _BOUND_S = 2.0
 
 CORPUS = json.loads(
     (
-        Path(__file__).parent / "vectors" / "gateway_api" / "payload-members-v2.json"
+        Path(__file__).parent / "vectors" / "gateway_api" / "payload-members-v3.json"
     ).read_text()
 )
 CASES = CORPUS["cases"]
 
 #: The runtime's own sets for the topics it reads, by topic.
 RUNTIME_SETS = {
-    "ori/gateway/health": GATEWAY_HEALTH_MEMBERS,
+    "ori/{device_id}/gateway/health": GATEWAY_HEALTH_MEMBERS,
     "ori/{device_id}/reasoning/response": REASONING_RESPONSE_MEMBERS,
     "ori/{device_id}/export/request": EXPORT_REQUEST_MEMBERS,
     "ori/{device_id}/export/response/{request_id}": EXPORT_RESPONSE_MEMBERS,
@@ -292,7 +292,7 @@ def _routing_id_missing(case: dict[str, Any]) -> bool:
     return not isinstance(payload.get("request_id"), str)
 
 
-_HEALTH = _cases_for("ori/gateway/health")
+_HEALTH = _cases_for("ori/{device_id}/gateway/health")
 
 
 @pytest.mark.parametrize("case", _HEALTH, ids=[c["name"] for c in _HEALTH])
@@ -310,7 +310,7 @@ def test_the_heartbeat_subscriber_reads_no_refused_heartbeat(case):
     )
     sub._loop = SimpleNamespace()  # type: ignore[assignment]
     message = SimpleNamespace(payload=bytes.fromhex(case["payload_hex"]))
-    with patch.object(auth, "verify_broadcast", side_effect=AssertionError("read")):
+    with patch.object(auth, "verify", side_effect=AssertionError("read")):
         if case["expected"] == "accept":
             with pytest.raises(AssertionError, match="read"):
                 sub._on_message(None, None, message)

@@ -13,7 +13,6 @@ import pytest
 import ori.gateway.heartbeat as heartbeat_module
 from ori.gateway.heartbeat import (
     _HEARTBEAT_MESSAGE_TYPE,
-    GATEWAY_HEALTH_TOPIC,
     MqttGatewayHeartbeatSubscriber,
 )
 from ori.security.gateway_messages import (
@@ -80,7 +79,6 @@ def _heartbeat_payload(
     status="healthy",
     uptime_s=12.5,
     provider="echo",
-    sim_available=False,
     timestamp_ms=1_000_000,
 ) -> bytes:
     return json.dumps(
@@ -88,7 +86,6 @@ def _heartbeat_payload(
             "status": status,
             "uptime_s": uptime_s,
             "provider": provider,
-            "sim_available": sim_available,
             "timestamp_ms": timestamp_ms,
         }
     ).encode()
@@ -284,7 +281,10 @@ async def test_auth_enabled_accepts_valid_signed_heartbeat():
     authenticator = _auth()
     raw = json.loads(_heartbeat_payload().decode())
     signed = authenticator.sign(
-        raw, message_type=_HEARTBEAT_MESSAGE_TYPE, signed_at_ms=_now_ms()
+        raw,
+        message_type=_HEARTBEAT_MESSAGE_TYPE,
+        signed_at_ms=_now_ms(),
+        topic_device_id="dev-01",
     )
 
     tracker = _fakeposturetracker()
@@ -295,6 +295,54 @@ async def test_auth_enabled_accepts_valid_signed_heartbeat():
     await asyncio.sleep(0)
 
     assert len(tracker.recorded) == 1
+
+
+@pytest.mark.parametrize("signed_for", ["dev-02", ""])
+async def test_a_heartbeat_signed_for_another_device_is_refused(signed_for, caplog):
+    """gateway-api/v3: a heartbeat verifies only under this device's binding.
+    One signed for a sibling, or v2's empty-device broadcast, is refused even
+    under the same secret."""
+    raw = json.loads(_heartbeat_payload().decode())
+    signer = _auth()
+    signed = (
+        signer.sign(
+            raw,
+            message_type=_HEARTBEAT_MESSAGE_TYPE,
+            signed_at_ms=_now_ms(),
+            topic_device_id=signed_for,
+        )
+        if signed_for
+        else _v2_broadcast(signer, raw)
+    )
+    tracker = _fakeposturetracker()
+    sub = _subscriber(tracker, authenticator=_auth())
+    sub._loop = asyncio.get_running_loop()
+
+    with caplog.at_level(logging.WARNING, logger="ori.gateway.heartbeat"):
+        sub._on_message(None, None, _message(json.dumps(signed).encode()))
+        await asyncio.sleep(0)
+
+    assert tracker.recorded == []
+    assert "rejected heartbeat" in caplog.text
+
+
+def _v2_broadcast(signer: Any, raw: dict[str, Any]) -> dict[str, Any]:
+    """A heartbeat signed as gateway-api/v2 did: an empty `device_id`."""
+    signed_at = _now_ms()
+    signature = signer._signature(
+        payload=raw,
+        message_type=_HEARTBEAT_MESSAGE_TYPE,
+        device_id="",
+        signed_at_ms=signed_at,
+    )
+    return {
+        **raw,
+        "auth": {
+            "scheme": "hmac-sha256",
+            "signed_at_ms": signed_at,
+            "signature": signature,
+        },
+    }
 
 
 async def test_auth_enabled_rejects_unsigned_heartbeat(caplog):
@@ -316,7 +364,10 @@ async def test_auth_enabled_rejects_tampered_payload(caplog):
     authenticator = _auth()
     raw = json.loads(_heartbeat_payload().decode())
     signed = authenticator.sign(
-        raw, message_type=_HEARTBEAT_MESSAGE_TYPE, signed_at_ms=10_000
+        raw,
+        message_type=_HEARTBEAT_MESSAGE_TYPE,
+        signed_at_ms=10_000,
+        topic_device_id="dev-01",
     )
     signed["uptime_s"] = 9999.0  # tamper after signing
 
@@ -338,7 +389,10 @@ async def test_auth_enabled_rejects_replayed_heartbeat(caplog):
     authenticator = _auth()
     raw = json.loads(_heartbeat_payload().decode())
     signed = authenticator.sign(
-        raw, message_type=_HEARTBEAT_MESSAGE_TYPE, signed_at_ms=_now_ms()
+        raw,
+        message_type=_HEARTBEAT_MESSAGE_TYPE,
+        signed_at_ms=_now_ms(),
+        topic_device_id="dev-01",
     )
     signed_bytes = json.dumps(signed).encode()
 
@@ -364,7 +418,10 @@ async def test_auth_enabled_rejects_stale_heartbeat(caplog):
     authenticator = _auth(max_skew_ms=1_000)
     raw = json.loads(_heartbeat_payload().decode())
     signed = authenticator.sign(
-        raw, message_type=_HEARTBEAT_MESSAGE_TYPE, signed_at_ms=0
+        raw,
+        message_type=_HEARTBEAT_MESSAGE_TYPE,
+        signed_at_ms=0,
+        topic_device_id="dev-01",
     )
 
     tracker = _fakeposturetracker()
@@ -402,7 +459,7 @@ async def test_a_granted_subscription_brings_the_session_up():
 
     session = await _connect(sub, fake)
 
-    assert fake.subscribed == [GATEWAY_HEALTH_TOPIC]
+    assert fake.subscribed == ["ori/dev-01/gateway/health"]
     assert session.connected and not session.lost.is_set()
 
 
@@ -437,7 +494,7 @@ async def test_a_refused_subscription_is_not_up(caplog, refusal):
 
     assert not session.connected and not session.ever_connected
     assert session.lost.is_set()
-    assert f"refused subscription to {GATEWAY_HEALTH_TOPIC}" in caplog.text
+    assert "refused subscription to ori/dev-01/gateway/health" in caplog.text
 
 
 # ── serve_until integration tests ────────────────────────────────────────────
@@ -455,7 +512,7 @@ async def test_serve_until_connects_subscribes_and_stops():
     await asyncio.gather(sub.serve_until(shutdown), _stop())
 
     assert fake.connected == ("localhost", 1883, 60)
-    assert fake.subscribed == [GATEWAY_HEALTH_TOPIC]
+    assert fake.subscribed == ["ori/dev-01/gateway/health"]
     assert fake.loop_started is True
     assert fake.loop_stopped is True
     assert fake.disconnected is True

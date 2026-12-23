@@ -1,6 +1,6 @@
 {
-  "vector_set": "gateway-api/v2 payload members",
-  "contract": "gateway-api/v2.md",
+  "vector_set": "gateway-api/v3 payload members",
+  "contract": "gateway-api/v3.md",
   "section": "## Payload Member Rule",
   "conventions": {
     "payload_hex": "the exact payload bytes, lowercase hex; the only input",
@@ -21,32 +21,6 @@
     "not_an_object"
   ],
   "families": {
-    "ori/gateway/health": [
-      "auth",
-      "body_limit_bytes",
-      "ciphertext",
-      "enabled",
-      "encrypted",
-      "encryption",
-      "format",
-      "key_id",
-      "loopback_only",
-      "nonce",
-      "provider",
-      "provider_cidr_count",
-      "ready",
-      "request_timeout_ms",
-      "runtime_target_configured",
-      "scheme",
-      "signature",
-      "signed_at_ms",
-      "sim_available",
-      "source_cidrs_configured",
-      "status",
-      "timestamp_ms",
-      "uptime_s",
-      "webhook_bridge"
-    ],
     "ori/{device_id}/evidence/inbound": [
       "artifact",
       "artifact_type",
@@ -287,6 +261,31 @@
       "unit",
       "value"
     ],
+    "ori/{device_id}/gateway/health": [
+      "auth",
+      "body_limit_bytes",
+      "ciphertext",
+      "enabled",
+      "encrypted",
+      "encryption",
+      "format",
+      "key_id",
+      "loopback_only",
+      "nonce",
+      "provider",
+      "provider_cidr_count",
+      "ready",
+      "request_timeout_ms",
+      "runtime_target_configured",
+      "scheme",
+      "signature",
+      "signed_at_ms",
+      "source_cidrs_configured",
+      "status",
+      "timestamp_ms",
+      "uptime_s",
+      "webhook_bridge"
+    ],
     "ori/{device_id}/lan/disclosure/request": [
       "allowed_proposal_ids",
       "app_signatures",
@@ -438,10 +437,8 @@
       "value"
     ],
     "ori/{device_id}/reasoning/response": [
-      "action_tier",
       "auth",
       "ciphertext",
-      "confidence",
       "device_id",
       "encrypted",
       "encryption",
@@ -451,7 +448,6 @@
       "latency_ms",
       "model",
       "nonce",
-      "proposed_action",
       "request_id",
       "scheme",
       "signature",
@@ -576,58 +572,6 @@
       "signature",
       "signed_at_ms",
       "v"
-    ],
-    "ori/{device_id}/tier_c/enrichment/request": [
-      "auth",
-      "ciphertext",
-      "device_id",
-      "encrypted",
-      "encryption",
-      "format",
-      "history_window",
-      "key_id",
-      "nonce",
-      "operator_message",
-      "proposal_id",
-      "proposed_action",
-      "quality",
-      "reading_value",
-      "request_id",
-      "safe_default_action",
-      "scheme",
-      "sensor_id",
-      "sensor_type",
-      "signature",
-      "signed_at_ms",
-      "skill_name",
-      "timeout_ms",
-      "timestamp_ms",
-      "trigger_name",
-      "unit",
-      "value"
-    ],
-    "ori/{device_id}/tier_c/enrichment/response": [
-      "auth",
-      "ciphertext",
-      "device_id",
-      "encrypted",
-      "encryption",
-      "error",
-      "estimated_impact",
-      "explanation",
-      "format",
-      "key_id",
-      "latency_ms",
-      "model",
-      "nonce",
-      "proposal_id",
-      "provider",
-      "recommended_operator_context",
-      "request_id",
-      "scheme",
-      "signature",
-      "signed_at_ms",
-      "tokens_used"
     ]
   },
   "item_members": {
@@ -2357,58 +2301,58 @@
     },
     {
       "name": "envelope_variant_00",
-      "description": "ENCRYPTED on ori/gateway/health.",
+      "description": "ENCRYPTED on ori/{device_id}/evidence/inbound.",
       "payload_hex": "7b22454e43525950544544223a747275657d",
       "payload_text": "{\"ENCRYPTED\":true}",
-      "family": "ori/gateway/health",
-      "expected": "case_variant_member"
-    },
-    {
-      "name": "envelope_variant_01",
-      "description": "Encrypted on ori/{device_id}/evidence/inbound.",
-      "payload_hex": "7b22456e63727970746564223a747275657d",
-      "payload_text": "{\"Encrypted\":true}",
       "family": "ori/{device_id}/evidence/inbound",
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_02",
-      "description": "ENCRYPTED on ori/{device_id}/evidence/inbound/ack.",
-      "payload_hex": "7b22454e43525950544544223a747275657d",
-      "payload_text": "{\"ENCRYPTED\":true}",
+      "name": "envelope_variant_01",
+      "description": "Encrypted on ori/{device_id}/evidence/inbound/ack.",
+      "payload_hex": "7b22456e63727970746564223a747275657d",
+      "payload_text": "{\"Encrypted\":true}",
       "family": "ori/{device_id}/evidence/inbound/ack",
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_03",
-      "description": "Auth on ori/{device_id}/evidence/outbound.",
-      "payload_hex": "7b2241757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
-      "payload_text": "{\"Auth\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
+      "name": "envelope_variant_02",
+      "description": "AUTH on ori/{device_id}/evidence/outbound.",
+      "payload_hex": "7b2241555448223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
+      "payload_text": "{\"AUTH\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
       "family": "ori/{device_id}/evidence/outbound",
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_04",
-      "description": "ENCRYPTED on ori/{device_id}/evidence/outbound/ack.",
-      "payload_hex": "7b22454e43525950544544223a747275657d",
-      "payload_text": "{\"ENCRYPTED\":true}",
+      "name": "envelope_variant_03",
+      "description": "Encrypted on ori/{device_id}/evidence/outbound/ack.",
+      "payload_hex": "7b22456e63727970746564223a747275657d",
+      "payload_text": "{\"Encrypted\":true}",
       "family": "ori/{device_id}/evidence/outbound/ack",
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_05",
-      "description": "Auth on ori/{device_id}/export/request.",
-      "payload_hex": "7b2241757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
-      "payload_text": "{\"Auth\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
+      "name": "envelope_variant_04",
+      "description": "AUTH on ori/{device_id}/export/request.",
+      "payload_hex": "7b2241555448223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
+      "payload_text": "{\"AUTH\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
       "family": "ori/{device_id}/export/request",
       "expected": "case_variant_member"
     },
     {
-      "name": "envelope_variant_06",
-      "description": "AUTH on ori/{device_id}/export/response/{request_id}.",
-      "payload_hex": "7b2241555448223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
-      "payload_text": "{\"AUTH\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
+      "name": "envelope_variant_05",
+      "description": "Auth on ori/{device_id}/export/response/{request_id}.",
+      "payload_hex": "7b2241757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
+      "payload_text": "{\"Auth\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
       "family": "ori/{device_id}/export/response/{request_id}",
+      "expected": "case_variant_member"
+    },
+    {
+      "name": "envelope_variant_06",
+      "description": "ENCRYPTED on ori/{device_id}/gateway/health.",
+      "payload_hex": "7b22454e43525950544544223a747275657d",
+      "payload_text": "{\"ENCRYPTED\":true}",
+      "family": "ori/{device_id}/gateway/health",
       "expected": "case_variant_member"
     },
     {
@@ -2497,22 +2441,6 @@
       "payload_hex": "7b2241757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
       "payload_text": "{\"Auth\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
       "family": "ori/{device_id}/runtime/posture",
-      "expected": "case_variant_member"
-    },
-    {
-      "name": "envelope_variant_18",
-      "description": "AUTH on ori/{device_id}/tier_c/enrichment/request.",
-      "payload_hex": "7b2241555448223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
-      "payload_text": "{\"AUTH\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
-      "family": "ori/{device_id}/tier_c/enrichment/request",
-      "expected": "case_variant_member"
-    },
-    {
-      "name": "envelope_variant_19",
-      "description": "Auth on ori/{device_id}/tier_c/enrichment/response.",
-      "payload_hex": "7b2241757468223a7b22736368656d65223a22686d61632d736861323536222c227369676e65645f61745f6d73223a302c227369676e6174757265223a22686d61632d7368613235363a3030227d7d",
-      "payload_text": "{\"Auth\":{\"scheme\":\"hmac-sha256\",\"signed_at_ms\":0,\"signature\":\"hmac-sha256:00\"}}",
-      "family": "ori/{device_id}/tier_c/enrichment/response",
       "expected": "case_variant_member"
     },
     {
@@ -2624,7 +2552,7 @@
       "description": "request_id appears only in a signing-input table, outside the family.",
       "payload_hex": "7b22737461747573223a226865616c746879222c22526571756573745f4944223a22722d35227d",
       "payload_text": "{\"status\":\"healthy\",\"Request_ID\":\"r-5\"}",
-      "family": "ori/gateway/health",
+      "family": "ori/{device_id}/gateway/health",
       "expected": "accept"
     },
     {
@@ -2661,10 +2589,10 @@
     },
     {
       "name": "family_envelope_encrypted_1",
-      "description": "ENCRYPTED on ori/gateway/health: only Envelope Members gives encrypted there.",
+      "description": "ENCRYPTED on ori/{device_id}/gateway/health: only Envelope Members gives encrypted there.",
       "payload_hex": "7b22454e43525950544544223a747275657d",
       "payload_text": "{\"ENCRYPTED\":true}",
-      "family": "ori/gateway/health",
+      "family": "ori/{device_id}/gateway/health",
       "expected": "case_variant_member"
     },
     {

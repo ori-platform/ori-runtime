@@ -132,7 +132,7 @@ def test_verify_accepts_previous_secret_during_rotation(caplog):
     assert "request_id=req-001" in caplog.text
 
 
-def test_verify_broadcast_accepts_previous_secret_during_rotation(caplog):
+def test_a_heartbeat_verifies_under_the_previous_secret_during_rotation(caplog):
     previous_auth = GatewayMessageAuthenticator(
         GatewayMessageAuthConfig(
             shared_secret="previous-secret",
@@ -150,20 +150,24 @@ def test_verify_broadcast_accepts_previous_secret_during_rotation(caplog):
         ),
         replay_cache=_cache(max_skew_ms=1_000, ttl_ms=1_000),
     )
-    payload = {"gateway_id": "gw-01", "status": "healthy"}
+    payload = {"status": "healthy"}
     signed = previous_auth.sign(
-        payload, message_type="gateway.heartbeat", signed_at_ms=10_000
+        payload,
+        message_type="gateway.heartbeat",
+        signed_at_ms=10_000,
+        topic_device_id="dev-01",
     )
 
     with caplog.at_level(logging.WARNING, logger="ori.security.gateway_messages"):
-        verified = rotated_auth.verify_broadcast(
+        verified = rotated_auth.verify(
             signed,
             message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
             now_ms_value=10_000,
         )
 
     assert verified == payload
-    assert "broadcast accepted with previous HMAC secret" in caplog.text
+    assert "accepted with previous HMAC secret" in caplog.text
     assert "message_type=gateway.heartbeat" in caplog.text
 
 
@@ -308,48 +312,63 @@ def test_signature_is_bound_to_message_type():
         )
 
 
-def _broadcast_payload() -> dict:
+def _heartbeat_payload() -> dict:
     return {
         "status": "healthy",
         "uptime_s": 12.5,
         "provider": "echo",
-        "sim_available": False,
         "timestamp_ms": 1_000_000,
     }
 
 
-def test_verify_broadcast_accepts_valid_signed_payload():
+def test_heartbeat_accepts_valid_signed_payload():
     auth = _auth()
     signed = auth.sign(
-        _broadcast_payload(), message_type="gateway.heartbeat", signed_at_ms=10_000
+        _heartbeat_payload(),
+        message_type="gateway.heartbeat",
+        signed_at_ms=10_000,
+        topic_device_id="dev-01",
     )
 
-    verified = auth.verify_broadcast(
-        signed, message_type="gateway.heartbeat", now_ms_value=10_000
+    verified = auth.verify(
+        signed,
+        message_type="gateway.heartbeat",
+        expected_device_id="dev-01",
+        now_ms_value=10_000,
     )
 
-    assert verified == _broadcast_payload()
+    assert verified == _heartbeat_payload()
 
 
-def test_verify_broadcast_rejects_missing_auth():
+def test_heartbeat_rejects_missing_auth():
     with pytest.raises(GatewayMessageAuthError, match="missing_auth"):
-        _auth().verify_broadcast(_broadcast_payload(), message_type="gateway.heartbeat")
+        _auth().verify(
+            _heartbeat_payload(),
+            message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
+        )
 
 
-def test_verify_broadcast_rejects_tampered_payload():
+def test_heartbeat_rejects_tampered_payload():
     auth = _auth()
     signed = auth.sign(
-        _broadcast_payload(), message_type="gateway.heartbeat", signed_at_ms=10_000
+        _heartbeat_payload(),
+        message_type="gateway.heartbeat",
+        signed_at_ms=10_000,
+        topic_device_id="dev-01",
     )
     signed["uptime_s"] = 9999.0
 
     with pytest.raises(GatewayMessageAuthError, match="invalid_signature"):
-        auth.verify_broadcast(
-            signed, message_type="gateway.heartbeat", now_ms_value=10_000
+        auth.verify(
+            signed,
+            message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
+            now_ms_value=10_000,
         )
 
 
-def test_verify_broadcast_rejects_stale_timestamp():
+def test_heartbeat_rejects_stale_timestamp():
     auth = GatewayMessageAuthenticator(
         GatewayMessageAuthConfig(
             shared_secret="s", max_skew_ms=1_000, replay_ttl_ms=5_000
@@ -357,69 +376,99 @@ def test_verify_broadcast_rejects_stale_timestamp():
         replay_cache=_cache(max_skew_ms=1_000, ttl_ms=5_000),
     )
     signed = auth.sign(
-        _broadcast_payload(), message_type="gateway.heartbeat", signed_at_ms=0
+        _heartbeat_payload(),
+        message_type="gateway.heartbeat",
+        signed_at_ms=0,
+        topic_device_id="dev-01",
     )
 
     with pytest.raises(GatewayMessageAuthError, match="stale_timestamp"):
-        auth.verify_broadcast(
-            signed, message_type="gateway.heartbeat", now_ms_value=10_000
+        auth.verify(
+            signed,
+            message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
+            now_ms_value=10_000,
         )
 
 
-def test_verify_broadcast_rejects_replay():
+def test_heartbeat_rejects_replay():
     auth = _auth()
     signed = auth.sign(
-        _broadcast_payload(), message_type="gateway.heartbeat", signed_at_ms=10_000
+        _heartbeat_payload(),
+        message_type="gateway.heartbeat",
+        signed_at_ms=10_000,
+        topic_device_id="dev-01",
     )
 
-    auth.verify_broadcast(signed, message_type="gateway.heartbeat", now_ms_value=10_000)
+    auth.verify(
+        signed,
+        message_type="gateway.heartbeat",
+        expected_device_id="dev-01",
+        now_ms_value=10_000,
+    )
 
     with pytest.raises(GatewayMessageAuthError, match="replay_detected"):
-        auth.verify_broadcast(
-            signed, message_type="gateway.heartbeat", now_ms_value=10_001
+        auth.verify(
+            signed,
+            message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
+            now_ms_value=10_001,
         )
 
 
-def test_verify_broadcast_replay_key_is_independent_of_device_id():
-    """Broadcast replay key must not include device_id — two runtimes with different
-    device_ids must each be able to accept the same site heartbeat once."""
-    auth1 = GatewayMessageAuthenticator(
-        GatewayMessageAuthConfig(
-            shared_secret="s", max_skew_ms=5_000, replay_ttl_ms=5_000
-        ),
-        replay_cache=_cache(max_skew_ms=5_000, ttl_ms=5_000),
+@pytest.mark.parametrize("signed_for", ["dev-02", ""])
+def test_a_heartbeat_signed_for_another_device_does_not_verify(signed_for):
+    """gateway-api/v3: the heartbeat's envelope device is the topic's, so one
+    signed for a sibling, or v2's empty-device broadcast, does not verify here
+    under the same secret."""
+    auth = _auth()
+    signature = auth._signature(
+        payload=_heartbeat_payload(),
+        message_type="gateway.heartbeat",
+        device_id=signed_for,
+        signed_at_ms=10_000,
     )
-    auth2 = GatewayMessageAuthenticator(
-        GatewayMessageAuthConfig(
-            shared_secret="s", max_skew_ms=5_000, replay_ttl_ms=5_000
-        ),
-        replay_cache=_cache(max_skew_ms=5_000, ttl_ms=5_000),
-    )
-    signed = auth1.sign(
-        _broadcast_payload(), message_type="gateway.heartbeat", signed_at_ms=10_000
-    )
-
-    # Each authenticator has its own replay cache — both accept the same heartbeat.
-    r1 = auth1.verify_broadcast(
-        signed, message_type="gateway.heartbeat", now_ms_value=10_000
-    )
-    r2 = auth2.verify_broadcast(
-        signed, message_type="gateway.heartbeat", now_ms_value=10_000
-    )
-
-    assert r1 == _broadcast_payload()
-    assert r2 == _broadcast_payload()
+    signed = {
+        **_heartbeat_payload(),
+        "auth": {
+            "scheme": "hmac-sha256",
+            "signed_at_ms": 10_000,
+            "signature": signature,
+        },
+    }
+    with pytest.raises(GatewayMessageAuthError, match="invalid_signature"):
+        auth.verify(
+            signed,
+            message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
+            now_ms_value=10_000,
+        )
 
 
-def test_verify_broadcast_signature_bound_to_message_type():
+def test_signing_a_heartbeat_needs_its_topics_device():
+    with pytest.raises(ValueError, match="topic's device"):
+        _auth().sign(
+            _heartbeat_payload(),
+            message_type="gateway.heartbeat",
+            signed_at_ms=1,
+        )
+
+
+def test_heartbeat_signature_bound_to_message_type():
     auth = _auth()
     signed = auth.sign(
-        _broadcast_payload(), message_type="gateway.heartbeat", signed_at_ms=10_000
+        _heartbeat_payload(),
+        message_type="gateway.heartbeat",
+        signed_at_ms=10_000,
+        topic_device_id="dev-01",
     )
 
     with pytest.raises(GatewayMessageAuthError, match="invalid_signature"):
-        auth.verify_broadcast(
-            signed, message_type="gateway.other_type", now_ms_value=10_000
+        auth.verify(
+            signed,
+            message_type="gateway.other_type",
+            expected_device_id="",
+            now_ms_value=10_000,
         )
 
 
@@ -535,7 +584,7 @@ def test_canonical_json_keeps_operational_telemetry_range() -> None:
 @pytest.mark.parametrize(
     "value", ["1000", 1000.0, True, None], ids=["str", "float", "bool", "none"]
 )
-def test_both_verifiers_refuse_a_signed_time_that_is_not_an_integer(value):
+def test_a_signed_time_that_is_not_an_integer_is_refused(value):
     from ori.security.gateway_messages import (
         GatewayMessageAuthConfig,
         GatewayMessageAuthenticator,
@@ -552,10 +601,6 @@ def test_both_verifiers_refuse_a_signed_time_that_is_not_an_integer(value):
     signed["auth"]["signed_at_ms"] = value
     with pytest.raises(GatewayMessageAuthError, match="invalid_signed_at_ms"):
         auth.verify(signed, message_type="m", expected_device_id="d", now_ms_value=1000)
-    broadcast = auth.sign({"site": "x"}, message_type="m", signed_at_ms=1000)
-    broadcast["auth"]["signed_at_ms"] = value
-    with pytest.raises(GatewayMessageAuthError, match="invalid_signed_at_ms"):
-        auth.verify_broadcast(broadcast, message_type="m", now_ms_value=1000)
 
 
 def _hostile(shape: str) -> dict:
@@ -610,9 +655,13 @@ def test_verify_raises_only_an_auth_error_for_anything_on_the_wire(shape):
 
 
 @pytest.mark.parametrize("shape", HOSTILE_SHAPES)
-def test_verify_broadcast_raises_only_an_auth_error_for_anything_on_the_wire(shape):
+def test_a_heartbeat_raises_only_an_auth_error_for_anything_on_the_wire(shape):
     with pytest.raises(GatewayMessageAuthError):
-        _auth().verify_broadcast(_hostile(shape), message_type="gateway_heartbeat")
+        _auth().verify(
+            _hostile(shape),
+            message_type="gateway.heartbeat",
+            expected_device_id="dev-01",
+        )
 
 
 @pytest.mark.parametrize("shape", ["non_ascii_signature", "signature_shape"])
@@ -817,7 +866,7 @@ def test_a_secret_brought_back_readmits_nothing_it_signed(tmp_path):
         returned._replay_cache.close()
 
 
-@pytest.mark.parametrize("entry", ["verify", "authenticate_commit", "broadcast"])
+@pytest.mark.parametrize("entry", ["verify", "authenticate_commit", "heartbeat"])
 def test_a_locked_store_still_refuses_what_the_cache_holds(tmp_path, entry):
     """A store that cannot be written mid-run: the cache owns it alone, so its
     own memory is the whole history, and nothing it holds is readmitted."""
@@ -829,14 +878,20 @@ def test_a_locked_store_still_refuses_what_the_cache_holds(tmp_path, entry):
         GatewayMessageAuthConfig(shared_secret="s", max_skew_ms=60_000),
         replay_cache=cache,
     )
-    if entry == "broadcast":
+    if entry == "heartbeat":
         envelope = auth.sign(
-            {"gateway_id": "gw"}, message_type="gateway.heartbeat", signed_at_ms=10_000
+            {"status": "healthy"},
+            message_type="gateway.heartbeat",
+            signed_at_ms=10_000,
+            topic_device_id="dev-01",
         )
 
         def receive(at_ms: int) -> None:
-            auth.verify_broadcast(
-                envelope, message_type="gateway.heartbeat", now_ms_value=at_ms
+            auth.verify(
+                envelope,
+                message_type="gateway.heartbeat",
+                expected_device_id="dev-01",
+                now_ms_value=at_ms,
             )
     else:
         envelope = _signed(auth, "r1", 10_000)
@@ -963,7 +1018,7 @@ def test_an_in_memory_database_is_no_store_and_takes_no_lock(tmp_path, monkeypat
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("entry", ["verify", "authenticate_commit", "broadcast"])
+@pytest.mark.parametrize("entry", ["verify", "authenticate_commit", "heartbeat"])
 def test_an_envelope_the_store_cannot_take_is_refused_until_it_answers(tmp_path, entry):
     """Forces the transaction to fail on a fresh envelope: it is refused and
     not held, and so is everything until the store answers; then it is
@@ -976,14 +1031,20 @@ def test_an_envelope_the_store_cannot_take_is_refused_until_it_answers(tmp_path,
         GatewayMessageAuthConfig(shared_secret="s", max_skew_ms=60_000),
         replay_cache=cache,
     )
-    if entry == "broadcast":
+    if entry == "heartbeat":
         envelope = auth.sign(
-            {"gateway_id": "gw"}, message_type="gateway.heartbeat", signed_at_ms=10_000
+            {"status": "healthy"},
+            message_type="gateway.heartbeat",
+            signed_at_ms=10_000,
+            topic_device_id="dev-01",
         )
 
         def receive(at_ms: int) -> None:
-            auth.verify_broadcast(
-                envelope, message_type="gateway.heartbeat", now_ms_value=at_ms
+            auth.verify(
+                envelope,
+                message_type="gateway.heartbeat",
+                expected_device_id="dev-01",
+                now_ms_value=at_ms,
             )
     else:
         envelope = _signed(auth, "fresh", 10_000)

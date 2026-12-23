@@ -57,8 +57,11 @@ enforced where it is observable — at runtime startup.
 Use layered controls:
 
 1. **Payload authentication**: enable `gateway.auth` so reasoning/export
-   envelopes are HMAC signed and replay-checked under gateway-api/v2
-   Envelope Freshness and Replay. Gateway reasoning runs only with it: an
+   envelopes are HMAC signed and replay-checked under gateway-api/v3
+   Envelope Freshness and Replay. The secret is this runtime's own: the
+   gateway holds one per runtime device, and no two runtimes share one
+   (gateway-api/v3 *Device credentials*), so a runtime cannot sign as the
+   gateway toward a sibling or open a sibling's exports. Gateway reasoning runs only with it: an
    unauthenticated response is no gateway answer (reasoning-authority/v1),
    so without `gateway.auth` the runtime builds no gateway tier. Held
    envelope keys and the replay floor are persisted to the state database by
@@ -98,10 +101,10 @@ observe routed messages. TLS encrypts the transport pipe. All are separate
 controls; TLS is not a substitute for HMAC or payload encryption.
 
 The runtime bounds every topic the gateway publishes to it in size and rate
-before it reads anything (`gateway-api/v2` Payload Size and Payload Volume), so
+before it reads anything (`gateway-api/v3` Payload Size and Payload Volume), so
 the bound holds even when the gateway itself misbehaves. Because the rate is
 counted before the envelope is verified, any client that can publish on one of
-those topics spends the gateway's budget: junk on `ori/gateway/health` can
+those topics spends the gateway's budget: junk on `ori/dev-01/gateway/health` can
 crowd out real heartbeats and make the gateway read as offline. Only broker
 ACLs stop that. Grant publish on the runtime's inbound topics to the gateway's
 MQTT user alone.
@@ -162,7 +165,7 @@ the new secret.
 `gateway.encryption.enabled` requires `gateway.auth.enabled`. Sensitive export
 responses (`sensor_history`, `action_log`, `reasoning_log` and
 `tier_c_decision_log`) are sealed in the format `ori.gateway_export.v1`, as
-gateway-api/v2 *Export Encryption* defines it. The runtime derives a separate
+gateway-api/v3 *Export Encryption* defines it, under this device's secret. The runtime derives a separate
 AES-256-GCM key from `GATEWAY_SHARED_SECRET` with HKDF domain separation, so the
 raw HMAC key is never the encryption key, and seals under the current secret
 only. Each envelope names its secret by `key_id`. Health export responses
@@ -191,10 +194,8 @@ For a runtime with `device_id=dev-01`, the gateway integration uses:
 | Reasoning response | gateway | runtime | `ori/dev-01/reasoning/response` |
 | Export request | gateway | runtime | `ori/dev-01/export/request` |
 | Export response | runtime | gateway | `ori/dev-01/export/response/+` |
-| Gateway heartbeat | gateway | all runtimes | `ori/gateway/health` |
+| Gateway heartbeat | gateway | runtime | `ori/dev-01/gateway/health` |
 | Runtime node heartbeat | runtime | gateway | `ori/dev-01/runtime/heartbeat` |
-| Tier C enrichment request | runtime | gateway | `ori/dev-01/tier_c/enrichment/request` |
-| Tier C enrichment response | gateway | runtime | `ori/dev-01/tier_c/enrichment/response` |
 | Evidence outbound carriage | runtime | gateway | `ori/dev-01/evidence/outbound` |
 | Evidence outbound acknowledgement | gateway | runtime | `ori/dev-01/evidence/outbound/ack` |
 | Evidence inbound delivery | gateway | runtime | `ori/dev-01/evidence/inbound` |
@@ -208,12 +209,12 @@ For a runtime with `device_id=dev-01`, the gateway integration uses:
 | Runtime alert delivery record | runtime | gateway | `ori/dev-01/runtime/alert-delivery` |
 | Runtime alert delivery acknowledgement | gateway | runtime | `ori/dev-01/runtime/alert-delivery/ack` |
 
-`ori/gateway/health` is a site-wide broadcast topic (not device-scoped).  All
-runtimes at the site subscribe to it.  The gateway publishes to it every 30 s
-(configurable).  When `gateway.auth.enabled: true`, the heartbeat payload must
-carry a valid HMAC ``auth`` envelope verified by
-``GatewayMessageAuthenticator.verify_broadcast``; unsigned heartbeats are
-discarded with a WARNING. Staging/production posture rejects auth-disabled
+The gateway publishes a heartbeat for each runtime on
+`ori/{device_id}/gateway/health` every 30 s (configurable), signed under that
+device's secret (gateway-api/v3). A runtime subscribes to its own device's
+topic only. When `gateway.auth.enabled: true`, the heartbeat must carry a
+valid HMAC ``auth`` envelope for this device; unsigned, other-device, stale
+and replayed heartbeats are discarded with a WARNING. Staging/production posture rejects auth-disabled
 gateway brokers at config load — loopback included, since local processes can
 still reach a loopback broker (development deployments get a WARNING) — so
 hardened deployments never accept unsigned heartbeats.
@@ -223,11 +224,6 @@ signal to the gateway. It is not sensor data and must not be routed through the
 runtime EventBus. When `gateway.auth.enabled: true`, the runtime signs the
 payload with the regular device-bound HMAC envelope using message type
 `runtime.heartbeat`.
-
-The Tier C enrichment topics carry the runtime-gateway HMAC envelope in both
-directions when `gateway.auth.enabled: true` (`tier_c_enrichment_request`,
-`tier_c_enrichment_response`); the gateway drops an unauthenticated request
-before it reaches a provider, and a verified response remains advisory.
 
 The evidence topics are different. The carriage payload on
 `evidence/outbound` deliberately carries no HMAC envelope: every artifact in it
@@ -271,10 +267,8 @@ Publishers must set `retain=false` for:
 - `ori/{device_id}/reasoning/response`
 - `ori/{device_id}/export/request`
 - `ori/{device_id}/export/response/{request_id}`
-- `ori/gateway/health`
+- `ori/{device_id}/gateway/health`
 - `ori/{device_id}/runtime/heartbeat`
-- `ori/{device_id}/tier_c/enrichment/request`
-- `ori/{device_id}/tier_c/enrichment/response`
 - `ori/{device_id}/evidence/outbound`
 - `ori/{device_id}/evidence/outbound/ack`
 - `ori/{device_id}/evidence/inbound`
@@ -287,15 +281,14 @@ Publishers must set `retain=false` for:
 - `ori/{device_id}/runtime/alert-delivery/ack`
 
 `ori/{device_id}/runtime/posture` and `ori/{device_id}/runtime/node-state` are
-the exceptions: gateway-api/v2 publishes both retained. The runtime does not
+the exceptions: gateway-api/v3 publishes both retained. The runtime does not
 publish a node-state/v1 record yet; the topic is listed so an ACL written now
 already covers it.
 
-A retained enrichment response would present stale advisory text against a
-later Tier C proposal, and a retained evidence artifact is a statement about a
-moment replayed to a reconnecting client as a current one.
+A retained evidence artifact is a statement about a moment replayed to a
+reconnecting client as a current one.
 
-A retained `ori/gateway/health` message would make a freshly-connected runtime
+A retained gateway heartbeat would make a freshly-connected runtime
 believe the gateway is alive based on a stale heartbeat, defeating the TTL-based
 liveness window in ``CapabilityPostureTracker``.
 A retained runtime node heartbeat would make the gateway believe a runtime node
@@ -342,10 +335,8 @@ topic write ori/dev-01/reasoning/request
 topic read  ori/dev-01/reasoning/response
 topic read  ori/dev-01/export/request
 topic write ori/dev-01/export/response/+
-topic read  ori/gateway/health
+topic read  ori/dev-01/gateway/health
 topic write ori/dev-01/runtime/heartbeat
-topic write ori/dev-01/tier_c/enrichment/request
-topic read  ori/dev-01/tier_c/enrichment/response
 topic write ori/dev-01/evidence/outbound
 topic read  ori/dev-01/evidence/outbound/ack
 topic read  ori/dev-01/evidence/inbound
@@ -365,10 +356,8 @@ topic read  ori/dev-01/reasoning/request
 topic write ori/dev-01/reasoning/response
 topic write ori/dev-01/export/request
 topic read  ori/dev-01/export/response/+
-topic write ori/gateway/health
+topic write ori/dev-01/gateway/health
 topic read  ori/dev-01/runtime/heartbeat
-topic read  ori/dev-01/tier_c/enrichment/request
-topic write ori/dev-01/tier_c/enrichment/response
 topic read  ori/dev-01/evidence/outbound
 topic write ori/dev-01/evidence/outbound/ack
 topic write ori/dev-01/evidence/inbound
@@ -423,13 +412,13 @@ gateway reasoning/export transport also supports `mqtts://` broker URLs and the
 - [ ] `allow_anonymous false`.
 - [ ] Runtime and gateway use separate MQTT users.
 - [ ] ACLs grant only the exact `ori/{device_id}/...` topics needed.
-- [ ] Runtime ACL includes `topic read ori/gateway/health` and
+- [ ] Runtime ACL includes `topic read ori/{device_id}/gateway/health` and
       `topic write ori/{device_id}/runtime/heartbeat`; gateway ACL includes
-      `topic write ori/gateway/health` and
+      `topic write ori/{device_id}/gateway/health` and
       `topic read ori/{device_id}/runtime/heartbeat`.
-- [ ] Where Tier C enrichment or evidence is enabled, each side's ACL covers
-      exactly its direction on `ori/{device_id}/tier_c/enrichment/*` and
-      `ori/{device_id}/evidence/*` as listed above, and nothing wider.
+- [ ] Where evidence is enabled, each side's ACL covers exactly its
+      direction on `ori/{device_id}/evidence/*` as listed above, and nothing
+      wider.
 - [ ] Where the LAN reply relay, the posture record, the node-state record or
       the alert delivery record is enabled, each side's ACL covers exactly its
       direction on `ori/{device_id}/lan/*`, `ori/{device_id}/runtime/posture`,

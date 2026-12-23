@@ -901,13 +901,22 @@ class GatewayMessageAuthenticator:
         *,
         message_type: str,
         signed_at_ms: int | None = None,
+        topic_device_id: str | None = None,
     ) -> dict[str, Any]:
         """Return a copy of *payload* with an HMAC auth block attached.
 
         The signing time comes from the signing clock, which never repeats
         one; raises `SigningClockUnavailableError` when it has none to give.
         *signed_at_ms* is for tests and the vectors; no runtime signer passes it.
+        A message type in `TOPIC_DEVICE_MESSAGES` is signed for
+        *topic_device_id*, which it requires.
         """
+        if message_type in TOPIC_DEVICE_MESSAGES:
+            if not topic_device_id:
+                raise ValueError(f"{message_type} is signed for its topic's device")
+            device_id = str(topic_device_id)
+        else:
+            device_id = _payload_device(payload)
         signed_payload = _payload_without_auth(payload)
         issued_ms = int(
             signed_at_ms if signed_at_ms is not None else self._signing_clock.issue()
@@ -915,6 +924,7 @@ class GatewayMessageAuthenticator:
         signature = self._signature(
             payload=signed_payload,
             message_type=message_type,
+            device_id=device_id,
             signed_at_ms=issued_ms,
         )
         signed_payload[AUTH_FIELD] = {
@@ -1118,7 +1128,11 @@ class GatewayMessageAuthenticator:
         signed_at_ms = _signed_at_ms(auth)
 
         unsigned_payload = _payload_without_auth(payload)
-        device_id = str(unsigned_payload.get("device_id", "") or "")
+        device_id = (
+            str(expected_device_id)
+            if message_type in TOPIC_DEVICE_MESSAGES
+            else _payload_device(unsigned_payload)
+        )
         if device_id != str(expected_device_id):
             raise GatewayMessageAuthError("device_mismatch")
         request_id = _correlation(unsigned_payload, message_type)
@@ -1129,6 +1143,7 @@ class GatewayMessageAuthenticator:
             signature,
             payload=unsigned_payload,
             message_type=message_type,
+            device_id=device_id,
             signed_at_ms=signed_at_ms,
         )
         if signature_match == "none":
@@ -1153,90 +1168,19 @@ class GatewayMessageAuthenticator:
             unsigned_payload, replay_key, current_ms, signed_at_ms
         )
 
-    def verify_broadcast(
-        self,
-        payload: Mapping[str, Any],
-        *,
-        message_type: str,
-        now_ms_value: int | None = None,
-    ) -> dict[str, Any]:
-        """Verify a site-broadcast MQTT payload and return a copy without the auth block.
-
-        Identical to :meth:`verify` except no ``device_id`` or ``request_id``
-        binding is performed.  Broadcast messages (e.g. gateway heartbeats) are
-        addressed to the entire site, not to a specific runtime.  HMAC correctness,
-        timestamp skew, and replay protection are still fully enforced.
-
-        The replay key is ``message_type + signed_at_ms + signature`` — unique per
-        signed message without needing per-device scoping.
-        """
-        try:
-            return self._verify_broadcast(
-                payload, message_type=message_type, now_ms_value=now_ms_value
-            )
-        except GatewayMessageAuthError:
-            raise
-        except _UNVERIFIABLE as exc:
-            raise GatewayMessageAuthError("unverifiable_payload") from exc
-
-    def _verify_broadcast(
-        self,
-        payload: Mapping[str, Any],
-        *,
-        message_type: str,
-        now_ms_value: int | None,
-    ) -> dict[str, Any]:
-        auth = payload.get(AUTH_FIELD)
-        if not isinstance(auth, Mapping):
-            raise GatewayMessageAuthError("missing_auth")
-        scheme = str(auth.get("scheme", "") or "")
-        if scheme != AUTH_SCHEME:
-            raise GatewayMessageAuthError("unsupported_auth_scheme")
-        signature = str(auth.get("signature", "") or "")
-        if not signature.startswith(SIGNATURE_PREFIX):
-            raise GatewayMessageAuthError("missing_signature")
-        signed_at_ms = _signed_at_ms(auth)
-
-        unsigned_payload = _payload_without_auth(payload)
-        signature_match = self._signature_match(
-            signature,
-            payload=unsigned_payload,
-            message_type=message_type,
-            signed_at_ms=signed_at_ms,
-        )
-        if signature_match == "none":
-            raise GatewayMessageAuthError("invalid_signature")
-        if signature_match == "previous":
-            logger.warning(
-                "gateway MQTT broadcast accepted with previous HMAC secret: "
-                "message_type=%s",
-                message_type,
-            )
-
-        current_ms = int(now_ms_value if now_ms_value is not None else now_ms())
-        self._freshness(signed_at_ms, current_ms)
-        replay_key = "\n".join([message_type, str(signed_at_ms), signature])
-        reason = self._replay_cache.admit(
-            replay_key,
-            signed_at_ms=signed_at_ms,
-            received_at_ms=current_ms,
-            now_ms_value=current_ms,
-        )
-        if reason is not None:
-            self._refuse(reason, current_ms)
-        return unsigned_payload
-
     def _signature(
         self,
         *,
         payload: Mapping[str, Any],
         message_type: str,
+        device_id: str,
         signed_at_ms: int,
     ) -> str:
         return self._signature_with_secret(
             self._secret,
             payload=payload,
             message_type=message_type,
+            device_id=device_id,
             signed_at_ms=signed_at_ms,
         )
 
@@ -1246,6 +1190,7 @@ class GatewayMessageAuthenticator:
         *,
         payload: Mapping[str, Any],
         message_type: str,
+        device_id: str,
         signed_at_ms: int,
     ) -> str:
         # Shape before comparison: compare_digest refuses a non-ASCII string
@@ -1255,6 +1200,7 @@ class GatewayMessageAuthenticator:
         expected = self._signature(
             payload=payload,
             message_type=message_type,
+            device_id=device_id,
             signed_at_ms=signed_at_ms,
         )
         if hmac.compare_digest(signature, expected):
@@ -1265,6 +1211,7 @@ class GatewayMessageAuthenticator:
             self._previous_secret,
             payload=payload,
             message_type=message_type,
+            device_id=device_id,
             signed_at_ms=signed_at_ms,
         )
         if hmac.compare_digest(signature, expected_previous):
@@ -1277,9 +1224,9 @@ class GatewayMessageAuthenticator:
         *,
         payload: Mapping[str, Any],
         message_type: str,
+        device_id: str,
         signed_at_ms: int,
     ) -> str:
-        device_id = str(payload.get("device_id", "") or "")
         request_id = _correlation(payload, message_type)
         signed = "\n".join(
             [
@@ -1310,6 +1257,16 @@ _CORRELATION_MEMBER: dict[str, str] = {
     "lan_proposal": "proposal_id",
     "lan_customer_reply": "proposal_id",
 }
+
+
+#: Message types whose payload names no device: the envelope's `device_id` is
+#: the topic's, which the receiver passes as the expected device
+#: (gateway-api/v3, Heartbeat Auth Envelope).
+TOPIC_DEVICE_MESSAGES: frozenset[str] = frozenset({"gateway.heartbeat"})
+
+
+def _payload_device(payload: Mapping[str, Any]) -> str:
+    return str(payload.get("device_id", "") or "")
 
 
 def _correlation(payload: Mapping[str, Any], message_type: str) -> str:
