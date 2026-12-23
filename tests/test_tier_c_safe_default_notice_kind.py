@@ -256,9 +256,10 @@ async def test_a_recovered_context_keeps_its_delivery_when_marked() -> None:
 
     class _Dispatcher:
         async def _execute_immediately(
-            self, _action: str, _tier: str, ctx: SkillContext
+            self, action: str, tier: str, context: SkillContext
         ) -> ActionResult:
-            seen.append(ctx)
+            del action, tier
+            seen.append(context)
             return ActionResult(
                 action_name="alert_sms",
                 tier="A",
