@@ -647,7 +647,7 @@ async def test_a_quality_of_exactly_one_is_credible_to_the_registry(
 
 
 def _binding_document(
-    binding_seq: int = 1, supersedes: str | None = None, **overrides: Any
+    binding_seq: int = 1, supersedes: str | None = None, **overrides: object
 ) -> dict:
     with tempfile.TemporaryDirectory() as scratch:
         source = config_source_sha256(_write_config(Path(scratch)), SENSOR)

@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3082,
+  "total": 3081,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -432,8 +432,7 @@
       "ANN401": 2
     },
     "ori/runtime/_startup_foundation.py": {
-      "ANN401": 4,
-      "PLR0912": 1
+      "ANN401": 4
     },
     "ori/runtime_health_socket.py": {
       "PLR0912": 1

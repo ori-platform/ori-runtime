@@ -485,7 +485,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
         await self._start_registry_then_command(actuator, zone)
 
     async def _start_registry_then_command(
-        self, actuator: CommissionedActuator | None, zone: Any
+        self, actuator: CommissionedActuator | None, zone: AcceptedZone | None
     ) -> None:
         """Restore the safety registry, then send the plain startup command
         only where no active profile owns the zone and no trip is latched."""
