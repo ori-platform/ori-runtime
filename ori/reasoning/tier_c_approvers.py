@@ -230,18 +230,21 @@ async def listen_for_reply(
     sender: Any,
     clock: Callable[[], float],
     ingresses: frozenset[PhoneIngress] = frozenset(),
+    *,
+    since_ms: int | None = None,
 ) -> str | InboundApprovalResponse | None:
-    """A reply to a legacy-workflow ask, or None. *asked* is (contacts,
-    proposal_id, reply_code): from the enrolled approvers when the contacts
-    are theirs (a Tier C ask), read as *ingresses* stored it, else through
-    the alert *sender*. Either way a reply naming a code other than the ask's
-    is left for its own ask."""
+    """A reply to a legacy-workflow ask received since *since_ms* (now when
+    not given), or None. *asked* is (contacts, proposal_id, reply_code): from
+    the enrolled approvers when the contacts are theirs (a Tier C ask), read
+    as *ingresses* stored it, else through the alert *sender*. Either way a
+    reply naming a code other than the ask's is left for its own ask."""
     contacts, proposal_id, reply_code = asked
+    since = now_ms() if since_ms is None else since_ms
     if isinstance(contacts, tuple):
         return await next_approver_reply(
             store,
             contacts,
-            now_ms(),
+            since,
             timeout_s,
             proposal_id,
             clock,
@@ -256,7 +259,10 @@ async def listen_for_reply(
             # A phone listener passes over a reply naming another identifier
             # than the one given: on a phone ask, that is the reply code.
             response = await listener(
-                from_number=contacts, timeout_seconds=timeout_s, proposal_id=reply_code
+                from_number=contacts,
+                timeout_seconds=timeout_s,
+                proposal_id=reply_code,
+                since_ms=since,
             )
         except TypeError:  # a listener taking positional arguments only
             response = await listener(contacts, timeout_s)

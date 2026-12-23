@@ -1032,12 +1032,14 @@ class SMSAction:
         from_number: str,
         timeout_seconds: int,
         proposal_id: str | None = None,
+        since_ms: int | None = None,
     ) -> str | None:
-        """Poll StateStore for inbound SMS approval responses. A reply naming
-        an identifier other than *proposal_id*, which for a phone ask is its
-        reply code, is left unread for its own listener. Every stored reply
-        came from an authenticated ingress: the webhook stores none it did not
-        authenticate (tier-c-approvers/v2).
+        """Poll StateStore for inbound SMS approval responses received since
+        *since_ms*, now when not given. A reply naming an identifier other
+        than *proposal_id*, which for a phone ask is its reply code, is left
+        unread for its own listener. Every stored reply came from an
+        authenticated ingress: the webhook stores none it did not authenticate
+        (tier-c-approvers/v2).
 
         Returns:
             The first matching SMS body, or ``None`` on timeout / misconfig.
@@ -1053,7 +1055,7 @@ class SMSAction:
         if not normalized_from:
             return None
 
-        since_ms = now_ms()
+        since_ms = now_ms() if since_ms is None else since_ms
         deadline = time.monotonic() + timeout_seconds
 
         while time.monotonic() < deadline:

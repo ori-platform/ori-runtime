@@ -1553,8 +1553,7 @@ class ActionDispatcher:
         return self._reply_codes.held(proposal_id)
 
     def _end_proposal(self, proposal_id: str) -> None:
-        """The proposal closed: its deadline and code are forgotten and its
-        resend stops."""
+        """The proposal closed: its deadline and code are dropped, its resend stops."""
         self._proposal_deadlines.pop(proposal_id, None)
         self._reply_codes.release(proposal_id)
         ask = self._open_asks.pop(proposal_id, None)
@@ -4072,10 +4071,13 @@ class ActionDispatcher:
                     reply_code=code,
                 )
                 if response_kind == "invalid":
+                    shown = "<code>" if code else proposal_id  # never a code
                     logger.warning(
                         "ActionDispatcher: unrecognised local console approval "
-                        "input for proposal_id=%s",
+                        "input for proposal_id=%s. Reply YES-%s or NO-%s.",
                         proposal_id,
+                        shown,
+                        shown,
                     )
                     if now_ms() >= deadline_ms:
                         return None
@@ -4118,11 +4120,10 @@ class ActionDispatcher:
         ask: ApprovalAsk,
     ) -> tuple[str | None, InboundApprovalResponse | None, str]:
         """A legacy ask's first reply naming its code, or None with why the wait
-        ended. A refused reply changes nothing: the ask is heard again until
-        its window ends, no faster than once a second after a flood of them
-        (tier-c-approval/v2, Scope)."""
+        ended. A refused reply changes nothing: heard again from its start until the
+        window ends, once a second at most after a flood (tier-c-approval/v2)."""
         code, refused = self._reply_codes.held(proposal_id), 0
-        listen_started = time.monotonic()
+        listen_started, since_ms = time.monotonic(), now_ms()
         while (left := window_seconds - (time.monotonic() - listen_started)) > 0:
             if refused >= _MAX_REPLIES_PER_PROPOSAL:
                 await asyncio.sleep(1.0)
@@ -4132,20 +4133,19 @@ class ActionDispatcher:
                     timeout_seconds=max(1, math.ceil(left)),
                     store=store,
                     proposal_id=proposal_id,
+                    since_ms=since_ms,
                 ),
                 name=f"approval:{proposal_id}",
             )
             try:
                 raw = await asyncio.wait_for(listen_task, timeout=left + 1.0)
             except asyncio.TimeoutError:
-                if not listen_task.done():
-                    listen_task.cancel()
+                listen_task.cancel()  # a no-op once it is done
                 break
             except (Exception, asyncio.CancelledError) as exc:
                 if _cancelled_here(exc):
                     raise
-                # A listener that fails has heard nothing; the ask still
-                # resolves to its safe default.
+                # A failed listener heard nothing; the ask resolves to its safe default.
                 logger.exception(
                     "ActionDispatcher: approval reply listener raised for "
                     "proposal_id=%s",
@@ -4154,8 +4154,7 @@ class ActionDispatcher:
                 return None, None, APPROVAL_LISTENER_ENDED
             inbound = raw if isinstance(raw, InboundApprovalResponse) else None
             reply = raw if inbound is None else inbound.body
-            if not isinstance(reply, str):
-                reply = None if reply is None else str(reply)
+            reply = None if reply is None else str(reply)
             if reply is None:
                 if not ask.receipt.accepted:
                     return None, None, APPROVAL_UNDELIVERED
@@ -4181,8 +4180,9 @@ class ActionDispatcher:
         store: Any = None,
         *,
         proposal_id: str,
+        since_ms: int | None = None,
     ) -> str | InboundApprovalResponse | None:
-        """A reply for *proposal_id*, or None (`listen_for_reply`)."""
+        """A reply for *proposal_id* since *since_ms*, or None (`listen_for_reply`)."""
         return await listen_for_reply(
             (from_number, proposal_id, self._reply_codes.held(proposal_id)),
             timeout_seconds,
@@ -4190,6 +4190,7 @@ class ActionDispatcher:
             self._alert_sender,
             self._clock,
             authenticated_ingresses(self._approvers),
+            since_ms=since_ms,
         )
 
     # ── Helpers ───────────────────────────────────────────────────────────────
@@ -4224,8 +4225,7 @@ class ActionDispatcher:
             timeout_seconds: Auto-cancel window.
             device_timezone: IANA name for local times; WAT by default, so
                 operators in Nigeria see their own time, not UTC.
-            reply_code: The ask's phone reply code, which a reply names, as
-                ``YES-AB12CD34``; never the proposal ID.
+            reply_code: The ask's reply code, named as ``YES-AB12CD34``, never the ID.
             zone: The zone the action is proposed on, when known.
             expires_at_ms: When the proposal expires; now plus the window
                 when not given.

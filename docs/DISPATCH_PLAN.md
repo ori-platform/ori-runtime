@@ -837,11 +837,14 @@ webhook stores no approval reply, so it answers no phone ask, Tier B
 included. Each phone ask, Tier B or C, draws an 8-character reply code, and a
 phone reply decides only as `YES-<reply_code>` or `NO-<reply_code>`: a bare
 reply, or one naming the proposal ID, is refused before admission, whatever
-`actions.approval_require_scoped_replies` says. A phone decision records
-`operator_response` as null, and the code reaches no log, export, evidence or
-health surface.
+`actions.approval_require_scoped_replies` says. The code is matched without
+regard to ASCII case, with surrounding ASCII whitespace and trailing full stops
+ignored; any other character makes the reply name no code. A phone decision
+records `operator_response` as null, and the code reaches no log, export,
+evidence or health surface.
 
-The local console answers an ask with the proposal ID instead.
+The local console answers an ask with the proposal ID instead, scoped as
+`actions.approval_require_scoped_replies` requires.
 
 On this workflow, the decision record (and a refusal's override) lands before
 the decision is reported. The override is begun as soon as the safe default

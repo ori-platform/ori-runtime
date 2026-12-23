@@ -215,6 +215,10 @@ release is cut.
   longer stores any approval reply, Tier B included,** so it answers no phone
   ask. `ORI-ENROL-V1` authorizes nothing on any route. A possession reply
   through a signing, nonce-checked webhook still enrols an `sms` approver.
+  A refused phone reply leaves the ask listening from when it began, so a
+  coded reply that lands just after it is heard; WhatsApp passes over a reply
+  naming no code. `WhatsAppAction.send_approval_request`, which no runtime
+  path called and which asked for `YES-<proposal_id>`, is removed.
   tier-c-approvers/v2's webhook corpus is vendored at ori-specs 2b002db and
   driven through both ingresses. Refs ori-specs #758.
 
@@ -276,9 +280,8 @@ release is cut.
   `tier_c_approval` now sends the template `ori_tier_c_approval_v3`, whose
   fifth variable is the window in whole minutes, rounded down, with the local
   time it ends (`Expires in 5 min, at 19:05.`), in place of v2's window in
-  seconds. The variable's bound rises from 8 to 24 characters. The standalone
-  `WhatsAppAction.send_approval_request` states that time in UTC, as it states
-  its other times. Closes ori-runtime #1204.
+  seconds. The variable's bound rises from 8 to 24 characters. Closes
+  ori-runtime #1204.
 
 - **The provisioning document is decided by authority (runtime-config/v2).**
   `Config.load` reads the anchor set from its fixed environment variables

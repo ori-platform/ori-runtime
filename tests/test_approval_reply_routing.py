@@ -49,8 +49,13 @@ from tests.test_tier_c_governed_approval import (
 )
 from tests.waiting import drained, wait_until
 
+#: Reply codes, and where a test needs both, the proposal IDs they are for.
 MINE = "AAAA1111"
 THEIRS = "BBBB2222"
+MINE_ID = "CCCC3333"
+THEIRS_ID = "DDDD4444"
+#: The ingresses a run authenticates, as the modem-only run does.
+MODEM = frozenset({PhoneIngress.MODEM})
 #: A v2 token naming the other proposal, in the base64url compact form.
 COMPACT_THEIRS = (
     base64.urlsafe_b64encode(
@@ -133,15 +138,27 @@ async def test_a_tier_c_listener_leaves_another_proposals_reply_for_it(
         await store.store_incoming_message(
             "sms", APPROVER_PHONE, f"YES-{THEIRS}", ingress=PhoneIngress.MODEM
         )
-        mine = await next_approver_reply(store, (APPROVER_PHONE,), since, 0.3, MINE)
+        mine = await next_approver_reply(
+            store, (APPROVER_PHONE,), since, 0.3, MINE, reply_code=MINE, ingresses=MODEM
+        )
         assert mine is None
         assert await _unread(store) == [f"YES-{THEIRS}"]
 
         await store.store_incoming_message(
             "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=PhoneIngress.MODEM
         )
-        mine = await next_approver_reply(store, (APPROVER_PHONE,), since, 0.3, MINE)
-        theirs = await next_approver_reply(store, (APPROVER_PHONE,), since, 0.3, THEIRS)
+        mine = await next_approver_reply(
+            store, (APPROVER_PHONE,), since, 0.3, MINE, reply_code=MINE, ingresses=MODEM
+        )
+        theirs = await next_approver_reply(
+            store,
+            (APPROVER_PHONE,),
+            since,
+            0.3,
+            THEIRS,
+            reply_code=THEIRS,
+            ingresses=MODEM,
+        )
         assert mine is not None and mine.body == f"NO-{MINE}"
         assert theirs is not None and theirs.body == f"YES-{THEIRS}"
         assert await _unread(store) == []
@@ -163,7 +180,13 @@ async def test_noise_and_bare_replies_are_still_heard_by_the_listener(
                 "sms", APPROVER_PHONE, body, ingress=PhoneIngress.MODEM
             )
             heard = await next_approver_reply(
-                store, (APPROVER_PHONE,), since, 0.3, MINE
+                store,
+                (APPROVER_PHONE,),
+                since,
+                0.3,
+                MINE,
+                reply_code=MINE,
+                ingresses=MODEM,
             )
             assert heard is not None and heard.body == body
     finally:
@@ -311,7 +334,9 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
     tmp_path: Path,
 ) -> None:
     """Through dispatch: the first proposal's listener polls first once
-    `YES-<second>` is stored, and the second proposal is still approved."""
+    `YES-<second's code>` is stored, and the second proposal is still approved.
+    MINE and THEIRS are the asks' reply codes; MINE_ID and THEIRS_ID their
+    proposal IDs."""
     store = await _store(tmp_path)
     journal: list[str] = []
     stored = asyncio.Event()
@@ -323,7 +348,10 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
         name = task.get_name() if task is not None else ""
         # The second listener hears nothing until the first has completed a
         # poll that began with the reply already stored.
-        if name == f"approval:{THEIRS}" and f"approval:{MINE}" not in polled_after:
+        if (
+            name == f"approval:{THEIRS_ID}"
+            and f"approval:{MINE_ID}" not in polled_after
+        ):
             return None
         began_after = stored.is_set()
         found = await real_consume(*args, **kwargs)
@@ -377,9 +405,15 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
                 )
             )
 
-        with patch(
-            "ori.reasoning.action_dispatcher._generate_proposal_id",
-            side_effect=[MINE, THEIRS],
+        with (
+            patch(
+                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                side_effect=[MINE_ID, THEIRS_ID],
+            ),
+            patch(
+                "ori.reasoning.phone_replies.draw_reply_code",
+                side_effect=[MINE, THEIRS],
+            ),
         ):
             first = propose()
             await wait_until(lambda: MINE in asker.proposals, what="the first ask")
@@ -390,7 +424,7 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
         )
         stored.set()
         approved = await asyncio.wait_for(second, 10)
-        assert f"approval:{MINE}" in polled_after
+        assert f"approval:{MINE_ID}" in polled_after
 
         await store.store_incoming_message(
             "sms", APPROVER_PHONE, f"NO-{MINE}", ingress=PhoneIngress.MODEM
@@ -399,9 +433,9 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
         await drained(dispatcher)
     finally:
         await store.close()
-    assert approved.proposal_id == THEIRS
+    assert approved.proposal_id == THEIRS_ID
     assert approved.approved is True and approved.executed is True
-    assert rejected.proposal_id == MINE and rejected.approved is False
+    assert rejected.proposal_id == MINE_ID and rejected.approved is False
     assert journal.count("act:trip_relay") == 1
 
 
@@ -443,7 +477,9 @@ async def test_a_legacy_ask_hears_only_its_own_proposals_reply(
         sms = SMSAction(state_store=store, poll_interval_seconds=1)
         asked: str | tuple[str, ...] = (APPROVER_PHONE,) if enrolled else APPROVER_PHONE
         listening = asyncio.create_task(
-            listen_for_reply((asked, MINE), 5, store, sms, time.monotonic)
+            listen_for_reply(
+                (asked, MINE_ID, MINE), 5, store, sms, time.monotonic, MODEM
+            )
         )
         await asyncio.sleep(0.05)
         await store.store_incoming_message(
@@ -484,7 +520,116 @@ async def test_the_test_relay_is_not_held_by_a_reply_left_for_another_proposal(
         await answering_approver(store, Twice())
         since = now_ms() - 60_000
         for expected in (f"NO-{MINE}", f"YES-{MINE}"):
-            heard = await next_approver_reply(store, (APPROVER_PHONE,), since, 5, MINE)
+            heard = await next_approver_reply(
+                store,
+                (APPROVER_PHONE,),
+                since,
+                5,
+                MINE,
+                reply_code=MINE,
+                ingresses=MODEM,
+            )
             assert heard is not None and heard.body == expected
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enrolled", [True, False])
+async def test_a_coded_reply_just_after_a_refused_one_is_heard(
+    tmp_path: Path, enrolled: bool
+) -> None:
+    """A bare `YES` and then `YES-<code>` land within one poll: the bare one
+    is refused, and the ask is decided on the coded one. Every wait of the ask
+    reads from when its listening began, not from when the refusal ended it."""
+    store = await _store(tmp_path)
+    try:
+        registry = SimpleNamespace(
+            context=SimpleNamespace(authenticated_ingresses=MODEM)
+        )
+        sms = SMSAction(state_store=store, poll_interval_seconds=1)
+        dispatcher = ActionDispatcher(
+            state_store=store,
+            alert_sender=sms,
+            approvers=lambda: SimpleNamespace(registry=registry),
+        )
+        code = dispatcher._reply_codes.issue(MINE_ID)
+        ask = SimpleNamespace(
+            receipt=AlertSendReceipt.accepted_without_provider_receipt(channel="sms")
+        )
+        asked: str | tuple[str, ...] = (APPROVER_PHONE,) if enrolled else APPROVER_PHONE
+        listening = asyncio.create_task(
+            dispatcher._heard_phone_reply(asked, 4, store, MINE_ID, ask)  # type: ignore[arg-type]
+        )
+        await asyncio.sleep(0.05)
+        for body in ("YES", f"YES-{code}"):
+            await store.store_incoming_message(
+                "sms", APPROVER_PHONE, body, ingress=PhoneIngress.MODEM
+            )
+        reply, _inbound, end = await asyncio.wait_for(listening, 6)
+        assert (reply, end) == (f"YES-{code}", "")
+        assert await _unread(store) == []
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_the_whatsapp_listener_passes_over_a_reply_naming_no_code() -> None:
+    """The provider keeps what it returns, so a reply naming no code is passed
+    over rather than handed back on every listen of the same ask."""
+    seen = now_ms()
+
+    class Provider:
+        async def get_incoming(self, from_number: str, since_ms: int):
+            return [
+                InboundWhatsAppMessage(
+                    provider_message_id=f"SM{n}",
+                    from_number="whatsapp:+234111",
+                    body=body,
+                    received_at_ms=seen + n,
+                )
+                for n, body in enumerate(("YES", f"YES-{MINE_ID}", f"yes-{MINE}."))
+            ]
+
+    action = WhatsAppAction(provider=Provider())  # type: ignore[arg-type]
+    action._POLL_INTERVAL_SECONDS = 0
+    reply = await action.listen_for_response(
+        from_number="whatsapp:+234111",
+        timeout_seconds=5,
+        since_ms=seen,
+        proposal_id=MINE,
+    )
+    assert reply == f"yes-{MINE}."
+
+
+@pytest.mark.asyncio
+async def test_the_console_names_the_proposal_id_after_input_it_cannot_read(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = await _store(tmp_path)
+    try:
+        dispatcher = ActionDispatcher(
+            state_store=store, config={"local_console_enabled": True}
+        )
+        dispatcher._local_console_poll_interval_ms = 10
+        dispatcher._reply_codes.issue(MINE)
+        channel = dispatcher._local_console_channel_id
+        listening = asyncio.create_task(
+            dispatcher._listen_for_local_console_response(
+                store=store,
+                from_number="local-operator",
+                timeout_seconds=5,
+                proposal_id=MINE,
+            )
+        )
+        await asyncio.sleep(0.05)
+        with caplog.at_level("WARNING", logger="ori.reasoning.action_dispatcher"):
+            for body in ("maybe", f"NO-{MINE}"):
+                await store.store_incoming_message(
+                    channel, "local-operator", body, ingress=PhoneIngress.MODEM
+                )
+            assert await asyncio.wait_for(listening, 5) == f"NO-{MINE}"
+        assert f"Reply YES-{MINE} or NO-{MINE}." in caplog.text
+        assert "maybe" not in caplog.text
     finally:
         await store.close()
