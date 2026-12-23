@@ -221,6 +221,11 @@ def test_every_evidence_message_resolves_statically():
 
 REVIEWED_OPERATOR_MESSAGES = frozenset(
     {
+        # Reviewed: an unusable custody secret; the variable is a fixed
+        # reason naming a setting or environment variable, never a value.
+        "[evidence] %s; no custody acknowledgement will verify (custody_unconfigured)",
+        # Reviewed: names the configured environment variable, not its value.
+        "[evidence] evidence signing is enabled but the device-secret environment variable %s is empty or unset; nothing is signed until a random install secret (not just the device serial) is provisioned (signing_unavailable)",
         "[evidence] %d contributor record(s) name a holder whose action-log row was never written",
         "[evidence] action_log id=%s is a %r record marked for attestation; refused",
         "[evidence] could not refuse action_log row (%s)",
@@ -1643,6 +1648,7 @@ WHOLE_DOCUMENT_AUDITS = (
 PASSAGE_AUDITS = {
     "ori.yaml.example": 1,
     "ori.linux.yaml.example": 0,
+    "docs/CONFIG_SET_RECORD.md": 0,
     "ori.yaml.phone.example": 0,
     "README.md": 1,
     "docs/linux-install.md": 0,

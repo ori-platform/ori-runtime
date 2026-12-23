@@ -1232,6 +1232,7 @@ def test_every_exposed_option_is_forwarded(tmp_path: Path) -> None:
         service_user="ori-runtime",
         root="/opt/ori",
         allow_downgrade=True,
+        allow_target_change=True,
     )
     argv = _run_installer(
         installer, Path("/b.tar.gz"), Path("/b.sig"), _Verified(), args
@@ -1250,5 +1251,10 @@ def test_every_exposed_option_is_forwarded(tmp_path: Path) -> None:
         ("--root", "/opt/ori"),
     ):
         assert argv[argv.index(option) + 1] == value, f"{option} not forwarded"
-    for flag in ("--unattended", "--generate-device-id", "--allow-downgrade"):
+    for flag in (
+        "--unattended",
+        "--generate-device-id",
+        "--allow-downgrade",
+        "--allow-target-change",
+    ):
         assert flag in argv, f"{flag} not forwarded"

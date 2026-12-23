@@ -65,11 +65,20 @@ def _event_timezone(context):
     return str(getattr(context, "config", {}).get("timezone", "")).strip() or event_tz
 
 
-def _local_hour(context):
-    hhmm = format_event_time_hhmm(
-        timestamp_ms=as_int(getattr(context, "timestamp", 0), 0),
+def _received_hhmm(context):
+    """The runtime's local time at receipt, the one clock this skill shows or judges.
+
+    Business hours decide whether an operator is asked, and a node's clock must
+    not decide that; the message shows the same time the alert template does.
+    """
+    return format_event_time_hhmm(
+        timestamp_ms=as_int(getattr(context, "received_at_ms", 0), 0),
         tz_name=_event_timezone(context),
     )
+
+
+def _local_hour(context):
+    hhmm = _received_hhmm(context)
     try:
         return int(hhmm.split(":", 1)[0])
     except Exception:
@@ -105,12 +114,12 @@ def _compose_message(trigger_name, hhmm, diagnosis, context):
     if trigger_name == "empty_business_hours_high_power":
         msg = (
             f"At {hhmm}, the facility looked empty while power stayed high. "
-            f"{diagnosis}{cost_part} Reply YES to approve eco mode."
+            f"Consider eco mode. {diagnosis}{cost_part}"
         )
     elif trigger_name == "empty_off_hours_load_shed":
         msg = (
-            f"At {hhmm}, Ori found the facility empty after hours and shed "
-            f"non-critical load. {diagnosis}{cost_part}"
+            f"At {hhmm}, the facility looked empty after hours while power stayed "
+            f"high. Consider shedding non-critical load. {diagnosis}{cost_part}"
         )
     else:
         msg = (
@@ -265,10 +274,7 @@ def pre_trigger_eval(context):
 
 
 def post_reasoning(result, context):
-    hhmm = format_event_time_hhmm(
-        timestamp_ms=as_int(getattr(context, "timestamp", 0), 0),
-        tz_name=_event_timezone(context),
-    )
+    hhmm = _received_hhmm(context)
     trigger_name = str(getattr(context, "trigger_name", "") or "")
     diagnosis = one_sentence_diagnosis(
         result.text,

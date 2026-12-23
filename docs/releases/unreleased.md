@@ -134,6 +134,32 @@ release is cut.
   `916550dfc1a7a1c4528a16b469573b70a53a58b0`, and
   `firmware-commands/signature-set-vectors-v3.json` is vendored there.
 
+- **The configuration set's record and its transitions, not yet wired
+  (runtime-config-orchestration/v1).** `ori/config_set/` holds the latch, the
+  accepted provisioning generation with its `config` member digest, and the
+  positions of the accepted, pending and withdrawn bindings. The record lives
+  where the running release is installed (`<root>/data/config-set/`), or per
+  account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/` when the
+  runtime is not a managed install, and never where `--config` points. The
+  start step decides the presented document over it:
+  - as retained when its `config` member is the accepted one's, so a rotated
+    signer no longer refuses it;
+  - as an arrival otherwise, under freshness (`stale`, `generation_reused`)
+    and the latch (`legacy_refused`). The first v2 document withdraws the
+    binding held and applies a pending one at its generation.
+
+  A corrupt record, a missing one on an occupied installation, or a record
+  bound to another device refuses the start in every posture, and so does a
+  refused presented document. The record is committed only for a document
+  accepted whole, `Config.load` and its posture rules included, so a
+  production document must carry a verified signature; a retained document's
+  envelope is not re-verified, so its signer is not reported. The runtime's
+  start step is the record's only writer. All 56 set-transitions cases pass through it, the corpus vendored at
+  ori-specs f37de4f. Nothing calls it yet: the runtime start, the binding
+  loader and `ori-config-install` are wired in later changes, so no device
+  holds a record and the release hold below stands. Format:
+  `docs/CONFIG_SET_RECORD.md`. Refs ori-runtime #332.
+
 ## Reasoning grants no authority (reasoning-authority/v1)
 
 - **A trigger's `escalate_to` is a request.** The runtime selects the highest
@@ -284,11 +310,14 @@ release is cut.
   so the commissioning bridge reports it as `config_validation_error` where it
   reported `anchor_error`. Refs ori-runtime #332.
   **Release hold:** no release ships this without:
-  - the latch and the installer's `Accept` negotiation, which
-    runtime-config-signing/v2 requires in the same release as the v2 loader;
+  - the latch, which runtime-config-orchestration/v1 requires of the v2
+    loader (the installer's `Accept` negotiation, which
+    runtime-config-signing/v2 requires in the same release, is in this
+    release: ori-runtime #1370);
   - the decision on retained documents: every load is decided as arriving,
     so once its signer is rotated out the device's own accepted document is
-    refused at restart, until the accepted record (#332 D1) lands;
+    refused at restart, until the runtime start reads the accepted record
+    (#332 D1; the record and its retained decision are built, not yet wired);
   - the installer's migration step-3 obligations (ori-runtime #645):
     provisioning the anchor values into their fixed environment variables,
     and reporting the dropped paths at upgrade.
@@ -362,6 +391,62 @@ release is cut.
 
 ## Fixed
 
+- **A named but unset evidence secret no longer stops start.** The runtime
+  starts and reports the problem. An empty or unset `evidence.device_secret_env`
+  signs nothing, and health reports `signing_unavailable`. A
+  `gateway.custody.secret_env` or `previous_secret_env` that names an empty
+  variable, or a custody secret the registry refuses (surrounding whitespace,
+  or reuse of an envelope secret), verifies no custody acknowledgement, and
+  health reports `custody_unconfigured`. Each logs an error naming the
+  variable or the defect, never a value. This follows runtime-health/v4:
+  evidence is never a startup gate, so Tier D is never held by it.
+
+- **A re-run under another supported interpreter no longer switches target
+  silently.** The installer derives the bundle target from the interpreter it
+  runs under, and the bootstrap prefers the newest supported one. A host that
+  gained `python3.12` or `python3.13` therefore installed a bundle for another
+  target over the existing installation, with no notice. `ori install` and
+  `ori-install-linux install` now refuse, as `target_changed`, to activate a release built for another target than the
+  one in the active release's verified manifest. The refusal names both
+  targets and comes before anything is built. `--allow-target-change` permits
+  the switch. A same-version re-run keeps the release it has and is not
+  refused, and an active release with no manifest is not compared. Closes
+  ori-runtime #361.
+- **No bundled hook decides or shows a time on a producer's clock.**
+  pc-network-threat-monitor correlated a listener spike with a connection
+  surge on the hosts' own clocks, so a spike dated ahead stayed recent forever
+  and one dated behind never was. pc-system-health divided a write delta by
+  the span between two producer times. retail-occupancy-optimizer judged
+  business and off hours, which choose between its Tier C and Tier B
+  triggers, on the reading's clock. All three now use the runtime's receipt:
+  a spike is recent only within the window ending at receipt, the write rate
+  spans the previous row's receipt to this one's, and the hour is the receipt
+  in the skill's zone. A spike received after now is not recent, and a
+  previous row with no receipt, or one after now, gives no rate. Spikes
+  persisted under the old state keys, on a host's clock, are not read. The
+  operator messages composed by the battery, energy-anomaly, prosumer, retail
+  and solar hooks show the receipt, the time the alert template shows, never
+  the reading's own. solar-performance-monitor's daytime window, and
+  prosumer-energy-advisor's net-billing date and fast-loop ledger interval,
+  are on the receipt too; the ledger's stored time is renamed into the
+  receipt domain, so a value on a producer's clock is not read.
+  energy-anomaly-detector, which declares no zone, shows its time in the
+  runtime's device zone, as the other skills do. retail-occupancy-optimizer's
+  messages no longer ask for a YES reply, since neither trigger raises a
+  proposal, nor claim that Ori shed load, which no action does; they suggest
+  the act instead. Every trigger these times gate still resolves to Tier A
+  defaults only. Closes ori-runtime #627.
+- **`pc-system-health` proposes killing a process only when one is named.**
+  Its Tier C `sleep_blocked_terminate_candidate` trigger had the same
+  condition as the Tier A `sleep_blocked` notice, so every sleep-blocking
+  reading asked the operator to approve `terminate_process` (every 30 minutes,
+  the cooldown), even when no process target could be resolved. The trigger now
+  also requires `terminate_target_resolved`, which the skill's hook derives from
+  the executor's own target resolver, so the proposal and the executor agree.
+  The resolver also no longer accepts a pid that names no process: zero, a
+  negative pid (an unparsed `systemd-inhibit` line gives `-1`), a bool, or a
+  non-ASCII digit string. A reading without a target raises the Tier A notice
+  alone. Closes ori-runtime #587.
 - **`ori-config-install` follows a redirect only on the origin it was given.**
   It followed any https redirect and forwarded its bearer token there. It now
   resolves each `Location` against the URL that answered and refuses the
@@ -654,6 +739,13 @@ release is cut.
 
 ## Upgrade notes
 
+- **An unattended re-run that would change the interpreter target now
+  stops.** A host that has gained `python3.13` or `python3.12` since its last
+  install (a Trixie host with the old `python3.12` symlink, for example) would
+  install a bundle for another target. The installer now refuses that as
+  `target_changed`. Pass `--allow-target-change` to `ori install` or
+  `install-linux.sh` once to move to the new target.
+
 - **A device needs `device.site_id` and a v4 signer before this release.**
   The runtime verifies device-policy/v4 only: a v3 policy, fetched or stored,
   is refused, and a runtime with no `device.site_id` refuses every policy. The
@@ -756,6 +848,17 @@ release is cut.
   to the earlier release is refused as `release_predates_contract`.
 
 ## Known gaps in this release
+
+- The evidence producer still attests only Tier C and Tier D action rows, in
+  the payload shape evidence/v3 had before ori-platform/ori-specs#842.
+  The amended version refuses that shape. It attests every dispatched row
+  under an exact field set and adds `ACTION_RECORDED`. The vendored
+  `chain-row-v3.json` and the runtime's corpus checker follow the amendment.
+  The producer adopts it together with the evidence authority's verifier,
+  as the contract's producer gate requires (ori-runtime#1398).
+- The vendored runtime-config schema says `device.timezone` is required
+  under production posture. Start does not yet refuse a missing one
+  (ori-runtime#1399).
 
 - A firmware device's provisioning grant cannot be confirmed, so no firmware
   command is signed: no contract yet registers a firmware anchor with the

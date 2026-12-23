@@ -21,7 +21,7 @@ from __future__ import annotations
 import secrets
 import string
 from collections.abc import Iterable
-from typing import Any, Final
+from typing import Final
 
 from ori.security.approvers.forms import PHONE_CHANNELS
 
@@ -73,7 +73,7 @@ class ReplyCodes:
         self._codes.pop(proposal_id, None)
 
 
-def is_phone_reply(inbound: Any, console_channel: str | None) -> bool:
+def is_phone_reply(inbound: object, console_channel: str | None) -> bool:
     """Whether a reply takes the phone rules: it was read from an `sms` or
     `whatsapp` inbound store, whichever listener read it.
 

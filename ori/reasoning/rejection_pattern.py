@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
-from typing import Any
 
 from ori.reasoning.elevator import SkillContext
 
@@ -16,7 +15,7 @@ logger = logging.getLogger("ori.reasoning.action_dispatcher")
 
 
 async def store_rejection_pattern(
-    store: Any,
+    store: object,
     action: str,
     context: SkillContext,
     operator_response: str | None,

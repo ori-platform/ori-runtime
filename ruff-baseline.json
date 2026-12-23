@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3092,
+  "total": 3086,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -18,8 +18,7 @@
       "PLR0911": 2
     },
     "ori/actions/executor_targets.py": {
-      "PLR0911": 1,
-      "PLR0912": 1
+      "PLR0911": 1
     },
     "ori/actions/logger.py": {
       "SIM105": 2
@@ -266,7 +265,7 @@
     "ori/installer/linux.py": {
       "PLR0911": 3,
       "PLR0912": 4,
-      "SIM102": 2,
+      "SIM102": 1,
       "SIM105": 1
     },
     "ori/installer/service_environment.py": {
@@ -949,7 +948,6 @@
       "ANN401": 1
     },
     "tests/test_action_dispatcher.py": {
-      "ANN401": 3,
       "RET501": 5,
       "SIM117": 1
     },
@@ -1003,7 +1001,7 @@
       "ANN401": 7
     },
     "tests/test_approval_decision_awaited.py": {
-      "ANN401": 31
+      "ANN401": 30
     },
     "tests/test_approval_reply_routing.py": {
       "ANN401": 10

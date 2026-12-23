@@ -12,6 +12,7 @@ asserted.
 
 from __future__ import annotations
 
+import logging
 from typing import cast
 
 import pytest
@@ -136,26 +137,48 @@ class TestReleaseOwnedSettingsAreRefused:
         assert not hasattr(cfg, "key_id")
 
 
+def _assert_custody_unusable(caplog, reason: str, build) -> None:
+    """Custody is refused, start goes on, and the error says what to fix."""
+    with caplog.at_level(logging.ERROR, logger="ori.runtime"):
+        attestor = build()
+    assert attestor is not None
+    assert not attestor.custody_configured
+    assert reason in caplog.text
+    assert "custody_unconfigured" in caplog.text
+
+
 class TestAttestorConstruction:
     def test_disabled_config_builds_no_attestor(self) -> None:
         assert _build_evidence_attestor(cast(Config, _Config(EvidenceConfig()))) is None
 
-    def test_enabled_without_a_secret_fails_loudly(self, monkeypatch) -> None:
-        """A silently unkeyed chain would defeat the point of enabling it."""
-        monkeypatch.delenv("ORI_TEST_EVIDENCE_SECRET", raising=False)
-        cfg = _Config(
-            EvidenceConfig(enabled=True, device_secret_env="ORI_TEST_EVIDENCE_SECRET")
-        )
-        with pytest.raises(ValueError, match="device-secret"):
-            _build_evidence_attestor(cast(Config, cfg))
+    @pytest.mark.parametrize("value", [None, ""])
+    async def test_a_missing_secret_keys_nothing_and_never_stops_start(
+        self, monkeypatch, tmp_path, caplog, value
+    ) -> None:
+        """No chain is keyed from an absent secret, and evidence is no start gate.
 
-    def test_an_empty_secret_is_treated_as_missing(self, monkeypatch) -> None:
-        monkeypatch.setenv("ORI_TEST_EVIDENCE_SECRET", "")
+        The attestor is built so health can report ``signing_unavailable``; its
+        start refuses, and the error names the variable, never a value.
+        """
+        if value is None:
+            monkeypatch.delenv("ORI_TEST_EVIDENCE_SECRET", raising=False)
+        else:
+            monkeypatch.setenv("ORI_TEST_EVIDENCE_SECRET", value)
         cfg = _Config(
-            EvidenceConfig(enabled=True, device_secret_env="ORI_TEST_EVIDENCE_SECRET")
+            EvidenceConfig(
+                enabled=True,
+                device_secret_env="ORI_TEST_EVIDENCE_SECRET",
+                db_path=str(tmp_path / "evidence.db"),
+                key_path=str(tmp_path / "evidence.key"),
+            )
         )
-        with pytest.raises(ValueError):
-            _build_evidence_attestor(cast(Config, cfg))
+        with caplog.at_level(logging.ERROR, logger="ori.runtime"):
+            attestor = _build_evidence_attestor(cast(Config, cfg))
+        assert attestor is not None
+        assert "ORI_TEST_EVIDENCE_SECRET" in caplog.text
+        assert await attestor.start() is False
+        assert not attestor.available
+        assert not (tmp_path / "evidence.key").exists()
 
     def test_enabled_with_a_secret_builds_an_attestor(
         self, monkeypatch, tmp_path
@@ -310,16 +333,18 @@ class TestCustodyKeysReachTheIngestPath:
         assert registry.lookup(derive_custody_key_id(self.CUSTODY)) is not None
         assert registry.lookup(derive_custody_key_id(self.ENVELOPE)) is None
 
-    def test_reusing_the_envelope_secret_for_custody_fails_construction(
-        self, tmp_path, monkeypatch
+    def test_reusing_the_envelope_secret_for_custody_is_refused(
+        self, tmp_path, monkeypatch, caplog
     ) -> None:
         """Pointing both settings at one value is refused on the bytes."""
         monkeypatch.setenv("ORI_TEST_DEVICE_SECRET", "a-random-install-secret")
         monkeypatch.setenv("ORI_TEST_ENVELOPE", self.ENVELOPE)
         monkeypatch.setenv("ORI_TEST_CUSTODY_SAME", self.ENVELOPE)
 
-        with pytest.raises(ValueError, match="envelope secret"):
-            _build_evidence_attestor(
+        _assert_custody_unusable(
+            caplog,
+            "envelope secret",
+            lambda: _build_evidence_attestor(
                 self._config(
                     tmp_path,
                     {
@@ -328,22 +353,25 @@ class TestCustodyKeysReachTheIngestPath:
                         "retired_key_ids": [],
                     },
                 )
-            )
+            ),
+        )
 
-    def test_a_configured_but_missing_custody_secret_stops_startup(
-        self, tmp_path, monkeypatch
+    def test_a_configured_but_missing_custody_secret_is_reported_not_absent(
+        self, tmp_path, monkeypatch, caplog
     ) -> None:
         """Declared-and-broken is not the same as not configured.
 
-        Returning None here would report a deployment whose secret never
-        reached the process as one deliberately running without custody, and
-        the runtime would look healthy while refusing every acknowledgement.
+        Custody is refused, as with none configured, but the error names the
+        variable, so the deployment never reads as one deliberately running
+        without custody. Start continues: evidence is never a start gate.
         """
         monkeypatch.setenv("ORI_TEST_DEVICE_SECRET", "a-random-install-secret")
         monkeypatch.delenv("ORI_TEST_CUSTODY_ABSENT", raising=False)
 
-        with pytest.raises(ValueError, match="ORI_TEST_CUSTODY_ABSENT"):
-            _build_evidence_attestor(
+        _assert_custody_unusable(
+            caplog,
+            "ORI_TEST_CUSTODY_ABSENT",
+            lambda: _build_evidence_attestor(
                 self._config(
                     tmp_path,
                     {
@@ -352,7 +380,30 @@ class TestCustodyKeysReachTheIngestPath:
                         "retired_key_ids": [],
                     },
                 )
-            )
+            ),
+        )
+
+    def test_an_unset_previous_custody_secret_is_reported_not_ignored(
+        self, tmp_path, monkeypatch, caplog
+    ) -> None:
+        """A rotation window without its outgoing secret refuses custody."""
+        monkeypatch.setenv("ORI_TEST_DEVICE_SECRET", "a-random-install-secret")
+        monkeypatch.setenv("ORI_TEST_CUSTODY_ACTIVE", "custody-secret")
+        monkeypatch.delenv("ORI_TEST_CUSTODY_PREVIOUS", raising=False)
+        _assert_custody_unusable(
+            caplog,
+            "ORI_TEST_CUSTODY_PREVIOUS",
+            lambda: _build_evidence_attestor(
+                self._config(
+                    tmp_path,
+                    {
+                        "secret_env": "ORI_TEST_CUSTODY_ACTIVE",
+                        "previous_secret_env": "ORI_TEST_CUSTODY_PREVIOUS",
+                        "retired_key_ids": [],
+                    },
+                )
+            ),
+        )
 
     def test_no_custody_configuration_stays_optional(
         self, tmp_path, monkeypatch
@@ -368,23 +419,25 @@ class TestCustodyKeysReachTheIngestPath:
         "provisioned",
         ["custody-secret\n", "custody-secret ", " custody-secret", "\tcustody-secret"],
     )
-    def test_a_custody_secret_carrying_whitespace_stops_startup(
-        self, tmp_path, monkeypatch, provisioned
+    def test_a_custody_secret_carrying_whitespace_is_refused(
+        self, tmp_path, monkeypatch, caplog, provisioned
     ) -> None:
         """The key is the secret's exact bytes, so the runtime must not trim.
 
         Trimming here and not on the far side -- or the reverse -- derives two
         identifiers from one provisioned secret, and every acknowledgement then
         fails as `bad_authenticator` while both sides believe they hold the
-        same key. Refusing at startup is the only outcome that cannot diverge
+        same key. Refusing custody is the only outcome that cannot diverge
         silently.
         """
         monkeypatch.setenv("ORI_TEST_DEVICE_SECRET", "a-random-install-secret")
         monkeypatch.setenv("ORI_TEST_ENVELOPE", self.ENVELOPE)
         monkeypatch.setenv("ORI_TEST_CUSTODY_UNTRIMMED", provisioned)
 
-        with pytest.raises(ValueError, match="whitespace"):
-            _build_evidence_attestor(
+        _assert_custody_unusable(
+            caplog,
+            "whitespace",
+            lambda: _build_evidence_attestor(
                 self._config(
                     tmp_path,
                     {
@@ -393,10 +446,11 @@ class TestCustodyKeysReachTheIngestPath:
                         "retired_key_ids": [],
                     },
                 )
-            )
+            ),
+        )
 
     def test_whitespace_cannot_smuggle_the_envelope_secret_into_custody(
-        self, tmp_path, monkeypatch
+        self, tmp_path, monkeypatch, caplog
     ) -> None:
         """Separation compares key material, not the keystrokes around it.
 
@@ -409,8 +463,10 @@ class TestCustodyKeysReachTheIngestPath:
         monkeypatch.setenv("ORI_TEST_ENVELOPE", self.ENVELOPE + "\n")
         monkeypatch.setenv("ORI_TEST_CUSTODY_TRIMMED", self.ENVELOPE)
 
-        with pytest.raises(ValueError, match="envelope secret"):
-            _build_evidence_attestor(
+        _assert_custody_unusable(
+            caplog,
+            "envelope secret",
+            lambda: _build_evidence_attestor(
                 self._config(
                     tmp_path,
                     {
@@ -419,4 +475,5 @@ class TestCustodyKeysReachTheIngestPath:
                         "retired_key_ids": [],
                     },
                 )
-            )
+            ),
+        )

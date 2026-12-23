@@ -1543,7 +1543,9 @@ class ActionDispatcher:
             ask.resend(again, recipients, enrolled, deadline, self._clock)
         return ask, console
 
-    def _phone_code(self, inbound: Any, console: bool, proposal_id: str) -> str | None:
+    def _phone_code(
+        self, inbound: object, console: bool, proposal_id: str
+    ) -> str | None:
         """The ask's reply code when this reply takes the phone rules, else None."""
         store = self._local_console_channel_id if console else None
         if not is_phone_reply(inbound, store):

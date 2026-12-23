@@ -57,8 +57,8 @@ def _phone_reply(d: ActionDispatcher, reply: object) -> AsyncMock:
     text reply, or in an inbound reply's body, stands for that code.
     """
 
-    async def listen(**kwargs: Any) -> object:
-        code = d._reply_codes.held(kwargs["proposal_id"])
+    async def listen(**kwargs: object) -> object:
+        code = d._reply_codes.held(str(kwargs["proposal_id"]))
         if isinstance(reply, str):
             return reply.replace("{code}", code)
         if isinstance(reply, InboundApprovalResponse):
@@ -821,7 +821,7 @@ class TestTierC:
         d = ActionDispatcher()
         ctx = _context()
 
-        async def slow_listen(**_kwargs: Any) -> None:
+        async def slow_listen(**_kwargs: object) -> None:
             await asyncio.sleep(999)
             return None  # pragma: no cover
 
@@ -880,7 +880,7 @@ class TestTierC:
         )
         ctx = _context()
 
-        async def slow_listen(**_kwargs: Any) -> None:
+        async def slow_listen(**_kwargs: object) -> None:
             await asyncio.sleep(999)
             return None  # pragma: no cover
 
@@ -2774,7 +2774,7 @@ class TestOfflineTokenApproval:
 
     async def test_a_late_refusal_survives_an_indicator_fault(self):
         class _Gate:
-            async def mark_proposal(self, _token: Any, _proposal_id: str) -> None:
+            async def mark_proposal(self, _token: object, _proposal_id: str) -> None:
                 return None
 
             async def reply_admitted(self, _token: object) -> bool:

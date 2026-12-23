@@ -41,16 +41,17 @@ prompts:
     Your job is diagnosis only.
     Write one plain sentence for a Lagos business owner explaining that the
     building appears empty while power use remains unusually high, and why
-    approval to switch HVAC or lighting to eco mode may save money.
+    switching HVAC or lighting to eco mode may save money.
     Do not include timestamps, percentages, sensor names, or technical jargon.
     Example: "The shop appears empty but major equipment is still running, which can waste money during business hours."
 
   empty_off_hours_load_shed: |
     Your job is diagnosis only.
-    Write one plain sentence explaining that Ori found an empty facility after
-    hours and shed non-critical load to avoid overnight waste.
+    Write one plain sentence explaining that the facility appears empty after
+    hours while power use stays high, and why shedding non-critical load may
+    avoid overnight waste. Do not say that any load was shed or reduced.
     Do not include timestamps, percentages, sensor names, or technical jargon.
-    Example: "The facility was empty after closing time, so non-critical lighting and cooling were reduced to avoid overnight waste."
+    Example: "The facility is empty after closing time but lighting and cooling are still running, which wastes power overnight."
 
 actions:
   available:

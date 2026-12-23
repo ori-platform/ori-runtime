@@ -76,7 +76,9 @@ def _event(
         quality=quality,
         metadata={},
     )
-    return OriEvent.from_reading(reading, "prosumer-site-01")
+    event = OriEvent.from_reading(reading, "prosumer-site-01")
+    event.received_at_ms = reading.timestamp  # received when measured
+    return event
 
 
 def _settlement_statement():
@@ -1136,7 +1138,7 @@ def test_fast_loop_ledger_tracks_explicit_daytime_grid_outage():
 def test_fast_loop_ledger_caps_long_gaps_and_handles_corrupt_timestamp():
     skill = _load_skill()
     store = _Store()
-    store.hooks_set_skill_state(skill.name, "ledger_last_timestamp_ms", "bad-clock")
+    store.hooks_set_skill_state(skill.name, "ledger_last_received_ms", "bad-clock")
     event = _event(
         sensor_id="pv",
         sensor_type="deye_pv1_power",
@@ -1279,3 +1281,75 @@ def test_post_reasoning_for_net_billing_attention_remains_advisory():
     assert "net-billing compliance needs review" in updated.text.lower()
     assert "monthly_statement_missing" in updated.text
     assert "command" not in updated.text.lower()
+
+
+@pytest.mark.parametrize("skew_ms", [10 * 3_600_000, -10 * 3_600_000])
+def test_fast_loop_interval_spans_receipts_not_the_readings_clocks(skew_ms: int):
+    """A minute between receipts is a minute of energy, whatever the meter's clock says."""
+    skill = _load_skill()
+    store = _Store()
+    received = _ts_utc(2026, 6, 26, 12)
+    _ctx(
+        skill,
+        _event(
+            sensor_id="pv",
+            sensor_type="deye_pv1_power",
+            value=1000.0,
+            timestamp=received,
+        ),
+        store,
+    )
+    later = _event(
+        sensor_id="pv",
+        sensor_type="deye_pv1_power",
+        value=1000.0,
+        timestamp=received + 60_000 + skew_ms,
+    )
+    later.received_at_ms = received + 60_000
+    _, context = _ctx(skill, later, store)
+    assert context["fast_loop_interval_hours"] == pytest.approx(1 / 60)
+    assert context["fast_loop_interval_capped"] == 0
+
+
+def test_a_ledger_time_stored_on_the_previous_releases_clock_is_not_read():
+    """The old key held a producer's clock; in the receipt domain it is absent."""
+    skill = _load_skill()
+    store = _Store()
+    received = _ts_utc(2026, 6, 26, 12)
+    store.hooks_set_skill_state(
+        skill.name, "ledger_last_timestamp_ms", str(received - 60_000)
+    )
+    event = _event(
+        sensor_id="pv", sensor_type="deye_pv1_power", value=1000.0, timestamp=received
+    )
+    _, context = _ctx(skill, event, store)
+    assert context["fast_loop_ledger_confidence"] == "not_accumulated:first_sample"
+
+
+@pytest.mark.parametrize(
+    ("received", "skew_ms", "due"),
+    [
+        # The record is due on 2026-06-20 (UTC) by receipt; a clock ten hours
+        # behind would read 06-19, one ten hours ahead of 06-19 20:00 would read 06-20.
+        (_ts_utc(2026, 6, 20, 5), -10 * 3_600_000, True),
+        (_ts_utc(2026, 6, 19, 20), 10 * 3_600_000, False),
+    ],
+)
+def test_net_billing_dates_are_judged_on_the_receipt(
+    received: int, skew_ms: int, due: bool
+):
+    skill = _load_skill()
+    skill.config["export_cap_watts"] = 1000.0
+    skill.config["net_billing_compliance"] = _net_billing_compliance()
+    feasibility = skill.config["net_billing_compliance"]["disco_feasibility"]
+    feasibility["status"] = "submitted"
+    feasibility["due_by"] = "2026-06-20"
+    event = _event(
+        sensor_id="pv",
+        sensor_type="deye_pv1_power",
+        value=1200.0,
+        timestamp=received + skew_ms,
+    )
+    event.received_at_ms = received
+    _, context = _ctx(skill, event, _Store())
+    assert ("disco_feasibility_due" in context["net_billing_attention_codes"]) is due

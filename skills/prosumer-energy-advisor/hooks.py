@@ -415,7 +415,10 @@ def pre_trigger_eval(context):
         if settlement_statement is not None
         else ""
     )
-    current_date = _current_date_from_timestamp(getattr(context, "timestamp", 0) or 0)
+    # Today is the runtime's date at receipt, never the reading's own.
+    current_date = _current_date_from_timestamp(
+        getattr(context, "received_at_ms", 0) or 0
+    )
     net_billing_evaluation = None
     if net_billing_profile is not None:
         net_billing_evaluation = evaluate_net_billing_compliance(
@@ -708,8 +711,10 @@ def pre_trigger_eval(context):
         "preserve_battery_reserve": defer_load_value,
     }
     optimizer_value = action_values.get(optimizer_action, 0.0)
-    current_timestamp = int(getattr(context, "timestamp", 0) or 0)
-    last_ledger_timestamp = _state_get_int_or_none(context, "ledger_last_timestamp_ms")
+    # The ledger's interval spans two receipts: two producer times need not
+    # share a clock, so either end could stretch or erase the energy counted.
+    current_timestamp = int(getattr(context, "received_at_ms", 0) or 0)
+    last_ledger_timestamp = _state_get_int_or_none(context, "ledger_last_received_ms")
     ledger_interval = (
         bounded_fast_loop_interval(
             last_ledger_timestamp,
@@ -725,7 +730,7 @@ def pre_trigger_eval(context):
     )
     if ledger_enabled and context.derived["is_prosumer_power_event"] == 1:
         if ledger_interval.usable or ledger_interval.reason == "first_sample":
-            _state_set(context, "ledger_last_timestamp_ms", current_timestamp)
+            _state_set(context, "ledger_last_received_ms", current_timestamp)
 
     grid_import_kwh_delta = kwh_from_watts(grid_import_watts, ledger_interval.hours)
     grid_export_kwh_delta = kwh_from_watts(grid_export_watts, ledger_interval.hours)
@@ -924,8 +929,9 @@ def post_reasoning(result, context):
         max_chars=_DIAGNOSIS_MAX_CHARS,
         fallback="Ori found a better timing choice for this site.",
     )
+    # The runtime's receipt, the time the alert template shows: one clock.
     hhmm = format_event_time_hhmm(
-        timestamp_ms=int(getattr(context, "timestamp", 0) or 0),
+        timestamp_ms=int(getattr(context, "received_at_ms", 0) or 0),
         tz_name=tz_name,
     )
     trigger_name = str(getattr(context, "trigger_name", "") or "")

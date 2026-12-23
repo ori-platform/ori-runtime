@@ -62,6 +62,9 @@ SETS=(
   # payload spells a float as Python's repr does and a non-finite one as
   # json.dumps does; held to by the config signature canonicaliser.
   "runtime-config-signing/vectors:tests/vectors/runtime_config_signing:v2"
+  # runtime-config-orchestration/v1's set transitions: the latch, freshness by
+  # inventory generation and composition, held to by the configuration set.
+  "runtime-config-orchestration/vectors:tests/vectors/runtime_config_orchestration:v1"
   # runtime-health/v4. The runtime serves v3 and carries v4's
   # application-storage fault signal into it; that row is what is consumed.
   "runtime-health:tests/vectors/runtime_health:v4"

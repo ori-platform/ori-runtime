@@ -536,7 +536,9 @@ def _capture_proposal_ids(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     issued: list[str] = []
     issue = ReplyCodes.issue
 
-    def recording(self: ReplyCodes, proposal_id: str, *args: Any, **kw: Any) -> str:
+    def recording(
+        self: ReplyCodes, proposal_id: str, *args: object, **kw: object
+    ) -> str:
         issued.append(proposal_id)
         return issue(self, proposal_id, *args, **kw)
 

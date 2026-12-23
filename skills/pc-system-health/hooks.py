@@ -6,19 +6,33 @@ Hooks for pc-system-health skill.
 Computes derived metrics that cannot be expressed in YAML conditions alone.
 """
 
+from ori.actions.executor_targets import process_target_from_context
+
 
 def pre_trigger_eval(context):
     """
     Called before trigger condition evaluation.
     Computes write_rate_mb_per_min from cumulative disk_write_mb delta.
     Injects derived values into context so YAML conditions can use them.
+    Sets terminate_target_resolved from the executor's own target resolution,
+    so the Tier C trigger proposes only a termination that names a process.
     """
-    current_write_mb = context.readings.get("disk_write_mb", 0)
-    last_write_mb = context.history.last_value("disk_write_mb")
-    last_timestamp = context.history.last_timestamp("disk_write_mb")
+    pid, _name = process_target_from_context(context)
+    context.derived["terminate_target_resolved"] = pid is not None
 
-    if last_write_mb is not None and last_timestamp is not None:
-        elapsed_min = (context.timestamp - last_timestamp) / 60_000
+    current_write_mb = context.readings.get("disk_write_mb", 0)
+    previous = context.history.fetch_history("disk_write_mb", 1)
+    last_write_mb = previous[0].get("value") if previous else None
+    # The span is between two of the runtime's own receipts: two producer
+    # times need not share a clock, and a receipt is the one both ends have.
+    last_received_ms = previous[0].get("received_at_ms") if previous else None
+
+    if (
+        isinstance(last_write_mb, (int, float))
+        and isinstance(last_received_ms, int)
+        and last_received_ms > 0
+    ):
+        elapsed_min = (context.received_at_ms - last_received_ms) / 60_000
         if elapsed_min > 0:
             delta = current_write_mb - last_write_mb
             context.derived["write_rate_mb_per_min"] = delta / elapsed_min
