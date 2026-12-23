@@ -39,6 +39,7 @@ from ori.actions.alert_delivery import (
     AlertIntent,
     AlertSendReceipt,
     InboundApprovalResponse,
+    NoticeDelivery,
     OutboundAlert,
     build_outbound_alert,
     coerce_alert_send_receipt,
@@ -47,7 +48,6 @@ from ori.actions.logger import LoggerAction
 from ori.network.events import (
     ActionResult,
     ActionTier,
-    OriEvent,
     ReasoningResult,
     event_received_at_ms,
 )
@@ -128,6 +128,7 @@ from ori.reasoning.tier_c_approvers import (
 )
 from ori.reasoning.tier_c_decision_record import log_tier_c_decision
 from ori.reasoning.tier_c_declined import defer_declined
+from ori.reasoning.tier_c_recovery_context import recovery_context
 from ori.reasoning.tier_c_settlement import (
     admit_reply,
     before_the_act,
@@ -177,6 +178,8 @@ _MAX_REPLIES_PER_PROPOSAL: Final = 20
 logger = logging.getLogger(__name__)
 
 _DEFAULT_SAFE_DEFAULT_ACTION = "log_to_dashboard"
+# Recovery at start queues its notices; the outbox loop makes each first attempt.
+_QUEUE: Final = NoticeDelivery.QUEUE_ONLY
 # How long the record writer waits on one signature. A signer that does not
 # answer leaves its row pending for reconciliation rather than holding every
 # record behind it.
@@ -3358,7 +3361,9 @@ class ActionDispatcher:
             proposal_id = str(row["proposal_id"])
             state = str(row["decision_state"])
             if state == PROPOSED:
-                await self._abort_open_proposal(store, row, reason="runtime_restart")
+                await self._abort_open_proposal(
+                    store, row, reason="runtime_restart", delivery=_QUEUE
+                )
                 aborted_here.add(proposal_id)
                 counts["aborted_proposals"] += 1
                 continue
@@ -3405,7 +3410,7 @@ class ActionDispatcher:
                 # move appended: the operator learns the act may have run.
                 self._governed_notify(
                     str(row["action"]),
-                    self._recovery_context(store, row, "tier_c.dispatch_uncertain"),
+                    recovery_context(store, row, "tier_c.dispatch_uncertain"),
                     f"approved proposal {proposal_id} has no recorded outcome after a "
                     f"restart ({state.replace('_', ' ')}); {row['outcome']} on zone "
                     f"{row['zone_id']} is blocked until an operator reconciles it",
@@ -3421,8 +3426,8 @@ class ActionDispatcher:
                     store,
                     str(intent["proposal_id"]),
                     safe_default,
-                    self._recovery_context(
-                        store, intent, "tier_c.safe_default_resumed"
+                    recovery_context(
+                        store, intent, "tier_c.safe_default_resumed", delivery=_QUEUE
                     ),
                     reason=str(intent.get("reason") or "runtime_restart"),
                     late=str(intent["proposal_id"]) not in aborted_here,
@@ -3431,26 +3436,13 @@ class ActionDispatcher:
                     counts["safe_defaults_resumed"] += 1
         return counts
 
-    def _recovery_context(
-        self, store: Any, row: dict[str, Any], event_type: str
-    ) -> SkillContext:
-        """A context for a proposal read back from the store, with no live event."""
-        return SkillContext(
-            skill=None,
-            event=OriEvent(
-                event_id=str(row.get("event_id") or row.get("proposal_id") or ""),
-                event_type=event_type,
-                device_id=str(row.get("device_id") or ""),
-                sensor_id="",
-                timestamp=now_ms(),
-                reading=None,
-            ),
-            state_store=store,
-            trigger_name=str(row.get("trigger_name") or ""),
-        )
-
     async def _abort_open_proposal(
-        self, store: Any, row: dict[str, Any], *, reason: str
+        self,
+        store: Any,
+        row: dict[str, Any],
+        *,
+        reason: str,
+        delivery: NoticeDelivery = NoticeDelivery.SEND_NOW,
     ) -> None:
         proposal_id = str(row["proposal_id"])
         action = str(row["action"])
@@ -3477,7 +3469,9 @@ class ActionDispatcher:
             action,
             reason,
         )
-        context = self._recovery_context(store, row, "tier_c.proposal_aborted")
+        context = recovery_context(
+            store, row, "tier_c.proposal_aborted", delivery=delivery
+        )
         await self._safe_default_intent(
             store, proposal_id, safe_default, context, reason=reason
         )

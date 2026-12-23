@@ -45,6 +45,7 @@ from ori.reasoning.tier_c_declined import (
     attest_declined_snapshot,
     read_declined_left_unattested,
 )
+from ori.reasoning.tier_c_recovery_context import notice_delivery
 from ori.runtime._alert_text import (
     message_from_context,
     resolve_notice_kind,
@@ -654,7 +655,6 @@ class StartupFoundation(Commissioning, RemoteCommands):
             msg = message_from_context(ctx, action, channel="whatsapp")
             trigger_name = resolve_trigger_name(ctx)
             skill_name, first_party = resolve_skill_identity(ctx)
-            original_ts = resolve_original_ts(ctx)
             return await self._send_or_queue_alert(
                 channel="whatsapp",
                 skill_name=skill_name,
@@ -663,10 +663,11 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 recipient=context.operator_contact,
                 action_tier="A",  # informational: a declared tier is not authority
                 trigger_name=trigger_name,
-                original_ts=original_ts,
+                original_ts=resolve_original_ts(ctx),
                 received_at_ms=event_received_at_ms(ctx.event if ctx else None),
                 alert_sender=context.alert_sender,
                 notice_kind=resolve_notice_kind(ctx),
+                delivery=notice_delivery(ctx),
             )
 
         context.dispatcher.register_executor("alert_whatsapp", _exec_alert_whatsapp)
@@ -676,7 +677,6 @@ class StartupFoundation(Commissioning, RemoteCommands):
             msg = message_from_context(ctx, action, channel="sms")
             trigger_name = resolve_trigger_name(ctx)
             skill_name, first_party = resolve_skill_identity(ctx)
-            original_ts = resolve_original_ts(ctx)
             return await self._send_or_queue_alert(
                 channel="sms",
                 skill_name=skill_name,
@@ -685,10 +685,11 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 recipient=context.operator_contact,
                 action_tier="A",  # informational: a declared tier is not authority
                 trigger_name=trigger_name,
-                original_ts=original_ts,
+                original_ts=resolve_original_ts(ctx),
                 received_at_ms=event_received_at_ms(ctx.event if ctx else None),
                 alert_sender=context.alert_sender,
                 notice_kind=resolve_notice_kind(ctx),
+                delivery=notice_delivery(ctx),
             )
 
         context.dispatcher.register_executor("alert_sms", _exec_alert_sms)

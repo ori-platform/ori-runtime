@@ -686,10 +686,24 @@ release is cut.
   before any event, so early Tier B and C decisions run under it until the
   fetch applies a newer one; the fetch and the refresh loop are one task.
   This does not bound shutdown, since a resolver call already running is not
-  stopped, and sensors still connect one after another. Tier C recovery at
-  start still awaits the delivery of a recovered proposal's safe-default
-  notice before the sensors stage, tracked as ori-runtime #1330
-  (ori-runtime #1328).
+  stopped, and sensors still connect one after another (ori-runtime #1328).
+- **Tier C recovery at start no longer waits on a safe-default notice's
+  provider.** A proposal an earlier process left open is still closed, and
+  its safe default settled, before the sensors stage, and nothing is
+  replayed. An `alert_sms` or `alert_whatsapp` safe default settled there,
+  including one whose intent an earlier process left pending, is now
+  committed to the alert outbox with its notice kind and channel, and its
+  first provider attempt is the outbox loop's, with the same channel
+  failover the inline attempt had. The intent is
+  marked executed only once the row is committed; an outbox write that fails
+  marks it failed. The promise is custody, not timing: provider acceptance
+  waits on the loop's retry interval, its receipt reconciliation, any backlog
+  and the provider. The notice is held once in the outbox across a restart
+  that interrupts its settlement, at start or at a graceful stop, since it
+  takes the proposal's creation time; provider acceptance can still repeat,
+  as for any queued notice, and handset delivery is not claimed. Every other
+  alert, the safe default of a proposal closed at a graceful stop included,
+  still makes its first attempt inline (ori-runtime #1330).
 
 - **Health's capability posture no longer reports what the runtime has not
   read.** runtime-health/v4's `capability_posture` block carries `state`
