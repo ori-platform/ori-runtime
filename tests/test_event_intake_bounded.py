@@ -1045,3 +1045,114 @@ class TestAnAskHandsOnTheLane:
         note_ask_sent(SimpleNamespace(event=event))
         note_ask_sent(SimpleNamespace(event=event))
         assert plan.asked.is_set()
+
+
+class TestAnOlderReadingIsNeverEvaluatedAfterANewerOne:
+    """Lanes order readings by intake, not by when their Tier D phase ended."""
+
+    async def _site(self) -> tuple[DispatchCoordinator, _Dispatcher, _Hook]:
+        hook = _Hook(hold_s=HOLD_S)
+        coordinator, _bus, dispatcher, _gate = _site(
+            [_protector(), _observer(hook)], sensor_ids=["ct"]
+        )
+        return coordinator, dispatcher, hook
+
+    @pytest.mark.parametrize("newer", ["running", "waiting", "settled"])
+    async def test_a_late_older_reading_is_superseded(self, newer: str) -> None:
+        coordinator, dispatcher, hook = await self._site()
+        start = time.monotonic()
+        older, first, second = (_reading("ct", NORMAL) for _ in range(3))
+        tasks = [
+            asyncio.create_task(coordinator.dispatch_event(first, intake_s=start + 1))
+        ]
+        await wait_until(lambda: "ct" in hook.by_sensor, what="the newer hook")
+        if newer == "waiting":
+            tasks.append(
+                asyncio.create_task(
+                    coordinator.dispatch_event(second, intake_s=start + 2)
+                )
+            )
+            await wait_until(
+                lambda: _intake(coordinator, "ct").waiting_age_s is not None,
+                what="the newest waiting",
+            )
+        if newer == "settled":
+            hook.release.set()
+            await asyncio.gather(*tasks)
+        await coordinator.dispatch_event(older, intake_s=start)
+        assert _intake(coordinator, "ct").superseded == 1
+        if newer == "waiting":
+            # The newest reading still waits; the older one did not replace it.
+            assert _intake(coordinator, "ct").waiting_age_s is not None
+        hook.release.set()
+        await asyncio.gather(*tasks)
+        await _settled(coordinator)
+        assert str(older.event_id) not in hook.by_sensor["ct"]
+        assert str(older.event_id) not in dispatcher.events_for("alert_whatsapp")
+
+    async def test_an_older_trip_is_still_attempted(self) -> None:
+        coordinator, dispatcher, hook = await self._site()
+        start = time.monotonic()
+        newer, older = _reading("ct", NORMAL), _reading("ct", TRIP)
+        task = asyncio.create_task(
+            coordinator.dispatch_event(newer, intake_s=start + 1)
+        )
+        await wait_until(lambda: "ct" in hook.by_sensor, what="the newer hook")
+        await coordinator.dispatch_event(older, intake_s=start)
+        assert dispatcher.events_for("close_gas_valve") == [str(older.event_id)]
+        hook.release.set()
+        await task
+        await _settled(coordinator)
+
+
+class TestAWaitingEventEvaluatesOnlyLoadedSkills:
+    async def test_a_skill_removed_while_its_event_waited_is_not_evaluated(
+        self,
+    ) -> None:
+        hook = _Hook(hold_s=HOLD_S)
+        observer = _observer(hook)
+        coordinator, bus, dispatcher, _gate = _site([_protector(), observer])
+        first, waiting = _reading("ct", NORMAL), _reading("ct", NORMAL)
+        await bus.publish(first)
+        await wait_until(lambda: "ct" in hook.by_sensor, what="the first hook")
+        await bus.publish(waiting)
+        await wait_until(
+            lambda: _intake(coordinator, "ct").waiting_age_s is not None,
+            what="the second reading waiting",
+        )
+        coordinator.remove_skill(observer)
+        hook.release.set()
+        await _settled(coordinator)
+        assert hook.by_sensor["ct"] == [str(first.event_id)]
+        assert dispatcher.events_for("alert_whatsapp") == [str(first.event_id)]
+        assert coordinator._lanes == {}
+
+
+class TestACopiedPlanCarriesNoLiveSignal:
+    def _plan(self) -> Any:
+        from ori.reasoning.dispatch_plan import TriggerPlan
+
+        return TriggerPlan(
+            skill_name="s",
+            trigger_name="t",
+            incident_tier="C",
+            bypass_llm=True,
+            first_party=True,
+            skill=None,
+        )
+
+    async def test_a_plan_with_a_waiter_copies(self) -> None:
+        import copy
+
+        plan = self._plan()
+        waiter = asyncio.ensure_future(plan.asked.wait())
+        await asyncio.sleep(0)
+        try:
+            copied = copy.deepcopy(plan)
+            assert copied.asked is not plan.asked
+            assert not copied.asked.is_set()
+            copied.asked.set()
+            await asyncio.sleep(0)
+            assert not plan.asked.is_set() and not waiter.done()
+        finally:
+            waiter.cancel()

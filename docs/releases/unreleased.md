@@ -171,9 +171,10 @@ release is cut.
   reading.** Tier D discovery, its attempt and its incident's notices run for
   each reading as before. The rest of a reading's work (hooks, history reads,
   in-flight holds, remainders and cooldown) runs one event at a time per
-  configured sensor, through settlement, with one event waiting; a newer
-  reading replaces the waiting one, which has started nothing below Tier D,
-  and the replacement is counted. Each enrolled firmware channel has its own
+  configured sensor, until that work has settled or its operator was asked
+  (a refused ask keeps the lane), with one event waiting; a newer reading
+  replaces the waiting one, which has started nothing below Tier D, a reading
+  older than one its lane has taken in is superseded, and both are counted. Each enrolled firmware channel has its own
   lane, named by the firmware ingest when it verifies a reading; other sensor
   ids outside the configuration share one lane. Under overload, a Tier A to C trigger that would match only a
   replaced reading does not fire, and its hooks do not run. A waiting event is

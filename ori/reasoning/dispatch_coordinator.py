@@ -127,6 +127,9 @@ class DispatchCoordinator:
         self._lanes: dict[str | None, _Lane] = {}
         self._sensor_ids: set[str] | None = None
         self._superseded: dict[str | None, int] = {}
+        # The newest intake time each lane has taken in, so an older reading
+        # that reaches its lane late is superseded rather than evaluated after it.
+        self._newest_intake: dict[str | None, float] = {}
         # Waiting events cancelled, or refused a lane, as the coordinator closed.
         self._discarded = 0
 
@@ -306,9 +309,11 @@ class DispatchCoordinator:
         Tier D conditions read the reading and the skill's configuration only,
         so they are decided and attempted on every reading before any hook runs
         or any history is read. The rest of the discovery set is evaluated
-        after, in the event's sensor lane: one event at a time, through
-        settlement, with one waiting that a newer reading replaces. *intake_s*
-        is when the event was taken in, on the monotonic clock.
+        after, in the event's sensor lane: one event at a time, until its lower
+        work has settled or asked its operator, with one waiting that a newer
+        reading replaces; a reading older than one the lane has taken in is
+        superseded. *intake_s* is when the event was taken in, on the monotonic
+        clock.
         """
         intake = time.monotonic() if intake_s is None else intake_s
         immediate, pending = await self._discover_tier_d(event)
@@ -357,6 +362,10 @@ class DispatchCoordinator:
             key = self._lane_key(event)
             taken = await self._take_lane(key, intake)
             if not taken:
+                return
+            # A skill removed or reloaded while this event waited is not evaluated.
+            pending = [p for p in pending if any(on is p[0] for on in self._skills)]
+            if not pending:
                 return
             if notices:
                 # A head start, bounded: the rest of discovery runs skill
@@ -439,6 +448,11 @@ class DispatchCoordinator:
         if self._closed:
             self._discard(key)
             return False
+        if intake_s < self._newest_intake.get(key, intake_s):
+            # A newer reading of this sensor has already been taken in.
+            self._count_superseded(key)
+            return False
+        self._newest_intake[key] = intake_s
         lane = self._lanes.setdefault(key, _Lane())
         if not lane.running:
             lane.running = True
@@ -448,12 +462,7 @@ class DispatchCoordinator:
             # The waiting event has started nothing below Tier D: it took no
             # hold, charged no cooldown and ran no hook.
             replaced.set_result(False)
-            self._superseded[key] = self._superseded.get(key, 0) + 1
-            logger.debug(
-                "DispatchCoordinator: sensor=%r lower-authority evaluation "
-                "superseded by a newer reading",
-                key,
-            )
+            self._count_superseded(key)
         turn: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         lane.waiting = turn
         lane.waiting_since = intake_s
@@ -468,6 +477,14 @@ class DispatchCoordinator:
                 # Handed the lane as it was cancelled: hand it on.
                 self._leave_lane(key)
             raise
+
+    def _count_superseded(self, key: str | None) -> None:
+        self._superseded[key] = self._superseded.get(key, 0) + 1
+        logger.debug(
+            "DispatchCoordinator: sensor=%r lower-authority evaluation "
+            "superseded by a newer reading",
+            key,
+        )
 
     def _discard(self, key: str | None) -> None:
         self._discarded += 1

@@ -318,14 +318,18 @@ with its hooks and history reads, the in-flight holds, every remainder it
 schedules and the cooldown it charges) runs in the reading's sensor lane:
 
 - **One event runs a lane, one waits.** The event running it owns its lower
-  work through settlement, and the lane passes to the waiting event only once
-  that work has settled. A newer reading replaces only the waiting event,
-  which has taken no hold, charged no cooldown and run no hook. Any Tier D plan
-  it attempted settles as before, and nothing already issued or accepted is
-  cancelled. Settlement includes an approval: an event whose Tier C proposal
-  waits on an operator holds its sensor's lane until the reply or the
-  timeout, and the sensor's later readings meanwhile reach Tier D and are
-  otherwise replaced.
+  work, and the lane passes to the waiting event once each task of that work
+  has settled or asked its operator (the ask accepted for delivery, or a
+  console listening), whichever is first. A refused ask keeps the lane. The
+  trigger's in-flight hold and the resource gate bound a pending ask, and the
+  event's scope still closes only once all of its work has settled. A newer
+  reading replaces only the waiting event, which has taken no hold below
+  Tier D, charged no cooldown and run no hook. A reading older than one its
+  lane has already taken in, as when its Tier D act returned late, is
+  superseded and counted, never evaluated after the newer one. Any Tier D plan
+  either attempted settles as before, and nothing already issued or accepted
+  is cancelled. A waiting event evaluates only the skills still loaded when it
+  takes the lane.
 - **Replacement is counted,** per sensor, and the waiting event's intake time
   is kept on the monotonic clock, so its age is known. Under overload a Tier A
   to C trigger that would match only a replaced reading does not fire, and its
@@ -471,10 +475,14 @@ not executed, no approval, no authority snapshot, never attested, and
 is written after the holder's row and returns without waiting on the holder's
 outcome. One contributor row is written per trigger on a holder, the holder's
 own trigger counting as written: repeat readings that join a holder still in
-flight write none, so a hung executor holds no growing set of records. Each
+flight write none, so a hung executor holds no growing set of rows. Each
 joining event's claim on the act is kept while that event is open, so it still
 forecloses as below; a claim whose event has closed is dropped at the next
-join, except the first of its trigger. A failed or uncertain shared attempt is visible on the holder's row
+join, except the first of its trigger. The in-memory claims stay bounded
+because every bundled trigger, Tier D included, declares a cooldown
+(`tests/test_bundled_trigger_cooldowns.py`) and Tier D is first-party only: a
+Tier D trigger with no cooldown, held open by a hung notice, would keep one
+claim per reading. A failed or uncertain shared attempt is visible on the holder's row
 and through the holder's own handling; nothing yet degrades safety status on a
 joiner's behalf when the attempt it joined fails, so that remains a gap, not a
 property.

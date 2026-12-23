@@ -1506,9 +1506,8 @@ class ActionDispatcher:
         """Send the ask; return it and whether a console listens.
 
         Accepted for delivery, or a listening console, counts as asked at the
-        gate and on *context*'s plan. With *resend* (who is enrolled now, the
-        deadline, the ask for the seconds left), a refused ask is resent until
-        the proposal is ended.
+        gate and on *context*'s plan. With *resend* (enrolled now, deadline, ask
+        for the seconds left), a refused ask is resent until the proposal ends.
         """
         channel = str(self._config.get("primary_alert_channel", "sms"))
         if isinstance(recipients, str):
