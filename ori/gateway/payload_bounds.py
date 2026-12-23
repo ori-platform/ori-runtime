@@ -1,6 +1,6 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
-"""gateway-api/v2 Payload Size and Payload Volume on the runtime's side.
+"""gateway-api/v3 Payload Size and Payload Volume on the runtime's side.
 
 Authentication proves the gateway sent a message, not that the gateway is
 working correctly, so every gateway-to-runtime family is bounded in size and
@@ -22,7 +22,7 @@ from ori.security.payload_members import REASONS as MEMBER_REASONS
 
 logger = logging.getLogger(__name__)
 
-GATEWAY_HEALTH = "ori/gateway/health"
+GATEWAY_HEALTH = "ori/{device_id}/gateway/health"
 RUNTIME_HEARTBEAT = "ori/{device_id}/runtime/heartbeat"
 RUNTIME_POSTURE = "ori/{device_id}/runtime/posture"
 NODE_STATE = "ori/{device_id}/runtime/node-state"
@@ -30,8 +30,6 @@ ALERT_DELIVERY = "ori/{device_id}/runtime/alert-delivery"
 ALERT_DELIVERY_ACK = "ori/{device_id}/runtime/alert-delivery/ack"
 REASONING_REQUEST = "ori/{device_id}/reasoning/request"
 REASONING_RESPONSE = "ori/{device_id}/reasoning/response"
-ENRICHMENT_REQUEST = "ori/{device_id}/tier_c/enrichment/request"
-ENRICHMENT_RESPONSE = "ori/{device_id}/tier_c/enrichment/response"
 EXPORT_REQUEST = "ori/{device_id}/export/request"
 EXPORT_RESPONSE = "ori/{device_id}/export/response/{request_id}"
 EVIDENCE_OUTBOUND = "ori/{device_id}/evidence/outbound"
@@ -53,8 +51,6 @@ PAYLOAD_MAXIMA: dict[str, int] = {
     ALERT_DELIVERY_ACK: 4096,
     REASONING_REQUEST: 262144,
     REASONING_RESPONSE: 262144,
-    ENRICHMENT_REQUEST: 262144,
-    ENRICHMENT_RESPONSE: 262144,
     EXPORT_REQUEST: 16384,
     EXPORT_RESPONSE: 4194304,
     EVIDENCE_OUTBOUND: 1572864,

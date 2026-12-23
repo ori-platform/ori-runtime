@@ -776,7 +776,7 @@ VECTOR_CONSUMERS = {
     # no runtime subscriber reads that topic.
     # Every case goes through the scanner, and each topic the runtime reads
     # through its own entry point; the decrypted plaintext through decrypt.
-    ("gateway_api", "payload-members-v2"): (
+    ("gateway_api", "payload-members-v3"): (
         "test_gateway_payload_members.py::test_every_case_reaches_its_verdict",
         "test_gateway_payload_members.py::test_the_runtimes_member_sets_are_the_contracts",
         "test_gateway_payload_members.py"
@@ -809,7 +809,7 @@ VECTOR_CONSUMERS = {
     ("gateway_api", "replay-v2"): (
         "test_gateway_replay_vectors.py::test_every_replay_case",
     ),
-    ("gateway_api", "payload-size-v2"): (
+    ("gateway_api", "payload-size-v3"): (
         "test_gateway_payload_bounds.py::test_a_size_case_reaches_its_verdict",
         "test_gateway_payload_bounds.py::test_the_table_is_the_contract_table",
         "test_gateway_payload_bounds.py"

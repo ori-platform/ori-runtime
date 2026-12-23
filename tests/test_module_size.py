@@ -18,7 +18,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/reasoning/action_dispatcher.py": 4772,
     "ori/installer/linux.py": 3333,
     "ori/security/evidence/ledger.py": 2458,
-    "ori/reasoning/elevator.py": 1844,
+    "ori/reasoning/elevator.py": 1842,
     "ori/state/_migrations.py": 1780,
     "ori/state/_firmware.py": 2088,
     "ori/cli_bridge.py": 1841,
