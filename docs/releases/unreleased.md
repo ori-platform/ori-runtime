@@ -133,18 +133,31 @@ release is cut.
   writing its body to the store and then its position to the record, and the
   binding in force drives the relay only when the record accepts that same
   binding at the accepted generation; otherwise it is withheld with a
-  `composition` verdict (`not_accepted`, `withdrawn`, `inventory_mismatch`),
-  and a hardened start with a relay refuses. A device commissioned before the
-  record existed is recorded at its next start, from its presented binding.
-  `ori commissioning deliver` judges a delivered binding against the record
-  under its lock (`stale` and `inventory_behind` refused, `inventory_ahead`
-  staged `pending`; a corrupt record is `config_record_refused`).
+  `composition` diagnostic (`not_accepted`, `withdrawn`, `inventory_mismatch`).
+  With declared actuating hardware a hardened start then refuses and a
+  development start continues degraded; neither establishes physical
+  protection. Over an unlatched record, the store's binding in force presented
+  again is recorded, so a device commissioned before the record existed is
+  recorded at its next start. Under the latch, store presence never
+  establishes an accepted position: that binding, unless the record names it,
+  is refused as `stale`. Two cases stay unlicensed and require a separately
+  defined recovery procedure: a crash between the store write and the record
+  commit of the first binding after the latch, and a lost store beside an
+  intact record whose accepted binding names a predecessor.
+  `ori commissioning deliver` decides as the next start does, the presented
+  document and then the binding, under its lock (`stale` and
+  `inventory_behind` refused, `inventory_ahead` staged `pending`, the binding
+  in force reported `in_force` only when the record licenses it; a corrupt
+  record or a refused document is `config_record_refused`).
   `ori-config-install` decides the generated document over the record under
-  the same lock before replacing the destination. The Linux installer creates
-  `data/config-set/` for the service account, and refuses a corrupt record or
-  an occupied installation with no record before writing `ori.yaml`; running
-  as root, the lock accepts a record directory owned by the installation's
-  service account and no other. None of them writes the record. Format:
+  the same lock before replacing the destination, without the start's
+  anchor-set and host checks. The Linux installer creates `data/config-set/`
+  for the service account and refuses a corrupt record or an occupied
+  installation with no record before writing `ori.yaml`; it does not judge the
+  document it writes against the record. Running as root, the lock accepts a
+  record directory owned by the installation's service account and no other,
+  and refuses on a system installation whose `ori-runtime` account does not
+  exist. None of them writes the record. Format:
   `docs/CONFIG_SET_RECORD.md`. Refs ori-runtime #332.
 
 ## Reasoning grants no authority (reasoning-authority/v1)

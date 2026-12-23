@@ -13,8 +13,9 @@ pre-check reach the same verdict.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from ori.config_set.record import (
     AcceptedProvisioning,
@@ -22,7 +23,11 @@ from ori.config_set.record import (
     Latched,
     Record,
     Unlatched,
+    require_device_id,
 )
+
+if TYPE_CHECKING:
+    from ori.security.commissioning.binding import AcceptedBinding
 
 
 @dataclass(frozen=True)
@@ -33,6 +38,15 @@ class Fresh:
 SetState = Fresh | Unlatched | Latched
 
 StartOutcome = Literal["start", "start_degraded", "refuse"]
+
+#: The set's verdicts on a binding; a binding contract's own verdict is not one.
+BindingVerdict = Literal[
+    "accepted", "inventory_ahead", "inventory_behind", "stale", "malformed"
+]
+
+#: Why the binding in force is withheld: runtime-local diagnostics, not
+#: runtime-config-orchestration/v1 verdicts.
+Withheld = Literal["not_accepted", "withdrawn", "inventory_mismatch"]
 
 
 class RecordBoundError(Exception):
@@ -147,7 +161,9 @@ def _newest_seq(held: Unlatched | Latched | None) -> int | None:
     return max(seqs) if seqs else None
 
 
-def retained_binding(state: SetState, arrival: BindingArrival) -> str | None:
+def retained_binding(
+    state: SetState, arrival: BindingArrival
+) -> Literal["accepted", "inventory_ahead"] | None:
     """`accepted` or `inventory_ahead` for the set's own accepted or pending
     binding presented again, which changes nothing; None for any other."""
     held = _held(state)
@@ -156,6 +172,60 @@ def retained_binding(state: SetState, arrival: BindingArrival) -> str | None:
     if held is not None and held.pending == arrival.position:
         return "inventory_ahead"
     return None
+
+
+def binding_verdict(token: str) -> BindingVerdict:
+    """*token* as a set verdict; `ValueError` for any other token."""
+    for verdict in get_args(BindingVerdict):
+        if token == verdict:
+            return verdict  # type: ignore[no-any-return]
+    raise ValueError(f"not a configuration set verdict on a binding: {token!r}")
+
+
+def binding_position(binding: AcceptedBinding) -> BindingPosition:
+    """A verified binding's position as the record holds it (hex digests)."""
+    return BindingPosition(
+        binding_seq=binding.binding_seq,
+        canonical_hash=binding.canonical_hash.removeprefix("sha256:"),
+        inventory_generation=binding.inventory_generation,
+        supersedes=binding.supersedes.removeprefix("sha256:")
+        if binding.supersedes
+        else None,
+    )
+
+
+def decide_binding(
+    state: SetState,
+    arrival: BindingArrival,
+    revision: Callable[[BindingPosition | None], str | None] | None = None,
+    *,
+    store_in_force: bool = False,
+) -> Decision:
+    """The set's decision on a binding, and the state after it.
+
+    *store_in_force* marks the store's binding in force presented again. Over
+    an unlatched record it is decided as any binding, which records one only
+    the store holds. Under the latch, store presence never establishes an
+    accepted position: one the record does not name is a new arrival, and the
+    store's freshness refuses it as `stale`, since it is the store's newest.
+    """
+    try:
+        require_device_id(arrival.device_id)
+    except ValueError:
+        return Decision("malformed", state)
+    retained = retained_binding(state, arrival)
+    if retained is not None:
+        return Decision(retained, state)
+    if store_in_force and isinstance(state, Latched):
+        _bound(state, arrival.device_id)
+        return Decision("stale", state)
+    stale = binding_freshness(state, arrival)
+    if stale is not None:
+        return Decision(stale, state)
+    refused = revision(binding_predecessor(state)) if revision is not None else None
+    if refused is not None:
+        return Decision(refused, state)
+    return compose_binding(state, arrival)
 
 
 def binding_freshness(state: SetState, arrival: BindingArrival) -> str | None:
@@ -200,6 +270,21 @@ def actuation_licensed(state: SetState) -> bool:
         return held.accepted.inventory_generation == held.provisioning.generation
     # An unlatched record holds an accepted binding only beside a legacy document.
     return True
+
+
+def withheld(state: SetState, canonical_hash: str) -> Withheld | None:
+    """Why the record withholds the binding in force (*canonical_hash*, hex), or None."""
+    held = _held(state)
+    accepted = held.accepted if held is not None else None
+    if accepted is not None and accepted.canonical_hash == canonical_hash:
+        return None if actuation_licensed(state) else "inventory_mismatch"
+    if (
+        isinstance(held, Latched)
+        and held.withdrawn is not None
+        and held.withdrawn.canonical_hash == canonical_hash
+    ):
+        return "withdrawn"
+    return "not_accepted"
 
 
 def inventory_mismatch(state: SetState) -> bool:

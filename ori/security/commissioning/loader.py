@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from ori.config_set.transitions import BindingVerdict
 from ori.security.commissioning.anchors import CommissioningAnchors
 from ori.security.commissioning.binding import (
     AcceptedBinding,
@@ -124,19 +125,33 @@ class BindingStore(Protocol):
 
 class BindingCommit(Protocol):
     """Decides a binding against the configuration set's record and commits its
-    position; *retain* writes its body to the store first. Returns the set's
-    verdict (`accepted`, `inventory_ahead`, `stale`, ...)."""
+    position; *retain* writes its body to the store first. *store_in_force*
+    marks the store's binding in force presented again. Returns the set's
+    verdict."""
 
     async def __call__(
-        self, binding: AcceptedBinding, retain: Callable[[], Awaitable[None]]
-    ) -> str: ...
+        self,
+        binding: AcceptedBinding,
+        retain: Callable[[], Awaitable[None]],
+        *,
+        store_in_force: bool = False,
+    ) -> BindingVerdict: ...
 
 
-def set_verdict_stage(verdict: str) -> str:
-    """The stage a set verdict on a binding is reported at."""
-    if verdict in ("inventory_ahead", "inventory_behind"):
-        return "composition"
-    return "parses" if verdict == "malformed" else "freshness"
+#: The stage each set verdict on a binding is reported at, one entry per verdict.
+SET_VERDICT_STAGES: dict[BindingVerdict, str] = {
+    "accepted": "accepted",
+    "inventory_ahead": "composition",
+    "inventory_behind": "composition",
+    "stale": "freshness",
+    "malformed": "parses",
+}
+
+
+def set_verdict_stage(verdict: BindingVerdict) -> str:
+    """The stage a set verdict on a binding is reported at; `KeyError` for any
+    other token."""
+    return SET_VERDICT_STAGES[verdict]
 
 
 @dataclass(frozen=True)
@@ -493,12 +508,14 @@ async def load_commissioning_state(
     if state.in_force is not None and is_the_binding_in_force(document, state.in_force):
         # The file is the document already in force, byte for byte; there is
         # nothing to re-verify and nothing to retain twice. The set decides it
-        # again, which records it when only the store holds it.
-        verdict = "accepted"
+        # again: before the latch that records one only the store holds.
+        verdict: BindingVerdict = "accepted"
         if commit is not None:
-            verdict = await commit(state.in_force, _nothing_to_retain)
+            verdict = await commit(
+                state.in_force, _nothing_to_retain, store_in_force=True
+            )
         state.last_verdict = Verdict(
-            "accepted" if verdict == "accepted" else set_verdict_stage(verdict),
+            set_verdict_stage(verdict),
             verdict,
             presented_seq,
             now_ms(),

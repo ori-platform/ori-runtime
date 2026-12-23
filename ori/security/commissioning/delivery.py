@@ -23,26 +23,28 @@ from ori.config_set.location import (
     service_uid,
 )
 from ori.config_set.lock import RecordLockError
-from ori.config_set.record import BindingPosition, Latched
-from ori.config_set.start import holding_set
+from ori.config_set.start import holding_set, presented_state
 from ori.config_set.transitions import (
     BindingArrival,
-    Fresh,
+    BindingVerdict,
+    Decision,
     RecordBoundError,
     SetState,
-    binding_freshness,
-    compose_binding,
-    retained_binding,
+    binding_position,
+    binding_verdict,
+    decide_binding,
+    withheld,
 )
 from ori.security.commissioning.binding import AcceptedBinding
 
 
 class DeliveryRefusedError(Exception):
-    """A delivery refused before any document was judged, with its bridge code."""
+    """A refused delivery, with its bridge code and, for a binding verdict, its stage."""
 
-    def __init__(self, code: str, detail: str) -> None:
+    def __init__(self, code: str, detail: str, stage: str | None = None) -> None:
         super().__init__(detail)
         self.code = code
+        self.stage = stage
 
 
 @contextlib.contextmanager
@@ -84,8 +86,8 @@ async def delivery_admission(config_path: str) -> AsyncGenerator[SetState, None]
 
     A corrupt record, or one in a record directory holding anything but a
     record, refuses the delivery as `config_record_refused`, and one that
-    cannot be held as `config_record_unavailable`. A missing record names no
-    binding, so the delivery is judged by the store's freshness alone.
+    cannot be held as `config_record_unavailable`. A missing record is
+    yielded as `Fresh`, the set an empty installation's first start decides over.
     """
     with _delivery_lock(Path(config_path).resolve().parent):
         async with contextlib.AsyncExitStack() as stack:
@@ -110,36 +112,47 @@ async def delivery_admission(config_path: str) -> AsyncGenerator[SetState, None]
             yield held
 
 
-def staged_verdict(held: SetState, binding: AcceptedBinding) -> str:
-    """What the configuration set will make of *binding* at the next start.
+def _next_start(
+    held: SetState, binding: AcceptedBinding, config_path: str, store_in_force: bool
+) -> Decision:
+    """The next start's decision on *binding*, made as that start makes it.
 
-    `accepted`, `inventory_ahead` (held pending), or a refusal: `stale`, or
-    `inventory_behind` once latched. With no record, `accepted`: the store's
-    freshness, already applied, is all there is to judge. Composition is judged here only once the
-    record is latched; before that the next start's document decides it.
+    The start first decides the presented document over the record, then the
+    binding over the set that leaves (`decide_binding`). A document the start
+    would refuse refuses the delivery as `config_record_refused`.
     """
-    if isinstance(held, Fresh):
-        # No record names any binding yet; the store's freshness has decided.
-        return "accepted"
-    digest = binding.canonical_hash.removeprefix("sha256:")
-    supersedes = (
-        binding.supersedes.removeprefix("sha256:") if binding.supersedes else None
-    )
-    arrival = BindingArrival(
-        binding.device_id,
-        BindingPosition(
-            binding.binding_seq, digest, binding.inventory_generation, supersedes
-        ),
-    )
+    after = presented_state(held, config_path)
+    if isinstance(after, str):
+        raise DeliveryRefusedError("config_record_refused", after)
     try:
-        retained = retained_binding(held, arrival)
-        if retained is not None:
-            return retained
-        stale = binding_freshness(held, arrival)
+        return decide_binding(
+            after,
+            BindingArrival(binding.device_id, binding_position(binding)),
+            store_in_force=store_in_force,
+        )
     except RecordBoundError as exc:
         raise DeliveryRefusedError("config_record_refused", str(exc)) from None
-    if stale is not None:
-        return stale
-    if isinstance(held, Latched):
-        return compose_binding(held, arrival).verdict
-    return "accepted"
+
+
+def staged_verdict(
+    held: SetState, binding: AcceptedBinding, config_path: str
+) -> BindingVerdict:
+    """The set's verdict on a delivered binding at the next start: `accepted`,
+    `inventory_ahead` (held pending), or a refusal."""
+    return binding_verdict(_next_start(held, binding, config_path, False).verdict)
+
+
+def require_licensed_in_force(
+    held: SetState, in_force: AcceptedBinding, config_path: str
+) -> None:
+    """Refuse the store's binding in force, delivered again, at `composition`
+    when the next start withholds it, rather than report it in force."""
+    decision = _next_start(held, in_force, config_path, True)
+    reason = withheld(decision.state, binding_position(in_force).canonical_hash)
+    if reason is not None:
+        raise DeliveryRefusedError(
+            reason,
+            "the configuration record does not license this binding, so the next "
+            f"start withholds it ({reason}); nothing was written",
+            stage="composition",
+        )

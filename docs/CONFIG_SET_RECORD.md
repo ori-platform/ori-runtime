@@ -29,7 +29,13 @@ The directory is created owner-only (0700). It is refused when it is a
 symlink, when its group or others may write to it, or when another account
 owns it. Running as root, the installer also accepts a directory owned by the
 installation's service account, the account it gave the directory to; no
-other owner is ever accepted (`ori/config_set/lock.py`).
+other owner is ever accepted (`ori/config_set/lock.py`). Root hands a directory
+it has just created to that account through the directory's no-follow
+descriptor, once the descriptor shows root's own directory at mode 0700. The
+system service account is the installer's fixed `ori-runtime`; running as
+root on a system installation where it does not exist, the installers and
+`commissioning deliver` refuse rather than create or accept a root-owned
+directory the service would refuse.
 
 ## What it holds
 
@@ -118,8 +124,9 @@ therefore never advance the latch or the generation.
 
 A binding's position is committed only after its body is written to the
 state store, in the same acquisition of the lock: a crash between the two
-leaves a body the record does not name, and the next start presents it again
-and records it (see *Bindings*). The reverse order would leave the record
+leaves a body the record does not name. Over an unlatched record the next
+start presents it again and records it; under the latch it stays unlicensed
+(see *Bindings*). The reverse order would leave the record
 naming a body the store lacks, and presenting it again would be `stale`.
 
 The record is committed only for a presented document accepted whole: its own
@@ -154,50 +161,92 @@ advances the accepted generation. Any refusal stops the start with a
 
 The commissioning stage decides a presented `commissioning/binding.json`
 that passed the binding contract's own stages through `accept_binding`, under
-the lock: the record's freshness against its accepted, pending and withdrawn
-positions, then composition with the accepted document's
-`inventory_generation`. An `accepted` binding's body is written to the store,
-then its position is committed. `inventory_ahead` is held pending. A
-refusal is the stage's `last_verdict` (`freshness`, or `composition` for
-`inventory_behind`), and the binding in force is unchanged.
+the lock, with the one decision function `decide_binding`
+(`ori/config_set/transitions.py`): the record's freshness against its
+accepted, pending and withdrawn positions, then composition with the accepted
+document's `inventory_generation`. An `accepted` binding's body is written to
+the store, then its position is committed. `inventory_ahead` is held pending.
+A refusal is the stage's `last_verdict` (`freshness`, or `composition` for
+`inventory_behind`), and the binding in force is unchanged. The set's verdict
+on a binding is a closed set (`accepted`, `inventory_ahead`,
+`inventory_behind`, `stale`, `malformed`).
 
-The set's accepted binding presented again is `accepted` with nothing
-committed, so a device commissioned before the record existed starts and
-actuates once its presented binding, the store's binding in force, is
-recorded.
+A binding the record names, as its accepted or pending position, presented
+again is `accepted` or `inventory_ahead` with nothing committed. An `accepted`
+one whose body the store lacks is written to the store again; that holds
+while the store still holds its predecessor, since the store's own freshness
+judges it first.
+
+The store's binding in force presented again, when the record does not name
+it:
+
+- **Unlatched record:** it is decided as any binding, so a device
+  commissioned before the record existed, or one that crashed between the
+  store write and the record commit, is recorded at its next start.
+- **Latched record:** store presence alone never establishes an accepted
+  position. It is decided as a new arrival, and the store's freshness refuses
+  it as `stale`, since it is the store's newest binding. This covers a record
+  latched with no withdrawn position although a binding was in force.
 
 Actuation is licensed only when the record's accepted position names the
 store's binding in force (`canonical_hash`) and, once the record is latched,
-that position is at the accepted document's inventory generation. Otherwise the binding in force is withheld, with `last_verdict`
-at stage `composition` (`not_accepted`, `withdrawn` or `inventory_mismatch`),
-and a hardened start with a relay refuses, as with no binding in force.
+that position is at the accepted document's inventory generation. Otherwise
+the binding in force is withheld. The cause is set as `last_verdict` at stage
+`composition`, replacing any verdict this start recorded and whether or not a
+binding file was presented: `inventory_mismatch`, `withdrawn` or
+`not_accepted`. These three are runtime-local diagnostics, not
+runtime-config-orchestration/v1 verdicts. Unlicensed actuation is distinct
+from the start's outcome: with declared actuating hardware, a hardened start
+refuses and a development start continues degraded. Neither establishes
+physical protection.
 
-A record latched with no withdrawn position, although a binding was in force,
-licenses nothing: it holds no accepted position. The store's freshness
-against its newest retained binding still refuses a lower `binding_seq`.
+Limits, each failing closed:
 
-Limit: a record written before bindings were recorded holds no binding
-position, so it is healed only by presenting the store's binding in force; a
-revision presented first is judged against the record alone.
+- **A crash after the first binding after the latch.** Its body reaches the
+  store and the record commit is lost. The record and the store cannot tell
+  this from a binding retained before the latch, so it stays unlicensed, and
+  a re-issued binding cannot pass both checks: the store expects it to
+  supersede the stranded binding, the record the predecessor it names.
+- **A lost store with the record intact.** The record's accepted binding
+  presented again is retained again only when it names no predecessor;
+  otherwise the store's freshness refuses it. No new binding can pass both
+  checks: the store expects no predecessor, the record its accepted one.
+
+Each requires a separately defined recovery procedure; none exists yet, and
+removing the record's latch or freshness state would discard the guarantees
+these refusals keep. Until then the device stays unlicensed.
+
+A record written before bindings were recorded holds no binding position,
+so, while unlatched, it is healed only by presenting the store's binding in
+force; a revision presented first is judged against the record alone.
 
 ## Delivery and the installers
 
 Each reads the record under the acceptance lock and never writes it. A
-corrupt record, or one bound to another device, refuses each of them.
+corrupt record refuses each of them; one bound to another device refuses
+delivery and `ori-config-install`, which judge a document against it.
 
 - **`ori commissioning deliver`** holds its delivery lock on the configuration
   directory, then the acceptance lock, from reading the binding in force to
-  writing the staged file. It judges the delivered binding against the
-  record's positions as the next start will: `stale` and `inventory_behind`
-  are refused, and `inventory_ahead` is staged and reported `pending`. With no
-  record, the store's freshness alone decides. A record that cannot be held is
-  `config_record_unavailable`; one the start would refuse is
-  `config_record_refused`.
+  writing the staged file. It decides as the next start does: the presented
+  document over the record, then the delivered binding over the set that
+  leaves, through `decide_binding`. `stale` and `inventory_behind` are
+  refused, and `inventory_ahead` is staged and reported `pending`. The binding
+  in force delivered again is reported `in_force` only when the record will
+  license it; otherwise it is refused at `composition` with the reason the
+  start would withhold it. A record that cannot be held is
+  `config_record_unavailable`; a record, or a presented document, the start
+  would refuse is `config_record_refused`.
 - **`ori-config-install`** verifies the generated document, decides it over
-  the record as the start would (freshness, the latch, the device), and
-  replaces the destination with the lock held. A missing record on an
-  occupied installation refuses the install.
+  the record as the start would (freshness, the latch, the device, and
+  `Config.load`), and replaces the destination with the lock held.
 - **The Linux installer** creates `data/config-set/` and gives it to the
   service account, then refuses an installation with a corrupt record, or an
   occupied one with no record, before it writes `ori.yaml`
-  (`ori/installer/config_record.py`).
+  (`ori/installer/config_record.py`). It does not judge the document it
+  writes against the record; the next start does.
+
+A missing record on an occupied installation refuses both installers. The
+install pre-checks do not run the start's anchor-set check or its host checks
+(an autoloaded `.env`, the runtime capabilities, the commissioning anchor);
+the start runs them.

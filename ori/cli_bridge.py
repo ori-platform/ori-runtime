@@ -70,6 +70,7 @@ from ori.security.commissioning.binding import (
 from ori.security.commissioning.delivery import (
     DeliveryRefusedError,
     delivery_admission,
+    require_licensed_in_force,
     staged_verdict,
 )
 from ori.security.commissioning.loader import (
@@ -1058,7 +1059,7 @@ async def _commissioning_deliver(
                 held=held,
             )
     except DeliveryRefusedError as exc:
-        raise BridgeError(exc.code, str(exc)) from None
+        raise BridgeError(exc.code, str(exc), stage=exc.stage) from None
 
 
 async def _deliver_admitted(
@@ -1085,6 +1086,7 @@ async def _deliver_admitted(
         raise _refused(refusal.stage, refusal.reason, anchors=anchors) from None
 
     if in_force is not None and is_the_binding_in_force(document, in_force):
+        require_licensed_in_force(held, in_force, config_path)
         return {
             "device_id": device_id,
             "accepted": True,
@@ -1094,9 +1096,7 @@ async def _deliver_admitted(
             "binding_hash": in_force.canonical_hash,
             "binding_seq_in_force": in_force.binding_seq,
             "state": "in_force",
-            "message": (
-                "this document is already the binding in force; nothing to install"
-            ),
+            "message": "this document is the binding in force; nothing to install",
         }
 
     try:
@@ -1116,8 +1116,7 @@ async def _deliver_admitted(
         accepted = verify_binding_envelope(document, context)
     except BindingRefusedError as refusal:
         raise _refused(refusal.stage, refusal.reason, anchors=anchors) from None
-    # The configuration set's own freshness and composition, from the record.
-    verdict = staged_verdict(held, accepted)
+    verdict = staged_verdict(held, accepted, config_path)
     if verdict not in ("accepted", "inventory_ahead"):
         raise _refused(set_verdict_stage(verdict), verdict, anchors=anchors)
 

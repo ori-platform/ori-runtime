@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -189,12 +190,12 @@ async def test_the_store_is_written_before_the_record(
     assert stored.accepted.binding_seq == 2
 
 
-async def test_a_binding_the_record_accepts_and_the_store_lacks_is_retained(
+async def test_a_binding_the_record_accepts_is_retained_beside_its_predecessor(
     commissioned: Path, tmp_path: Path
 ) -> None:
     """A record that already accepts the presented revision, as a pending binding
-    promoted once the inventory caught up, beside a store still holding the
-    previous one: presenting it again writes its body to the store."""
+    promoted once the inventory caught up, beside a store that lacks it and still
+    holds its predecessor: presenting it again writes its body to the store."""
     await _start_and_trip(OriRuntime(config_path=str(commissioned)))
     stored = read_record(record_directory())
     assert isinstance(stored, Unlatched) and stored.accepted is not None
@@ -244,7 +245,14 @@ async def test_a_binding_the_record_does_not_accept_never_drives_the_relay(
 def _accepted_state(tmp_path: Path) -> CommissioningState:
 
     binding = type(
-        "B", (), {"canonical_hash": "sha256:" + "a" * 64, "binding_seq": 1}
+        "B",
+        (),
+        {
+            "canonical_hash": "sha256:" + "a" * 64,
+            "binding_seq": 1,
+            "inventory_generation": 1,
+            "supersedes": None,
+        },
     )()
     state = CommissioningState(
         anchors=None,  # type: ignore[arg-type]
@@ -311,3 +319,73 @@ def test_the_latch_and_the_generation_withhold_the_binding_in_force(
             "composition",
             reason,
         )
+
+
+async def test_a_pending_binding_presented_again_is_not_retained(
+    commissioned: Path, tmp_path: Path
+) -> None:
+    """The record holds the presented revision pending: the start writes nothing
+    to the store, and the accepted binding stays in force and licensed."""
+    await _start_and_trip(OriRuntime(config_path=str(commissioned)))
+    stored = read_record(record_directory())
+    assert isinstance(stored, Unlatched) and stored.accepted is not None
+    first = stored.accepted
+    _write_binding(tmp_path, binding_seq=2, supersedes="sha256:" + first.canonical_hash)
+    pending = BindingPosition(
+        2, _binding_hash(tmp_path), first.inventory_generation, first.canonical_hash
+    )
+    held = dataclasses.replace(stored, pending=pending)
+    (record_directory() / "record.json").write_bytes(encode(held))
+
+    observed = await _start_and_trip(OriRuntime(config_path=str(commissioned)))
+
+    state = observed["state"]
+    assert state.in_force is not None and state.in_force.binding_seq == 1
+    assert observed["trip"]["executed"] is True
+    assert (state.last_verdict.stage, state.last_verdict.reason) == (
+        "composition",
+        "inventory_ahead",
+    )
+    store = StateStore(db_path=str(tmp_path / "ori_state.db"))
+    await store.open()
+    try:
+        newest = await store.get_newest_commissioned_binding(DEVICE)
+    finally:
+        await store.close()
+    assert newest is not None and newest["binding_seq"] == 1
+    assert read_record(record_directory()) == held
+
+
+@pytest.mark.parametrize("token", ["stale_proof", "withdrawn", "not_accepted", ""])
+def test_only_the_set_verdicts_reach_a_reported_stage(token: str) -> None:
+    """A token outside the set's verdicts is refused, never reported at freshness."""
+    from ori.config_set.transitions import binding_verdict
+
+    with pytest.raises(ValueError, match="not a configuration set verdict"):
+        binding_verdict(token)
+    assert binding_verdict("stale") == "stale"
+
+
+def test_every_set_verdict_has_one_reported_stage() -> None:
+    from typing import get_args
+
+    from ori.config_set.transitions import BindingVerdict
+    from ori.security.commissioning.loader import SET_VERDICT_STAGES
+
+    assert set(SET_VERDICT_STAGES) == set(get_args(BindingVerdict))
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes through directory modes")
+async def test_a_record_that_cannot_be_held_after_the_commit_stops_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ori.runtime._config_set_wiring import held_set
+
+    state_home = tmp_path / "state"
+    state_home.mkdir(mode=0o500)
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
+    try:
+        with pytest.raises(ConfigValidationError, match="cannot be held"):
+            await held_set()
+    finally:
+        state_home.chmod(0o700)

@@ -49,12 +49,9 @@ from ori.config_set.transitions import (
     SetState,
     actuation_licensed,
     as_record,
-    binding_freshness,
-    binding_predecessor,
-    compose_binding,
+    decide_binding,
     decide_provisioning,
     inventory_mismatch,
-    retained_binding,
     start_outcome,
 )
 from ori.security.commissioning.anchors import AnchorError
@@ -210,10 +207,11 @@ def _decide_document(state: SetState, config_path: str) -> _Decided:
     return _Decided(decision.verdict, decision.state, "", document, config)
 
 
-def candidate_refusal(state: SetState, config_path: str) -> str | None:
-    """Why the start would refuse *config_path* presented over *state*, or None.
+def presented_state(state: SetState, config_path: str) -> SetState | str:
+    """The set after the start decides *config_path* over *state*, or why it refuses.
 
-    Read-only, for the installer's pre-check under the lock.
+    Read-only, for the installer's and delivery's pre-checks under the lock.
+    The start's anchor-set and host checks are not run here.
     """
     try:
         decided = _decide_document(state, config_path)
@@ -221,7 +219,13 @@ def candidate_refusal(state: SetState, config_path: str) -> str | None:
         return str(exc)
     if decided.config is None:
         return decided.reason or f"the presented document is refused: {decided.verdict}"
-    return None
+    return decided.state
+
+
+def candidate_refusal(state: SetState, config_path: str) -> str | None:
+    """Why the start would refuse *config_path* presented over *state*, or None."""
+    after = presented_state(state, config_path)
+    return after if isinstance(after, str) else None
 
 
 def _refused(reason: str, verdict: str | None = None) -> StartReport:
@@ -356,22 +360,23 @@ async def accept_binding(
     arrival: BindingArrival,
     revision: Callable[[BindingPosition | None], str | None],
     retain: Callable[[], Awaitable[None]] | None = None,
+    store_in_force: bool = False,
     wait_s: float = DEFAULT_WAIT_S,
 ) -> Decision:
     """Decide a binding that passed its own stages before freshness, and commit it.
 
-    *revision* is the binding contract's retained-zone revision check, given the
-    predecessor the set names; it returns that contract's verdict or None. The
-    set's accepted binding presented again is `accepted`, and its pending one
-    `inventory_ahead`, with nothing committed. *retain* writes an `accepted`
-    binding's body to the state store under the lock, before its position is
-    committed. An arrival whose device id no record can hold is `malformed`.
-    Raises `RecordBoundError` for another device's record, and `ValueError` for
-    a record the start would refuse or a record directory that cannot be
-    locked, read or written.
+    The decision is `decide_binding`'s; *revision* is the binding contract's
+    retained-zone revision check, given the predecessor the set names, and
+    *store_in_force* marks the store's binding in force presented again.
+    *retain* writes an `accepted` binding's body to the state store under the
+    lock, before its position is committed. Raises `RecordBoundError` for
+    another device's record, and `ValueError` for a record the start would
+    refuse or a record directory that cannot be locked, read or written.
     """
     try:
-        return await _bind_under_lock(directory, arrival, revision, retain, wait_s)
+        return await _bind_under_lock(
+            directory, arrival, revision, retain, store_in_force, wait_s
+        )
     except (RecordLockError, OSError) as exc:
         raise ValueError(f"the configuration record cannot be held: {exc}") from None
 
@@ -381,28 +386,16 @@ async def _bind_under_lock(
     arrival: BindingArrival,
     revision: Callable[[BindingPosition | None], str | None],
     retain: Callable[[], Awaitable[None]] | None,
+    store_in_force: bool,
     wait_s: float,
 ) -> Decision:
     async with acquire(directory, wait_s=wait_s) as lock:
         state = await asyncio.to_thread(_state_under, lock, ())
         if isinstance(state, str):
             raise ValueError(state)
-        try:
-            require_device_id(arrival.device_id)
-        except ValueError:
-            return Decision("malformed", state)
-        retained = retained_binding(state, arrival)
-        if retained is not None:
-            if retained == "accepted" and retain is not None:
-                await retain()
-            return Decision(retained, state)
-        stale = binding_freshness(state, arrival)
-        if stale is not None:
-            return Decision(stale, state)
-        refused = revision(binding_predecessor(state))
-        if refused is not None:
-            return Decision(refused, state)
-        decision = compose_binding(state, arrival)
+        decision = decide_binding(
+            state, arrival, revision, store_in_force=store_in_force
+        )
         if decision.verdict == "accepted" and retain is not None:
             await retain()
         if decision.state != state:

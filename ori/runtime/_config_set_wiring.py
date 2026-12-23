@@ -19,15 +19,17 @@ from pathlib import Path
 
 from ori.config import Config, ConfigValidationError
 from ori.config_set.location import RecordLocationError, record_location
+from ori.config_set.lock import RecordLockError
 from ori.config_set.occupancy import installation_state
-from ori.config_set.record import BindingPosition, Latched
 from ori.config_set.start import accept_binding, accept_presented, load_set
 from ori.config_set.transitions import (
     BindingArrival,
-    Fresh,
+    BindingVerdict,
     RecordBoundError,
     SetState,
-    actuation_licensed,
+    binding_position,
+    binding_verdict,
+    withheld,
 )
 from ori.security.commissioning.binding import AcceptedBinding
 from ori.security.commissioning.loader import (
@@ -36,8 +38,6 @@ from ori.security.commissioning.loader import (
     Verdict,
 )
 from ori.utils.time_utils import now_ms
-
-_DIGEST_PREFIX = "sha256:"
 
 
 async def accept_configuration(
@@ -53,9 +53,8 @@ async def accept_configuration(
     except RecordLocationError as exc:
         raise ConfigValidationError(f"the configuration record: {exc}") from None
     runtime_state = await asyncio.to_thread(installation_state, location, config_path)
-    # The record holds no binding positions until the binding loader commits
-    # them, so report.outcome's actuation gate is not read here: the binding in
-    # force gates actuation at the commissioning stage.
+    # report.outcome's actuation gate is not read here: the record licenses the
+    # binding in force at the commissioning stage (withhold_unlicensed).
     report = await accept_presented(
         directory=location.directory,
         config_path=config_path,
@@ -67,20 +66,6 @@ async def accept_configuration(
             report.reason or f"the presented document is refused: {report.verdict}"
         )
     return report.config
-
-
-def _hex(digest: str) -> str:
-    """A binding digest (`sha256:<hex>`) as the record holds it."""
-    return digest.removeprefix(_DIGEST_PREFIX)
-
-
-def binding_position(binding: AcceptedBinding) -> BindingPosition:
-    return BindingPosition(
-        binding_seq=binding.binding_seq,
-        canonical_hash=_hex(binding.canonical_hash),
-        inventory_generation=binding.inventory_generation,
-        supersedes=_hex(binding.supersedes) if binding.supersedes else None,
-    )
 
 
 def _record_directory() -> Path:
@@ -95,8 +80,11 @@ def binding_commit() -> BindingCommit:
     directory = _record_directory()
 
     async def _commit(
-        binding: AcceptedBinding, retain: Callable[[], Awaitable[None]]
-    ) -> str:
+        binding: AcceptedBinding,
+        retain: Callable[[], Awaitable[None]],
+        *,
+        store_in_force: bool = False,
+    ) -> BindingVerdict:
         try:
             decision = await accept_binding(
                 directory=directory,
@@ -107,17 +95,23 @@ def binding_commit() -> BindingCommit:
                 # they do not, the record's own freshness refuses.
                 revision=lambda _predecessor: None,
                 retain=retain,
+                store_in_force=store_in_force,
             )
+            return binding_verdict(decision.verdict)
         except (RecordBoundError, ValueError) as exc:
             raise ConfigValidationError(f"the configuration record: {exc}") from None
-        return decision.verdict
 
     return _commit
 
 
 async def held_set() -> SetState:
     """The configuration set as the record holds it, after this start's commits."""
-    state = await load_set(directory=_record_directory(), runtime_state=())
+    try:
+        state = await load_set(directory=_record_directory(), runtime_state=())
+    except (RecordLockError, OSError) as exc:
+        raise ConfigValidationError(
+            f"the configuration record cannot be held: {exc}"
+        ) from None
     if isinstance(state, str):
         raise ConfigValidationError(state)
     return state
@@ -126,26 +120,15 @@ async def held_set() -> SetState:
 def withhold_unlicensed(commissioning: CommissioningState, held: SetState) -> None:
     """Drop the binding in force unless the record licenses that same binding.
 
-    The cause is reported as the last verdict, at stage `composition`.
+    The cause is the last verdict, at stage `composition`, replacing any
+    earlier one, whether or not a document was presented at this start.
     """
     binding = commissioning.in_force
     if binding is None:
         return
-    digest = _hex(binding.canonical_hash)
-    accepted = None if isinstance(held, Fresh) else held.accepted
-    recorded = accepted is not None and accepted.canonical_hash == digest
-    if recorded and actuation_licensed(held):
+    reason = withheld(held, binding_position(binding).canonical_hash)
+    if reason is None:
         return
-    if recorded:
-        reason = "inventory_mismatch"
-    elif (
-        isinstance(held, Latched)
-        and held.withdrawn is not None
-        and held.withdrawn.canonical_hash == digest
-    ):
-        reason = "withdrawn"
-    else:
-        reason = "not_accepted"
     commissioning.last_verdict = Verdict(
         "composition", reason, binding.binding_seq, now_ms()
     )

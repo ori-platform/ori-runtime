@@ -2129,6 +2129,18 @@ def _deliver_and_load(tmp_path, monkeypatch, capsys, envelope) -> Path:
     capsys.readouterr()
 
     async def _load():
+        from ori.config_set.location import record_directory
+        from ori.config_set.start import accept_presented
+        from ori.runtime._config_set_wiring import binding_commit
+
+        # The start's configuration stage, then its commissioning stage, each
+        # committing to the configuration record as the runtime does.
+        await accept_presented(
+            directory=record_directory(),
+            config_path=str(config_path),
+            runtime_state=(),
+            hardened=False,
+        )
         config = Config.load(str(config_path))
         store = StateStore(db_path=config.database_path)
         await store.open()
@@ -2142,6 +2154,7 @@ def _deliver_and_load(tmp_path, monkeypatch, capsys, envelope) -> Path:
                 posture="development",
                 profiles=load_shipped_profile_set(),
                 store=store,
+                commit=binding_commit(),
             )
         finally:
             await store.close()
@@ -2824,6 +2837,17 @@ def _position(envelope: dict, *, seq: int | None = None, generation: int = 1):
     )
 
 
+def _retained_v2_document(monkeypatch) -> None:
+    """The next start retains the latched record's accepted v2 document.
+
+    The bench configuration is a legacy document, which a latched record
+    refuses; this stands in for the v2 document the latched set accepted.
+    """
+    from ori.security.commissioning import delivery
+
+    monkeypatch.setattr(delivery, "presented_state", lambda held, _path: held)
+
+
 def _deliver_fresh(tmp_path, monkeypatch, capsys, envelope) -> tuple[Path, dict]:
     config_path = _commissioning_config(tmp_path)
     _anchor(monkeypatch)
@@ -2858,6 +2882,8 @@ def test_a_binding_ahead_of_a_latched_inventory_is_staged_pending(
 ):
     from ori.config_set.record import AcceptedProvisioning, Latched
 
+    _retained_v2_document(monkeypatch)
+
     _record_holding(Latched("bench-01", AcceptedProvisioning(1, "a" * 64)))
 
     _config, payload = _deliver_fresh(
@@ -2872,6 +2898,8 @@ def test_the_pending_binding_delivered_again_stays_pending(
     tmp_path, monkeypatch, capsys
 ):
     from ori.config_set.record import AcceptedProvisioning, Latched
+
+    _retained_v2_document(monkeypatch)
 
     ahead = _bench_envelope(inventory_generation=2)
     _record_holding(
@@ -2890,6 +2918,8 @@ def test_the_pending_binding_delivered_again_stays_pending(
 
 def test_a_binding_behind_a_latched_inventory_is_refused(tmp_path, monkeypatch, capsys):
     from ori.config_set.record import AcceptedProvisioning, Latched
+
+    _retained_v2_document(monkeypatch)
 
     _record_holding(Latched("bench-01", AcceptedProvisioning(3, "a" * 64)))
 
@@ -2931,7 +2961,68 @@ def test_a_delivery_reads_the_record_and_never_writes_it(tmp_path, monkeypatch, 
     _config, payload = _deliver_fresh(tmp_path, monkeypatch, capsys, _bench_envelope())
 
     assert payload["ok"] is True, payload
+    # The next start records the legacy document, then accepts the binding.
+    assert payload["result"]["state"] == "in_force", payload
     assert not (record_directory() / RECORD_NAME).exists()
+
+
+def test_a_document_the_next_start_refuses_refuses_the_delivery(
+    tmp_path, monkeypatch, capsys
+):
+    """The legacy bench document over a latched record: the start would refuse it."""
+    from ori.config_set.record import AcceptedProvisioning, Latched
+    from ori.security.commissioning.loader import BINDING_RELATIVE_PATH
+
+    _record_holding(Latched("bench-01", AcceptedProvisioning(1, "a" * 64)))
+
+    _config, payload = _deliver_fresh(tmp_path, monkeypatch, capsys, _bench_envelope())
+
+    assert payload["error"]["code"] == "config_record_refused", payload
+    assert "legacy_refused" in payload["error"]["detail"]
+    assert not (tmp_path / BINDING_RELATIVE_PATH).exists()
+
+
+@pytest.mark.parametrize("withdrawn", [True, False])
+def test_the_binding_in_force_delivered_again_reports_what_the_start_will_do(
+    tmp_path, monkeypatch, capsys, withdrawn
+):
+    """Withdrawn by the latch, or named by no record position: the next start
+    withholds it, so delivering it again is not reported in force."""
+    from ori.config_set.location import record_directory
+    from ori.config_set.record import RECORD_NAME, AcceptedProvisioning, Latched
+
+    envelope = _bench_envelope()
+    config_path = _deliver_and_load(tmp_path, monkeypatch, capsys, envelope)
+    _record_holding(
+        Latched(
+            "bench-01",
+            AcceptedProvisioning(1, "a" * 64),
+            withdrawn=_position(envelope) if withdrawn else None,
+        )
+    )
+    before = (record_directory() / RECORD_NAME).read_bytes()
+    _retained_v2_document(monkeypatch)
+
+    payload = _deliver_without_force(config_path, tmp_path, capsys, envelope)
+
+    assert (payload["error"]["stage"], payload["error"]["code"]) == (
+        "composition",
+        "withdrawn" if withdrawn else "not_accepted",
+    ), payload
+    assert (record_directory() / RECORD_NAME).read_bytes() == before
+
+
+def test_the_binding_in_force_the_record_accepts_is_reported_in_force(
+    tmp_path, monkeypatch, capsys
+):
+    envelope = _bench_envelope()
+    config_path = _deliver_and_load(tmp_path, monkeypatch, capsys, envelope)
+
+    payload = _deliver_without_force(config_path, tmp_path, capsys, envelope)
+
+    assert payload["ok"] is True, payload
+    assert payload["result"]["already_in_force"] is True
+    assert payload["result"]["state"] == "in_force"
 
 
 def test_a_delivery_is_refused_while_the_record_is_held(tmp_path, monkeypatch, capsys):
