@@ -290,13 +290,25 @@ def pytest_runtest_makereport(
     return report
 
 
-def _install_gpio_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replace every real gpiozero output class, however it is reachable.
+def _gpiozero_modules() -> list[Any]:
+    return [
+        module
+        for key, module in list(sys.modules.items())
+        if module is not None and (key == "gpiozero" or key.startswith("gpiozero."))
+    ]
 
-    The rule is by identity: any attribute of the `gpiozero` package or of a
-    loaded `gpiozero.*` submodule whose value is one of the real output classes
-    is replaced. That covers a top-level name, a submodule definition, and an
-    alias, and needs no list of import spellings.
+
+def _install_gpio_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace the real gpiozero output classes on every loaded gpiozero module.
+
+    Covered: every `OutputDevice` subclass, and the names in `_OUTPUT_CLASSES`,
+    found as an attribute of the `gpiozero` package or of a loaded `gpiozero.*`
+    submodule, whatever the attribute is called. Replacement is by identity, so
+    a top-level import, a submodule import and an alias all reach the fake, and
+    composite boards that build their parts from module globals get fakes too.
+    Not covered: a class bound before this runs, which is why
+    `tests/test_no_real_gpio.py` requires production imports to be function-local.
+    `Device` and non-output classes are left alone.
     """
     if _real_gpio_allowed():
         return
@@ -305,15 +317,27 @@ def _install_gpio_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
     except ImportError:
         return  # Nothing here can reach a pin.
 
-    real = {
-        id(cls) for name in _OUTPUT_CLASSES if (cls := getattr(gpiozero, name, None))
-    }
-    for key, module in list(sys.modules.items()):
-        if module is None or not (key == "gpiozero" or key.startswith("gpiozero.")):
-            continue
-        for attr, value in list(vars(module).items()):
+    modules = _gpiozero_modules()
+    # Not only the package: a stale top-level attribute must not empty the set.
+    base = None
+    for module in (gpiozero, sys.modules.get("gpiozero.output_devices")):
+        candidate = getattr(module, "OutputDevice", None)
+        if isinstance(candidate, type) and candidate is not FakeGPIODevice:
+            base = candidate
+            break
+    real: set[int] = set()
+    for module in modules:
+        for name, value in list(vars(module).items()):
+            if not isinstance(value, type):
+                continue
+            if name in _OUTPUT_CLASSES or (
+                base is not None and issubclass(value, base)
+            ):
+                real.add(id(value))
+    for module in modules:
+        for name, value in list(vars(module).items()):
             if id(value) in real:
-                monkeypatch.setattr(module, attr, FakeGPIODevice)
+                monkeypatch.setattr(module, name, FakeGPIODevice)
 
 
 @pytest.fixture(autouse=True)
