@@ -287,6 +287,55 @@ def test_a_message_quoting_no_supplied_value_is_kept() -> None:
     assert withheld_if_quoting(message, []) == message
 
 
+BROKER_UNSET = ["ORI_MQTT_PASSWORD", "ORI_MQTT_USERNAME"]
+
+
+@pytest.mark.parametrize("key", ["gateway-device-key", "set", "a", "k3J9xQ"])
+def test_a_refusal_for_unset_variables_names_them_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """Whatever words another variable's value shares with the refusal."""
+    monkeypatch.setenv("ORI_ENERGY_DEVICE_API_KEY", key)
+    for name in BROKER_UNSET:
+        monkeypatch.delenv(name, raising=False)
+    config = tmp_path / "ori.yaml"
+    config.write_text(
+        BASE.replace("name: Office", 'name: "${ORI_ENERGY_DEVICE_API_KEY}"')
+        + "gateway:\n  enabled: true\n  broker_url: "
+        '"mqtts://${ORI_MQTT_USERNAME}:${ORI_MQTT_PASSWORD}@host.invalid:8883"\n',
+        encoding="utf-8",
+    )
+
+    message = _refusal(config)
+
+    assert message is not None
+    assert all(name in message for name in BROKER_UNSET)
+    assert "ORI_ENERGY_DEVICE_API_KEY" not in message
+    if len(key) > 3:
+        assert key not in message
+
+
+def test_a_withheld_refusal_names_only_the_unset_variables_it_is_about() -> None:
+    message = withheld_if_quoting(
+        f"field x names a variable that is not set: ORI_A. Got {SECRET}.",
+        _SUPPLIED,
+        unset={"ORI_A", "ORI_ELSEWHERE"},
+    )
+    assert "${ORI_A}" in message
+    assert "ORI_ELSEWHERE" not in message
+    assert not _leaks(message)
+
+
+def test_a_refused_value_is_still_named_beside_an_unset_variable() -> None:
+    """An unset variable the refusal does not mention is not its cause."""
+    message = withheld_if_quoting(
+        f"field x: got {SECRET}.", _SUPPLIED, unset={"ORI_ELSEWHERE"}
+    )
+    assert "${ORI_GUARD_SECRET}" in message
+    assert "ORI_ELSEWHERE" not in message
+    assert not _leaks(message)
+
+
 def test_the_config_path_is_not_matched() -> None:
     supplied = [SuppliedValue("AT_SENDER_ID", "ORI")]
     message = "Config file '/etc/ori/ori.yaml' must be a YAML mapping."
