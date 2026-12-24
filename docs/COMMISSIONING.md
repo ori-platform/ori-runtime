@@ -125,9 +125,9 @@ energises it. So the startup coil command is not exempt: a provisional binding
 leaves the output untouched.
 
 **An untouched output is not a safe circuit.** The runtime drives nothing, so
-the circuit stays in whatever state the undriven line leaves it, which may be
-`closed`. Health
-reports such a zone `unavailable`, never protected.
+the output stays as the platform left it (after a killed process it may still
+be driving), and the circuit may be `closed`. Health reports such a zone
+`unavailable`, never protected.
 
 **A revision invalidates the proof leg by leg.** A revision changing any field
 of a zone's sensor, its actuator identity or its mapping requires every leg it
@@ -193,8 +193,8 @@ and health reports the actuator's coil state and last command under
 - Does **not** yet arm a zone, activate a safety profile, latch a trip, or
   migrate the packaged Tier D triggers to profile outcomes. Those land with
   the safety registry. What the circuit does when the coil loses power is what
-  commissioning observed; what the output does when the controller fails is a
-  property of the platform. Neither is a property of this software.
+  commissioning observed; what the output does on process loss, kernel
+  failure or a reset is a property of the platform. Neither is a property of this software.
 - Offers the commissioning proof operation that closes the control leg. It is
   runtime-owned code that a local tool invokes and does not perform: a tool
   that built the actuator and drove the pin would prove what the tool did
@@ -232,7 +232,8 @@ or it refuses.
 Consent is taken interactively from `/dev/tty`, which the operation opens
 itself. Before each command it states the binding hash, the zone, the pin and
 its asserted polarity, the outcome, the coil state expected, the level to be
-driven, and what losing the controller does to this zone. One authorisation
+driven, the circuit state on loss of coil power, and that a process killed
+outright may leave the output commanded. One authorisation
 permits one command. It cannot be given by a pipe, a flag, an environment
 variable or a cached token, and it is recorded in the same row as the actuation
 it permitted.
@@ -259,7 +260,7 @@ code runs**: success, refusal, driver error, cancellation, and a terminating
 signal, which is turned into a cancellation so the release still runs. A process
 killed outright runs none of it — see below. It is never parked in a
 chosen state on the way out, because choosing one derives it from `active_high`.
-### Controller loss is not one condition — the contract names five; this bench measured four
+### Controller loss is not one condition: what this bench measured
 
 Observed on the bench Pi 4 (2026-09-01), board on its own supply so that
 removing the Pi's power left it running. The full record — platform, wiring,
@@ -268,7 +269,7 @@ method, raw outputs and the limits of what it establishes — is
 
 | Mode | Coil | GPIO pad |
 |---|---|---|
-| Loss of power | **de-energises** | unpowered, cannot drive |
+| Loss of the Pi's power (relay board powered separately) | **de-energises** | unpowered, cannot drive |
 | Process killed outright (`SIGKILL`) | **stays energised** | still an output, still driving |
 
 An orderly exit releases the line; `pinctrl` then reports it an input. After a

@@ -246,10 +246,11 @@ release is cut.
   line: a closed-terminal zone with a latched trip, active or orphaned, has
   its line left untaken, so software never asserts the close that taking it
   de-energised would, and no zone with a latched trip gets the plain startup
-  command. Nothing drives an untaken line, so on a closed-terminal zone the
-  circuit is closed whenever that leaves the coil de-energised: a latched trip
-  there is not held open across a restart, and its safety case rests on mechanical latching or an
-  interlock, as the commissioned mapping states. `binding_mismatch` reports a pair held
+  command. The runtime drives nothing on an untaken line, which keeps whatever
+  the platform left there, so on a closed-terminal zone a latched trip is not
+  guaranteed to be held open across a restart, and its safety case rests on
+  mechanical latching or an interlock, as the commissioned mapping states.
+  `binding_mismatch` reports a pair held
   under another binding or whose zone left the binding in force, not an
   orphan whose profile alone stopped activating. This is safety-profile/v1
   and, of v2, orphans and adoption only. Not yet implemented from v2: the

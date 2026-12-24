@@ -167,7 +167,7 @@ a reset clears the driving pad and de-energises the coil, and states explicitly
 that a genuine watchdog reset was not among the conditions tested. What
 de-energising does to the protected circuit is commissioned per channel, and
 for a zone whose mapping makes `de_energised` the closed state, a watchdog
-reset **reconnects the load** at the exact moment the runtime cannot measure
+reset that cleared the pad **would reconnect the load** at the exact moment the runtime cannot measure
 whether that is safe.
 
 ## The connect-time contention case
