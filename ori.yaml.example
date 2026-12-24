@@ -15,7 +15,7 @@
 #   or containing a scalar longer than 4096 characters. YAML anchors and
 #   aliases are not accepted at all: write the value out in full. These bound
 #   a hostile or corrupt document, not authorship — this file is depth 6 with
-#   579 nodes, 17 entries in its widest collection, and a longest scalar of 54
+#   603 nodes, 15 entries in its widest collection, and a longest scalar of 54
 #   characters. A repeated key is refused rather than the last one winning, and
 #   keys must be strings. The file is read as UTF-8 regardless of the host's
 #   locale, must be a regular file no larger than 1 MiB, and must not be a
@@ -155,22 +155,33 @@ sensors:
   #   node_id: "ns=2;i=1002"
   #   poll_interval_ms: 1000
 
-  # ─── PC/Mac system health (PC-Ori) ──────────────────────────────────────
-  # Uncomment to monitor the host machine — no hardware required
-  # - id: system-cpu
-  #   type: cpu_percent
-  #   protocol: psutil
-  #   poll_interval_ms: 5000
-  #
-  # - id: system-memory
-  #   type: memory_percent
-  #   protocol: psutil
-  #   poll_interval_ms: 10000
-  #
-  # - id: system-temp
-  #   type: cpu_temp
-  #   protocol: psutil
-  #   poll_interval_ms: 10000
+  # ─── The Pi's own health (pc-system-health) ─────────────────────────────
+  # A Pi has no battery and does not sleep, so the skill's battery and sleep
+  # sensors are left out; ori.linux.yaml.example has them for a laptop.
+  - id: system-cpu
+    type: cpu_percent
+    protocol: psutil
+    poll_interval_ms: 10000
+
+  - id: system-memory
+    type: memory_percent
+    protocol: psutil
+    poll_interval_ms: 10000
+
+  - id: system-temp
+    type: cpu_temp
+    protocol: psutil
+    poll_interval_ms: 10000
+
+  - id: system-disk
+    type: disk_percent
+    protocol: psutil
+    poll_interval_ms: 60000
+
+  - id: system-disk-writes
+    type: disk_write_mb
+    protocol: psutil
+    poll_interval_ms: 60000          # the write rate is averaged over this interval
 
   # ─── Phone Gateway USB meter (Termux path) ───────────────────────────────
   # - id: mains-power
@@ -277,6 +288,8 @@ sensors:
 
 skills:
   - name: energy-anomaly-detector
+    version: '0.1.0'
+  - name: pc-system-health
     version: '0.1.0'
     # A skill entry names the skill and, optionally, the version it must be.
     # Only the skills listed here run: a name resolves to the skill that ships

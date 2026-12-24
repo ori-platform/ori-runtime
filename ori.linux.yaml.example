@@ -43,6 +43,36 @@ sensors:
     protocol: psutil
     poll_interval_ms: 10000
 
+  - id: system-disk
+    type: disk_percent
+    protocol: psutil
+    poll_interval_ms: 60000
+
+  - id: system-disk-writes
+    type: disk_write_mb
+    protocol: psutil
+    poll_interval_ms: 60000            # the write rate is averaged over this interval
+
+  - id: system-sleep-blockers
+    type: sleep_blocking_process
+    protocol: psutil
+    poll_interval_ms: 60000
+
+  # Delete the two battery sensors on a machine without a battery: they would
+  # read at quality 0 and raise nothing.
+  # The drain on wake is measured from the last battery reading before sleep, so
+  # the drain sensor is polled more often, to read before the battery one does.
+  - id: system-battery-drain
+    type: battery_drain_rate
+    protocol: psutil
+    battery_source_sensor_id: system-battery
+    poll_interval_ms: 10000
+
+  - id: system-battery
+    type: battery_percent
+    protocol: psutil
+    poll_interval_ms: 60000
+
   # ─── Optional networked inverter profile (not phone-specific) ──────────
   # Uncomment when this Linux/Pi/Edge Node runtime can reach a SolarmanV5
   # inverter logger on the local network.

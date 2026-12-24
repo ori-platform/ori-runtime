@@ -703,6 +703,27 @@ release is cut.
   proposal, nor claim that Ori shed load, which no action does; they suggest
   the act instead. Every trigger these times gate still resolves to Tier A
   defaults only. Closes ori-runtime #627.
+- **`pc-system-health` works on a new installation.**
+  - Four of its triggers could never fire: `high_cpu`, `high_memory`,
+    `disk_almost_full` and `excessive_sleep_drain` named a value no reading
+    supplies, such as `disk_percent`, so a full disk raised nothing on any
+    configuration. They now test the reading's type and value.
+  - `ori.yaml.example` did not load the skill, and `ori.linux.yaml.example` had
+    three of its eight sensors. Both now load it with a sensor for each trigger
+    the host supports. The Pi example leaves out battery and sleep.
+  - `abnormal_disk_writes` fired only if the sensor's id was `disk_write_mb`. Any
+    id now works, and a counter that could not be read gives no rate.
+  - Its notices go by SMS first, then WhatsApp; they went by WhatsApp first.
+    `high_cpu` and `high_memory`, only logged before, are sent too. Each notice
+    states the device and the reading ("The disk is 95% full.") in place of
+    "Rule matched: disk_almost_full". `high_cpu`, `high_memory` and
+    `abnormal_disk_writes` repeat at most hourly, from 10, 10 and 5 minutes.
+  - On Linux, every logind lock counted as blocking sleep, including the `delay`
+    locks most hosts always hold, and no process id was ever read. Only a
+    `block` lock on `sleep` or `idle` now counts, read as typed fields through
+    `busctl`. Its process is now named, so the Tier C ask to end it can be
+    raised on Linux.
+  - The hook reads history for disk writes only; it did for every reading.
 - **`pc-system-health` proposes killing a process only when one is named.**
   Its Tier C `sleep_blocked_terminate_candidate` trigger had the same
   condition as the Tier A `sleep_blocked` notice, so every sleep-blocking
@@ -1180,6 +1201,12 @@ release is cut.
   as unreachable and reasons without it.
   Broker ACLs move the heartbeat grant to `ori/{device_id}/gateway/health`
   and drop the enrichment topics (`docs/MQTT_SECURITY.md`).
+
+- An `ori.yaml` already on a device is not changed. One that lists
+  `pc-system-health` starts sending the notices above for the sensors it has;
+  add the sensors in `ori.linux.yaml.example` for the others. Under staging or
+  production, a `sleep_blocking_process` sensor on Linux now needs `busctl`,
+  which ships with systemd, in place of `systemd-inhibit`.
 
 ## Known gaps in this release
 

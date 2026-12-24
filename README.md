@@ -80,7 +80,7 @@ Ori is not a monitoring system with a language model attached. It is an agent th
 
 ## Quick Start — No Hardware Needed
 
-Ori's **pc-system-health** skill runs on any laptop using `psutil`. No Raspberry Pi, no sensors, no wiring.
+Ori's **pc-system-health** skill looks after the machine it runs on, using `psutil`: it tells the operator about a full disk, high CPU, memory or temperature, heavy disk writes and battery drain, and asks before it ends a process that blocks sleep. No Raspberry Pi, no sensors, no wiring. The Pi and Linux example configurations load it as copied.
 
 > **Linux users:** To deploy a signed release as a service, see [docs/linux-install.md](docs/linux-install.md). To run from source for development, see [docs/linux-setup.md](docs/linux-setup.md) for a step-by-step setup guide, including a minimal validated config (`ori.linux.yaml.example`), Linux model paths, and troubleshooting for common Linux-specific issues.
 
@@ -99,9 +99,8 @@ pytest tests/ -v
 
 # Validate a skill loads cleanly
 python -c "
-import asyncio
 from ori.skills.loader import SkillLoader
-skill = asyncio.run(SkillLoader().load_one('skills/pc-system-health'))
+skill = SkillLoader().load_one('skills/pc-system-health')
 print(f'Loaded: {skill.name} v{skill.version}')
 for t in skill.triggers:
     print(f'  Trigger: {t.name} tier={t.action_tier}')
@@ -287,7 +286,7 @@ triggers:
     action_tier: D # → cuts power. no waiting.
 ```
 
-Bundled skills: **pc-system-health** (runs on any laptop), **pc-network-threat-monitor**, **energy-anomaly-detector**, **prosumer-energy-advisor**, **retail-occupancy-optimizer**, **solar-performance-monitor**, **battery-lifecycle-observer**, **hvac-refrigerant-monitor**, and **site-safety-ppe**.
+Bundled skills: **pc-system-health** (runs on a Pi, laptop or server), **pc-network-threat-monitor**, **energy-anomaly-detector**, **prosumer-energy-advisor**, **retail-occupancy-optimizer**, **solar-performance-monitor**, **battery-lifecycle-observer**, **hvac-refrigerant-monitor**, and **site-safety-ppe**.
 
 Community skills live at **[ori-platform/ori-skills](https://github.com/ori-platform/ori-skills)**. The runtime enforces strict skill validation and verified Ed25519 signatures for skills that do not ship with it. Community `hooks.py` execution is disabled pending the isolated-worker contract, so community skills are YAML-only in this release.
 

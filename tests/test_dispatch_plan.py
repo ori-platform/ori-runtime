@@ -922,7 +922,7 @@ class TestShippedSkillReproduction:
         await quiesce(what="the reading's dispatch")
 
         assert ("terminate_process", "C") in dispatched, dispatched
-        assert ("alert_whatsapp", "A") in dispatched, dispatched
+        assert ("alert_sms", "A") in dispatched, dispatched
 
     async def test_the_shipped_overcurrent_trigger_is_discovered_not_shadowed(self):
         """`energy-anomaly-detector` declares `dangerous_overcurrent` fourth.
