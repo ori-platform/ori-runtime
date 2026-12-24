@@ -706,6 +706,11 @@ release is cut.
   the switch. A same-version re-run keeps the release it has and is not
   refused, and an active release with no manifest is not compared. Closes
   ori-runtime #361.
+- **`prosumer-energy-advisor` reads a Victron battery's power with Victron's
+  sign.** Victron reports charging as positive, and the skill read it as
+  discharging, so charge, discharge and self-consumption were wrong on a site
+  with a Victron battery. Ledger totals recorded before the upgrade are not
+  corrected. Closes ori-runtime #1446.
 - **No bundled hook decides or shows a time on a producer's clock.**
   pc-network-threat-monitor correlated a listener spike with a connection
   surge on the hosts' own clocks, so a spike dated ahead stayed recent forever

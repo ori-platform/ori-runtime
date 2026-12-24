@@ -1087,6 +1087,36 @@ def test_fast_loop_ledger_accumulates_bounded_operational_estimates():
     assert context["fast_loop_outage_hours_total"] == 0.0
 
 
+@pytest.mark.parametrize(
+    ("sensor_type", "value", "charge", "discharge"),
+    [
+        # Victron reports a charging battery as positive; the others, negative.
+        ("victron_battery_power", 500.0, 500.0, 0.0),
+        ("victron_battery_power", -500.0, 0.0, 500.0),
+        ("deye_battery_power", -500.0, 500.0, 0.0),
+        ("deye_battery_power", 500.0, 0.0, 500.0),
+        ("growatt_battery_power", -500.0, 500.0, 0.0),
+        ("growatt_battery_power", 500.0, 0.0, 500.0),
+    ],
+)
+def test_battery_power_is_read_with_its_sources_sign(
+    sensor_type: str, value: float, charge: float, discharge: float
+):
+    _, context = _ctx(
+        _load_skill(),
+        _event(
+            sensor_id="battery",
+            sensor_type=sensor_type,
+            value=value,
+            timestamp=_ts_utc(2026, 6, 1, 12),
+        ),
+        _Store(),
+    )
+
+    assert context["battery_charge_watts_snapshot"] == charge
+    assert context["battery_discharge_watts_snapshot"] == discharge
+
+
 def test_fast_loop_ledger_tracks_explicit_daytime_grid_outage():
     skill = _load_skill()
     store = _Store()

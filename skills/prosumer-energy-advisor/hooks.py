@@ -49,6 +49,10 @@ _BATTERY_POWER_TYPES = {
     "victron_battery_power",
     "deye_battery_power",
 }
+#: Battery power these sources report as positive while charging. Victron
+#: documents /Dc/0/Power so (https://github.com/victronenergy/venus/wiki/dbus),
+#: and the adapter passes the value through.
+_CHARGE_POSITIVE_BATTERY_TYPES = {"victron_battery_power"}
 _GENERATOR_TYPES = {
     "generator_power",
     "diesel_generator_power",
@@ -87,11 +91,10 @@ def _grid_direction(value):
     return grid_import_watts, grid_export_watts
 
 
-def _battery_direction(value):
-    """Return charge/discharge watts using positive-discharge convention."""
-    battery_discharge_watts = max(0.0, value)
-    battery_charge_watts = max(0.0, -value)
-    return battery_charge_watts, battery_discharge_watts
+def _battery_direction(sensor_type, value):
+    """Return charge/discharge watts, read with the sign the source reports."""
+    charging = value if sensor_type in _CHARGE_POSITIVE_BATTERY_TYPES else -value
+    return max(0.0, charging), max(0.0, -charging)
 
 
 def _grid_unavailable_from_status(value):
@@ -620,7 +623,9 @@ def pre_trigger_eval(context):
             battery_soc = max(0.0, min(100.0, value))
             _state_set(context, "last_battery_soc", battery_soc)
         elif sensor_type in _BATTERY_POWER_TYPES:
-            battery_charge_watts, battery_discharge_watts = _battery_direction(value)
+            battery_charge_watts, battery_discharge_watts = _battery_direction(
+                sensor_type, value
+            )
             _state_set(context, "last_battery_charge_watts", battery_charge_watts)
             _state_set(context, "last_battery_discharge_watts", battery_discharge_watts)
             context.derived["is_prosumer_power_event"] = 1
