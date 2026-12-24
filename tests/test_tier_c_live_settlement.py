@@ -538,7 +538,7 @@ async def test_an_outcome_that_cannot_be_serialised_is_held_as_unknown(
         return real_json.dumps(value, **kwargs)
 
     monkeypatch.setattr(
-        "ori.reasoning.action_dispatcher.json",
+        "ori.reasoning.action_dispatcher._dispatcher.json",
         SimpleNamespace(dumps=dumps, loads=real_json.loads),
     )
 
@@ -604,7 +604,7 @@ async def _public(tmp_path: Any, name: str) -> StateStore:
 async def test_a_result_construction_failure_after_the_act_keeps_the_act(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning import action_dispatcher as module
+    from ori.reasoning.action_dispatcher import _dispatcher as module
 
     store = await _public(tmp_path, "c.db")
     journal: list[str] = []
@@ -778,7 +778,7 @@ def _clock_fails_in(module: Any, monkeypatch: pytest.MonkeyPatch, caller: str) -
 async def test_an_executor_that_raised_reports_unknown_when_the_clock_fails(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning import action_dispatcher as module
+    from ori.reasoning.action_dispatcher import _dispatcher as module
 
     await _admitted(store, "P1")
 
@@ -804,7 +804,7 @@ async def test_an_executor_that_raised_reports_unknown_when_the_clock_fails(
 async def test_a_failing_clock_never_keeps_an_approved_act_from_running(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning import action_dispatcher as module
+    from ori.reasoning.action_dispatcher import _dispatcher as module
 
     await _admitted(store, "P1")
     journal: list[str] = []
@@ -845,7 +845,7 @@ async def test_a_cancellation_survives_a_failed_outcome_record(
 async def test_a_failed_close_after_the_workflow_fails_keeps_the_result(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning import action_dispatcher as module
+    from ori.reasoning.action_dispatcher import _dispatcher as module
 
     store = await _public(tmp_path, "a.db")
     journal: list[str] = []
@@ -945,7 +945,7 @@ def _clock_fails_once_in(
 async def test_an_expiry_keeps_its_safe_default_when_the_clock_fails(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning import action_dispatcher as module
+    from ori.reasoning.action_dispatcher import _dispatcher as module
 
     store = await _public(tmp_path, "ec.db")
     journal: list[str] = []
@@ -981,7 +981,7 @@ async def test_an_expiry_keeps_its_safe_default_when_the_clock_fails(
 async def test_a_contention_keeps_its_safe_default_when_the_clock_fails(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning import action_dispatcher as module
+    from ori.reasoning.action_dispatcher import _dispatcher as module
 
     await _admitted(store, "P1")
     journal: list[str] = []
@@ -1008,7 +1008,7 @@ async def test_a_contention_keeps_its_safe_default_when_the_clock_fails(
 async def test_a_safe_default_whose_completion_clock_fails_is_kept_and_not_resent(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning import action_dispatcher as module
+    from ori.reasoning.action_dispatcher import _dispatcher as module
 
     await _admitted(store, "P1")
     journal: list[str] = []

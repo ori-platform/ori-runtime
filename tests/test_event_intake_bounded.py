@@ -922,8 +922,8 @@ class TestAnAskHandsOnTheLane:
     def _modem_ingress(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The approver's reply arrives through the modem, an authenticated
         ingress, as tier-c-approvers/v2 requires for a phone reply."""
-        from ori.reasoning import action_dispatcher as dispatcher_module
         from ori.reasoning import tier_c_approvers
+        from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
         from ori.security.approvers.forms import PhoneIngress
 
         modem = frozenset({PhoneIngress.MODEM})

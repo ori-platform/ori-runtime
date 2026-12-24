@@ -318,7 +318,7 @@ async def _dispatch(state: str, tier: str, tmp_path: Path) -> dict[str, Any]:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -327,7 +327,7 @@ async def _dispatch(state: str, tier: str, tmp_path: Path) -> dict[str, Any]:
                 new=AsyncMock(side_effect=approving_reply),
             ),
             patch(
-                "ori.reasoning.action_dispatcher.next_approver_reply",
+                "ori.reasoning.action_dispatcher._dispatcher.next_approver_reply",
                 new=AsyncMock(side_effect=approver_reply),
             ),
         ):

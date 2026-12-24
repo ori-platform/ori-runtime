@@ -107,7 +107,7 @@ async def _approved_decision(
     )
     with (
         patch(
-            "ori.reasoning.action_dispatcher._generate_proposal_id",
+            "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
             return_value="AB12CD34",
         ),
         patch("ori.reasoning.phone_replies.draw_reply_code", return_value="RC12CD34"),

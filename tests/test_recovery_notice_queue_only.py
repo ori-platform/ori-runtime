@@ -536,10 +536,12 @@ def test_only_recovery_at_start_asks_for_queue_only() -> None:
     )
     assert users == [
         "ori/actions/alert_delivery.py",
-        "ori/reasoning/action_dispatcher.py",
+        "ori/reasoning/action_dispatcher/_dispatcher.py",
         "ori/runtime/_alerts.py",
     ]
-    tree = ast.parse((ROOT / "ori/reasoning/action_dispatcher.py").read_text())
+    tree = ast.parse(
+        (ROOT / "ori/reasoning/action_dispatcher/_dispatcher.py").read_text()
+    )
     readers = {
         func.name
         for func in ast.walk(tree)

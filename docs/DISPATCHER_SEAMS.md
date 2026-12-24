@@ -13,6 +13,18 @@ and anything found on the way that should behave differently is its own issue.
 Line numbers are those of `ori/reasoning/action_dispatcher.py` at the commit
 this document lands on (4,990 lines; the class runs 488–4990).
 
+## Progress
+
+- **Step 1, the package and its core,** has landed. `ori.reasoning.action_dispatcher`
+  is a package whose `__init__.py` only re-exports; the code is in
+  `_dispatcher.py`, and `ActionDispatcher` is composed over `DispatcherCore`
+  in `_core.py`. The core holds `__init__` and the three methods it calls
+  (`_no_policy`, `_sync_policy_led_state`, `_log_to_dashboard_executor`) with
+  the two constants it reads. The helpers more than one seam calls stay in
+  `_dispatcher.py` until a second seam module reads them, so each still has
+  the one binding its callers look up. `tests/package_layout.py` holds the
+  package's re-exports as it holds `ori.runtime`'s.
+
 ## The shape of the split
 
 `ori.reasoning.action_dispatcher` becomes a package, keeping its import path,

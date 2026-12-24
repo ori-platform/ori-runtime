@@ -25,10 +25,8 @@ from ori.network.events import (
     SensorReading,
 )
 from ori.policy.device_policy import DevicePolicy
-from ori.reasoning.action_dispatcher import (
-    _PROPOSAL_ID_ALPHABET,
-    ActionDispatcher,
-)
+from ori.reasoning.action_dispatcher import ActionDispatcher
+from ori.reasoning.action_dispatcher._dispatcher import _PROPOSAL_ID_ALPHABET
 from ori.reasoning.action_taken import NO_EXECUTOR
 from ori.reasoning.approval_replies import classify_approval_response
 from ori.reasoning.capability_posture import CapabilityPosture
@@ -383,7 +381,7 @@ class TestTierD:
     async def test_a_failing_clock_never_keeps_the_act_from_running(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from ori.reasoning import action_dispatcher as module
+        from ori.reasoning.action_dispatcher import _dispatcher as module
 
         def now_ms() -> int:
             raise RuntimeError("the clock failed")
@@ -443,7 +441,7 @@ class TestTierD:
 
         with (
             patch.object(d, "_emergency_sms", new=AsyncMock()) as mock_sms,
-            patch("ori.reasoning.action_dispatcher.logger") as mock_logger,
+            patch("ori.reasoning.action_dispatcher._dispatcher.logger") as mock_logger,
         ):
             result = await d.dispatch(
                 "close_gas_valve", ActionTier.SAFETY_CRITICAL, _context(), _result()
@@ -501,7 +499,7 @@ class TestTierD:
 
         with (
             patch.object(d, "_emergency_sms", new=AsyncMock()) as mock_sms,
-            patch("ori.reasoning.action_dispatcher.logger") as mock_logger,
+            patch("ori.reasoning.action_dispatcher._dispatcher.logger") as mock_logger,
         ):
             result = await d.dispatch(
                 "trip_relay", ActionTier.SAFETY_CRITICAL, _context(), _result()
@@ -778,7 +776,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -853,7 +851,7 @@ class TestTierC:
 
         with patch.object(d, "_listen_for_response", new=slow_listen):
             with patch(
-                "ori.reasoning.action_dispatcher.asyncio.wait_for",
+                "ori.reasoning.action_dispatcher._dispatcher.asyncio.wait_for",
                 new=AsyncMock(side_effect=fake_wait_for),
             ):
                 result = await d.dispatch(
@@ -905,7 +903,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -930,7 +928,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -964,7 +962,7 @@ class TestTierC:
 
             with (
                 patch(
-                    "ori.reasoning.action_dispatcher._generate_proposal_id",
+                    "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                     return_value="AB12CD34",
                 ),
                 patch.object(
@@ -1016,7 +1014,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -1047,7 +1045,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -1080,7 +1078,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -1183,7 +1181,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -1239,7 +1237,7 @@ class TestTierC:
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -1351,9 +1349,12 @@ class TestTierC:
             d.register_executor("terminate_process", exec_mock)
 
             with (
-                patch("ori.reasoning.action_dispatcher.now_ms", return_value=10_000),
                 patch(
-                    "ori.reasoning.action_dispatcher._generate_proposal_id",
+                    "ori.reasoning.action_dispatcher._dispatcher.now_ms",
+                    return_value=10_000,
+                ),
+                patch(
+                    "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                     return_value="AB12CD34",
                 ),
             ):
@@ -1409,7 +1410,7 @@ class TestTierC:
             # that advances lets it lapse.
             clock = itertools.count(10_000, 250)
             with patch(
-                "ori.reasoning.action_dispatcher.now_ms",
+                "ori.reasoning.action_dispatcher._dispatcher.now_ms",
                 side_effect=lambda: next(clock),
             ):
                 result = await d.dispatch(
@@ -1440,7 +1441,7 @@ class TestTierC:
         ctx = _context()
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(
@@ -1902,7 +1903,7 @@ class TestCancellationHandling:
         ctx = SkillContext(skill=FakeSkill(), event=_event(), state_store=None)
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ),
             patch.object(d, "_listen_for_response", new=_phone_reply(d, "YES-{code}")),
@@ -2177,7 +2178,7 @@ class TestTierDFailureNoticeRoute:
         route.assert_awaited_once_with("trip_relay", "dev-01")
 
     async def test_without_a_route_the_direct_sms_is_sent(self, monkeypatch):
-        from ori.reasoning import action_dispatcher
+        from ori.reasoning.action_dispatcher import _dispatcher as action_dispatcher
 
         direct = AsyncMock(return_value=True)
         monkeypatch.setattr(action_dispatcher, "direct_failure_notice", direct)
@@ -2508,7 +2509,7 @@ class TestOfflineTokenApproval:
                 )
                 if fault == "override write fails"
                 else patch(
-                    "ori.reasoning.action_dispatcher.classify_approval_response",
+                    "ori.reasoning.action_dispatcher._dispatcher.classify_approval_response",
                     side_effect=TypeError("unclassifiable"),
                 )
             )
@@ -2801,7 +2802,7 @@ class TestOfflineTokenApproval:
             patch.object(d, "_tier_c_comms_available", return_value=True),
             patch.object(d, "_listen_for_response", new=_phone_reply(d, "YES-{code}")),
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="P0000001",
             ),
         ):
@@ -3273,7 +3274,8 @@ class TestAnUnansweredApprovalSaysWhyItEnded:
 
         try:
             with patch(
-                "ori.reasoning.action_dispatcher.next_approver_reply", approver_reply
+                "ori.reasoning.action_dispatcher._dispatcher.next_approver_reply",
+                approver_reply,
             ):
                 outcome = await dispatcher.dispatch(
                     "terminate_process",

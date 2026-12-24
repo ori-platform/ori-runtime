@@ -214,7 +214,9 @@ async def test_the_host_workflow_follows_its_own_decision(
         async def refused(*_args: object, **_kwargs: object) -> bool:
             return False
 
-        monkeypatch.setattr("ori.reasoning.action_dispatcher.may_approve", refused)
+        monkeypatch.setattr(
+            "ori.reasoning.action_dispatcher._dispatcher.may_approve", refused
+        )
     store = StateStore(str(tmp_path / "s.db"))
     await store.open()
     try:

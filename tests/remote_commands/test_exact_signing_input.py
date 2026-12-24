@@ -405,7 +405,7 @@ async def test_a_boolean_timestamp_is_refused_and_audited_as_null(
 
 
 def test_the_dispatcher_audits_a_local_console_timestamp_exactly() -> None:
-    from ori.reasoning.action_dispatcher import _safe_int_or_none
+    from ori.reasoning.action_dispatcher._dispatcher import _safe_int_or_none
 
     assert _safe_int_or_none(1700) == 1700
     assert [_safe_int_or_none(v) for v in ("1700", True, 1.9, 2**63)] == [None] * 4

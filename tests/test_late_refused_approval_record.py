@@ -134,7 +134,7 @@ class _Harness:
             ),
             patch.object(self.dispatcher, listener, new=listen),
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value=PROPOSAL,
             ),
         ):
