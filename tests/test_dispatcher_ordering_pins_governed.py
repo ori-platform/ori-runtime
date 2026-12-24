@@ -31,7 +31,7 @@ from tests.test_tier_c_governed_approval import (
     _Skill,
     _states,
 )
-from tests.waiting import wait_until
+from tests.waiting import DEADLINE_S, wait_until
 
 pytestmark = pytest.mark.asyncio
 
@@ -92,29 +92,34 @@ async def test_a_safe_default_the_contract_does_not_admit_never_binds_a_proposal
     assert journal == ["act:log_to_dashboard"]
 
 
+@pytest.mark.parametrize("lands", ["inside_the_executor", "outside_the_executor"])
 async def test_a_cancellation_while_the_approved_act_runs_records_the_outcome_unknown(
-    tmp_path: Path,
+    tmp_path: Path, lands: str
 ) -> None:
-    """G13: a cancellation during the approved act records `dispatch_outcome_unknown`."""
+    """G13: the outcome is recorded unknown, then the cancellation is re-raised.
+
+    `_execute_immediately` absorbs a cancellation that lands inside a real
+    executor and reports no act, and `dispatch` re-raises it once recorded. One
+    that escapes that call, driven here by replacing it, takes the workflow's
+    own branch.
+    """
     journal: list[str] = []
     store = StateStore(str(tmp_path / "s.db"))
     await store.open()
     try:
-        dispatcher = await _dispatcher(store, _Operator(), journal)
 
         async def hangs(*_a: object, **_k: object) -> None:
             journal.append("act:trip_relay")
-            await asyncio.sleep(30)
+            await asyncio.Event().wait()
 
-        # The executor wrapper absorbs a cancellation that reaches the executor
-        # itself; the branch under test is the one a cancellation of the
-        # dispatch task reaches when the wrapper does not hold it.
-        dispatcher._execute_immediately = hangs  # type: ignore[method-assign]
+        dispatcher = await _dispatcher(store, _Operator(), journal, executor=hangs)
+        if lands == "outside_the_executor":
+            dispatcher._execute_immediately = hangs  # type: ignore[method-assign]
         task = asyncio.ensure_future(_propose(dispatcher, store))
         await wait_until(lambda: "act:trip_relay" in journal, what="the act to start")
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await asyncio.wait_for(task, 10)
+            await asyncio.wait_for(task, DEADLINE_S)
         await _settle(dispatcher)
         states = await _states(store)
     finally:
@@ -132,7 +137,9 @@ async def test_the_safe_default_runs_before_the_secondary_contact_is_told(
     try:
         dispatcher = await _dispatcher(store, _TellsTheSecondary(journal), journal)
         dispatcher._config["secondary_contact"] = SECONDARY
-        outcome = await asyncio.wait_for(_propose(dispatcher, store, timeout=1), 15)
+        outcome = await asyncio.wait_for(
+            _propose(dispatcher, store, timeout=1), DEADLINE_S
+        )
         await _settle(dispatcher)
     finally:
         await store.close()

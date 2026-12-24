@@ -3,8 +3,7 @@
 The design for splitting `ori/reasoning/action_dispatcher.py`, written before
 any code moves. It names the seams the dispatcher already has, the state they
 share, every ordering between and inside them that exists for a safety reason,
-and the test that pins each one today. Where no test pins an ordering, this
-document says so; those gaps are owed before the code under them moves.
+and the test that pins each one today.
 
 Nothing here changes behaviour. The split moves code behind
 `ActionDispatcher`'s unchanged public surface, rewrites no assertion to fit,
@@ -24,6 +23,8 @@ this document lands on (4,990 lines; the class runs 488–4990).
   `_dispatcher.py` until a second seam module reads them, so each still has
   the one binding its callers look up. `tests/package_layout.py` holds the
   package's re-exports as it holds `ori.runtime`'s.
+- **Step 2, the missing pins,** has landed. Every ordering below names the test
+  that pins it.
 
 ## The shape of the split
 
@@ -108,8 +109,7 @@ One instance composed of base classes keeps every such assignment working.
 
 Each row is a constraint the split must keep, with the reason the code or the
 contract gives, where it is enforced, and the test that pins it today.
-Test paths are under `tests/`. **None** marks an ordering no test pins; the
-summary at the end of this section lists them.
+Test paths are under `tests/`.
 
 ### Tier routing (`dispatch`)
 
@@ -119,7 +119,7 @@ summary at the end of this section lists them.
 | R2 | An unknown tier is refused before escalation or the floor sees it | Both rank an unknown tier 0 and would "raise" it into an executable one | 1028–1045 | `test_action_dispatcher.py::TestUnknownTier::test_unknown_tier_is_refused_not_executed` |
 | R3 | Tier D without first-party provenance is lowered to C before escalation and the floor | Tier D is granted, never assumed; absence of the attribute is absence of the grant | 1059–1067 | `test_skill_authority_boundary.py::test_dispatch_lowers_tier_d_from_a_non_first_party_skill`, `::test_absent_provenance_is_not_trusted_provenance` |
 | R4 | The skill's declaration may only raise, and escalation into D is capped at C; the registry floor is applied after it | The declaration is untrusted input; Tier D comes from the trigger alone; the runtime registry always wins | 1069–1126 | `test_skill_authority_boundary.py::test_skill_cannot_escalate_an_action_into_tier_d`, `::test_dispatch_raises_a_tier_a_relay_action`; `test_action_dispatcher.py::TestCapabilityTierGuard` |
-| R5 | The safe default is vetted before the device policy substitutes it for the action | A safe default runs without approval; the downgrade at 1175 makes it the action | 1131, then 1175 | **None.** No test drives a policy suppression with an ineligible safe default. The floor check in `_execute_immediately` (1706) would refuse such a substitute on its own |
+| R5 | The safe default is vetted before the device policy substitutes it for the action | A safe default runs without approval; the downgrade at 1175 makes it the action | 1131, then 1175 | `test_dispatcher_ordering_pins_routing.py::test_a_suppressed_tier_c_act_runs_the_vetted_safe_default_not_an_actuating_one`. The floor check in `_execute_immediately` (1706) would refuse such a substitute on its own |
 | R6 | Relay policy is decided after the floor, on the governed outcome, not the name | Every action resolving to a protected-circuit outcome is the relay's; a relay declared Tier A is suppressed only once raised to C | 1152–1156 | `test_skill_authority_boundary.py::test_dispatch_raises_a_tier_a_relay_action`; `test_tier_c_governed_approval.py::TestRelayPolicyIsDecidedByClass::test_no_protected_circuit_action_is_proposed_when_withheld` |
 | R7 | The suppression row is written before the downgrade rewrites the action | So the attempted action is preserved in `action_log` | 1157–1176 | `test_tier_c_governed_approval.py::TestRelayPolicyIsDecidedByClass::test_no_protected_circuit_action_is_proposed_when_withheld` (asserts the `suppressed` row under the original name) |
 | R8 | Every record is opened before the act and written after it; a Tier D override is registered ahead of the row, so it lands after the act and before the row | A busy store or a signer must never hold a trip; the shutdown drain must count a record while its executor drives (`docs/DISPATCH_PLAN.md`, the evidence record) | 1187–1206 | `test_tier_d_never_waits_on_evidence.py::TestTheRecordLandsAfterTheAct::test_no_record_begins_before_the_executor_has_run`, `::TestAStopBetweenTheActAndItsRecord::test_the_override_entry_lands_while_the_action_row_is_held` |
@@ -146,7 +146,7 @@ summary at the end of this section lists them.
 | X1 | Tier D provenance is checked again before any executor, and refused rather than lowered | This method is reachable directly and every path converges here; no approval workflow is left to fall into | 1680–1698 | `test_skill_authority_boundary.py::test_execute_immediately_refuses_tier_d_without_provenance` |
 | X2 | The registry floor is checked again, and refused rather than raised | The approval path has been passed or skipped; raising here would execute with the authority missing | 1706–1726 | `test_skill_authority_boundary.py::test_execute_immediately_refuses_below_the_floor` |
 | X3 | `executed` is false until an executor ran and reported success | An approved action with no executor once sealed an attestation that nothing backed (`docs/DISPATCH_PLAN.md`, what `executed` has to mean) | 1733–1752 | `test_action_dispatcher.py::TestMissingExecutorNeverReportsExecution` |
-| X4 | A Tier D action reporting itself suppressed is treated as a failure, before the escalation decision | It would otherwise skip the emergency notice | 1770–1779 | **None** |
+| X4 | A Tier D action reporting itself suppressed is treated as a failure, before the escalation decision | It would otherwise skip the emergency notice | 1770–1779 | `test_dispatcher_ordering_pins_routing.py::test_a_tier_d_action_reporting_itself_suppressed_still_sends_the_emergency_notice` |
 | X5 | A failed Tier D act's emergency notice is sent beside the next act in a tracked task, never ahead of it | A channel that does not answer must not hold another trip | 1781–1801 | `test_tier_d_never_waits_on_evidence.py::TestAFailedTripsNoticeDoesNotHoldTheNextTrip`; `test_dispatch_never_waits_on_delivery.py::TestAFailedTripStillRaisesTheAlarm`; `test_action_dispatcher.py::TestTierD::test_executor_failure_logs_critical_and_calls_emergency_sms` |
 
 ### Host-state approval workflow
@@ -177,7 +177,7 @@ it pins as not representable are listed in `EXPECTED_NOT_REPRESENTED` there.
 | # | Ordering | Reason | Enforced | Pinned by |
 | --- | --- | --- | --- | --- |
 | G1 | Before any row: no zone, outcome or snapshot refuses; then incomplete recovery refuses; then relay policy refuses, on its own though dispatch decided it already | No proposal over proposals this process never read; each layer fails closed on its own | 2343–2450 | `test_tier_c_governed_approval.py::test_a_physical_action_with_no_zone_is_refused_not_asked`, `::TestRecoveryThatDidNotComplete`, `::TestRelayPolicyIsDecidedByClass::test_the_governed_path_refuses_on_its_own_when_dispatch_did_not`; `test_safe_default_used_records_execution.py::TestGovernedRefusalsBeforeAProposal` |
-| G2 | The safe default is admitted under the contract's rule before the row binds it | Safe Defaults: informational and eligible, or refused | 2451–2458 | **None** at the dispatcher; `test_tier_c_approval_vectors.py` tests `safe_default_admitted` alone |
+| G2 | The safe default is admitted under the contract's rule before the row binds it | Safe Defaults: informational and eligible, or refused | 2451–2458 | `test_dispatcher_ordering_pins_governed.py::test_a_safe_default_the_contract_does_not_admit_never_binds_a_proposal_row`; `test_tier_c_approval_vectors.py` tests `safe_default_admitted` alone |
 | G3 | The monotonic deadline is fixed before the row commits | Admission and dispatch expiry are decided on it alone (The Proposal) | 2460–2465 | corpus (the wall-clock jump sequences) |
 | G4 | An outcome this process holds unappended blocks creation before the store is asked | Reconciliation: one the live runtime could not append blocks creation | 2554–2555 | `test_safe_default_used_records_execution.py::test_a_proposal_refused_for_an_unresolved_outcome` (`live`); corpus |
 | G5 | An identifier already in use is replaced by a fresh one, never the old row | A new proposal must not inherit another proposal's row | `_commit_governed_proposal` | `test_tier_c_governed_approval.py::TestAFailureAfterTheCommitClosesTheProposal::test_an_identifier_in_use_is_replaced_never_reused`, `::test_a_failure_never_closes_the_proposal_it_collided_with` |
@@ -188,10 +188,10 @@ it pins as not representable are listed in `EXPECTED_NOT_REPRESENTED` there.
 | G10 | Replies that decide nothing cannot close a proposal: after twenty, listening slows to once a second until the deadline | A noisy channel must neither hold the loop nor retire the proposal | 2659–2670, 2686 | `test_tier_c_governed_approval.py::TestNoiseNeverClosesAProposal` |
 | G11 | After the commit: the deadline is checked again, then the gate (`reply_admitted`, which moves the holder to RUNNING), then the executor, with nothing written ahead of it; the dispatch marker is a task beside the act | Dispatch: no write between commit and executor; expiry before dispatch is `approval_expired_undispatched` | 3070–3153 | `test_tier_c_governed_approval.py::TestExpiry::test_an_approval_that_outlives_its_window_in_the_commit_grants_nothing`, `::TestBindingAndBlocking::test_a_contended_resource_refuses_the_approved_act`, `::TestLiveImmediateDispatch::test_nothing_is_written_between_the_commit_and_the_act` |
 | G12 | The outcome is appended after the act, retried while live, never claimed durable early; past the ceiling it is a live unknown | Dispatch (the reserved record, `unknown_live`) | 3171–3263 | `test_tier_c_governed_approval.py::TestLiveImmediateDispatch` (outcome tests), `::TestHealth`; corpus ("a full pending structure…", "an outcome that cannot be appended…", "a blocked outcome writer…") |
-| G13 | A cancellation while the approved act runs records `dispatch_outcome_unknown` before re-raising | The executor may still be driving; the outcome is unknown, not failed | 3154–3160 | **None** |
+| G13 | A cancellation while the approved act runs records `dispatch_outcome_unknown` before re-raising | The executor may still be driving; the outcome is unknown, not failed | 3154–3160 | `test_dispatcher_ordering_pins_governed.py::test_a_cancellation_while_the_approved_act_runs_records_the_outcome_unknown` |
 | G14 | A proposal that did not dispatch is closed, with its safe-default intent in the same transaction, before the safe default runs and before the decision is reported; a close the store will not take is reported `_unrecorded` and counted lost | The live result never says what the durable row does not | 2873–2932, 2171–2246 | `test_tier_c_governed_approval.py::TestTerminalDecisionsAreDurableBeforeTheyAreReported`, `::TestARefusedTransitionIsNeverReportedAsRecorded`, `::TestSafeDefaultIntentsAreObligations::test_a_rejection_whose_close_cannot_land_is_a_lost_decision` |
 | G15 | The safe-default intent is ensured before the attempt and marked after it | The intent is the obligation; at most one per proposal (Safe Defaults) | 2265–2315 | `test_tier_c_governed_approval.py::TestSafeDefaultIntentsAreObligations::test_a_restart_attempts_a_pending_intent_once_and_then_never_again`, `::TestRestart::test_a_repeated_restart_creates_one_safe_default_intent`; `test_safe_default_used_records_execution.py::test_an_intent_already_attempted_is_not_claimed_by_this_record` |
-| G16 | On an unanswered end the safe default runs before the secondary recipient is told | As H9 | 2898–2910 | **None** |
+| G16 | On an unanswered end the safe default runs before the secondary recipient is told | As H9 | 2898–2910 | `test_dispatcher_ordering_pins_governed.py::test_the_safe_default_runs_before_the_secondary_contact_is_told` |
 
 ### Tier C recovery and reconciliation
 
@@ -200,7 +200,7 @@ it pins as not representable are listed in `EXPECTED_NOT_REPRESENTED` there.
 | C1 | Recovery runs after every executor is registered and before any sensor connects; a failure fails Tier C closed and nothing else | The safe default needs its executor; no proposal is raised over unsettled ones; Tier D consults none of this | `ori/runtime/_startup.py:271–298`; refusal at 2377 | `test_startup_stages.py` (`SAFETY_ORDERINGS`: tier C recovery after the dispatcher, sensors after tier C recovery); `test_runtime.py::test_a_failing_recovery_refuses_tier_c_and_lets_the_start_finish` |
 | C2 | An approval left without an outcome is recorded uncertain, never replayed: `dispatch_started` becomes `dispatch_outcome_unknown`, `approved_pending_dispatch` becomes `dispatch_not_proven` | Restart: an absent marker proves nothing | 3297–3333 | `test_tier_c_governed_approval.py::TestRestart::test_a_restart_replays_nothing`; corpus |
 | C3 | An open proposal is closed before its safe default runs, and the safe default before the operator is told | Restart: closed `proposal_aborted_restart` with its one safe default | 3393–3418 | `test_tier_c_governed_approval.py::TestRestart::test_a_repeated_restart_creates_one_safe_default_intent`; corpus |
-| C4 | Pending safe-default intents are resumed after the rows are settled, each re-admitted as a safe default first | The intent is the obligation; a stored action is re-checked | 3345–3362 | resumption: `test_tier_c_governed_approval.py::test_a_restart_attempts_a_pending_intent_once_and_then_never_again`; the re-admission at 3350 and 3391: **None** |
+| C4 | Pending safe-default intents are resumed after the rows are settled, each re-admitted as a safe default first | The intent is the obligation; a stored action is re-checked | 3345–3362 | resumption: `test_tier_c_governed_approval.py::test_a_restart_attempts_a_pending_intent_once_and_then_never_again`; the re-admission at 3350 and 3391: `test_dispatcher_ordering_pins_governed.py::test_a_stored_safe_default_is_readmitted_before_a_restart_runs_it` |
 | C5 | A graceful stop cancels the sensor loops, then closes open proposals | No live process remains to admit a reply | `ori/runtime/_shutdown.py:105–131` | `test_tier_c_governed_approval.py::TestGracefulStop`; `test_runtime.py::test_a_graceful_stop_closes_an_open_proposal` |
 | C6 | A reconciliation's arguments are refused before the store is asked; the in-memory blocks clear only after the store records it | `operator-socket` order; health must not clear what the store did not take | 3451–3479 | `test_tier_c_governed_approval.py::TestRestart::test_a_reconcile_request_is_refused_in_the_contracts_order`; corpus |
 | C7 | Feedback reconciles only when its commissioned mapping proves the outcome | Reconciliation (b) | 3490 | corpus (the feedback sequences) |
@@ -210,21 +210,20 @@ it pins as not representable are listed in `EXPECTED_NOT_REPRESENTED` there.
 | # | Ordering | Reason | Enforced | Pinned by |
 | --- | --- | --- | --- | --- |
 | W1 | One writer takes records in the order they become writable and retries a busy store; a contributor's row follows its holder's | A record that cannot land holds the ones behind it rather than being overtaken | 837–930 | `test_tier_d_never_waits_on_evidence.py::test_rows_land_in_the_order_the_acts_settled`; `test_contributor_records.py::test_a_holder_still_running_is_not_reported_missing` |
-| W2 | The Tier D override entry is decided when written, after the act, and only for an autonomous dispatch, never a contributor | A request that joined another dispatch's act dispatched nothing autonomously | 932–941 | **None.** No test asserts a Tier D joiner writes no override entry |
+| W2 | The Tier D override entry is decided when written, after the act, and only for an autonomous dispatch, never a contributor | A request that joined another dispatch's act dispatched nothing autonomously | 932–941 | `test_dispatcher_ordering_pins_routing.py::test_a_tier_d_joiner_writes_no_override_entry_and_the_acting_dispatch_writes_one` |
 | W3 | The registration snapshot and the licence are built before the insert and land in the row's own insert | A follow-up write would leave a row with no provenance that can never be reconciled | 4683–4766 | `test_action_dispatcher.py::TestFirmwareProvenanceAtomicity::test_snapshot_is_in_the_initial_action_row_insert`; `test_tier_d_never_waits_on_evidence.py::test_the_firmware_snapshot_is_retried_with_its_row` |
 | W4 | Signing follows the committed row, and only for a dispatch row inserted with its licence | Option B atomicity (`DECISIONS.md`); a contributor holds no licence | 4718–4722, 4767–4771, 4790 | `test_action_dispatcher.py::TestTierDIsIndependentOfEvidence::test_attestation_runs_after_the_action_not_before`; `test_contributor_records.py::test_a_request_joining_a_held_trip_is_a_contributor` |
-| W5 | The source's confirmation is read before signing, fails closed, and both are bounded | Firmware evidence is signed only under a confirmed epoch; a signer that never answers must not hold the writer | 4893–4912, 4952–4985 | bound: `test_tier_d_never_waits_on_evidence.py::test_a_signer_that_never_answers_leaves_its_row_pending`; the confirmation gate on this path: **None** (`evidence/test_reconciliation.py::TestFirmwareConfirmationGate` pins `OriRuntime._firmware_source_confirmed`, a different function) |
+| W5 | The source's confirmation is read before signing, fails closed, and both are bounded | Firmware evidence is signed only under a confirmed epoch; a signer that never answers must not hold the writer | 4893–4912, 4952–4985 | bound: `test_tier_d_never_waits_on_evidence.py::test_a_signer_that_never_answers_leaves_its_row_pending`; the confirmation gate on this path: `test_dispatcher_ordering_pins_routing.py::test_a_firmware_action_is_signed_only_after_its_source_is_confirmed` (`evidence/test_reconciliation.py::TestFirmwareConfirmationGate` pins `OriRuntime._firmware_source_confirmed`, a different function) |
 | W6 | A durable write raises to the writer rather than being swallowed | A swallowed failure would read to the writer as a record written | 4160–4164, 4332–4336, 4696–4699, 4779–4783 | `test_durable_record_failures.py::test_a_locked_decision_write_is_retried_and_lands`; `test_tier_d_never_waits_on_evidence.py::TestEveryRecordSurvivesALockedStore`, `::test_a_permanent_store_error_is_counted_lost_not_retried` |
 
-### Orderings no test pins
+### How far the pins are established
 
-R5, X4, G2, G13, G16, C4 (re-admission of a stored safe default), W2
-and W5 (the confirmation gate). Each is owed a test that fails when the
-ordering is reversed, before the seam that holds it moves.
-
-The pins above were identified by reading the tests, not by mutating the code:
-a pin listed here is a test that exercises the ordering, and whether it fails
-when the ordering is reversed is part of the guard work, not established here.
+The tests in `test_dispatcher_ordering_pins_routing.py` and
+`test_dispatcher_ordering_pins_governed.py` (R5, X4, G2, G13, G16, C4's
+re-admission, W2 and W5's confirmation gate) were each checked by breaking the
+ordering and seeing the test fail. The other pins were identified by reading
+the tests, not by mutating the code: each exercises its ordering, and whether
+it fails when the ordering is reversed is not established here.
 
 ## Boundaries that must stay independent
 
@@ -258,8 +257,9 @@ left.
    `ActionDispatcher.__module__` in
    `tests/firmware/test_reading_age_presentation.py:167`. First because every
    later step depends on it and it moves no logic.
-2. **The missing pins.** The nine tests above, against the code as it stands,
-   so each later move is checked by a test that already passed before it.
+2. **The missing pins.** The tests named under *How far the pins are
+   established*, against the code as it stands, so each later move is checked
+   by a test that already passed before it.
 3. **Leaves with no ordering of their own:** policy and capability (1), then
    action recording (11). Each is called by others and calls back into none.
 4. **Record writer (10).** Holds W1, W2 and R8's mechanism; every other seam

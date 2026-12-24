@@ -12,27 +12,24 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
-from ori.network.events import ActionResult
 from ori.policy.device_policy import DevicePolicy
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.action_taken import SUPPRESSED
 from tests.test_action_dispatcher import _context, _result
-from tests.test_contributor_records import _rig
+from tests.test_contributor_records import _rig, _rows
 from tests.test_tier_d_never_waits_on_evidence import (
     _context as _firmware_context,
 )
 from tests.test_tier_d_never_waits_on_evidence import (
     _reasoning,
-    _Signer,
     _Skill,
 )
-from tests.waiting import drained, wait_until
-
-PROMPT = 2.0
+from tests.waiting import DEADLINE_S, drained, wait_until
 
 
 async def test_a_suppressed_tier_c_act_runs_the_vetted_safe_default_not_an_actuating_one() -> (
@@ -71,7 +68,7 @@ async def test_a_suppressed_tier_c_act_runs_the_vetted_safe_default_not_an_actua
             _result(),
             safe_default_action="trip_relay",
         ),
-        PROMPT,
+        DEADLINE_S,
     )
 
     assert (result.action_name, result.tier) == ("log_to_dashboard", "A")
@@ -93,7 +90,7 @@ async def test_a_tier_d_action_reporting_itself_suppressed_still_sends_the_emerg
     d.register_executor("trip_relay", AsyncMock(return_value=SUPPRESSED))
 
     result = await asyncio.wait_for(
-        d._execute_immediately("trip_relay", "D", _context()), PROMPT
+        d._execute_immediately("trip_relay", "D", _context()), DEADLINE_S
     )
 
     await wait_until(
@@ -142,47 +139,18 @@ async def test_a_tier_d_joiner_writes_no_override_entry_and_the_acting_dispatch_
                 ),
                 result=_reasoning(),
             ),
-            PROMPT,
+            DEADLINE_S,
         )
         assert joined.action_taken == "coalesced"
+        assert overrides == [], "the entry was written while the act still ran"
         release.set()
-        await asyncio.wait_for(holder, PROMPT)
+        await asyncio.wait_for(holder, DEADLINE_S)
         await drained(dispatcher)
 
         assert calls == ["trip_relay"]
         assert [o["reason"] for o in overrides] == ["autonomous_tier_d_safety_action"]
     finally:
         await store.close()
-
-
-class _ConfirmationStore:
-    """The surface `_attest_action` reads: a confirmation read and a status write."""
-
-    def __init__(self, events: list[str], status: str | BaseException) -> None:
-        self.events = events
-        self.status = status
-        self.written: list[str] = []
-
-    async def get_firmware_confirmation_status(self, _device: str, _epoch: str) -> str:
-        self.events.append("confirm")
-        if isinstance(self.status, BaseException):
-            raise self.status
-        return str(self.status)
-
-    async def set_action_attestation(
-        self, _row_id: int, *, status: str, **_: object
-    ) -> None:
-        self.written.append(status)
-
-
-class _OrderedSigner(_Signer):
-    def __init__(self, events: list[str]) -> None:
-        super().__init__()
-        self.events = events
-
-    async def attest_action(self, row: dict, *, reconciled: bool = False) -> int:
-        self.events.append("sign")
-        return await super().attest_action(row, reconciled=reconciled)
 
 
 @pytest.mark.parametrize(
@@ -196,48 +164,53 @@ class _OrderedSigner(_Signer):
     ids=["confirmed", "pending", "quarantined", "read-raises"],
 )
 async def test_a_firmware_action_is_signed_only_after_its_source_is_confirmed(
-    status: str | BaseException, signs: bool
+    tmp_path: Path, status: str | BaseException, signs: bool
 ) -> None:
     """W5: the confirmation is read before signing and fails closed.
 
-    Only a stored `confirmed` status signs. An unconfirmed epoch or a read
-    that raises signs nothing and sets no attestation status, leaving the row
-    pending for reconciliation.
+    Dispatched whole, with only the device's registration and confirmation
+    stubbed. Only a stored `confirmed` status signs; an unconfirmed epoch or a
+    read that raises leaves the row pending for reconciliation.
     """
     events: list[str] = []
-    store = _ConfirmationStore(events, status)
-    signer = _OrderedSigner(events)
-    d = ActionDispatcher(evidence_attestor=signer)
+    store, dispatcher, (signer, release, _calls) = await _rig(tmp_path, True)
 
-    await asyncio.wait_for(
-        d._attest_action(
-            store,
-            1,
-            ActionResult(
-                action_name="trip_relay",
+    async def registration(device_id: str) -> dict[str, str]:
+        return {"device_id": device_id, "anchor_epoch_id": "epoch-1"}
+
+    async def confirmation(device_id: str, epoch: str) -> str:
+        events.append(f"confirm:{device_id}:{epoch}")
+        if isinstance(status, BaseException):
+            raise status
+        return status
+
+    sign = signer.attest_action
+
+    async def ordered_sign(row: dict[str, Any], *, reconciled: bool = False) -> int:
+        events.append("sign")
+        return int(await sign(row, reconciled=reconciled))
+
+    store.get_firmware_device = registration  # type: ignore[method-assign,assignment]
+    store.get_firmware_confirmation_status = confirmation  # type: ignore[method-assign]
+    signer.attest_action = ordered_sign
+    release.set()
+    try:
+        await asyncio.wait_for(
+            dispatcher.dispatch(
+                action="trip_relay",
                 tier="D",
-                executed=True,
-                approved=None,
-                action_taken="executed",
-                timestamp=1,
+                context=_firmware_context(
+                    store, _Skill("protector", "D", ["trip_relay"])
+                ),
+                result=_reasoning(),
             ),
-            "t",
-            "load-current",
-            "firmware",
-            "attested",
-            "fw-1",
-            1,
-            7,
-            {"anchor_epoch_id": "epoch-1"},
-            authority_json="{}",
-        ),
-        PROMPT,
-    )
+            DEADLINE_S,
+        )
+        await drained(dispatcher)
+        rows = _rows(store)
+    finally:
+        await store.close()
 
-    if signs:
-        assert events == ["confirm", "sign"]
-        assert store.written == ["signed"]
-    else:
-        assert events == ["confirm"]
-        assert signer.signed == []
-        assert store.written == []
+    read = "confirm:fw-1:epoch-1"
+    assert events == ([read, "sign"] if signs else [read])
+    assert [r["attestation_status"] for r in rows] == ["signed" if signs else "pending"]
