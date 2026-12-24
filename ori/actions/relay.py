@@ -411,8 +411,11 @@ class RelayAction:
             logger.exception("RelayAction.release: error on GPIO pin %d", self._pin)
             return False
 
-    async def disconnect(self) -> None:
+    async def disconnect(self) -> bool:
         """Release the pin, returning it to an undriven input.
+
+        False when the release failed, so the line may still be held and its
+        output still commanded. True when it was released or none was held.
 
         Distinct from `release`, which drives the coil de-energised and leaves
         the pin an output. This surrenders the line; what the coil then does is
@@ -428,7 +431,7 @@ class RelayAction:
         self._connected = False
         self._simulated = False
         if device is None:
-            return
+            return True
         try:
             await asyncio.to_thread(device.close)
         except Exception:  # noqa: BLE001 - a failed release must not mask the caller's error
@@ -436,6 +439,8 @@ class RelayAction:
                 "RelayAction: releasing GPIO pin %s failed; the line may still be held",
                 self._pin,
             )
+            return False
+        return True
 
     def _require_device(self) -> _RelayDevice:
         """Return the GPIO handle, or fail loudly.

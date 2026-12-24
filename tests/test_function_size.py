@@ -42,7 +42,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/installer/linux.py::provision_runtime_config": 180,
     "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._execute_immediately": 172,
     "ori/state/_firmware.py::FirmwareStore._upsert_firmware_device_anchor_sync": 196,
-    "ori/security/commissioning/proof_operation.py::ProofOperation._command": 194,
+    "ori/security/commissioning/proof_operation.py::ProofOperation._command": 180,
     "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._governed_approval_workflow": 187,
     "ori/config/_posture.py::validate_production_security_posture": 186,
     "ori/state/_history.py::HistoryStore._compact_sync": 184,

@@ -258,7 +258,9 @@ startup keeps its explicit de-energised command, which is a different guarantee.
 It is released to an undriven input on every exit **where the operation's own
 code runs**: success, refusal, driver error, cancellation, and a terminating
 signal, which is turned into a cancellation so the release still runs. A process
-killed outright runs none of it — see below. It is never parked in a
+killed outright runs none of it — see below. A release that fails is told to the
+operator as failed, the result carries `line_released: false`, and the audit row
+carries `release_failed`: the output may still be commanded. The pin is never parked in a
 chosen state on the way out, because choosing one derives it from `active_high`.
 ### Controller loss is not one condition: what this bench measured
 
