@@ -124,7 +124,7 @@ from ori.reasoning.tier_c_approvers import (
     listen_for_reply,
     may_approve,
     next_approver_reply,
-    sms_approvers,
+    phone_approvers,
 )
 from ori.reasoning.tier_c_decision_record import log_tier_c_decision
 from ori.reasoning.tier_c_declined import defer_declined
@@ -2677,7 +2677,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         *window* is its lifetime and deadline: who was asked, the ask, and
         whether a console listens. With nobody enrolled, the operator is told."""
         proposal_id = str(row["proposal_id"])
-        approvers = await sms_approvers(store, self._approvers)
+        approvers = await phone_approvers(store, self._approvers)
         if not approvers and self._tier_c_comms_available():
             self._governed_notify(
                 action, context, f"no approver is enrolled for proposal {proposal_id}"
@@ -2692,7 +2692,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             gate_token,
             proposal_id,
             context,
-            (lambda: sms_approvers(store, self._approvers), window[1], alert_for),
+            (lambda: phone_approvers(store, self._approvers), window[1], alert_for),
         )
         return approvers, ask, console
 
@@ -3839,7 +3839,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             inbound = raw if isinstance(raw, InboundApprovalResponse) else None
             reply = raw if inbound is None else inbound.body
             reply = None if reply is None else str(reply)
-            if reply is None:
+            if reply is None or time.monotonic() - listen_started > window_seconds:
                 if not ask.receipt.accepted:
                     return None, None, APPROVAL_UNDELIVERED
                 end = self._unanswered_approval_end(listen_started, window_seconds)

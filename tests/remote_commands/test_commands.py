@@ -8,11 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from ori.actions.alert_delivery import (
-    AlertSendReceipt,
     InboundWhatsAppMessage,
 )
 from ori.actions.sms import SMSAction
-from ori.actions.whatsapp import WhatsAppAction
+from ori.actions.whatsapp import CLOCK_SKEW_MS, WhatsAppAction
 from ori.security.remote_commands.commands import (
     RemoteCommandVerifier,
     extract_remote_command_payload,
@@ -143,11 +142,7 @@ class _InboxWhatsAppProvider:
         self.sent: list[tuple[str, str]] = []
 
     async def send_template(self, to, template_id, variables):
-        raise AssertionError("remote-command feedback must be an in-window reply")
-
-    async def send_session_reply(self, to: str, message: str) -> AlertSendReceipt:
-        self.sent.append((to, message))
-        return AlertSendReceipt.accepted_without_provider_receipt(channel="whatsapp")
+        self.sent.append((to, template_id))
 
     async def get_incoming(self, from_number: str, since_ms: int):
         messages, self.inbox = self.inbox[:], []
@@ -156,7 +151,7 @@ class _InboxWhatsAppProvider:
                 provider_message_id=f"SM{index:032x}",
                 from_number=from_number,
                 body=message,
-                received_at_ms=max(since_ms + 1, 1_780_000_000_000),
+                received_at_ms=since_ms + CLOCK_SKEW_MS + 1,
             )
             for index, message in enumerate(messages, start=1)
         ]
@@ -173,11 +168,7 @@ class _RepeatingWhatsAppProvider:
         self.sent: list[tuple[str, str]] = []
 
     async def send_template(self, to, template_id, variables):
-        raise AssertionError("remote-command feedback must be an in-window reply")
-
-    async def send_session_reply(self, to: str, message: str) -> AlertSendReceipt:
-        self.sent.append((to, message))
-        return AlertSendReceipt.accepted_without_provider_receipt(channel="whatsapp")
+        self.sent.append((to, template_id))
 
     async def get_incoming(self, from_number: str, since_ms: int):
         self.calls += 1
@@ -190,7 +181,7 @@ class _RepeatingWhatsAppProvider:
                 provider_message_id=f"SM{index:032x}",
                 from_number=from_number,
                 body=message,
-                received_at_ms=max(since_ms + 1, 1_780_000_000_000),
+                received_at_ms=since_ms + CLOCK_SKEW_MS + 1,
             )
             for index, message in enumerate(messages, start=1)
         ]
@@ -1197,7 +1188,7 @@ async def test_whatsapp_invokes_runtime_command_handler(store, fixed_now):
     assert handled.channel == "whatsapp"
 
 
-async def test_whatsapp_sends_execution_feedback(store, fixed_now):
+async def test_whatsapp_never_answers_an_executed_command(store, fixed_now):
     async def handler(command):
         return command_result(
             command,
@@ -1221,14 +1212,11 @@ async def test_whatsapp_sends_execution_feedback(store, fixed_now):
     )
 
     assert reply == "YES"
-    assert provider.sent
-    to_number, message = provider.sent[0]
-    assert to_number == "whatsapp:+2348012345678"
-    assert "executed" in message
-    assert "wa-exec" in message
+    assert provider.sent == []
+    assert (await store.get_remote_command_log())[0]["accepted"] is True
 
 
-async def test_whatsapp_sends_generic_rejection_feedback(store, fixed_now):
+async def test_whatsapp_never_answers_a_refused_command(store, fixed_now):
     command = _payload(now=fixed_now, command_id="wa-unsigned-feedback")
     provider = _InboxWhatsAppProvider([json.dumps(command), "YES"])
     action = WhatsAppAction(
@@ -1243,10 +1231,8 @@ async def test_whatsapp_sends_generic_rejection_feedback(store, fixed_now):
     )
 
     assert reply == "YES"
-    assert provider.sent
-    _to_number, message = provider.sent[0]
-    assert "rejected" in message
-    assert "missing_signature" not in message
+    assert provider.sent == []
+    assert (await store.get_remote_command_log())[0]["accepted"] is False
 
 
 async def test_whatsapp_rejection_feedback_is_throttled_after_repeated_failures(
@@ -1326,9 +1312,7 @@ async def test_whatsapp_rejection_incident_is_deduped_within_window(store, fixed
     assert incidents[0]["rejection_count"] == 6
 
 
-async def test_accepted_whatsapp_command_feedback_is_not_rejection_throttled(
-    store, fixed_now
-):
+async def test_a_whatsapp_command_is_run_past_the_rejection_limit(store, fixed_now):
     from_number = "whatsapp:+2348012345678"
     await _seed_rejected_attempts(
         store,
@@ -1360,11 +1344,8 @@ async def test_accepted_whatsapp_command_feedback_is_not_rejection_throttled(
     )
 
     assert reply == "YES"
-    assert provider.sent
-    to_number, message = provider.sent[0]
-    assert to_number == from_number
-    assert "executed" in message
-    assert "wa-accepted-throttle" in message
+    assert provider.sent == []
+    assert (await store.get_remote_command_log())[0]["accepted"] is True
 
 
 async def test_whatsapp_audits_command_when_verifier_disabled(store, fixed_now):

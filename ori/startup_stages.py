@@ -231,6 +231,7 @@ STARTUP_STAGES: tuple[Stage, ...] = (
             "evidence_attestor",
             "posture_tracker",
             "gateway_envelope_state",
+            "whatsapp_action",
         ),
     ),
     Stage(

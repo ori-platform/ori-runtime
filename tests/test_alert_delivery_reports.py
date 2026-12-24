@@ -119,9 +119,6 @@ class _WhatsAppProvider:
             )
         return AlertSendReceipt.refused(channel="whatsapp", error=str(self.answer))
 
-    async def send_session_reply(self, to: str, message: str) -> AlertSendReceipt:
-        raise AssertionError("no session reply is sent")
-
     async def get_incoming(
         self, from_number: str, since_ms: int
     ) -> list[InboundWhatsAppMessage]:

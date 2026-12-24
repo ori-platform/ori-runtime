@@ -637,7 +637,12 @@ class StartupStages(
         modem_task = self._start_sms_modem_receive_if_enabled()
         if modem_task is not None:
             self._background_tasks.append(modem_task)
-        # Once both SMS ingresses are known: whether `sms` authenticates is
+        whatsapp_task = self._start_whatsapp_ingress_if_enabled(
+            context.config, context.whatsapp_action
+        )
+        if whatsapp_task is not None:
+            self._background_tasks.append(whatsapp_task)
+        # Once every phone ingress is known: which channels authenticate is
         # fixed here, and Tier C admission needs the registry whether or not a
         # socket binds.
         await self._prepare_approver_registry()

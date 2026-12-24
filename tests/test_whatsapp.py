@@ -6,11 +6,10 @@
 All tests use a fake in-process provider — no Twilio credentials required.
 """
 
+import asyncio
 import json
-import sys
 import types
 from datetime import UTC, datetime
-from typing import Any, cast
 
 import pytest
 
@@ -20,7 +19,6 @@ from ori.actions.alert_delivery import (
     AlertSendReceipt,
     InboundApprovalResponse,
     InboundWhatsAppMessage,
-    WhatsAppSessionReply,
     build_outbound_alert,
 )
 from ori.actions.whatsapp import (
@@ -29,7 +27,9 @@ from ori.actions.whatsapp import (
     WhatsAppProvider,
 )
 from ori.network.events import ReasoningResult
+from ori.security.approvers.forms import PhoneIngress
 from ori.utils.time_utils import now_ms
+from tests import fake_twilio
 
 _TEMPLATES = {
     intent.value: "HX" + f"{index:x}" * 32
@@ -92,7 +92,6 @@ class _OKProvider:
 
     def __init__(self) -> None:
         self.sent_templates: list[tuple[str, str, tuple[str, ...]]] = []
-        self.session_replies: list[tuple[str, str]] = []
         self.inbox: list[InboundWhatsAppMessage] = []
 
     async def send_template(self, to, template_id, variables):
@@ -105,9 +104,10 @@ class _OKProvider:
             accepted_at_ms=now_ms(),
         )
 
-    async def send_session_reply(self, to, message):
-        self.session_replies.append((to, message))
-        return AlertSendReceipt.accepted_without_provider_receipt(channel="whatsapp")
+    ready = True
+
+    async def read_inbound(self, since_ms, from_number=None):
+        return None
 
     async def get_incoming(self, from_number, since_ms):
         msgs, self.inbox = self.inbox[:], []
@@ -128,8 +128,10 @@ class _FailProvider:
     async def send_template(self, to, template_id, variables):
         return AlertSendReceipt.refused(channel="whatsapp")
 
-    async def send_session_reply(self, to, message):
-        return AlertSendReceipt.refused(channel="whatsapp")
+    ready = True
+
+    async def read_inbound(self, since_ms, from_number=None):
+        return None
 
     async def get_incoming(self, from_number, since_ms):
         return []
@@ -149,7 +151,7 @@ def test_fail_provider_satisfies_protocol():
     assert isinstance(_FailProvider(), WhatsAppProvider)
 
 
-# ── WhatsAppAction.submit / send_reply ───────────────────────────────────────
+# ── WhatsAppAction.submit ────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -190,9 +192,6 @@ async def test_submit_never_raises_even_on_exception():
         async def send_template(self, to, template_id, variables):
             raise RuntimeError("network down")
 
-        async def send_session_reply(self, to, message):
-            raise RuntimeError("network down")
-
         async def get_incoming(self, from_number, since_ms):
             return []
 
@@ -202,68 +201,6 @@ async def test_submit_never_raises_even_on_exception():
     action = WhatsAppAction(provider=_ExplodingProvider(), templates=_TEMPLATES)
     receipt = await action.submit(_alert(), "whatsapp:+0")
     assert receipt.accepted is False
-
-
-@pytest.mark.asyncio
-async def test_free_form_reply_requires_fresh_recorded_inbound_message():
-    provider = _OKProvider()
-    action = WhatsAppAction(provider=provider, templates=_TEMPLATES)
-    inbound = _inbound("ORI_COMMAND {...}")
-
-    sent = await action.send_reply(
-        WhatsAppSessionReply(body="Command rejected.", in_reply_to=inbound),
-        "whatsapp:+234111",
-    )
-
-    assert sent is True
-    assert provider.session_replies == [("whatsapp:+234111", "Command rejected.")]
-
-
-@pytest.mark.asyncio
-async def test_free_form_reply_refuses_expired_inbound_window():
-    provider = _OKProvider()
-    action = WhatsAppAction(provider=provider, templates=_TEMPLATES)
-    inbound = _inbound(received_at_ms=now_ms() - (24 * 60 * 60 * 1000))
-
-    sent = await action.send_reply(
-        WhatsAppSessionReply(body="late", in_reply_to=inbound),
-        "whatsapp:+234111",
-    )
-
-    assert sent is False
-    assert provider.session_replies == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("received_offset_ms", "expected_sent"),
-    [
-        (5 * 60 * 1000, True),
-        (5 * 60 * 1000 + 1, False),
-        (-(24 * 60 * 60 * 1000 - 1), True),
-        (-(24 * 60 * 60 * 1000), False),
-    ],
-)
-async def test_free_form_reply_enforces_clock_skew_and_window_boundaries(
-    monkeypatch: pytest.MonkeyPatch,
-    received_offset_ms: int,
-    expected_sent: bool,
-):
-    device_now_ms = 1_780_000_000_000
-    monkeypatch.setattr("ori.actions.whatsapp.now_ms", lambda: device_now_ms)
-    provider = _OKProvider()
-    action = WhatsAppAction(provider=provider, templates=_TEMPLATES)
-    inbound = _inbound(received_at_ms=device_now_ms + received_offset_ms)
-
-    sent = await action.send_reply(
-        WhatsAppSessionReply(body="bounded", in_reply_to=inbound),
-        "whatsapp:+234111",
-    )
-
-    assert sent is expected_sent
-    assert provider.session_replies == (
-        [("whatsapp:+234111", "bounded")] if expected_sent else []
-    )
 
 
 # ── WhatsAppAction.listen_for_response ────────────────────────────────────────
@@ -297,6 +234,7 @@ async def test_provenance_listener_retains_provider_record():
         from_number="whatsapp:+234111",
         received_at_ms=response.received_at_ms,
         provider_message_id="SM" + "a" * 32,
+        ingress=PhoneIngress.WHATSAPP_POLL,
     )
 
 
@@ -330,11 +268,6 @@ async def test_listen_polls_until_reply_arrives():
 
     class _DelayedProvider:
         async def send_template(self, to, template_id, variables):
-            return AlertSendReceipt.accepted_without_provider_receipt(
-                channel="whatsapp"
-            )
-
-        async def send_session_reply(self, to, message):
             return AlertSendReceipt.accepted_without_provider_receipt(
                 channel="whatsapp"
             )
@@ -397,8 +330,6 @@ async def test_twilio_business_send_uses_content_sid_and_never_body(monkeypatch)
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "token")
     monkeypatch.setenv("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
     calls: list[dict] = []
-    twilio_mod = types.ModuleType("twilio")
-    twilio_rest_mod = types.ModuleType("twilio.rest")
 
     class _Messages:
         def create(self, **kwargs):
@@ -413,9 +344,7 @@ async def test_twilio_business_send_uses_content_sid_and_never_body(monkeypatch)
         def __init__(self, *_args, **_kwargs):
             self.messages = _Messages()
 
-    setattr(twilio_rest_mod, "Client", _FakeClient)
-    monkeypatch.setitem(sys.modules, "twilio", twilio_mod)
-    monkeypatch.setitem(sys.modules, "twilio.rest", twilio_rest_mod)
+    fake_twilio.install(monkeypatch, _FakeClient)
 
     async def _run_inline(function, *args, **kwargs):
         return function(*args, **kwargs)
@@ -450,8 +379,6 @@ async def test_twilio_delivery_receipt_retains_provider_status(monkeypatch):
     monkeypatch.setenv("TWILIO_ACCOUNT_SID", "sid")
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "token")
     monkeypatch.setenv("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886")
-    twilio_mod = types.ModuleType("twilio")
-    twilio_rest_mod = types.ModuleType("twilio.rest")
 
     class _MessageResource:
         def fetch(self):
@@ -469,9 +396,7 @@ async def test_twilio_delivery_receipt_retains_provider_status(monkeypatch):
         def __init__(self, *_args, **_kwargs):
             self.messages = _Messages()
 
-    setattr(twilio_rest_mod, "Client", _FakeClient)
-    monkeypatch.setitem(sys.modules, "twilio", twilio_mod)
-    monkeypatch.setitem(sys.modules, "twilio.rest", twilio_rest_mod)
+    fake_twilio.install(monkeypatch, _FakeClient)
 
     async def _run_inline(function, *args, **kwargs):
         return function(*args, **kwargs)
@@ -495,10 +420,6 @@ async def test_twilio_provider_rate_limit_backoff_skips_immediate_repoll(monkeyp
     monkeypatch.setenv("TWILIO_INCOMING_MIN_POLL_INTERVAL_S", "1")
     monkeypatch.setenv("TWILIO_RATE_LIMIT_COOLDOWN_S", "30")
 
-    # Stub twilio.rest.Client import path.
-    twilio_mod = types.ModuleType("twilio")
-    twilio_rest_mod = types.ModuleType("twilio.rest")
-
     class _FakeClient:
         def __init__(self, *_args, **_kwargs):
             pass
@@ -508,9 +429,7 @@ async def test_twilio_provider_rate_limit_backoff_skips_immediate_repoll(monkeyp
             def list(**_kwargs):
                 return []
 
-    cast(Any, twilio_rest_mod).Client = _FakeClient
-    monkeypatch.setitem(sys.modules, "twilio", twilio_mod)
-    monkeypatch.setitem(sys.modules, "twilio.rest", twilio_rest_mod)
+    fake_twilio.install(monkeypatch, _FakeClient)
 
     class _RateLimitError(Exception):
         status = 429
@@ -531,9 +450,11 @@ async def test_twilio_provider_rate_limit_backoff_skips_immediate_repoll(monkeyp
         return []
 
     monkeypatch.setattr("ori.actions.whatsapp.asyncio.to_thread", _count_calls)
-    second = await provider.get_incoming("whatsapp:+234111", since_ms=0)
-    assert second == []
-    assert called["count"] == 0
+    # The next read waits the backoff out rather than reporting nothing there.
+    second = asyncio.create_task(provider.get_incoming("whatsapp:+234111", since_ms=0))
+    await asyncio.sleep(0.05)
+    assert called["count"] == 0 and not second.done()
+    second.cancel()
 
 
 # ── Provider swappability ─────────────────────────────────────────────────────
@@ -551,9 +472,6 @@ async def test_custom_provider_is_used_exclusively():
             return AlertSendReceipt.accepted_without_provider_receipt(
                 channel="whatsapp"
             )
-
-        async def send_session_reply(self, to, message):
-            raise AssertionError("business alerts must not use body=")
 
         async def get_incoming(self, from_number, since_ms):
             return []
@@ -598,11 +516,6 @@ async def test_since_ms_catches_reply_sent_before_listen_starts():
         """Returns REPLY only for queries with since_ms earlier than REPLY_MS."""
 
         async def send_template(self, to, template_id, variables):
-            return AlertSendReceipt.accepted_without_provider_receipt(
-                channel="whatsapp"
-            )
-
-        async def send_session_reply(self, to, message):
             return AlertSendReceipt.accepted_without_provider_receipt(
                 channel="whatsapp"
             )

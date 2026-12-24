@@ -193,26 +193,18 @@ class InboundApprovalResponse:
     from_number: str
     received_at_ms: int
     provider_message_id: str = ""
-    #: The SMS ingress that stored it; None for a reply that is not a stored SMS.
+    #: The phone ingress that received it; None for a reply from no phone ingress.
     ingress: PhoneIngress | None = None
 
 
 @dataclass(frozen=True)
 class InboundWhatsAppMessage:
-    """Provider-backed inbound message that can open a reply window."""
+    """One admitted inbound record, `from_number` as the provider states it."""
 
     provider_message_id: str
     from_number: str
     body: str
     received_at_ms: int
-
-
-@dataclass(frozen=True)
-class WhatsAppSessionReply:
-    """Free-form reply bound to one recorded inbound WhatsApp message."""
-
-    body: str
-    in_reply_to: InboundWhatsAppMessage
 
 
 def coerce_alert_send_receipt(

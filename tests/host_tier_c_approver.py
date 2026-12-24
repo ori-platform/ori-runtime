@@ -30,8 +30,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> None:
     async def enrolled(_store: Any, _provider: Any) -> tuple[str, ...]:
         return (APPROVER,)
 
-    monkeypatch.setattr(tier_c_approvers, "sms_approvers", enrolled)
-    monkeypatch.setattr(tier_c_approvers, "channel_authenticated", lambda _p: True)
+    monkeypatch.setattr(tier_c_approvers, "phone_approvers", enrolled)
     monkeypatch.setattr(
         tier_c_approvers,
         "authenticated_ingresses",

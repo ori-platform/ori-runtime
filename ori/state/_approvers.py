@@ -73,6 +73,35 @@ class ApproverStore(StoreCore):
             return frozenset()
         return frozenset(str(row[0]) for row in rows)
 
+    async def phone_channel_numbers(
+        self, channel: str, registry: ApproverRegistry
+    ) -> tuple[frozenset[str], frozenset[str]]:
+        """The numbers *channel* may be answered from: its active approvers, as
+        :meth:`active_approver_values` gives them, and this run's candidates
+        awaiting possession. Unlike it, raises when they cannot be read."""
+
+        def read(conn: sqlite3.Connection) -> tuple[frozenset[str], frozenset[str]]:
+            pending = conn.execute(
+                "SELECT value FROM approver_pending_phone"
+                " WHERE channel = ? AND run_id = ?",
+                (channel, registry.context.run_id),
+            ).fetchall()
+            try:
+                registry.proposal_cutoff(conn)
+            except RegistryRefusedError:
+                active: list[Any] = []
+            else:
+                active = conn.execute(
+                    "SELECT value FROM approver_credentials WHERE channel = ?",
+                    (channel,),
+                ).fetchall()
+            return (
+                frozenset(str(row[0]) for row in active),
+                frozenset(str(row[0]) for row in pending),
+            )
+
+        return await self._run_read(read)
+
     async def retire_approver_runs(self, run_id: str) -> None:
         """Delete every other run's challenges and phone state.
 

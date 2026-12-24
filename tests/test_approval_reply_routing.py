@@ -298,11 +298,6 @@ async def test_the_whatsapp_listener_passes_over_another_proposals_reply() -> No
                 channel="whatsapp"
             )
 
-        async def send_session_reply(self, to: str, message: str):
-            return AlertSendReceipt.accepted_without_provider_receipt(
-                channel="whatsapp"
-            )
-
         async def get_incoming(self, from_number: str, since_ms: int):
             return [inbound(f"YES-{THEIRS}", 1), inbound(f"YES-{MINE}", 2)]
 

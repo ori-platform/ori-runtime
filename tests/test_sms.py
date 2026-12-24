@@ -23,8 +23,8 @@ from ori.actions.sms import (
     MAX_UNCONSUMED_PER_SENDER,
     SENDER_BURST,
     SENDER_RATE_PER_MINUTE,
+    ApprovalIngress,
     SMSAction,
-    _ApprovalIngress,
 )
 from ori.security.approvers.forms import PhoneIngress
 from tests.waiting import latency_bounds_apply
@@ -580,7 +580,7 @@ async def test_each_allowlisted_sender_has_its_own_rate(monkeypatch):
     operator, secondary = "+2348000000000", "+2348000000001"
     action = SMSAction(state_store=store, allowed_senders={operator, secondary})
     clock = [0.0]
-    action._approval_ingress = _ApprovalIngress(
+    action._approval_ingress = ApprovalIngress(
         frozenset({operator, secondary}), clock=lambda: clock[0]
     )
 
@@ -609,7 +609,7 @@ async def test_all_allowlisted_senders_share_one_backstop(monkeypatch):
     store = types.SimpleNamespace(store_incoming_message=AsyncMock(return_value=None))
     senders = {f"+23480000001{index:02d}" for index in range(5)}
     action = SMSAction(state_store=store, allowed_senders=senders)
-    action._approval_ingress = _ApprovalIngress(frozenset(senders), clock=lambda: 0.0)
+    action._approval_ingress = ApprovalIngress(frozenset(senders), clock=lambda: 0.0)
 
     for sender in sorted(senders):
         for _ in range(SENDER_BURST):
@@ -675,7 +675,7 @@ async def test_a_flood_of_refusals_is_reported_a_line_a_minute(monkeypatch, capl
     store = types.SimpleNamespace(store_incoming_message=AsyncMock(return_value=None))
     action = SMSAction(state_store=store, allowed_senders={"+2348000000000"})
     clock = [0.0]
-    action._approval_ingress = _ApprovalIngress(
+    action._approval_ingress = ApprovalIngress(
         frozenset({"+2348000000000"}), clock=lambda: clock[0]
     )
     with caplog.at_level("WARNING", logger="ori.actions.sms"):
@@ -709,7 +709,7 @@ async def test_a_reply_refused_by_the_shared_bucket_costs_the_sender_nothing(
     allowed = frozenset([operator, *others])
     action = SMSAction(state_store=store, allowed_senders=set(allowed))
     clock = [0.0]
-    action._approval_ingress = _ApprovalIngress(allowed, clock=lambda: clock[0])
+    action._approval_ingress = ApprovalIngress(allowed, clock=lambda: clock[0])
 
     for other in others:
         for _ in range(SENDER_BURST):

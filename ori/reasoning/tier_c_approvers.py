@@ -4,8 +4,9 @@
 """Who is asked to approve a governed Tier C proposal, and whose reply is heard.
 
 Under tier-c-approvers/v1 only an active registry credential may approve, so
-the ask goes to every active `sms` approver and the reply is read from them
-as an authenticated SMS ingress stored it (tier-c-approvers/v2), and, while
+the ask goes to every active phone approver on their own channel, `sms` or
+`whatsapp`, and the reply is read from them on that channel as an
+authenticated ingress stored it (tier-c-approvers/v2), and, while
 the LAN relay runs, from relayed LAN replies that pass
 lan-app-api/v2's pre-admission. `operator_contact` is an alert recipient,
 never an approver. The registry, not this module, decides admission: these
@@ -21,30 +22,37 @@ from typing import Any
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.network.events import ActionTier
 from ori.reasoning.approval_replies import names_another_proposal
-from ori.security.approvers.forms import PHONE_CHANNELS, PhoneIngress
+from ori.security.approvers.forms import (
+    PHONE_CHANNELS,
+    PhoneIngress,
+    address_channel,
+    phone_address,
+)
 from ori.security.approvers.lan_reply import LAN_CHANNEL
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
 
-APPROVER_CHANNEL = "sms"
 #: How often an approver's reply is read from the store.
 REPLY_POLL_S = 0.25
 
 
-async def sms_approvers(
+async def phone_approvers(
     store: Any, provider: Callable[[], Any] | None
 ) -> tuple[str, ...]:
-    """Every active `sms` approver, in a stable order; empty when none can be
-    read or the registry is locked, and then nobody is asked and no reply is
-    heard."""
+    """Every active phone approver by their channel's address (`phone_address`),
+    in a stable order; empty when none can be read or the registry is locked,
+    and then nobody is asked and no reply is heard."""
     reader = getattr(store, "active_approver_values", None)
     if reader is None:
         return ()
     try:
-        return tuple(
-            sorted(await reader(APPROVER_CHANNEL, approver_registry(provider)))
-        )
+        registry = approver_registry(provider)
+        found: list[str] = []
+        for channel in sorted(PHONE_CHANNELS):
+            values = sorted(await reader(channel, registry))
+            found.extend(phone_address(channel, value) for value in values)
+        return tuple(found)
     except Exception:
         logger.exception("[tier-c] the enrolled approvers could not be read")
         return ()
@@ -77,25 +85,26 @@ def authenticated_ingresses(
     provider: Callable[[], Any] | None,
 ) -> frozenset[PhoneIngress]:
     """The phone ingresses this run's registry counts as authenticated: the
-    modem, and an SMS webhook that signs every request (tier-c-approvers/v2)."""
+    modem, an SMS webhook that signs every request, and the WhatsApp poll
+    (tier-c-approvers/v2)."""
     context = getattr(approver_registry(provider), "context", None)
     return frozenset(getattr(context, "authenticated_ingresses", ()))
-
-
-def channel_authenticated(provider: Callable[[], Any] | None) -> bool:
-    """Whether this run's registry counts an `sms` reply as authenticated."""
-    return any(i.channel == APPROVER_CHANNEL for i in authenticated_ingresses(provider))
 
 
 def from_authenticated_ingress(
     inbound: InboundApprovalResponse, provider: Callable[[], Any] | None
 ) -> bool:
     """Whether a reply came from an ingress that may answer an ask: any reply
-    off the phone channels, and on them only what an ingress this run
-    authenticates stored."""
+    off the phone channels, and on them only what an ingress of that channel
+    this run authenticates stored."""
     if inbound.channel not in PHONE_CHANNELS:
         return True
-    return inbound.ingress in authenticated_ingresses(provider)
+    ingress = inbound.ingress
+    return (
+        ingress is not None
+        and ingress.channel == inbound.channel
+        and ingress in authenticated_ingresses(provider)
+    )
 
 
 async def approval_contacts(
@@ -108,7 +117,7 @@ async def approval_contacts(
     never `operator_contact`; for Tier B, `operator_contact`."""
     if tier != ActionTier.HARD_PHYSICAL:
         return str(config.get("operator_contact", "") or "")
-    return await sms_approvers(store, provider)
+    return await phone_approvers(store, provider)
 
 
 async def may_approve(
@@ -123,12 +132,12 @@ async def may_approve(
     console presents no enrolled key, so it cannot (tier-c-approvers/v1)."""
     if tier != ActionTier.HARD_PHYSICAL:
         return True
-    if console or inbound is None or inbound.channel != APPROVER_CHANNEL:
+    if console or inbound is None or inbound.channel not in PHONE_CHANNELS:
         return False
     if not from_authenticated_ingress(inbound, provider):
         return False
-    return channel_authenticated(provider) and inbound.from_number in (
-        await sms_approvers(store, provider)
+    return phone_address(inbound.channel, inbound.from_number) in (
+        await phone_approvers(store, provider)
     )
 
 
@@ -161,12 +170,14 @@ async def next_approver_reply(
     reply_code: str,
     ingresses: frozenset[PhoneIngress],
 ) -> InboundApprovalResponse | None:
-    """The earliest reply from an approver since *since_ms*, or None once
+    """The next reply from an approver since *since_ms*, the earliest on the
+    first channel that has one, or None once
     *timeout_s* has passed on *clock*, the proposal deadline's own clock.
 
-    An SMS reply is read only as one of *ingresses*, the ones this run
-    authenticates, stored it; another stays unread and unchanged, so it
-    approves, refuses and ends nothing (tier-c-approvers/v2). One naming a
+    *approvers* are addresses, each heard on its own channel alone. A reply is
+    read only as one of *ingresses*, the ones this run authenticates, stored
+    it; another stays unread and unchanged, so it approves, refuses and ends
+    nothing (tier-c-approvers/v2). One naming a
     code other than the ask's *reply_code* is left unread for its own ask
     (tier-c-approval/v2, Admission).
     While *lan_registry* gives a registry, read on every poll, a relayed LAN
@@ -189,14 +200,21 @@ async def next_approver_reply(
     def leave(reply: str) -> bool:
         return names_another_proposal(reply, reply_code)
 
+    by_channel: dict[str, tuple[str, ...]] = {}
+    for address in approvers:
+        channel = address_channel(address)
+        value = address.removeprefix("whatsapp:")
+        by_channel[channel] = (*by_channel.get(channel, ()), value)
+
     while True:
-        found = (
-            await reader(
-                APPROVER_CHANNEL, approvers, since_ms, leave, ingresses=ingresses
-            )
-            if reader is not None
-            else None
-        )
+        found, channel = None, ""
+        for channel, senders in by_channel.items():
+            if reader is None:
+                break
+            own = frozenset(i for i in ingresses if i.channel == channel)
+            found = await reader(channel, senders, since_ms, leave, ingresses=own)
+            if found is not None:
+                break
         registry = lan_registry() if lan_registry is not None else None
         if found is None and lan_reader is not None and registry is not None:
             surfaced = await lan_reader(proposal_id, registry)
@@ -212,7 +230,7 @@ async def next_approver_reply(
             sender, body, received_at_ms, ingress = found
             return InboundApprovalResponse(
                 body=body,
-                channel=APPROVER_CHANNEL,
+                channel=channel,
                 from_number=sender,
                 received_at_ms=received_at_ms,
                 ingress=ingress,

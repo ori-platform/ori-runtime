@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Final
 
 from ori.actions.alert_delivery import AlertSendReceipt, coerce_alert_send_receipt
+from ori.security.approvers.forms import address_channel
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +42,9 @@ async def submit_ask(
 ) -> AlertSendReceipt:
     """Send the ask to each recipient; accepted if any provider accepted it.
 
-    A Tier C ask goes to `sms` approvers on `sms` alone, never failing over
-    to another channel: no reply could come back there, and its reply code
-    would travel a path the approver never chose (tier-c-approvers/v2).
+    A Tier C ask goes to each approver on that approver's own channel, never
+    failing over to another: no reply of theirs could come back there, and its
+    reply code would travel a path they never chose (tier-c-approvers/v2).
     """
     receipt = AlertSendReceipt.refused(channel=channel, error="approval_not_submitted")
     if sender is None:
@@ -53,7 +54,11 @@ async def submit_ask(
     for to_number in to:
         try:
             sent = coerce_alert_send_receipt(
-                await exact(alert=alert, to_number=to_number, channel="sms")
+                await exact(
+                    alert=alert,
+                    to_number=to_number,
+                    channel=address_channel(to_number),
+                )
                 if exact is not None
                 else await sender.send(alert=alert, to_number=to_number),
                 fallback_channel=channel,

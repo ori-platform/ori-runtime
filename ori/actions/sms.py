@@ -148,7 +148,7 @@ class _Bucket:
         self._tokens -= 1.0
 
 
-class _ApprovalIngress:
+class ApprovalIngress:
     """Who may leave an approval reply, and how fast.
 
     The allowlist is decided first, so a refused sender costs a set lookup and
@@ -319,7 +319,7 @@ class SMSAction:
         self._allowed_senders: frozenset[str] = (
             frozenset(allowed_senders) if allowed_senders else frozenset()
         )
-        self._approval_ingress = _ApprovalIngress(self._allowed_senders)
+        self._approval_ingress = ApprovalIngress(self._allowed_senders)
         self._ip_ready = bool(self._api_key)
 
         raw_gsm_cfg = sms_cfg.get("gsm")

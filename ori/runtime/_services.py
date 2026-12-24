@@ -160,31 +160,42 @@ class OperatorServices(HealthSnapshot):
         logger.info("[runtime] health socket ready at %s", shown(bound_path))
 
     async def _prepare_approver_registry(self) -> Any:
-        """The registry service, with `sms` authenticated through each SMS
-        ingress that started and authenticates what it receives: the modem,
-        and a webhook that signs every request with a mandatory nonce
-        (tier-c-approvers/v2). Each message still carries its own ingress's
-        verdict."""
+        """The registry service, with each phone channel authenticated through
+        the ingresses that started and authenticate what they receive: the
+        modem, a webhook that signs every request with a mandatory nonce, and
+        the WhatsApp poll (tier-c-approvers/v2). Each message still carries
+        its own ingress's verdict."""
         webhook = self._sms_webhook_server
         ingresses: set[PhoneIngress] = set()
         if self._sms_modem_inbox is not None:
             ingresses.add(PhoneIngress.MODEM)
         if webhook is not None and webhook.authenticates_each_request:
             ingresses.add(PhoneIngress.WEBHOOK)
+        whatsapp = self._whatsapp_ingress
+        if whatsapp is not None:
+            ingresses.add(PhoneIngress.WHATSAPP_POLL)
         self._approver_registry = await prepare_registry_service(
             self._state_store,
             self._config,
             authenticated_ingresses=frozenset(ingresses),
+            whatsapp_possession=(
+                whatsapp is not None and whatsapp.action.can_send_possession
+            ),
             send_possession=self._send_possession_code,
         )
         return self._approver_registry
 
     async def _send_possession_code(self, channel: str, to: str, text: str) -> None:
-        """Send a possession code on its candidate's channel; `sms` only in v1.
+        """Send a possession code on its candidate's channel, and no other way.
 
-        While `gsm.receive` is true it goes from the modem only, and is sent no
-        other way (runtime-config/v2).
+        By `sms`, from the modem only while `gsm.receive` is true
+        (runtime-config/v2). By `whatsapp`, *text* is the code alone, under
+        the `enrolment_possession` template.
         """
+        if channel == "whatsapp" and self._whatsapp_ingress is not None:
+            if not await self._whatsapp_ingress.action.send_possession_code(text, to):
+                raise RuntimeError("the possession code was not accepted for sending")
+            return
         if channel != "sms" or self._sms_action is None:
             raise RuntimeError(f"no {channel} sender for a possession code")
         if not await self._sms_action.send_awaiting_reply(text, to):

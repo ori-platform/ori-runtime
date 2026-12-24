@@ -14,10 +14,10 @@ backend (e.g. Meta Cloud API) in Phase 2 requires only:
 
 Nothing in the approval workflow logic changes.
 
-Business-initiated messages are accepted only as typed alerts and are sent
-through pre-approved provider templates.  Free-form text is restricted to a
-reply that is bound to a recorded inbound message inside the 24-hour session
-window.
+Every message goes through a pre-approved provider template, never as
+free-form or session-window text (tier-c-approvers/v2, *What it sends*): a
+typed alert, or an enrolment candidate's possession code. Every record read is
+admitted only on its own fields (:func:`admitted_record`).
 """
 
 import asyncio
@@ -27,7 +27,8 @@ import logging
 import os
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, Protocol, runtime_checkable
+from dataclasses import dataclass
+from typing import Any, Final, Protocol, runtime_checkable
 
 from ori.actions.alert_delivery import (
     AlertDeliveryReceipt,
@@ -35,7 +36,6 @@ from ori.actions.alert_delivery import (
     InboundApprovalResponse,
     InboundWhatsAppMessage,
     OutboundAlert,
-    WhatsAppSessionReply,
 )
 from ori.actions.attempt_observation import begin_attempt, settle_attempt
 from ori.reasoning.approval_replies import (
@@ -43,6 +43,8 @@ from ori.reasoning.approval_replies import (
     classify_approval_response,
     names_another_proposal,
 )
+from ori.security.approvers.forms import PhoneIngress, is_e164
+from ori.security.approvers.registry import is_registry_text, whatsapp_code_in
 from ori.security.remote_commands.commands import (
     RemoteCommand,
     RemoteCommandVerifier,
@@ -50,10 +52,6 @@ from ori.security.remote_commands.commands import (
     normalize_configured_sender,
     normalize_remote_command_sender,
     verify_extracted_remote_command,
-)
-from ori.security.remote_commands.responses import (
-    format_remote_command_execution_response,
-    format_remote_command_rejection_response,
 )
 from ori.security.remote_commands.throttle import (
     RemoteCommandThrottleDecision,
@@ -63,10 +61,65 @@ from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
 
-_WHATSAPP_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000
-_WHATSAPP_MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
+# Both log each request's URL, whose query names the number asked for.
+logging.getLogger("twilio.http_client").setLevel(logging.WARNING)
+logging.getLogger("urllib3.connectionpool").setLevel(logging.INFO)
+
+#: How far the provider's clock may stand from this one: a request reaches back
+#: this much further than the time it is for.
+CLOCK_SKEW_MS: Final = 5 * 60 * 1000
+#: Records in one read, newest first. A read that returns this many is partial.
+INBOUND_PAGE: Final = 100
+_ADDRESS_PREFIX: Final = "whatsapp:"
+_POSSESSION_INTENT: Final = "enrolment_possession"
 _DELIVERED_STATUSES = frozenset({"delivered", "read"})
 _TERMINAL_FAILURE_STATUSES = frozenset({"failed", "undelivered", "canceled"})
+
+
+@dataclass(frozen=True)
+class InboundPage:
+    """One read of the provider's message list."""
+
+    #: The records that passed every check, oldest first.
+    records: tuple[InboundWhatsAppMessage, ...]
+    #: The provider's time of the newest record read, refused ones included.
+    newest_ms: int | None
+    #: The read returned as many records as it asked for, so older ones may
+    #: be unread.
+    partial: bool
+
+
+def polled_sender(address: object) -> str | None:
+    """The E.164 number in a record's sender, once exactly one `whatsapp:`
+    prefix is removed; None for any other form."""
+    if not isinstance(address, str) or not address.startswith(_ADDRESS_PREFIX):
+        return None
+    value = address[len(_ADDRESS_PREFIX) :]
+    return value if is_e164(value) else None
+
+
+def admitted_record(
+    message: object, recipient: str
+) -> tuple[InboundWhatsAppMessage | None, str]:
+    """A provider *message* as an inbound record, or None and why it is refused.
+
+    Only the record's own fields decide: neither the request's filters nor the
+    number it asked for stands in for one (tier-c-approvers/v2).
+    """
+    if getattr(message, "direction", None) != "inbound":
+        return None, "not_inbound"
+    if getattr(message, "to", None) != recipient:
+        return None, "other_recipient"
+    sender = getattr(message, "from_", None)
+    if not isinstance(sender, str) or polled_sender(sender) is None:
+        return None, "sender_refused"
+    body = getattr(message, "body", None)
+    if not isinstance(body, str) or not body:
+        return None, "no_text"
+    sid, sent_ms = getattr(message, "sid", None), _sent_ms(message)
+    if not isinstance(sid, str) or not sid or sent_ms is None:
+        return None, "incomplete"
+    return InboundWhatsAppMessage(sid, sender, body, sent_ms), ""
 
 
 # ── Provider protocol ─────────────────────────────────────────────────────────
@@ -85,14 +138,6 @@ class WhatsAppProvider(Protocol):
         """Submit one approved business template."""
         raise NotImplementedError
 
-    async def send_session_reply(
-        self,
-        to: str,
-        message: str,
-    ) -> AlertSendReceipt:
-        """Submit free-form text inside a caller-proven reply window."""
-        raise NotImplementedError
-
     async def get_incoming(
         self,
         from_number: str,
@@ -103,6 +148,18 @@ class WhatsAppProvider(Protocol):
         *since_ms* is a Unix timestamp in milliseconds (UTC).
         Returns an empty list when there are no matching messages.
         """
+        raise NotImplementedError
+
+    @property
+    def ready(self) -> bool:
+        """Whether this run can send and read at all."""
+        raise NotImplementedError
+
+    async def read_inbound(
+        self, since_ms: int, from_number: str | None = None
+    ) -> InboundPage | None:
+        """The newest records since *since_ms*, from every sender or one;
+        None when nothing could be read."""
         raise NotImplementedError
 
     async def get_delivery_receipt(
@@ -142,13 +199,16 @@ class TwilioProvider:
         self._rate_limit_cooldown_s = max(
             5.0, float(os.environ.get("TWILIO_RATE_LIMIT_COOLDOWN_S", "30.0"))
         )
-        self._last_incoming_poll_monotonic = 0.0
-        self._next_incoming_poll_monotonic = 0.0
+        # Reads take turns in the order they were asked for, so a rate bound or
+        # a 429 backoff delays every reader alike and starves none.
+        self._read_turn = asyncio.Lock()
+        self._next_read_monotonic = 0.0
+        self._backoff_until_monotonic = 0.0
+        self._logged_at: dict[str, float] = {}
         self._ready = bool(self._sid and self._token and self._from)
         if self._ready and not self._from.lower().startswith("whatsapp:+"):
             logger.error(
-                "TwilioProvider: TWILIO_WHATSAPP_FROM must start with 'whatsapp:+'; got %r",
-                self._from,
+                "TwilioProvider: TWILIO_WHATSAPP_FROM must start with 'whatsapp:+'"
             )
             self._ready = False
         if not self._ready:
@@ -176,34 +236,32 @@ class TwilioProvider:
             ),
         )
 
-    async def send_session_reply(
-        self,
-        to: str,
-        message: str,
-    ) -> AlertSendReceipt:
-        return await self._send(to=to, body=message)
+    def _client(self) -> Any:
+        """A provider client whose requests end by themselves: a wait cut by
+        `wait_for` leaves its thread running, and the threads are shared."""
+        from twilio.http.http_client import TwilioHttpClient
+        from twilio.rest import Client
+
+        return Client(
+            self._sid,
+            self._token,
+            http_client=TwilioHttpClient(timeout=self._request_timeout_s),
+        )
 
     async def _send(self, *, to: str, **message_fields: str) -> AlertSendReceipt:
         if not self._ready:
-            logger.warning(
-                "TwilioProvider: skipped send (credentials not configured). to=%r", to
-            )
+            logger.warning("TwilioProvider: skipped send (credentials not configured)")
             return AlertSendReceipt.refused(
                 channel="whatsapp", error="credentials_not_configured"
             )
         if not str(to).lower().startswith("whatsapp:+"):
-            logger.error(
-                "TwilioProvider: destination must start with 'whatsapp:+'; got %r",
-                to,
-            )
+            logger.error("TwilioProvider: destination must start with 'whatsapp:+'")
             return AlertSendReceipt.refused(
                 channel="whatsapp", error="invalid_destination"
             )
 
         try:
-            from twilio.rest import Client
-
-            client = Client(self._sid, self._token)
+            client = self._client()
             # Twilio's Python SDK is synchronous — run in executor to avoid
             # blocking the event loop.
             provider_message = await asyncio.wait_for(
@@ -229,8 +287,7 @@ class TwilioProvider:
                     or accepted_at_ms
                 )
             logger.info(
-                "TwilioProvider: message accepted to=%r sid=%s status=%s",
-                to,
+                "TwilioProvider: message accepted sid=%s status=%s",
                 provider_message_id,
                 provider_status,
             )
@@ -242,99 +299,129 @@ class TwilioProvider:
                 accepted_at_ms=accepted_at_ms,
                 delivered_at_ms=delivered_at_ms,
             )
-        except Exception:
-            logger.exception("TwilioProvider: message submission failed to %r", to)
+        except Exception as exc:
+            logger.error(
+                "TwilioProvider: message submission failed (%s)", _provider_error(exc)
+            )
             return AlertSendReceipt.refused(
                 channel="whatsapp", error="provider_submission_failed"
             )
+
+    @property
+    def ready(self) -> bool:
+        return self._ready
 
     async def get_incoming(
         self,
         from_number: str,
         since_ms: int,
     ) -> list[InboundWhatsAppMessage]:
-        """Poll Twilio for inbound messages from *from_number* after *since_ms*.
+        """The admitted records since *since_ms*, asking for *from_number*'s.
 
         Returns typed provider records in chronological order.
         """
-        if not self._ready:
-            return []
         if not str(from_number).lower().startswith("whatsapp:+"):
             logger.error(
-                "TwilioProvider.get_incoming: source number must start with 'whatsapp:+'; got %r",
-                from_number,
+                "TwilioProvider.get_incoming: source number must start with "
+                "'whatsapp:+'"
             )
             return []
+        page = await self.read_inbound(since_ms, from_number)
+        return [] if page is None else list(page.records)
 
-        now_mono = time.monotonic()
-        if now_mono < self._next_incoming_poll_monotonic:
-            return []
-        if (
-            now_mono - self._last_incoming_poll_monotonic
-            < self._min_incoming_poll_interval_s
-        ):
-            return []
-        self._last_incoming_poll_monotonic = now_mono
-
+    async def read_inbound(
+        self, since_ms: int, from_number: str | None = None
+    ) -> InboundPage | None:
+        """One bounded request, made on this caller's turn."""
+        if not self._ready:
+            return None
+        await self._take_read_turn()
         try:
-            import datetime
-
-            from twilio.rest import Client
-
-            # Convert ms timestamp to a datetime for the Twilio filter
-            since_dt = datetime.datetime.fromtimestamp(
+            since = datetime.datetime.fromtimestamp(
                 since_ms / 1000.0, tz=datetime.timezone.utc
             )
-            client = Client(self._sid, self._token)
+            client = self._client()
+            sender = {} if from_number is None else {"from_": from_number}
             messages = await asyncio.wait_for(
                 asyncio.to_thread(
                     client.messages.list,
-                    from_=from_number,
                     to=self._from,
-                    date_sent_after=since_dt,
+                    date_sent_after=since,
+                    limit=INBOUND_PAGE,
+                    page_size=INBOUND_PAGE,
+                    **sender,
                 ),
                 timeout=self._request_timeout_s,
             )
-            inbound: list[InboundWhatsAppMessage] = []
-            for message in messages:
-                body = getattr(message, "body", None)
-                provider_message_id = str(getattr(message, "sid", "") or "")
-                received_at_ms = _provider_datetime_ms(
-                    getattr(message, "date_sent", None)
-                    or getattr(message, "date_created", None)
-                )
-                if body is None or not provider_message_id or received_at_ms is None:
-                    continue
-                inbound.append(
-                    InboundWhatsAppMessage(
-                        provider_message_id=provider_message_id,
-                        from_number=str(
-                            getattr(message, "from_", from_number) or from_number
-                        ),
-                        body=str(body),
-                        received_at_ms=received_at_ms,
-                    )
-                )
-            inbound.sort(
-                key=lambda item: (item.received_at_ms, item.provider_message_id)
-            )
-            return inbound
+            return self._admitted_page(messages)
         except Exception as exc:
-            status = getattr(exc, "status", None)
-            code = getattr(exc, "code", None)
-            if status == 429 or code == 20429:
-                self._next_incoming_poll_monotonic = (
+            if (
+                getattr(exc, "status", None) == 429
+                or getattr(exc, "code", None) == 20429
+            ):
+                self._backoff_until_monotonic = (
                     time.monotonic() + self._rate_limit_cooldown_s
                 )
                 logger.warning(
-                    "TwilioProvider.get_incoming: rate-limited; backing off for %.1fs",
+                    "TwilioProvider: rate-limited; no message is read for %.1fs",
                     self._rate_limit_cooldown_s,
                 )
-            logger.exception(
-                "TwilioProvider.get_incoming: failed to fetch messages from %r",
-                from_number,
+            elif self._log_due("read_failed"):
+                logger.error(
+                    "TwilioProvider: inbound messages could not be read (%s)",
+                    _provider_error(exc),
+                )
+            return None
+
+    async def _take_read_turn(self) -> None:
+        async with self._read_turn:
+            while True:
+                wait = (
+                    max(self._next_read_monotonic, self._backoff_until_monotonic)
+                    - time.monotonic()
+                )
+                if wait <= 0:
+                    break
+                await asyncio.sleep(wait)
+            self._next_read_monotonic = (
+                time.monotonic() + self._min_incoming_poll_interval_s
             )
-            return []
+
+    def _admitted_page(self, messages: list[Any]) -> InboundPage:
+        records: list[InboundWhatsAppMessage] = []
+        times: list[int] = []
+        refused: dict[str, int] = {}
+        for message in messages:
+            sent_ms = _sent_ms(message)
+            if sent_ms is not None:
+                times.append(sent_ms)
+            record, reason = admitted_record(message, self._from)
+            if record is None:
+                refused[reason] = refused.get(reason, 0) + 1
+            else:
+                records.append(record)
+        for reason, count in sorted(refused.items()):
+            if self._log_due(reason):
+                logger.warning(
+                    "TwilioProvider: %d inbound record(s) in one read refused (%s)",
+                    count,
+                    reason,
+                )
+        records.sort(key=lambda item: (item.received_at_ms, item.provider_message_id))
+        return InboundPage(
+            records=tuple(records),
+            newest_ms=max(times, default=None),
+            partial=len(messages) >= INBOUND_PAGE,
+        )
+
+    def _log_due(self, reason: str) -> bool:
+        """At most one line a minute for each *reason*: a window is read again
+        and again, and an outage fails every read."""
+        now = time.monotonic()
+        if now - self._logged_at.get(reason, float("-inf")) < 60.0:
+            return False
+        self._logged_at[reason] = now
+        return True
 
     async def get_delivery_receipt(
         self,
@@ -343,9 +430,7 @@ class TwilioProvider:
         if not self._ready or not provider_message_id:
             return None
         try:
-            from twilio.rest import Client
-
-            client = Client(self._sid, self._token)
+            client = self._client()
             provider_message = await asyncio.wait_for(
                 asyncio.to_thread(client.messages(provider_message_id).fetch),
                 timeout=self._request_timeout_s,
@@ -369,10 +454,11 @@ class TwilioProvider:
                 delivered_at_ms=delivered_at_ms,
                 terminal_failure=status in _TERMINAL_FAILURE_STATUSES,
             )
-        except Exception:
-            logger.exception(
-                "TwilioProvider.get_delivery_receipt: failed for sid=%s",
+        except Exception as exc:
+            logger.error(
+                "TwilioProvider.get_delivery_receipt: failed for sid=%s (%s)",
                 provider_message_id,
+                _provider_error(exc),
             )
             return None
 
@@ -447,52 +533,42 @@ class WhatsAppAction:
                 template_id,
                 alert.template_variables,
             )
-        except Exception:
-            logger.exception(
-                "WhatsAppAction.submit: provider raised unexpectedly for to=%r",
-                to_number,
+        except Exception as exc:
+            logger.error(
+                "WhatsAppAction.submit: provider raised unexpectedly (%s)",
+                _provider_error(exc),
             )
             settle_attempt(begun, None)
             return AlertSendReceipt.refused(channel="whatsapp", error="provider_raised")
         settle_attempt(begun, receipt)
         return receipt
 
-    async def send_reply(
-        self,
-        reply: WhatsAppSessionReply,
-        to_number: str,
-    ) -> bool:
-        """Send a free-form reply only when bound to a fresh inbound message."""
+    @property
+    def can_receive(self) -> bool:
+        """Whether this run's provider can be polled."""
+        return self._provider.ready
 
-        inbound = reply.in_reply_to
-        age_ms = now_ms() - int(inbound.received_at_ms)
-        if not inbound.provider_message_id:
-            logger.warning("WhatsAppAction.send_reply: inbound provider SID is missing")
+    @property
+    def can_send_possession(self) -> bool:
+        """Whether a template for a candidate's possession code is configured."""
+        return bool(self._templates.get(_POSSESSION_INTENT))
+
+    async def send_possession_code(self, code: str, to_number: str) -> bool:
+        """Send *code* under the `enrolment_possession` template, whose one
+        variable it is; True when the provider accepted it."""
+        template_id = self._templates.get(_POSSESSION_INTENT, "")
+        if not template_id:
             return False
-        sender = normalize_remote_command_sender("whatsapp", inbound.from_number)
-        if not sender or sender != normalize_configured_sender("whatsapp", to_number):
-            logger.warning(
-                "WhatsAppAction.send_reply: destination is not the inbound sender"
-            )
-            return False
-        if (
-            age_ms < -_WHATSAPP_MAX_CLOCK_SKEW_MS
-            or max(age_ms, 0) >= _WHATSAPP_REPLY_WINDOW_MS
-        ):
-            logger.warning(
-                "WhatsAppAction.send_reply: inbound reply window is not open sid=%s",
-                inbound.provider_message_id,
-            )
-            return False
-        try:
-            receipt = await self._provider.send_session_reply(to_number, reply.body)
-        except Exception:
-            logger.exception(
-                "WhatsAppAction.send_reply: provider raised unexpectedly for to=%r",
-                to_number,
-            )
-            return False
+        receipt = await self._provider.send_template(
+            f"{_ADDRESS_PREFIX}{to_number}", template_id, (code,)
+        )
         return bool(receipt.accepted)
+
+    async def read_inbound(
+        self, since_ms: int, from_number: str | None = None
+    ) -> InboundPage | None:
+        """One page of the provider's records (:class:`WhatsAppProvider`)."""
+        return await self._provider.read_inbound(since_ms, from_number)
 
     async def get_delivery_receipt(
         self,
@@ -500,10 +576,11 @@ class WhatsAppAction:
     ) -> AlertDeliveryReceipt | None:
         try:
             return await self._provider.get_delivery_receipt(provider_message_id)
-        except Exception:
-            logger.exception(
-                "WhatsAppAction.get_delivery_receipt: provider raised for sid=%s",
+        except Exception as exc:
+            logger.error(
+                "WhatsAppAction.get_delivery_receipt: provider raised for sid=%s (%s)",
                 provider_message_id,
+                _provider_error(exc),
             )
             return None
 
@@ -544,79 +621,37 @@ class WhatsAppAction:
         sender = normalize_configured_sender("whatsapp", from_number)
 
         while time.monotonic() < deadline:
-            messages = await self._provider.get_incoming(from_number, since_ms)
+            messages = await self._provider.get_incoming(
+                from_number, since_ms - CLOCK_SKEW_MS
+            )
+            if time.monotonic() >= deadline:
+                break  # Judged now, after the fetch: a late reply answers nothing.
             for inbound in messages:
+                if (
+                    normalize_remote_command_sender("whatsapp", inbound.from_number)
+                    != sender
+                ):
+                    continue
                 reply = inbound.body
-                command_payload = {"text": reply}
+                if is_registry_text(reply) or whatsapp_code_in(reply) is not None:
+                    continue  # The approver registry's, read by its own poll.
                 extracted_command = extract_remote_command_payload(
-                    command_payload,
+                    {"text": reply},
                     channel="whatsapp",
                     from_number=sender,
                 )
-                if _passed_over(inbound, proposal_id, extracted_command, refused_ids):
-                    continue
                 if extracted_command is not None:
-                    command_id = str(extracted_command.get("command_id", "") or "")
-                    if command_id and command_id in seen_remote_command_ids:
-                        continue
-                    if command_id:
-                        seen_remote_command_ids.add(command_id)
-                    command_result = await verify_extracted_remote_command(
-                        extracted_command,
-                        channel="whatsapp",
-                        state_store=self._state_store,
-                        verifier=self._remote_command_verifier,
-                    )
-                    if command_result.accepted:
-                        logger.info(
-                            "WhatsAppAction.listen_for_response: accepted remote command command_id=%s command=%s",
-                            command_result.command.command_id
-                            if command_result.command
-                            else "",
-                            command_result.command.command
-                            if command_result.command
-                            else "",
+                    # An earlier listen judged one dated before this listen.
+                    if inbound.received_at_ms >= since_ms:
+                        await self._judge_remote_command(
+                            extracted_command, sender, seen_remote_command_ids
                         )
-                        if (
-                            self._remote_command_handler is not None
-                            and command_result.command
-                        ):
-                            execution_result = await self._remote_command_handler(
-                                command_result.command
-                            )
-                            await self._send_remote_command_feedback(
-                                to_number=from_number,
-                                message=format_remote_command_execution_response(
-                                    execution_result
-                                ),
-                                inbound=inbound,
-                            )
-                    else:
-                        logger.warning(
-                            "WhatsAppAction.listen_for_response: rejected remote command reason=%s",
-                            command_result.reason,
-                        )
-                        throttle_decision = await evaluate_rejection_feedback(
-                            state_store=self._state_store,
-                            channel="whatsapp",
-                            from_number=sender,
-                        )
-                        if throttle_decision.incident_logged:
-                            await self._notify_remote_command_incident(
-                                throttle_decision
-                            )
-                        if throttle_decision.send_feedback:
-                            await self._send_remote_command_feedback(
-                                to_number=from_number,
-                                message=format_remote_command_rejection_response(),
-                                inbound=inbound,
-                            )
                     continue
-
+                if _passed_over(inbound, proposal_id, since_ms, refused_ids):
+                    continue
                 logger.info(
-                    "WhatsAppAction.listen_for_approval_response: received reply "
-                    "from %r sid=%s",
-                    from_number,
+                    "WhatsAppAction.listen_for_approval_response: received a reply "
+                    "sid=%s",
                     inbound.provider_message_id,
                 )
                 return InboundApprovalResponse(
@@ -625,6 +660,7 @@ class WhatsAppAction:
                     from_number=inbound.from_number,
                     received_at_ms=inbound.received_at_ms,
                     provider_message_id=inbound.provider_message_id,
+                    ingress=PhoneIngress.WHATSAPP_POLL,
                 )
 
             remaining = deadline - time.monotonic()
@@ -634,9 +670,8 @@ class WhatsAppAction:
 
         logger.warning(
             "WhatsAppAction.listen_for_response: timed out after %ds waiting "
-            "for reply from %r",
+            "for a reply",
             timeout_seconds,
-            from_number,
         )
         return None
 
@@ -657,30 +692,43 @@ class WhatsAppAction:
         )
         return response.body if response is not None else None
 
-    async def _send_remote_command_feedback(
-        self,
-        *,
-        to_number: str,
-        message: str,
-        inbound: InboundWhatsAppMessage,
-    ) -> bool:
-        try:
-            sent = await self.send_reply(
-                WhatsAppSessionReply(body=message, in_reply_to=inbound),
-                to_number,
+    async def _judge_remote_command(
+        self, command: dict[str, Any], sender: str, seen: set[str]
+    ) -> None:
+        """Verify one structured command and run it. Its outcome is logged and
+        never answered: no approved template carries it."""
+        command_id = str(command.get("command_id", "") or "")
+        if command_id and command_id in seen:
+            return
+        if command_id:
+            seen.add(command_id)
+        verdict = await verify_extracted_remote_command(
+            command,
+            channel="whatsapp",
+            state_store=self._state_store,
+            verifier=self._remote_command_verifier,
+        )
+        if verdict.accepted:
+            logger.info(
+                "WhatsAppAction.listen_for_response: accepted remote command "
+                "command_id=%s command=%s",
+                verdict.command.command_id if verdict.command else "",
+                verdict.command.command if verdict.command else "",
             )
-        except Exception:
-            logger.exception(
-                "WhatsAppAction: remote command feedback send raised for to=%r",
-                to_number,
-            )
-            return False
-        if not sent:
-            logger.warning(
-                "WhatsAppAction: failed to send remote command feedback to %r",
-                to_number,
-            )
-        return bool(sent)
+            if self._remote_command_handler is not None and verdict.command:
+                await self._remote_command_handler(verdict.command)
+            return
+        logger.warning(
+            "WhatsAppAction.listen_for_response: rejected remote command reason=%s",
+            verdict.reason,
+        )
+        throttle = await evaluate_rejection_feedback(
+            state_store=self._state_store,
+            channel="whatsapp",
+            from_number=sender,
+        )
+        if throttle.incident_logged:
+            await self._notify_remote_command_incident(throttle)
 
     async def _notify_remote_command_incident(
         self,
@@ -697,26 +745,29 @@ class WhatsAppAction:
 def _passed_over(
     inbound: InboundWhatsAppMessage,
     code: str | None,
-    command: object,
+    since_ms: int,
     refused: set[str],
 ) -> bool:
     """Whether the listener for the ask with *code* leaves *inbound* unread.
 
-    A reply naming another ask is that ask's. A reply that is no remote
-    *command* and names no code is one the dispatcher would refuse; the
-    provider keeps it, so a listen started again would only read it again.
-    It is reported once per listen (*refused*, its provider IDs).
+    A reply naming another ask is that ask's. A reply that names no code is one
+    the dispatcher would refuse; the provider keeps it, so a listen started
+    again would only read it again. It is reported once per listen (*refused*,
+    its provider IDs), and not at all when it is dated before the ask.
     """
     if names_another_proposal(inbound.body, code):
         return True
-    if not code or command is not None:
+    if not code:
         return False
     heard = classify_approval_response(
         classifiable_reply(inbound.body), reply_code=code
     )
     if heard != "invalid":
         return False
-    if inbound.provider_message_id not in refused:
+    if (
+        inbound.received_at_ms >= since_ms
+        and inbound.provider_message_id not in refused
+    ):
         refused.add(inbound.provider_message_id)
         logger.warning(
             "WhatsAppAction.listen_for_approval_response: a reply sid=%s named "
@@ -724,6 +775,23 @@ def _passed_over(
             inbound.provider_message_id,
         )
     return True
+
+
+def _provider_error(exc: BaseException) -> str:
+    """What a provider's failure may say in a log: its type and numbers. Its
+    text can carry a recipient, a body or an account's request URL."""
+    parts = [type(exc).__name__]
+    for name in ("status", "code"):
+        value = getattr(exc, name, None)
+        if type(value) is int:
+            parts.append(f"{name}={value}")
+    return " ".join(parts)
+
+
+def _sent_ms(message: object) -> int | None:
+    return _provider_datetime_ms(
+        getattr(message, "date_sent", None) or getattr(message, "date_created", None)
+    )
 
 
 def _provider_datetime_ms(value: object) -> int | None:

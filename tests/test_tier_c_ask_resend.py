@@ -368,7 +368,7 @@ class TestAResendConfersNothing:
         self, tmp_path: Any, enrolled_now: tuple[str, ...]
     ) -> None:
         operator = _FlakyOperator(refuse=99, reply=None)
-        real = dispatcher_module.sms_approvers
+        real = dispatcher_module.phone_approvers
         calls = 0
 
         async def approvers(store: Any, provider: Any) -> tuple[str, ...]:
@@ -376,7 +376,7 @@ class TestAResendConfersNothing:
             calls += 1
             return await real(store, provider) if calls == 1 else enrolled_now
 
-        with patch.object(dispatcher_module, "sms_approvers", approvers):
+        with patch.object(dispatcher_module, "phone_approvers", approvers):
             outcome, _, _, decisions = await _run(tmp_path, operator, timeout=1)
         assert outcome.approved is False
         assert len(operator.asks) == 1

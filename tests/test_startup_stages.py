@@ -245,6 +245,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_start_sms_modem_receive_if_enabled",
             "_start_sms_webhook_if_enabled",
             "_start_telemetry_export_if_enabled",
+            "_start_whatsapp_ingress_if_enabled",
         },
     ),
     "operator_services": (
