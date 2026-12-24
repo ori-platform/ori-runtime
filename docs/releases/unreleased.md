@@ -344,7 +344,7 @@ release is cut.
   refused here: v2's `name_taken_by_unchanged_hardware_fresh_against_that_zone`
   is. The added-zone corpus (`added-zone-vectors-v3.json`) and safety-profile/v2's
   orphan-adoption corpus, now with a trip held under a binding withheld as
-  behind the inventory, are vendored at ori-specs 18b32a5b and run here. A
+  behind the inventory, are vendored at ori-specs 38a50e3 and run here. A
   firmware manifest declaring `device_key_domains` (firmware-telemetry/v3) is
   still refused as an unknown member (#1427).
 - **A Tier C safe default's notice is mandatory unless the proposal was
