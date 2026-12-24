@@ -2134,7 +2134,7 @@ def _install_leaves(
         CoAPAction,
         "resolve",
         lambda _self, name, _payload=None: CoAPCommandTarget(
-            name, "coap://192.0.2.10/probe", "POST", b"{}"
+            name, "coap://192.0.2.10/probe", "POST", b"{}", b"{}"
         ),
     )
     monkeypatch.setattr(

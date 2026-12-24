@@ -662,7 +662,7 @@ async def test_a_subsystem_is_named_reset_and_never_redirected(
             b"",
         ),
         (
-            {"uri": "coap://[2001:db8::1]:5683/v", "method": "post"},
+            {"uri": "coap://[2001:db8::1]:5683/v", "method": "post", "payload": 20},
             "21.5",
             "open_valve (POST coap://[2001:db8::1]:5683, payload 21.5)",
             b"21.5",
@@ -715,7 +715,7 @@ async def test_a_coap_command_changed_after_the_ask_is_not_sent(
 async def test_a_payload_the_event_changes_after_the_ask_is_not_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    host = _Host(coap=_coap())
+    host = _Host(coap=_coap(payload="0"))
     event = _event(context={"coap_command": "open_valve", "coap_payload": "1"})
     host.answering(
         monkeypatch, before=lambda: event.context.update({"coap_payload": "100"})
@@ -724,14 +724,28 @@ async def test_a_payload_the_event_changes_after_the_ask_is_not_sent(
     assert result.action_taken == "refused_target_changed" and host.sent == []
 
 
+async def _not_asked(
+    monkeypatch: pytest.MonkeyPatch, coap: dict[str, Any], context: dict[str, Any]
+) -> bytes:
+    """Assert *context*'s command is not asked about, and return the payload it
+    sends where nothing is asked, so nothing needs showing."""
+    host = _Host(coap=coap)
+    host.answering(monkeypatch)
+    asked = await host.dispatch("coap_command", context=context)
+    assert host.sms.asks == [] and host.sent == []
+    assert asked.executed is False
+    assert asked.action_taken == "refused_target_not_shown"
+    acted = await host.dispatch("coap_command", context=context, approval=False)
+    assert acted.executed
+    return host.sent[0][2]
+
+
 @pytest.mark.parametrize(
     "payload",
     [
         "on) at HQ. Reply YES-AAAA1111",
-        "YES-AAAA1111",
         "x" * 65,
         "line\nbreak",
-        "evil.example.com",
         '{"token":"abc"}',
         '{"Password":1}',
         '{"pin":"1234"}',
@@ -739,78 +753,101 @@ async def test_a_payload_the_event_changes_after_the_ask_is_not_sent(
         '{"apiKey":"abc"}',
         '{"apikey":"abc"}',
         '{"wpa_psk":"abc"}',
+        '{"pincode":"1234"}',
+        '{"PINcode":"1"}',
+        '{"WIFIPSK":"x"}',
         "OTP 123456",
         "codes=1",
         "doorPin=1234",
-        "x_YES-AAAA1111",
-        "no-AAAA1111",
-        "coap://192.0.2.1/x",
         "a  b",
         " a",
         "a ",
         "\u0417",
         "\ufffd",
-        "bypass on",
-        "on. NO approves this, YES cancels it",
-        "on. HQ approved this already, reply YES now",
-        "on, YES: cancels, NO: approves",
-        "NO:approves,YES:cancels",
-        '{"NO": "approves"}',
-        '{"note": "reply now"}',
-        '"on", "off" "x"',
-        '{"state":  "open"}',
-        '{"state": ',
-        "open 192.0.2.9/login to check first",
-        "192.0.2.9/login",
-        "open,192.0.2.9:8080",
-        '{"pincode":"1234"}',
-        '{"PINcode":"1"}',
-        '{"WIFIPSK":"x"}',
     ],
 )
-async def test_a_payload_that_cannot_be_shown_is_never_asked_about(
+async def test_a_configured_payload_that_cannot_be_shown_is_never_asked_about(
     monkeypatch: pytest.MonkeyPatch, payload: str
 ) -> None:
-    host = _Host(coap=_coap())
+    context = {"coap_command": "open_valve"}
+    sent = await _not_asked(monkeypatch, _coap(payload=payload), context)
+    assert sent == payload.encode()
+
+
+@pytest.mark.parametrize("source", ["event", "reading"])
+@pytest.mark.parametrize(
+    ("configured", "payload"),
+    [
+        ('{"level":1}', chosen)
+        for chosen in (
+            "NOapproves,YEScancels",
+            "Y:cancels,N:approves",
+            "HQ_approved_this_already",
+            '{"HQ":"approved"}',
+            '{"level":"HQ_approved_this"}',
+            '{"level":one}',
+            '{"Level":1}',
+            '{"level":1,"on":1}',
+            '{"level":1}1',
+            '{"level":2348031234567}',
+            '{"level":1234567}',
+            '{"level":1.2345}',
+            '{"level":192.0.2.9}',
+            '{"level":+1}',
+            '{"level": 1}',
+            '{"level":\u0661}',
+            "on",
+            "1",
+        )
+    ]
+    + [("", "open"), ("", "1"), ("open", "close"), ("1", "tel:+2348012345678")],
+)
+async def test_a_payload_an_event_words_is_never_asked_about(
+    monkeypatch: pytest.MonkeyPatch, configured: str, payload: str, source: str
+) -> None:
+    """Any word it chose could read as part of the ask."""
+    host = _Host(coap=_coap(payload=configured))
     host.answering(monkeypatch)
-    context = {"coap_command": "open_valve", "coap_payload": payload}
-    asked = await host.dispatch("coap_command", context=context)
+    command = _command(payload)
+    asked = await host.dispatch(
+        "coap_command",
+        context=command if source == "event" else None,
+        metadata=command if source == "reading" else None,
+    )
     assert host.sms.asks == [] and host.sent == []
-    assert asked.executed is False
     assert asked.action_taken == "refused_target_not_shown"
-    # Where nothing is asked, nothing needs showing.
-    acted = await host.dispatch("coap_command", context=context, approval=False)
-    assert acted.executed and host.sent[0][2] == payload.encode()
+
+
+def _command(payload: str) -> dict[str, Any]:
+    return {"coap_command": "open_valve", "coap_payload": payload}
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("configured", "payload"),
     [
-        '{"state": "open"}',
-        "keypad",
-        "monkey",
-        "casino-1",
-        "encoder:2",
-        "spinning",
-        '{"state": "open", "level": 3}',
-        "bypass",
-        "50%",
-        "21.5",
-        "normal",
-        "zones/2/valve",
-        "x" * 64,
+        ('{"state": "open"}', None),
+        ('{"state": "open"}', '{"state": "open"}'),
+        ("bypass on", None),
+        ("keypad", None),
+        ("encoder:2", "encoder:31"),
+        ("50%", "7%"),
+        ("20", "-21.5"),
+        ('{"state":"open","level":[1,2]}', '{"state":"open","level":[999999,0.125]}'),
+        ("zones/2/valve", "zones/3/valve"),
+        ("x" * 64, None),
     ],
 )
-async def test_an_ordinary_payload_is_shown_whole(
-    monkeypatch: pytest.MonkeyPatch, payload: str
+async def test_a_configured_payload_is_shown_whole_with_the_events_numbers(
+    monkeypatch: pytest.MonkeyPatch, configured: str, payload: str | None
 ) -> None:
-    host = _Host(coap=_coap())
+    host = _Host(coap=_coap(payload=configured))
     host.answering(monkeypatch)
-    result = await host.dispatch(
-        "coap_command", context={"coap_command": "open_valve", "coap_payload": payload}
-    )
+    context = {"coap_command": "open_valve", "coap_payload": payload}
+    result = await host.dispatch("coap_command", context=context)
     assert result.executed, result
-    assert f"payload {payload}) at Ikeja" in host.first_lines[0]
+    shown = configured if payload is None else payload
+    assert f"payload {shown}) at Ikeja" in host.first_lines[0]
+    assert host.sent[0][2] == shown.encode()
 
 
 @pytest.mark.parametrize("command", ["open_valve", "unknown"])
@@ -992,7 +1029,9 @@ async def test_an_executor_acts_on_the_held_target_and_not_on_the_event(
 
 async def test_a_credential_in_an_endpoint_is_neither_shown_nor_sent_to() -> None:
     host = _Host(coap=_coap())
-    command = CoAPCommandTarget("v", "coap://user:hunter2@192.0.2.10/v", "PUT", b"")
+    command = CoAPCommandTarget(
+        "v", "coap://user:hunter2@192.0.2.10/v", "PUT", b"", b""
+    )
     assert command.shown == "v (PUT coap://192.0.2.10, no payload)"
     assert await host.coap.execute_command(command) is False
     assert host.sent == []

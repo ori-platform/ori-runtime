@@ -645,10 +645,12 @@ release is cut.
   cooldown, so the next reading does not ask again. A target that cannot be shown
   whole and safely is not asked about (`refused_target_not_shown`): a process name
   over 128 characters, with a non-ASCII or control character, or with no letter or
-  digit; a CoAP payload over 64 characters, with any but letters, digits and
-  `_ . , : { } [ ] " + = - / %`, with a space not beside a JSON key, or holding a
-  link, an IPv4 address, the word `YES` or `NO`, or a word such as `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`. A governed relay ask
-  already named its zone on SMS; the WhatsApp template, the console and the LAN
+  digit; a CoAP payload an event or reading chose that differs from the command's
+  configured one in more than its numbers, or one over 64 characters, with any but
+  letters, digits, single spaces and `_ . , : { } [ ] " + = - / %`, or holding a
+  word such as `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`.
+  Configure one command per state instead of wording its payload in an event. A
+  governed relay ask already named its zone on SMS; the WhatsApp template, the console and the LAN
   app's summary now name it too. An action and target that do not fit the
   WhatsApp template's 64 characters are asked on SMS only, and a proposal that
   does not fit the LAN summary is not shown there. The template body is

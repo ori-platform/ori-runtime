@@ -65,28 +65,32 @@ def _as_bool(value: object, default: bool = False) -> bool:
     return default
 
 
-# An event can choose the payload, so an ask shows only these characters, which
-# close no bracket and end no line. A space shows only after a JSON key's colon
-# or before a JSON key, so a payload cannot read as a sentence of the ask.
-_SHOWN_PAYLOAD = re.compile(
-    r"(?:[A-Za-z0-9_.,:{}\[\]\"+=/%-]|(?<=\":) (?! |$)|(?<=,) (?=\")){1,64}"
-)
-# A link, an IPv4 address, the words an operator answers with, or a credential
-# by name.
+# What an ask shows of a payload: characters that close no bracket and end no
+# line, with single spaces between them.
+_SHOWN_PAYLOAD = re.compile(r"(?! )(?:[A-Za-z0-9_.,:{}\[\]\"+=/%-]| (?! |$)){1,64}")
+# A credential by name.
 _NEVER_SHOWN = re.compile(
-    r"\.[a-z]|//|\d\.\d+\.\d|(?<![a-z])(?:yes|no)(?![a-z])"
-    r"|(?<!by)pass|pwd|secret|token|auth|cred|bearer|apikey|pincode|psk"
+    r"(?<!by)pass|pwd|secret|token|auth|cred|bearer|apikey|pincode|psk"
     r"|(?<![a-z])(?:key|pin|code|otp)s?(?![a-z])",
     re.IGNORECASE,
 )
 _CAMEL_WORD = re.compile(r"(?<=[a-z])(?=[A-Z])")
+# Six digits and three decimals at most: a longer run can be a phone number.
+_NUMBER = re.compile(r"-?(?<![\d.])\d{1,6}(?:\.\d{1,3})?(?![\d.])")
 
 
-def _shown_payload(payload: bytes) -> str:
-    """*payload* as an ask shows it, whole, or "" when it may not be shown."""
+def _shown_payload(payload: bytes, configured: bytes) -> str:
+    """*payload* as an ask shows it, whole, or "" when it may not be shown.
+
+    An event can choose the payload, and any word it chose could shape the ask,
+    so one is shown only as the operator *configured* it, but for its numbers.
+    """
     if not payload:
         return "no payload"
     text = payload.decode("ascii", errors="replace")
+    own = configured.decode("ascii", errors="replace")
+    if text != own and _NUMBER.sub("0", text) != _NUMBER.sub("0", own):
+        return ""
     if _SHOWN_PAYLOAD.fullmatch(text) is None:
         return ""
     if _NEVER_SHOWN.search(text) or _NEVER_SHOWN.search(_CAMEL_WORD.sub("_", text)):
@@ -102,13 +106,14 @@ class CoAPCommandTarget:
     uri: str
     method: str
     payload: bytes
+    configured_payload: bytes
 
     @property
     def shown(self) -> str:
         """The name, method, host and port, and payload; "" when the payload
         cannot be shown whole and safely. The path and query can carry a
         secret, so they are never shown; the name stands for them."""
-        payload = _shown_payload(self.payload)
+        payload = _shown_payload(self.payload, self.configured_payload)
         if not payload:
             return ""
         parsed = urlparse(self.uri)
@@ -181,12 +186,7 @@ class CoAPAction:
 
         uri = str(spec.get("uri", "")).strip()
         method = str(spec.get("method", "POST")).strip().upper()
-        payload = (
-            payload_override
-            if payload_override is not None
-            else spec.get("payload", "")
-        )
-        payload_bytes = self._encode_payload(payload)
+        configured = self._encode_payload(spec.get("payload", ""))
 
         if not self._validate_target(uri=uri, method=method):
             return None
@@ -194,7 +194,12 @@ class CoAPAction:
             name=command_name,
             uri=uri,
             method=method,
-            payload=payload_bytes,
+            payload=(
+                configured
+                if payload_override is None
+                else self._encode_payload(payload_override)
+            ),
+            configured_payload=configured,
         )
 
     async def execute_command(self, command: CoAPCommandTarget) -> bool | str:
