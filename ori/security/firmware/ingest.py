@@ -533,7 +533,7 @@ class FirmwareTelemetryGate:
             return verification, []
 
         # Matched at acceptance, after every check (firmware-telemetry/v2).
-        self.reading_age.note_accepted(
+        verification.signing_start_ns = self.reading_age.note_accepted(
             version=verification.version,
             device_id=verification.device_id,
             boot_id=verification.boot_id,

@@ -29,6 +29,7 @@ class _FakeVerification:
         self.boot_id = 41
         self.capability_hash = "sha256:" + "a" * 64
         self.evaluable_sensor_ids = frozenset({"ori-fw-7c9f2b3a:ch0"})
+        self.signing_start_ns: int | None = None
 
 
 class _FakeFirmwareGate:

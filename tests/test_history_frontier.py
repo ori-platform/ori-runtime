@@ -205,9 +205,7 @@ async def test_the_registry_observes_a_reading_before_its_history_is_admitted(
     order: list[tuple[int, int]] = []
 
     class _Registry:
-        async def observe_reading(
-            self, *_: Any, licenses_close: bool = True
-        ) -> list[Any]:
+        async def observe_reading(self, *_: Any, signed: object = None) -> list[Any]:
             rows = len(await store.get_history(SENSOR, 10))
             order.append((rows, store.history_admission.pending))
             return []

@@ -193,9 +193,9 @@ async def test_a_bridged_channel_is_never_evaluated(
     site = await NodeSite(store, channel="bridged").start()
     evaluate = site.subscriber._evaluate_safety
 
-    async def spy(reading: SensorReading) -> None:
+    async def spy(reading: SensorReading, start: int | None) -> None:
         seen.append(reading.sensor_id)
-        await evaluate(reading)
+        await evaluate(reading, start)
 
     monkeypatch.setattr(site.subscriber, "_evaluate_safety", spy)
     await site.read(("bridged", OVER), ("ch0", OVER))
@@ -276,37 +276,16 @@ async def test_a_failed_evaluation_stops_no_other_reading(
     site = await NodeSite(store).start()
     evaluate = site.subscriber._evaluate_safety
 
-    async def broken(reading: SensorReading) -> None:
+    async def broken(reading: SensorReading, start: int | None) -> None:
         if reading.sensor_id.endswith(":ch1"):
             raise RuntimeError("evaluator defect")
-        await evaluate(reading)
+        await evaluate(reading, start)
 
     monkeypatch.setattr(site.subscriber, "_evaluate_safety", broken)
     await site.read(("ch1", 230.0), ("ch0", OVER))
     assert site.commander.outcome_calls == OPENED
     assert len(site.published) == 2
     assert "evaluating a firmware reading" in caplog.text
-
-
-async def test_a_node_reading_licenses_no_close(store: StateStore) -> None:
-    """Its age is unknown here, so it never energises a load, and never lifts a
-    refusal; a trip it causes still refuses the close."""
-    site = await NodeSite(store, terminal="closed").start()
-    machine = site.registry._machines[next(iter(site.registry._machines))]
-    machine.confirm_safety_path()
-    await site.read(("ch0", SAFE))
-    assert site.commander.startup_calls == []
-    assert machine.arm().refusal == "no_credible_reading"
-    await site.read(("ch0", OVER))
-    assert machine.reset().refusal == "no_credible_reading"
-    # Local readings license a close; the node's later ones only refuse it.
-    await site.registry.observe_reading(f"{NODE}:ch0", OVER, "ampere", 1.0)
-    await site.read(("ch0", SAFE))
-    assert machine.reset().refusal == "condition_active"
-    await site.registry.observe_reading(f"{NODE}:ch0", SAFE, "ampere", 1.0)
-    await site.read(("ch0", OVER))
-    assert machine.reset().refusal == "condition_active"
-    assert site.commander.startup_calls == []
 
 
 async def test_the_runtime_start_gives_the_subscriber_its_registry(

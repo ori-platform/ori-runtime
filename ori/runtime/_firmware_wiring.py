@@ -79,7 +79,7 @@ def _build_firmware_telemetry_subscriber(
     reading_age: ReadingAgeTracker | None = None,
     on_enrolled_channel: Callable[[str], None] | None = None,
     *,
-    evaluate_safety: Callable[[SensorReading], Awaitable[None]],
+    evaluate_safety: Callable[[SensorReading, int | None], Awaitable[None]],
 ) -> MqttFirmwareTelemetrySubscriber | None:
     """Instantiate the signed firmware telemetry subscriber when configured."""
     firmware_cfg = firmware_telemetry_config(config)
@@ -218,7 +218,7 @@ def build_firmware_liveness_stack(
     reading_age: ReadingAgeTracker | None = None,
     on_enrolled_channel: Callable[[str], None] | None = None,
     *,
-    evaluate_safety: Callable[[SensorReading], Awaitable[None]],
+    evaluate_safety: Callable[[SensorReading, int | None], Awaitable[None]],
 ) -> tuple[
     FirmwareLivenessSupervisor,
     MqttFirmwareTelemetrySubscriber | None,

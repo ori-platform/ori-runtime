@@ -204,8 +204,8 @@ async def test_registry_consumes_the_reading_before_the_event_bus(
     real_observe = SafetyRegistry.observe_reading
     real_publish = EventBus.publish
 
-    async def spy_observe(self, sensor_id, value, unit, quality, **licence):
-        result = await real_observe(self, sensor_id, value, unit, quality, **licence)
+    async def spy_observe(self, sensor_id, value, unit, quality, **origin):
+        result = await real_observe(self, sensor_id, value, unit, quality, **origin)
         order.append("registry")
         return result
 
@@ -584,8 +584,8 @@ async def _poll_once(tmp_path: Path, quality: Any) -> tuple[OriRuntime, Any, lis
     observed: list = []
     real_observe = registry.observe_reading
 
-    async def spy(sensor_id, value, unit, q, **licence):
-        decisions = await real_observe(sensor_id, value, unit, q, **licence)
+    async def spy(sensor_id, value, unit, q, **origin):
+        decisions = await real_observe(sensor_id, value, unit, q, **origin)
         observed.extend(decisions)
         return decisions
 

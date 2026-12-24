@@ -26,6 +26,7 @@ from ori.runtime._constants import (
 from ori.runtime._device_io import sync_power_state_from_reading
 from ori.runtime._measurement import MeasurementSupervision
 from ori.runtime._near_floor import next_run, noise_floor
+from ori.safety.registry import SignedOrigin
 from ori.sensor_connection import SendNotice, announce_late_connection, connected_late
 from ori.utils.time_utils import monotonic_ms, now_ms
 
@@ -160,7 +161,7 @@ class SensorPolling(MeasurementSupervision):
             await asyncio.sleep(sensor_cfg.poll_interval_ms / 1000)
 
     async def _evaluate_safety(
-        self, reading: SensorReading, *, licenses_close: bool = True
+        self, reading: SensorReading, *, signed: SignedOrigin | None = None
     ) -> None:
         """The safety registry's evaluation of one reading."""
         if self._safety_registry is None:
@@ -170,7 +171,7 @@ class SensorPolling(MeasurementSupervision):
             reading.value,
             reading.unit,
             reading.quality,
-            licenses_close=licenses_close,
+            signed=signed,
         ):
             if decision.tripped:
                 logger.critical(
@@ -180,10 +181,12 @@ class SensorPolling(MeasurementSupervision):
                     decision.driver_accepted,
                 )
 
-    async def _evaluate_node_reading(self, reading: SensorReading) -> None:
-        """Evaluate a reading a firmware node measured. It may trip, and never
-        licenses a close: when it was measured is not established here."""
-        await self._evaluate_safety(reading, licenses_close=False)
+    async def _evaluate_node_reading(
+        self, reading: SensorReading, signing_start_ns: int | None
+    ) -> None:
+        """Evaluate a reading a firmware node measured, with the signing start
+        that bounds its age, or None when nothing does."""
+        await self._evaluate_safety(reading, signed=SignedOrigin(signing_start_ns))
 
     def _note_near_floor(
         self, sensor_cfg: Any, value: int | float, heard_at: int

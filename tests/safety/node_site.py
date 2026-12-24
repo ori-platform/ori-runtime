@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -23,8 +24,13 @@ from ori.network.event_bus import EventBus
 from ori.network.events import OriEvent
 from ori.runtime import OriRuntime
 from ori.safety.registry import SafetyRegistry
+from ori.security.commissioning.loader import AcceptedZone
 from ori.security.firmware.ingest import FirmwareTelemetryGate
-from ori.security.firmware.liveness import FirmwareLivenessSupervisor
+from ori.security.firmware.liveness import (
+    FirmwareLivenessSigner,
+    FirmwareLivenessSupervisor,
+)
+from ori.security.firmware.reading_age import LivenessTable, ReadingAgeTracker
 from ori.security.firmware.telemetry import canonical_json_bytes
 from ori.state.store import StateStore, TripJournal
 from tests.firmware.test_controller_profiles import _binding, _bridged
@@ -93,6 +99,8 @@ class NodeSite:
         *,
         channel: str = "ch0",
         terminal: str = "open",
+        zones: tuple[AcceptedZone, ...] = (),
+        binding_seq: int = 4,
     ) -> None:
         self.store = store
         self.commander = FakeCommander()
@@ -100,12 +108,17 @@ class NodeSite:
         self.clock = FakeClock()
         self.registry = SafetyRegistry(
             RATIFIED,
-            (replace(zone(ZONE, terminal=terminal), sensor_id=f"{NODE}:{channel}"),),
+            [
+                replace(z, sensor_id=f"{NODE}:{channel}")
+                for z in zones or (zone(ZONE, terminal=terminal),)
+            ],
             TripJournal(store),
             self.commander,
-            binding_seq=4,
+            binding_seq=binding_seq,
             alert_sink=self.sink,
             clock=self.clock,
+            signing_clock=self.signing_clock,
+            retained_zone=self._retained_zone,
         )
         self.runtime = OriRuntime(config_path="ori.yaml")
         self.runtime._safety_registry = self.registry
@@ -114,7 +127,17 @@ class NodeSite:
         self.published: list[tuple[str, float, str]] = []
         for sensor_type in ("current", "voltage"):
             self.bus.subscribe(sensor_type, self._on_event)
-        self.gate = FirmwareTelemetryGate(store)
+        table = LivenessTable(per_device_bound=64, total_bound=64)
+        self.signer = FirmwareLivenessSigner(
+            None,
+            bytes([0x11]) * 32,
+            supervisor=FirmwareLivenessSupervisor(),
+            table=table,
+            clock=self.signing_clock,
+        )
+        self.gate = FirmwareTelemetryGate(
+            store, reading_age=ReadingAgeTracker(table, clock=self.signing_clock)
+        )
         self.subscriber = MqttFirmwareTelemetrySubscriber(
             broker_url="mqtt://localhost",
             telemetry_gate=self.gate,
@@ -126,14 +149,33 @@ class NodeSite:
             client_factory=lambda **_: None,
         )
         self.capability_hash = ""
-        self.boot_id, self.seq = 41, 100
+        self.boot_id, self.seq, self.runtime_seq = 41, 100, 0
 
     async def _on_event(self, event: OriEvent) -> None:
         assert event.reading is not None
         state = self.registry._machines[PAIR].state
         self.published.append((event.sensor_id, float(event.reading.value), state))
 
-    async def start(self) -> "NodeSite":
+    def signing_clock(self) -> int:
+        return self.clock.now * 1_000_000
+
+    async def _retained_zone(self, _seq: int, zone_id: str) -> AcceptedZone:
+        return self.registry._zones[zone_id]
+
+    def nonce(self) -> str:
+        """The nonce of a liveness message this runtime signs now."""
+        self.runtime_seq += 1
+        message = self.signer.sign_liveness_v2_bytes(
+            device_id=NODE,
+            boot_id=self.boot_id,
+            capability_hash=self.capability_hash,
+            runtime_seq=self.runtime_seq,
+        )
+        found = re.search(rb'"nonce":"([0-9a-f]{32})"', message)
+        assert found is not None
+        return found.group(1).decode()
+
+    async def enroll(self) -> None:
         manifest = signed_manifest_for_key(
             GOLDEN_SEED, device_id=NODE, device_mode="mixed", channels=CHANNELS
         )
@@ -144,6 +186,13 @@ class NodeSite:
             manifest_message=manifest,
         )
         assert await self.gate.approve_device(NODE, actor="op", reason="test")
+
+    async def start(self) -> "NodeSite":
+        await self.enroll()
+        return await self.run()
+
+    async def run(self) -> "NodeSite":
+        """Start the registry and take telemetry."""
         await self.registry.start()
         self.subscriber._loop = asyncio.get_running_loop()
         return self
@@ -187,6 +236,10 @@ class NodeSite:
 
     async def read(self, *readings: tuple[str, float], **over: object) -> None:
         await self.deliver(signed(self.envelope(*readings, **over)))
+
+    async def read_under(self, nonce: str | None, value: float) -> None:
+        """Deliver a `v` 2 reading that names a liveness message, or none."""
+        await self.read(("ch0", value), v=2, liveness_nonce=nonce)
 
     @property
     def pair(self) -> dict[str, Any]:

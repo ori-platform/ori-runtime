@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Protocol
@@ -189,6 +190,15 @@ class ReadingDecision:
     driver_accepted: bool | None = None
 
 
+@dataclass(frozen=True)
+class SignedOrigin:
+    """That a reading came in signed device telemetry, and what bounds its age:
+    the signing start of the liveness message it names, on the signing clock, or
+    None when the reading has no bound (safety-profile/v2 *Reading age*)."""
+
+    signing_start_ns: int | None
+
+
 class SafetyRegistry:
     """Owns activation, the per-pair machines, and the actuation seam."""
 
@@ -204,6 +214,7 @@ class SafetyRegistry:
         alert_sink: SafetyAlertSink | None = None,
         poll_intervals_ms: Mapping[str, int] | None = None,
         clock: Callable[[], int] = elapsed_ms,
+        signing_clock: Callable[[], int | None] = signing_clock_ns,
         retained_zone: RetainedZoneLookup | None = None,
     ) -> None:
         self._journal = journal
@@ -216,6 +227,11 @@ class SafetyRegistry:
         self._poll_intervals_ms = dict(poll_intervals_ms or {})
         self._clock = clock
         self._started_ms = clock()
+        self._signing_clock = signing_clock
+        # When each pair came to be held under its binding, on the signing
+        # clock. The binding in force is fixed before the registry exists.
+        self._in_force_since_ns = signing_clock()
+        self._adopted_since_ns: dict[tuple[str, str], int | None] = {}
         self._last_credible_ms: dict[tuple[str, str], int] = {}
         # The same instants on the wall clock, for health's timestamp only.
         self._last_credible_at_ms: dict[tuple[str, str], int] = {}
@@ -381,6 +397,7 @@ class SafetyRegistry:
                 decisions[pair] = "not_committed"
                 continue
             machine.adopt(self._binding_seq)
+            self._adopted_since_ns[pair] = self._signing_clock()
             decisions[pair] = None
             logger.warning(
                 "[safety] orphaned trip zone=%s profile=%s adopted binding %d",
@@ -415,13 +432,14 @@ class SafetyRegistry:
         unit: Any,
         quality: Any,
         *,
-        licenses_close: bool = True,
+        signed: SignedOrigin | None = None,
     ) -> list[ReadingDecision]:
         """The synchronous consumption of one reading, before deduplication,
         history, the EventBus, or any skill sees it.
 
-        A reading that does not license a close still trips, and still counts
-        against a close; it only never permits one."""
+        `signed` is given for a reading from signed device telemetry. Its age
+        never stops a trip: it only decides whether the reading ends measurement
+        loss and whether it may license a close."""
         decisions: list[ReadingDecision] = []
         for pair in self._by_sensor.get(sensor_id, ()):
             entry = self._active[pair]
@@ -435,7 +453,8 @@ class SafetyRegistry:
                 range_min=entry.range_min,
                 range_max=entry.range_max,
             )
-            transition = machine.observe(verdict, licenses_close=licenses_close)
+            old, closes_until_ns = self._judge_age(pair, signed)
+            transition = machine.observe(verdict, closes_until_ns=closes_until_ns)
             if verdict.verdict == "rejected_input":
                 # A rejected reading never trips and never silently vanishes:
                 # an immediate Tier A notice under bounded suppression, and a
@@ -449,7 +468,7 @@ class SafetyRegistry:
                     f"reading rejected ({verdict.reason}) on zone {pair[0]} "
                     f"profile {pair[1]}; the profile cannot evaluate it",
                 )
-            else:
+            elif not old:
                 self._last_credible_ms[pair] = self._clock()
                 self._last_credible_at_ms[pair] = now_ms()
                 self._rejected_active.discard(pair)
@@ -473,17 +492,40 @@ class SafetyRegistry:
                     ReadingDecision(pair, verdict.verdict, reason=verdict.reason)
                 )
         if decisions:
-            await self._settle_deferred_gate(
-                sensor_id, decisions, licenses_close=licenses_close
-            )
+            await self._settle_deferred_gate(sensor_id, decisions, signed)
         return decisions
+
+    def _loss_bound_ms(self, sensor_id: str) -> int:
+        """How long a sensor's pairs may go without a credible reading."""
+        interval = self._poll_intervals_ms.get(sensor_id, 0)
+        return max(interval * MEASUREMENT_LOSS_INTERVALS, MEASUREMENT_LOSS_FLOOR_MS)
+
+    def _judge_age(
+        self, pair: tuple[str, str], signed: SignedOrigin | None
+    ) -> tuple[bool, float | None]:
+        """Whether a reading is old for the pair now, and the last instant on the
+        signing clock at which it may license a close, None when it may not.
+
+        A reading with no bound is not old and licenses nothing; neither does
+        one signed before the pair was held under its binding."""
+        if signed is None:
+            return False, math.inf
+        start, now = signed.signing_start_ns, self._signing_clock()
+        if start is None or now is None:
+            return False, None
+        until = start + self._loss_bound_ms(self._active[pair].sensor_id) * 1_000_000
+        held_since = self._adopted_since_ns.get(pair, self._in_force_since_ns)
+        if now > until:
+            return True, None
+        if held_since is None or start < held_since:
+            return False, None
+        return False, until
 
     async def _settle_deferred_gate(
         self,
         sensor_id: str,
         decisions: list[ReadingDecision],
-        *,
-        licenses_close: bool,
+        signed: SignedOrigin | None,
     ) -> None:
         zone_ids = {pair[0] for pair in self._by_sensor.get(sensor_id, ())}
         for zone_id in zone_ids:
@@ -498,7 +540,8 @@ class SafetyRegistry:
                 if zone_tripped_now:
                     gate.note_trip()
                 continue
-            if not licenses_close:
+            # Judged again: evaluating the pairs may have waited on a trip.
+            if any(self._judge_age(d.pair, signed)[1] is None for d in zone_decisions):
                 continue
             any_tripped = any(
                 m.state == "tripped"
@@ -742,10 +785,7 @@ class SafetyRegistry:
         now = self._clock()
         newly_lost: list[tuple[tuple[str, str], int, int]] = []
         for pair, entry in self._active.items():
-            interval = self._poll_intervals_ms.get(entry.sensor_id, 0)
-            bound = max(
-                interval * MEASUREMENT_LOSS_INTERVALS, MEASUREMENT_LOSS_FLOOR_MS
-            )
+            bound = self._loss_bound_ms(entry.sensor_id)
             last = self._last_credible_ms.get(pair, self._started_ms)
             if now - last <= bound or pair in self._measurement_degraded:
                 continue

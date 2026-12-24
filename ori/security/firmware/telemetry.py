@@ -1047,6 +1047,9 @@ class TelemetryVerification:
     # Sensor ids of the channels the accepted manifest declares unbridged: the
     # only ones delivered to safety evaluation (safety-profile/v2).
     evaluable_sensor_ids: frozenset[str] = frozenset()
+    # When this runtime began signing the liveness message the readings name, on
+    # the signing clock; None when they have no age bound (firmware-telemetry/v2).
+    signing_start_ns: int | None = None
 
     @property
     def accepted(self) -> bool:

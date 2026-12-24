@@ -10,8 +10,10 @@ release is cut.
   release-owned Tier D registry before it is published to the event bus and
   before any skill, as a locally polled reading is (safety-profile/v2, *Source
   classes*). A bridged channel's reading, and every reading of a refused
-  envelope, never reaches it. A node reading may trip a zone and never licenses
-  closing one. No device behaves differently yet: every shipped profile is a
+  envelope, never reaches it. A node reading may trip a zone whatever its age. It
+  licenses closing one only while its runtime liveness bound is within the
+  zone's measurement-loss bound, and one older than that does not end
+  measurement loss. No device behaves differently yet: every shipped profile is a
   candidate, and no commissioned binding can name a node's channel. A store that
   is locked before an envelope is accepted still delays and refuses it
   (ori-runtime#697).

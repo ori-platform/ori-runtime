@@ -5,5 +5,5 @@
 from ori.network.events import SensorReading
 
 
-async def unevaluated(reading: SensorReading) -> None:
+async def unevaluated(reading: SensorReading, signing_start_ns: int | None) -> None:
     """Judge nothing: the reading goes on to be published."""

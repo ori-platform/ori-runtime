@@ -75,7 +75,7 @@ class MqttFirmwareTelemetrySubscriber:
         deduplicator: EventDeduplicator | None = None,
         client_factory: Callable[..., Any] | None = None,
         liveness_supervisor: FirmwareLivenessSupervisor,
-        evaluate_safety: Callable[[SensorReading], Awaitable[None]],
+        evaluate_safety: Callable[[SensorReading, int | None], Awaitable[None]],
         on_connected: Callable[[], None] | None = None,
         on_enrolled_channel: Callable[[str], None] | None = None,
     ) -> None:
@@ -245,7 +245,9 @@ class MqttFirmwareTelemetrySubscriber:
             # A task runs in the order it is created, so each verdict and trip
             # state move here precedes the first publication below.
             evaluations = [
-                group.create_task(self._evaluate(reading))
+                group.create_task(
+                    self._evaluate(reading, verification.signing_start_ns)
+                )
                 if reading.sensor_id in verification.evaluable_sensor_ids
                 else None
                 for reading in readings
@@ -253,9 +255,11 @@ class MqttFirmwareTelemetrySubscriber:
             for reading, evaluation in zip(readings, evaluations, strict=True):
                 group.create_task(self._publish(reading, after=evaluation))
 
-    async def _evaluate(self, reading: SensorReading) -> None:
+    async def _evaluate(
+        self, reading: SensorReading, signing_start_ns: int | None
+    ) -> None:
         try:
-            await self._evaluate_safety(reading)
+            await self._evaluate_safety(reading, signing_start_ns)
         except Exception:
             # Contained: raising would cancel the other readings' evaluations.
             logger.exception(

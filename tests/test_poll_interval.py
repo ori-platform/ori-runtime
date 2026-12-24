@@ -80,7 +80,9 @@ class _Observed:
     def __init__(self) -> None:
         self.first_seen: dict[float, float] = {}
 
-    async def observe_reading(self, _sensor: str, value: Any, *_: Any) -> list[Any]:
+    async def observe_reading(
+        self, _sensor: str, value: Any, *_: Any, signed: object = None
+    ) -> list[Any]:
         self.first_seen.setdefault(float(value), time.monotonic())
         return []
 

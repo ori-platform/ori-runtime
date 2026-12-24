@@ -36,6 +36,7 @@ from ori.hal.victron_adapter import VictronAdapter
 from ori.hal.zigbee_adapter import ZigbeeAdapter
 from ori.network.event_bus import EventBus
 from ori.runtime import OriRuntime
+from ori.safety.registry import SignedOrigin
 from ori.state.store import StateStore
 from tests.package_layout import patch_runtime, patched_runtime
 from tests.test_lorawan_adapter import _config as lorawan_config
@@ -647,12 +648,10 @@ async def _runtime(tmp_path: Path) -> AsyncGenerator[_Harness, None]:
         unit: str,
         quality: float,
         *,
-        licenses_close: bool = True,
+        signed: SignedOrigin | None = None,
     ) -> Any:
         harness.observed.append((sensor_id, value))
-        return await real_observe(
-            sensor_id, value, unit, quality, licenses_close=licenses_close
-        )
+        return await real_observe(sensor_id, value, unit, quality, signed=signed)
 
     registry.observe_reading = spy
 
