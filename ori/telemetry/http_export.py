@@ -593,7 +593,7 @@ class HttpTelemetryExporter:
     def device_policy_accepted(self, policy_version: int) -> None:
         """End a suspension at an accepted policy newer than the one refused under.
 
-        runtime-telemetry/v3: strictly higher than the version in force when the
+        runtime-telemetry/v4: strictly higher than the version in force when the
         refusal was recorded, or any version when none was. Call only after the
         policy passed every check and was applied.
         """
