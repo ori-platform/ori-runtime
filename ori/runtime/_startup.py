@@ -66,7 +66,7 @@ from ori.runtime._gateway_wiring import (
     refuse_unusable_gateway_signing_secrets,
     warn_gateway_security_posture,
 )
-from ori.runtime._held_values import held_secrets, own_numbers
+from ori.runtime._held_values import configured_numbers, held_secrets
 from ori.runtime._loops import BackgroundLoops
 from ori.runtime._posture import installed_release, posture_content
 from ori.runtime._remote_command_wiring import warn_sms_webhook_security_posture
@@ -201,7 +201,7 @@ class StartupStages(
             contacts=lambda: (
                 self._operator_contact,
                 self._secondary_contact,
-                *own_numbers(context.config, os.environ),
+                *configured_numbers(context.config, os.environ),
             ),
             secrets_held=held_secrets(context.config, os.environ),
         )

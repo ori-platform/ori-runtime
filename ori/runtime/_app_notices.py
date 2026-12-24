@@ -64,9 +64,10 @@ def display_text(
     held = sorted({contact for contact in contacts if contact}, key=len, reverse=True)
     for contact in held:
         text = _written_as(contact).sub(_WITHHELD_NUMBER, text)
+    text = _PHONE_NUMBER.sub(_WITHHELD_NUMBER, text)
+    # Last, or a short contact would break up a longer number that ends in it.
     for contact in held:
         text = text.replace(contact, _WITHHELD_NUMBER)
-    text = _PHONE_NUMBER.sub(_WITHHELD_NUMBER, text)
     # An unpaired surrogate has no UTF-8 form, so it is shown as `?`.
     return (
         text.encode("utf-8", "replace")[:TEXT_MAX_BYTES]

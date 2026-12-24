@@ -59,7 +59,7 @@ from ori.runtime import OriRuntime, _app_notices
 from ori.runtime._alert_reporting import AlertReporter
 from ori.runtime._app_notices import AppNotices, display_text
 from ori.runtime._gateway_wiring import build_app_notices
-from ori.runtime._held_values import held_secrets, own_numbers
+from ori.runtime._held_values import configured_numbers, held_secrets
 from ori.security.app_notice_record import build_app_notice_record
 from ori.security.gateway_messages import (
     GatewayEnvelopeState,
@@ -863,7 +863,14 @@ def test_the_text_names_no_number_and_keeps_whole_characters() -> None:
 def test_a_held_value_is_replaced_where_it_stands_exactly() -> None:
     secret = "s3cr3t-value"
     text = display_text(f"key={secret}. id 99{CONTACT}7", (CONTACT,), (secret,))
-    assert text == "key=[secret withheld]. id 99[number withheld]7"
+    assert text == "key=[secret withheld]. id 99[number withheld]"
+    text = display_text(f"id {CONTACT}99999 on 7", (CONTACT,))
+    assert text == "id [number withheld]99999 on 7"
+    # One held value inside another, whichever is given first.
+    assert display_text("at ORI-DESK-12", ("ORI-DESK", "ORI-DESK-12")) == (
+        "at [number withheld]"
+    )
+    assert display_text("call +2348035551234", ("5551234",)) == "call [number withheld]"
     # Cut after it is replaced: a cut through it would leave its first part.
     for pad in range(500, 513):
         assert "s3cr" not in display_text("x" * pad + secret, (), (secret,))
@@ -872,7 +879,8 @@ def test_a_held_value_is_replaced_where_it_stands_exactly() -> None:
 
 def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
     config: Any = SimpleNamespace(
-        actions=SimpleNamespace(sms={"AT_SENDER_ID": "+2348030000001"})
+        actions=SimpleNamespace(sms={"AT_SENDER_ID": "+2348030000001"}),
+        security={},
     )
     environ = {
         "TWILIO_AUTH_TOKEN": "twilio-token-1",
@@ -891,7 +899,15 @@ def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
             {"password": 1234567890, "value_key": "temperature"},
             {"headers": {"Authorization": "Bearer abcdefgh"}},
         ],
-        "sms": {"AT_API_KEY": "atsk_configured"},
+        "sms": {"AT_API_KEY": "atsk_configured", "gsm_modem": {"sim_pin": 12345678}},
+        "urls": [
+            "http://weather.example/2.5?q=LagosIsland&appid=weather%2Bkey+1",
+            "https://site.example/v1?api_key=query-key-1&units=metric_units",
+            "https://site.example/v1?key=bare-key-1",
+            "https://token-as-user@site.example/v1",
+            "mqtt://ordinary-user@broker:1883",
+            "https://[broken/?key=never-read-1",
+        ],
     }
     found = held_secrets(tree, environ)
     assert set(found) == {
@@ -906,21 +922,43 @@ def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
         "1234567890",
         "Bearer abcdefgh",
         "atsk_configured",
+        "12345678",
+        "weather%2Bkey+1",
+        "weather+key+1",
+        "weather+key 1",
+        "query-key-1",
+        "bare-key-1",
+        "token-as-user",
     }
     assert list(found) == sorted(found, key=lambda v: (-len(v), v))
-    assert own_numbers(config, environ) == ("whatsapp:+14155238886", "+2348030000001")
+    own = ("whatsapp:+14155238886", "+2348030000001")
+    assert configured_numbers(config, environ) == own
+    allowed = {"sms": ["08031234567"], "whatsapp": ["whatsapp:+2348030000009"]}
+    config.security = {"remote_commands": {"allowed_senders": allowed}}
+    assert configured_numbers(config, environ) == (
+        *own,
+        "08031234567",
+        "whatsapp:+2348030000009",
+    )
+    config.security = {}
     config.actions.sms = {"AT_SENDER_ID": "ORI"}
-    assert own_numbers(config, {}) == ()
+    assert configured_numbers(config, {}) == ()
 
 
 def _approver_numbers(
-    conn: sqlite3.Connection, active: str, pending: str, revoked: str
+    conn: sqlite3.Connection, active: str, whatsapp: str, pending: str, revoked: str
 ) -> None:
     conn.execute(
         "INSERT INTO approver_credentials"
         " (credential_id, approver_id, channel, value, value_key, sequence)"
         " VALUES ('c', 'a', 'sms', ?, 'k', 1)",
         (active,),
+    )
+    conn.execute(
+        "INSERT INTO approver_credentials"
+        " (credential_id, approver_id, channel, value, value_key, sequence)"
+        " VALUES ('w', 'a', 'whatsapp', ?, 'w', 2)",
+        (f"whatsapp:{whatsapp}",),
     )
     conn.execute(
         "INSERT INTO approver_pending_phone (value, run_id, challenge_id, channel,"
@@ -938,7 +976,7 @@ def _approver_numbers(
 
 
 async def test_a_sealed_notice_carries_no_enrolled_number_or_secret(rig: Rig) -> None:
-    numbers = ("+2348099999991", "+2348099999992", "+2348099999993")
+    numbers = tuple(f"+234809999999{digit}" for digit in range(1, 5))
     conn = rig.store._conn
     assert conn is not None
     await rig.store._run_write(_approver_numbers, conn, *numbers)
@@ -948,7 +986,7 @@ async def test_a_sealed_notice_carries_no_enrolled_number_or_secret(rig: Rig) ->
     )
     (row,) = await notices(rig.store)
     text = json.loads(row["record"])["body"]["text"]
-    assert text == ", ".join(["[number withheld]"] * 3) + ": [secret withheld]"
+    assert text == ", ".join(["[number withheld]"] * 4) + ": [secret withheld]"
 
 
 async def test_a_notice_is_not_sealed_when_the_enrolled_numbers_cannot_be_read(
@@ -1761,7 +1799,9 @@ async def test_the_reasoning_stage_gives_the_channel_the_dispatchers_switch(
         "device: {id: d, name: D, location: L}\n"
         "sensors: []\nskills: []\nreasoning: {default_tier: rule}\n"
         'gateway: {enabled: false, broker_url: ""}\n'
-        f'actions: {{primary_alert_channel: sms, operator_contact: "{CONTACT}"}}\n',
+        f'actions: {{primary_alert_channel: sms, operator_contact: "{CONTACT}",'
+        ' sms: {AT_SENDER_ID: "+2348030000001", gsm_modem: {sim_pin: "87654321"}}}\n'
+        "security: {remote_commands: {allowed_senders: {sms: ['08031234567']}}}\n",
         encoding="utf-8",
     )
     runtime: Any = OriRuntime(config_path=str(path))
@@ -1773,8 +1813,8 @@ async def test_the_reasoning_stage_gives_the_channel_the_dispatchers_switch(
     assert given["switch_on"]() is False
     context.dispatcher.update_policy(_policy(app_notices=True))
     assert given["switch_on"]() is True
-    assert CONTACT in given["contacts"]()
-    assert "gateway-shared-secret" in given["secrets_held"]
+    assert {CONTACT, "+2348030000001", "08031234567"} <= set(given["contacts"]())
+    assert {"gateway-shared-secret", "87654321"} <= set(given["secrets_held"])
 
 
 async def test_the_channel_is_built_only_where_notices_are_reported(
