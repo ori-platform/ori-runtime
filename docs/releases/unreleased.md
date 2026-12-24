@@ -666,6 +666,11 @@ release is cut.
   must be newer than the retained one; it was compared by decoded value and
   accepted with the old proof.
 
+- **The commissioning proof reports a failed pin release.** It said the pin was
+  released whenever the release was attempted, though a close that failed can
+  leave the output commanded. The operator is now told it failed, the result
+  carries `line_released`, and the audit row's note carries `release_failed`.
+  Closes ori-runtime #1439.
 - **An OPC UA value that is not Good, or that its own source timestamp shows is
   older than its silence bound, is refused.** The OPC UA adapter ignored a
   node's status code and source timestamp. It now refuses, as a failed poll

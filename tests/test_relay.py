@@ -204,6 +204,23 @@ async def test_connect_rejects_pin_zero():
         await r.connect(gpio_pin=0)
 
 
+# ── disconnect() ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_disconnect_reports_a_released_line(relay):
+    assert await relay.disconnect() is True
+
+
+@pytest.mark.asyncio
+async def test_disconnect_reports_a_close_that_raised(relay):
+    def close():
+        raise OSError("line busy")
+
+    relay._device = types.SimpleNamespace(close=close)
+    assert await relay.disconnect() is False
+
+
 class TestResolvedPinFactory:
     """What gpiozero loaded, as distinct from what imported.
 

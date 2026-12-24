@@ -19,6 +19,7 @@ from typing import Any, cast
 
 import pytest
 
+from ori.actions.relay import RelayAction
 from ori.security.commissioning import proof_operation
 from ori.security.commissioning.binding import (
     BindingRefusedError,
@@ -166,8 +167,15 @@ class FakeTerminal:
 class FakeDriver:
     """Records every call, so the pin's lifecycle is observable."""
 
-    def __init__(self, *, fail_on: str | None = None, simulated: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        fail_on: str | None = None,
+        simulated: bool = False,
+        release_fails: bool = False,
+    ) -> None:
         self.calls: list[str] = []
+        self._release_fails = release_fails
         self.connect_kwargs: dict[str, Any] = {}
         self._fail_on = fail_on
         self._active = False
@@ -179,8 +187,9 @@ class FakeDriver:
         if self._fail_on == "connect":
             raise RuntimeError("GPIO chip unavailable")
 
-    async def disconnect(self) -> None:
+    async def disconnect(self) -> bool:
         self.calls.append("disconnect")
+        return not self._release_fails
 
     async def trigger(self, duration_seconds: float | None = None) -> bool:
         self.calls.append("trigger")
@@ -521,6 +530,64 @@ async def test_the_consent_and_the_command_are_one_record(
     assert row["level_driven"] == "high"
     assert row["command_issued"] == 1
     assert row["release_requested"] == 1
+
+
+async def test_a_released_pin_is_reported_released(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    op, _, terminal = _operation(store, monkeypatch)
+    result = await _run(op, outcome="open_protected_circuit")
+    (row,) = await store.commissioning_proof_observations(result["binding_hash"])
+    assert result["line_released"] is True
+    assert row["outcome_note"] is None
+    assert "the pin is released to an undriven input" in "".join(terminal.written)
+
+
+async def test_a_close_that_raises_is_reported_as_a_failed_release(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the relay driver itself, which holds the failing GPIO device."""
+
+    class StuckDevice:
+        value = 0
+
+        def close(self) -> None:
+            raise OSError("line busy")
+
+    class StuckRelay(RelayAction):
+        async def acquire_at(self, *args: object, **kwargs: object) -> None:
+            self._device = cast(Any, StuckDevice())
+            self._connected = True
+
+    op, _, terminal = _operation(store, monkeypatch, driver=StuckRelay())
+    result = await _run(op, outcome="open_protected_circuit")
+
+    written = "".join(terminal.written)
+    assert "RELEASING THE PIN FAILED" in written
+    assert "the pin is released to an undriven input" not in written
+    assert result["line_released"] is False
+    (row,) = await store.commissioning_proof_observations(result["binding_hash"])
+    assert "release_failed" in row["outcome_note"]
+    # The operator's observation was complete before the release, and stands.
+    assert row["operator_attestation"] == "matched"
+
+
+async def test_a_failed_release_is_reported_when_the_command_fails_too(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An error path ends before the summary, so the failure is told at once."""
+    op, driver, terminal = _operation(
+        store,
+        monkeypatch,
+        driver=FakeDriver(fail_on="connect", release_fails=True),
+    )
+    with pytest.raises(RuntimeError, match="GPIO chip unavailable"):
+        await _run(op, outcome="open_protected_circuit")
+
+    assert driver.calls == ["connect", "disconnect"]
+    assert "RELEASING THE PIN FAILED" in "".join(terminal.written)
+    (row,) = await store.commissioning_proof_observations(_accepted().canonical_hash)
+    assert "release_failed" in row["outcome_note"]
 
 
 async def test_the_runtime_never_records_the_effect_as_verified(
@@ -927,8 +994,9 @@ async def test_only_the_proof_operation_moves_a_pin_through_the_bridge(
         async def acquire_at(self, **kwargs: Any) -> None:
             moved.append("connect")
 
-        async def disconnect(self) -> None:
+        async def disconnect(self) -> bool:
             moved.append("disconnect")
+            return True
 
         async def trigger(self, duration_seconds: float | None = None) -> bool:
             moved.append("trigger")
@@ -1241,8 +1309,9 @@ async def test_a_driver_that_cannot_say_whether_it_drove_is_not_believed(
             self.connect_kwargs = kwargs
             self.calls.append("connect")
 
-        async def disconnect(self) -> None:
+        async def disconnect(self) -> bool:
             self.calls.append("disconnect")
+            return True
 
         async def trigger(self, duration_seconds: float | None = None) -> bool:
             return True

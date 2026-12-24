@@ -109,6 +109,30 @@ ATTESTATION_TIMEOUT = "timeout"
 #: unconnected pin and an inverted `active_high` all produce this one.
 ATTESTATION_INCONCLUSIVE = "inconclusive"
 
+#: What the audit row says of each attestation.
+_ATTESTATION_NOTES: dict[str, str | None] = {
+    ATTESTATION_MATCHED: None,
+    ATTESTATION_MISMATCHED: (
+        "the circuit the operator observed is not what this command asserts; "
+        "the asserted polarity is contradicted"
+    ),
+    ATTESTATION_INCONCLUSIVE: (
+        "the circuit was already where this command would put it, so no "
+        "transition was observed and nothing is demonstrated; the verifier "
+        "refuses a proof observation with this load pair"
+    ),
+    ATTESTATION_TIMEOUT: (
+        "observation_timeout: the observation was not completed within the dwell"
+    ),
+}
+
+_RELEASED_TEXT = "  the pin is released to an undriven input\n"
+_RELEASE_FAILED_TEXT = (
+    "  RELEASING THE PIN FAILED: the output may still be commanded, so the\n"
+    "  coil may still be held where this command put it\n"
+)
+_RELEASE_FAILED_NOTE = "release_failed: the output may still be commanded"
+
 
 class ProofRefusedError(Exception):
     """A refusal that names its reason, so an operator is told which bound held."""
@@ -131,8 +155,8 @@ class CoilDriver(Protocol):
         """Take the line already at *coil_state*."""
         raise NotImplementedError
 
-    async def disconnect(self) -> None:
-        """Release the line to an undriven input."""
+    async def disconnect(self) -> bool:
+        """Release the line to an undriven input; False when that failed."""
         raise NotImplementedError
 
     async def trigger(self, duration_seconds: float | None = None) -> bool:
@@ -564,7 +588,7 @@ class ProofOperation:
         terminal = _TERMINAL_FACTORY()
         row_id: int | None = None
         attempted_connect = False
-        released = False
+        line_released: bool | None = None
         command_issued = False
         commanded_at = 0
         held_ms = 0
@@ -630,7 +654,7 @@ class ProofOperation:
                         "command_failed",
                         "the driver took no hardware line, so nothing was "
                         "commanded, there is nothing to observe, and no proof "
-                        "follows; the pin is released.",
+                        "follows.",
                     )
                 # Nothing typed before the coil moved is an observation of it.
                 terminal.flush_input()
@@ -648,28 +672,11 @@ class ProofOperation:
             finally:
                 if attempted_connect:
                     held_ms = max(now_ms() - commanded_at, 0) if commanded_at else 0
-                    await self._driver.disconnect()
-                    released = True
+                    line_released = await self._release_line(terminal)
 
             attestation = (
                 ATTESTATION_TIMEOUT if observed is None else attestation_for(observed)
             )
-            note = {
-                ATTESTATION_MATCHED: None,
-                ATTESTATION_MISMATCHED: (
-                    "the circuit the operator observed is not what this command "
-                    "asserts; the asserted polarity is contradicted"
-                ),
-                ATTESTATION_INCONCLUSIVE: (
-                    "the circuit was already where this command would put it, so "
-                    "no transition was observed and nothing is demonstrated; the "
-                    "verifier refuses a proof observation with this load pair"
-                ),
-                ATTESTATION_TIMEOUT: (
-                    "observation_timeout: the observation was not completed "
-                    "within the dwell"
-                ),
-            }[attestation]
             await self._complete(
                 row_id,
                 commanded_at=commanded_at,
@@ -677,7 +684,8 @@ class ProofOperation:
                 attestation=attestation,
                 held_ms=held_ms,
                 observation=observed,
-                note=note,
+                note=_ATTESTATION_NOTES[attestation],
+                line_released=line_released,
             )
             terminal.write(
                 f"\n  commanded {outcome}: coil {last.coil_state}, pin taken "
@@ -686,7 +694,7 @@ class ProofOperation:
                 f"{attestation}\n"
                 "  the runtime did not verify the coil; only the observation "
                 "above speaks to what happened\n"
-                "  the pin is released to an undriven input\n\n"
+                f"{_RELEASED_TEXT if line_released else _RELEASE_FAILED_TEXT}\n"
             )
             return {
                 "zone_id": zone.zone_id,
@@ -701,6 +709,7 @@ class ProofOperation:
                 "operator_attestation": attestation,
                 "observation": observed.as_dict() if observed else None,
                 "release_requested": True,
+                "line_released": line_released,
                 "binding_hash": self._provisional.canonical_hash,
             }
         except BaseException as exc:
@@ -741,12 +750,25 @@ class ProofOperation:
                                 else ""
                             )
                         ),
+                        line_released=line_released,
                     )
             raise
         finally:
-            if not released:
-                await self._driver.disconnect()
+            if line_released is None:
+                await self._release_line(terminal)
             terminal.close()
+
+    async def _release_line(self, terminal: Terminal) -> bool:
+        """Release the pin; on failure, tell the operator at once.
+
+        The operator stands at the circuit the output drives, and a failure on
+        an error path reaches no later summary.
+        """
+        if await self._driver.disconnect():
+            return True
+        with contextlib.suppress(Exception):  # the terminal may be gone
+            terminal.write(f"\n{_RELEASE_FAILED_TEXT}")
+        return False
 
     async def _observe(
         self,
@@ -852,8 +874,11 @@ class ProofOperation:
         held_ms: int,
         observation: Observation | None,
         note: str | None,
+        line_released: bool | None,
     ) -> None:
         """Close the audit row. `effect_verified` is never asserted here."""
+        if line_released is False:
+            note = f"{note}; {_RELEASE_FAILED_NOTE}" if note else _RELEASE_FAILED_NOTE
         await self._store.complete_commissioning_proof_observation(
             row_id=row_id,
             commanded_at_ms=commanded_at,
