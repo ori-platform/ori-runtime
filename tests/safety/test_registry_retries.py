@@ -14,6 +14,7 @@ import pytest
 
 import ori.safety.registry as registry_module
 from ori.safety.registry import SafetyRegistry
+from ori.safety.trip_state import CommandSequenceError
 from ori.state.store import StateStore, TripJournal
 from tests.safety.test_registry import (
     FIRST,
@@ -247,3 +248,47 @@ async def test_an_attempt_that_ends_early_is_retried(
             what="the retry",
         )
     assert commander.outcome_calls == [("main-distribution", "open_protected_circuit")]
+
+
+async def test_an_answer_that_follows_a_reset_leaves_no_record(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record after the clear would bring the reset pair back tripped."""
+    registry, commander = build(store)
+    await registry.start()
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def slow(_zone: str, _outcome: str) -> bool:
+        asked.set()
+        await answer.wait()
+        return True
+
+    monkeypatch.setattr(commander, "command_outcome", slow)
+    observing = asyncio.create_task(
+        registry.observe_reading(SENSOR, 25.0, "ampere", 1.0)
+    )
+    await wait_until(asked.is_set, what="the driver call")
+    await registry.observe_reading(SENSOR, 5.0, "ampere", 1.0)
+    machine = registry._machines[FIRST]
+    assert machine.reset().refusal is None
+    await registry._journal.append_clear(*FIRST, created_at_ms=2)
+    answer.set()
+    await settle([observing], what="the observation to end")
+    assert isinstance(observing.exception(), CommandSequenceError)
+    durable, entries = await TripJournal(store).load(*FIRST)
+    assert [next(iter(e)) for e in entries][-1] == "clear"
+    assert durable != "tripped"
+    assert not machine._driver_attempt_in_flight
+
+
+async def test_a_record_leaves_the_marker_of_a_later_intent(store: StateStore) -> None:
+    registry, _ = build(store)
+    await registry.start()
+    await registry.observe_reading(SENSOR, 25.0, "ampere", 1.0)
+    landed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    landed.set_result(None)
+    later: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    registry._unsettled_intents[FIRST] = later
+    await registry._persist_record(FIRST, registry._machines[FIRST], after=landed)
+    assert registry._unsettled_intents[FIRST] is later
+    later.set_result(None)

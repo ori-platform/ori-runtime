@@ -661,7 +661,8 @@ release is cut.
   again, no unwritten trip record was recovered and no measurement loss was
   noticed. A trip's attempt now holds its command from the start, an attempt
   that is cut short gives it back for the loop to retry, and an error in one
-  pair or step is logged and stops no other. Every shipped profile is a
+  pair or step is logged and stops no other. A driver call that never returns
+  still holds the loop; the local GPIO driver cannot wait. Every shipped profile is a
   candidate, so no device has an active pair today.
 - **A stepped wall clock no longer hides or invents measurement loss.** The
   safety registry timed a pair's silence, and the repeat of its notices, on the

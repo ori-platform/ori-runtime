@@ -36,6 +36,7 @@ from ori.safety.evaluation import EvaluationVerdict, evaluate_reading
 from ori.safety.trip_state import (
     OPEN_PROTECTED_CIRCUIT,
     TRIPPED,
+    CommandSequenceError,
     DeferredStartupGate,
     ZoneTripState,
 )
@@ -694,7 +695,8 @@ class SafetyRegistry:
     ) -> bool | None:
         """Command the outcome once the intent settles or its deadline passes;
         None when the driver gave no answer. Every way out but the driver's
-        answer releases the lease, or no retry could ever follow."""
+        answer releases the lease, or no retry could ever follow. An answer the
+        pair can no longer take, as after a reset, raises: it has no record."""
         try:
             await self._await_intent(pair, intent_task)
             accepted = await self._executor.execute(
@@ -704,13 +706,17 @@ class SafetyRegistry:
                 binding_seq=entry.binding_seq,
                 actuator_identity=entry.actuator_identity,
             )
-            machine.record_driver_result(accepted=accepted)
         except BaseException as exc:
             machine.release_driver_attempt()
             if not isinstance(exc, Exception):
                 raise
             logger.exception("[safety] trip command raised zone=%s", pair[0])
             return None
+        try:
+            machine.record_driver_result(accepted=accepted)
+        except CommandSequenceError:
+            machine.release_driver_attempt()
+            raise
         return accepted
 
     async def _await_intent(
@@ -755,7 +761,9 @@ class SafetyRegistry:
                 )
                 machine.record_write_failed()
                 return
-        self._unsettled_intents.pop(pair, None)
+        # A retry may have begun its own intent since; that marker stays.
+        if self._unsettled_intents.get(pair) is after:
+            self._unsettled_intents.pop(pair, None)
         try:
             await self._journal.append_record(
                 *pair,
