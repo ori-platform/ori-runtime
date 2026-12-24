@@ -107,6 +107,11 @@ class MeasurementSupervision(AlertDelivery):
             return self._secondary_contact
         return self._operator_contact
 
+    def _measurement_notice_key(self, sensor_id: str, stage: int) -> str:
+        """One stage's notice of one degradation, however often it is tried."""
+        since = self._measurement_degraded_since.get(sensor_id, 0)
+        return f"measurement\n{sensor_id}\n{since}\n{stage}"
+
     async def _send_measurement_escalation(
         self,
         *,
@@ -126,10 +131,10 @@ class MeasurementSupervision(AlertDelivery):
         notice arrived states the fault rather than recalling one.
         """
         recipient = self._measurement_escalation_recipient(stage)
-        if self._alert_sender is None or not recipient:
+        if self._alert_sender is None:
             logger.warning(
                 "[sensor] measurement escalation for %s not sent: "
-                "no alert sender or no recipient for stage %d",
+                "no alert sender for stage %d",
                 sensor_id,
                 stage,
             )
@@ -157,6 +162,7 @@ class MeasurementSupervision(AlertDelivery):
             trigger_name=f"measurement_degraded_persists:{sensor_id}",
             alert_sender=self._alert_sender,
             recipient=recipient,
+            notice_key=self._measurement_notice_key(sensor_id, stage),
         )
         if not delivered:
             # Left un-recorded so this stage is retried on the next pass, and
@@ -428,12 +434,6 @@ class MeasurementSupervision(AlertDelivery):
                 "[runtime] measurement degraded warning not sent: no alert sender"
             )
             return False
-        if not self._operator_contact:
-            logger.warning(
-                "[runtime] measurement degraded warning not sent: "
-                "operator_contact is not configured"
-            )
-            return False
         message = (
             f"Sensor {sensor_id} has stopped producing valid measurements after "
             f"{refusals} consecutive refused windows. Readings are not being "
@@ -449,5 +449,6 @@ class MeasurementSupervision(AlertDelivery):
                 message=message,
                 trigger_name=f"measurement_degraded:{sensor_id}",
                 alert_sender=self._alert_sender,
+                notice_key=self._measurement_notice_key(sensor_id, 0),
             )
         )

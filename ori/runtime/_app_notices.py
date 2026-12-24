@@ -32,16 +32,30 @@ _PHONE_NUMBER = re.compile(r"\+\d{7,15}(?!\d)")
 _WITHHELD_NUMBER = "[number withheld]"
 
 
+def _written_as(contact: str) -> re.Pattern[str]:
+    """*contact* however it is written: with separators, `+` or `00`, or a `0`
+    for its one to three digit country code. Not a number: as it stands."""
+    digits = re.sub(r"\D", "", contact)
+    if len(digits) < 7 or not re.fullmatch(r"(?:whatsapp:)?[\d\s+().-]+", contact):
+        return re.compile(re.escape(contact))
+
+    def spaced(number: str) -> str:
+        return r"[\s().-]*".join(number)
+
+    national = "|".join(spaced("0" + digits[code:]) for code in (1, 2, 3))
+    return re.compile(rf"(?<!\d)(?:(?:\+|00)?{spaced(digits)}|{national})(?!\d)")
+
+
 def display_text(message: str, contacts: Iterable[str] = ()) -> str:
     """*message* as the record's `text`: no phone number, at most 512 bytes.
 
-    An international number and each of *contacts* is replaced, and the end is
-    cut on a character boundary.
+    An international number, and each of *contacts* however it is written, is
+    replaced, and the end is cut on a character boundary.
     """
     text = str(message)
     for contact in contacts:
         if contact:
-            text = text.replace(contact, _WITHHELD_NUMBER)
+            text = _written_as(contact).sub(_WITHHELD_NUMBER, text)
     text = _PHONE_NUMBER.sub(_WITHHELD_NUMBER, text)
     # An unpaired surrogate has no UTF-8 form, so it is shown as `?`.
     return (

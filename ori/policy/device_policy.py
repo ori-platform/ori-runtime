@@ -21,7 +21,7 @@ class DevicePolicy:
     alert_sms_monthly_cap: Optional[int] = None
     alert_whatsapp_monthly_cap: Optional[int] = None
     alerts: dict[str, bool] = field(default_factory=dict)
-    app_notices: bool = False  # device-policy/v3 App Notice Switch
+    app_notices: bool = False  # app-notice/v1 The switch
 
     def __post_init__(self) -> None:
         for field_name, cap in (

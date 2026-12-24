@@ -17,11 +17,14 @@ class ProposalContext(SkillContext):
     """A `SkillContext` a Tier C proposal's notices are sent under.
 
     *protection_degraded* marks a safe default's notice as that mandatory kind
-    (alert-delivery/v3 *Notices*); only the dispatcher sets it.
+    (alert-delivery/v3 *Notices*), and *safe_default* any workflow's safe
+    default, whose notice is not its trigger's own; only the dispatcher sets
+    them.
     """
 
     notice_delivery: NoticeDelivery = NoticeDelivery.SEND_NOW
     protection_degraded: bool = False
+    safe_default: bool = False
 
 
 def recovery_context(

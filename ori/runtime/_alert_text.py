@@ -200,16 +200,22 @@ def resolve_trigger_name(ctx: SkillContext) -> str:
 
 def resolve_notice_key(ctx: SkillContext) -> str:
     """One notice's name on every channel its trigger sends it on: the event,
-    the skill's trigger and the notice's kind. "" where no event names it."""
+    the skill's trigger, the notice's kind, and for a safe default that it is
+    one and the proposal it follows. "" where no event names it."""
     event_id = getattr(ctx.event, "event_id", "") if ctx and ctx.event else ""
     if not event_id:
         return ""
+    safe_default = isinstance(ctx, ProposalContext) and ctx.safe_default
+    named = getattr(ctx.event, "context", None) if safe_default else None
+    proposal = named.get("proposal_id", "") if isinstance(named, dict) else ""
     return "\n".join(
         (
             str(event_id),
             *map(str, resolve_skill_identity(ctx)),
             resolve_trigger_name(ctx),
             resolve_notice_kind(ctx),
+            "safe_default" if safe_default else "",
+            str(proposal),
         )
     )
 

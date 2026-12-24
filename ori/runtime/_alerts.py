@@ -430,6 +430,7 @@ class AlertDelivery(RuntimeCore):
         trigger_name: str,
         alert_sender: AlertFailoverSender,
         recipient: str = "",
+        notice_key: str = "",
     ) -> bool:
         """Mandatory notices: acceptance or durable queue, structurally outside
         DevicePolicy — no external-alert gate is consulted and no
@@ -446,14 +447,19 @@ class AlertDelivery(RuntimeCore):
         the secondary contact, and it must stay on this route to get there.
         An entitlement cap that silenced the escalation would leave exactly
         the operator who has not acted still not knowing.
-        Never reachable from skills or ordinary action execution."""
+        Never reachable from skills or ordinary action execution.
+
+        *notice_key* names a notice the caller tries again until this returns
+        True, so it is raised on `app` once however many tries it takes."""
         recipient = recipient or self._operator_contact
         if not recipient:
             logger.warning(
                 "[safety] notice not sent: operator_contact is not configured"
             )
             self._raise_on_app(
-                text=message, notice_kind=NoticeKind.PROTECTION_DEGRADED.value
+                text=message,
+                notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
+                notice_key=notice_key,
             )
             return False
         channel = self._primary_alert_channel
@@ -486,6 +492,7 @@ class AlertDelivery(RuntimeCore):
                 trigger_name=trigger_name,
                 alert_ts=alert_ts,
                 alert_sender=alert_sender,
+                notice_key=notice_key,
             )
 
     async def _first_safety_send(
@@ -499,6 +506,7 @@ class AlertDelivery(RuntimeCore):
         trigger_name: str,
         alert_ts: int,
         alert_sender: AlertFailoverSender,
+        notice_key: str = "",
     ) -> bool:
         """Queue the row, then make the first attempt: the safety notice's send."""
         inserted = False
@@ -523,6 +531,7 @@ class AlertDelivery(RuntimeCore):
             text=alert.sms_body,
             notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
             alert_id=report_alert_id,
+            notice_key=notice_key,
         )
 
         self._last_alert_timestamps_by_channel[channel] = alert_ts

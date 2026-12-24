@@ -22,6 +22,7 @@ import pytest
 
 from ori.config import Config
 from ori.network.events import OriEvent, SensorReading
+from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import IntelligenceElevator
 from ori.reasoning.prompt_time import prompt_time
 from ori.runtime import OriRuntime
@@ -226,6 +227,7 @@ async def test_the_reasoning_stage_hands_its_elevator_the_dispatchers_tracker(
     runtime._firmware_reading_age = tracker if with_tracker else None
     context = StartupContext()
     context.config = Config.load(str(cfg))
+    context.dispatcher = ActionDispatcher(config={})
     await runtime._stage_reasoning(context)
     bound = context.elevator._liveness_bound
     if with_tracker:

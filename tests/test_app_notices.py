@@ -30,6 +30,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ori.actions.alert_delivery import AlertIntent, AlertSendReceipt, NoticeKind
 from ori.actions.alert_failover import AlertFailoverSender
 from ori.actions.whatsapp import WhatsAppAction
+from ori.config import Config
 from ori.gateway import alert_delivery_publisher
 from ori.gateway import app_notice_publisher as publisher_module
 from ori.gateway.alert_delivery_publisher import AlertReportSigning, report_version
@@ -42,6 +43,7 @@ from ori.gateway.app_notice_publisher import (
 )
 from ori.gateway.node_heartbeat import GATEWAY_FLOOR_RELEASE
 from ori.gateway.payload_bounds import APP_NOTICE_ACK, PAYLOAD_MAXIMA
+from ori.network.events import ActionResult, OriEvent
 from ori.policy.device_policy import DevicePolicy
 from ori.policy.device_policy_v4 import (
     DEVICE_POLICY_POLICY,
@@ -49,6 +51,10 @@ from ori.policy.device_policy_v4 import (
     decide_device_policy,
 )
 from ori.reasoning.action_dispatcher import ActionDispatcher
+from ori.reasoning.elevator import SkillContext
+from ori.reasoning.tier_c_recovery_context import recovery_context
+from ori.reasoning.tier_c_safe_default_notice import policy_fallback, run_safe_default
+from ori.reasoning.tier_c_settlement import named_context
 from ori.runtime import OriRuntime, _app_notices
 from ori.runtime._alert_reporting import AlertReporter
 from ori.runtime._app_notices import AppNotices, display_text
@@ -61,6 +67,7 @@ from ori.security.gateway_messages import (
 )
 from ori.security.remote_commands.throttle import RemoteCommandThrottleDecision
 from ori.security.signing_clock import SigningClockUnavailableError
+from ori.startup_stages import StartupContext
 from ori.state._alert_report_migrations import create_reset_database
 from ori.state.store import StateStore
 from tests.device_policy_signing import SITE_ID, policy_payload
@@ -590,6 +597,142 @@ async def test_one_event_on_two_channels_is_one_app_notice(rig: Rig) -> None:
     assert len(await attempts(rig.store)) == 2
 
 
+def _context(
+    event_id: str = "event-1", trigger: str = "generator_started", at: int = 1
+) -> SkillContext:
+    event = OriEvent(
+        event_id=event_id,
+        event_type="sensor.reading",
+        device_id=DEVICE,
+        sensor_id="s",
+        timestamp=at,
+        reading=None,
+        received_at_ms=at,
+    )
+    return SkillContext(skill=None, event=event, state_store=None, trigger_name=trigger)
+
+
+async def _execute(rig: Rig, channel: str, context: SkillContext) -> None:
+    """The registered `alert_<channel>` executor, on *context*."""
+    startup: Any = SimpleNamespace(operator_contact=CONTACT, alert_sender=rig.sender())
+    action = f"alert_{channel}"
+    await rig.runtime._alert_executor(startup, channel)(action, context)
+    await rig.reporter.drain(5.0)
+
+
+async def _safe_default(
+    rig: Rig,
+    context: SkillContext,
+    proposal: str = "",
+    tier: str = "A",
+    rejected: bool = False,
+) -> None:
+    """*context*'s safe default, run as the dispatcher runs one."""
+
+    class _Runs:
+        async def _execute_immediately(
+            self, action: str, tier: str, context: SkillContext
+        ) -> ActionResult:
+            await _execute(rig, action.removeprefix("alert_"), context)
+            return ActionResult(
+                action_name=action,
+                tier=tier,
+                executed=True,
+                approved=True,
+                action_taken=action,
+                timestamp=1,
+            )
+
+    if proposal:
+        context = named_context(context, proposal, "timed_out", "alert_sms")
+    for action in ("alert_whatsapp", "alert_sms"):
+        await run_safe_default(_Runs(), action, context, tier, rejected)
+
+
+async def test_a_triggers_notice_is_one_on_both_its_channels(rig: Rig) -> None:
+    for number, context in enumerate(
+        (_context(), _context("event-2", at=2), _context(trigger="fuel_low")), 1
+    ):
+        await _execute(rig, "whatsapp", context)
+        await _execute(rig, "sms", context)
+        assert len(await attempts(rig.store)) == number
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+async def test_each_proposals_safe_default_is_its_own_notice(
+    rig: Rig, recovered: bool
+) -> None:
+    """Two proposals of one event and trigger close: neither hides the other."""
+    for number, proposal in enumerate(("p1", "p2"), 1):
+        context = _context()
+        if recovered:
+            row = {"event_id": "event-1", "trigger_name": "generator_started"}
+            context = recovery_context(rig.store, row, "tier_c.expired")
+        await _safe_default(rig, context, proposal)
+        assert len(await attempts(rig.store)) == number
+    texts = [json.loads(n["record"])["body"]["text"] for n in await notices(rig.store)]
+    assert ["p1" in texts[0], "p2" in texts[1]] == [True, True]
+    assert {a["notice"] for a in await attempts(rig.store)} == {"protection_degraded"}
+
+
+@pytest.mark.parametrize(
+    ("proposal", "closed"),
+    [("p1", {"rejected": True}), ("", {"rejected": True}), ("", {"tier": "B"})],
+    ids=["tier_c_rejected", "no_proposal", "tier_b"],
+)
+async def test_an_optional_safe_default_is_not_its_triggers_own_notice(
+    rig: Rig, proposal: str, closed: dict[str, Any]
+) -> None:
+    await _execute(rig, "sms", _context())
+    await _safe_default(rig, _context(), proposal, **closed)
+    assert [a["notice"] for a in await attempts(rig.store)] == ["optional"] * 2
+
+
+@pytest.mark.parametrize("tier", ["B", "C"])
+async def test_a_policys_fallback_is_not_its_triggers_own_notice(
+    rig: Rig, tier: str
+) -> None:
+    await _execute(rig, "sms", _context())
+    _, _, context = policy_fallback("alert_sms", tier, _context())
+    await _execute(rig, "whatsapp", context)
+    kinds = [a["notice"] for a in await attempts(rig.store)]
+    assert kinds == ["optional", "optional" if tier == "B" else "protection_degraded"]
+
+
+async def test_a_notice_with_no_contact_is_raised_once_however_often_it_is_tried(
+    rig: Rig,
+) -> None:
+    rig.runtime._operator_contact = ""
+    rig.runtime._alert_sender = rig.sender()
+    await rig.runtime._emit_stale_sensor_warning(
+        alert_sender=rig.sender(),
+        sensor_id="s",
+        stale_duration_ms=120_000,
+        stale_after_ms=60_000,
+    )
+    await rig.reporter.drain(5.0)
+    assert [a["notice"] for a in await attempts(rig.store)] == ["optional"]
+    rig.runtime._measurement_degraded_since = {"s": 1}
+    for refusals in (5, 6):
+        assert not await rig.runtime._emit_measurement_degraded_warning(
+            sensor_id="s", refusals=refusals
+        )
+    await rig.reporter.drain(5.0)
+    assert len(await attempts(rig.store)) == 2
+    for stage in (1, 1, 2):
+        await rig.runtime._send_measurement_escalation(
+            sensor_id="s", stage=stage, elapsed_ms=1, first_notice_delivered=False
+        )
+    await rig.reporter.drain(5.0)
+    kinds = [a["notice"] for a in await attempts(rig.store)]
+    assert kinds == ["optional"] + ["protection_degraded"] * 3
+    assert rig.runtime._measurement_notice_stage == {}, "no stage counts as delivered"
+    rig.runtime._measurement_degraded_since = {"s": 2}
+    await rig.runtime._emit_measurement_degraded_warning(sensor_id="s", refusals=5)
+    await rig.reporter.drain(5.0)
+    assert len(await attempts(rig.store)) == 5, "a later loss is another notice"
+
+
 async def test_a_notice_the_outbox_already_holds_is_not_raised_again(rig: Rig) -> None:
     await rig.notify()
     await rig.notify()
@@ -692,6 +835,22 @@ def test_the_text_names_no_number_and_keeps_whole_characters() -> None:
     assert display_text(f"call {CONTACT} now", ()) == "call [number withheld] now"
     assert display_text("call 0800-ORI", ("0800-ORI",)) == "call [number withheld]"
     assert display_text("up +12 W", ()) == "up +12 W"
+    for contact in ("+2348031234567", "whatsapp:+2348031234567", "2348031234567"):
+        for written in (
+            "08031234567",
+            "+234 803 123 4567",
+            "+234-803-123-4567",
+            "2348031234567",
+            "002348031234567",
+            "0803.123.4567",
+        ):
+            shown = display_text(f"call {written} now", (contact,))
+            assert shown == "call [number withheld] now", (contact, written)
+        for other in ("08031234568", "108031234567", "080312345670", "3480 W"):
+            assert display_text(f"at {other}.", (contact,)) == f"at {other}."
+    assert display_text("mail a@b.ng or aab.ng", ("a@b.ng",)) == (
+        "mail [number withheld] or aab.ng"
+    )
     long = display_text("é" * 400)
     assert long == "é" * 256 and len(long.encode()) == 512
     assert display_text("a" + "é" * 400) == "a" + "é" * 255
@@ -1482,6 +1641,35 @@ async def test_the_runtime_starts_both_tasks_it_built(
     assert served == [("publish", stop), ("silence", stop)]
 
 
+async def test_the_reasoning_stage_gives_the_channel_the_dispatchers_switch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: dict[str, Any] = {}
+
+    def build(*_args: object, **wiring: object) -> None:
+        given.update(wiring)
+
+    patch_runtime(monkeypatch, "build_app_notices", build)
+    path = tmp_path / "ori.yaml"
+    path.write_text(
+        "device: {id: d, name: D, location: L}\n"
+        "sensors: []\nskills: []\nreasoning: {default_tier: rule}\n"
+        'gateway: {enabled: false, broker_url: ""}\n'
+        f'actions: {{primary_alert_channel: sms, operator_contact: "{CONTACT}"}}\n',
+        encoding="utf-8",
+    )
+    runtime: Any = OriRuntime(config_path=str(path))
+    runtime._operator_contact = CONTACT
+    context = StartupContext()
+    context.config = Config.load(str(path))
+    context.dispatcher = _dispatcher(None)
+    await runtime._stage_reasoning(context)
+    assert given["switch_on"]() is False
+    context.dispatcher.update_policy(_policy(app_notices=True))
+    assert given["switch_on"]() is True
+    assert CONTACT in given["contacts"]()
+
+
 async def test_the_channel_is_built_only_where_notices_are_reported(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1511,17 +1699,28 @@ async def test_the_channel_is_built_only_where_notices_are_reported(
             state,
             signer,
             reporter,
-            switch_on=lambda: rig.switch,
+            switch_on=dispatcher.permits_app_notices,
             contacts=lambda: (CONTACT,),
         )
 
+    dispatcher = _dispatcher(None)
     assert build(None, rig.reporter) is None
     assert build(state, None) is None
     built = build(state, rig.reporter)
     assert built is not None
     rig.notices, rig.publisher = built
     rig.runtime._app_notices = rig.notices
+    rig.connect()
+    await rig.notify(original_ts=2)
+    assert await notices(rig.store) == [], "no policy, no notice"
+    dispatcher.update_policy(_policy(app_notices=True))
     await rig.notify(message=f"Reply to {CONTACT}")
+    dispatcher.update_policy(None)
+    rig.publisher._ready_at, rig.publisher._now = 0.0, lambda: rig.time.ms
+    assert await rig.publisher.publish_due(rig.client) == 0
+    assert rig.client.published == [], "nor a publication"
+    dispatcher.update_policy(_policy(app_notices=True))
+    assert await rig.publisher.publish_due(rig.client) == 1
     rows_open = await rig.store.open_app_notices()
     assert len(rows_open) == 1
     (row,) = await notices(rig.store)

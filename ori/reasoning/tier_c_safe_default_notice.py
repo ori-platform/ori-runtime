@@ -26,14 +26,16 @@ class _Executes(Protocol):
     ) -> ActionResult: ...
 
 
-def protection_degraded(context: SkillContext) -> ProposalContext:
-    """*context*, marked so its safe-default notice is ``protection_degraded``."""
+def _safe_default(context: SkillContext, *, degraded: bool) -> ProposalContext:
+    """*context*, marked as a safe default's, and ``protection_degraded`` if so."""
     if isinstance(context, ProposalContext):
-        return dataclasses.replace(context, protection_degraded=True)
+        return dataclasses.replace(
+            context, safe_default=True, protection_degraded=degraded
+        )
     fields = {
         f.name: getattr(context, f.name) for f in dataclasses.fields(SkillContext)
     }
-    return ProposalContext(**fields, protection_degraded=True)
+    return ProposalContext(**fields, safe_default=True, protection_degraded=degraded)
 
 
 async def run_safe_default(
@@ -49,8 +51,8 @@ async def run_safe_default(
     or *tier* is B: the Tier B workflow runs its safe default at B, every Tier
     C path at C or A, and alert-delivery/v3 names only Tier C's.
     """
-    if not rejected and tier != ActionTier.SOFT_PHYSICAL:
-        context = protection_degraded(context)
+    degraded = not rejected and tier != ActionTier.SOFT_PHYSICAL
+    context = _safe_default(context, degraded=degraded)
     return await dispatcher._execute_immediately(action, tier, context)
 
 
@@ -62,8 +64,7 @@ def policy_fallback(
     A suppressed Tier C act's notice is ``protection_degraded``: no row
     exists, so nothing was rejected.
     """
-    if tier == ActionTier.HARD_PHYSICAL:
-        context = protection_degraded(context)
+    context = _safe_default(context, degraded=tier == ActionTier.HARD_PHYSICAL)
     return safe_default, ActionTier.INFORMATIONAL, context
 
 

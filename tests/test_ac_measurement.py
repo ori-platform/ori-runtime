@@ -1217,6 +1217,7 @@ async def test_the_notice_on_the_transition_is_policy_exempt() -> None:
     runtime._alert_sender = cast(AlertFailoverSender, object())
     runtime._operator_contact = "+2340000000000"
     runtime._primary_alert_channel = "sms"
+    runtime._measurement_degraded_since = {}
     structural: list[str] = []
 
     async def _structural(**kwargs: object) -> bool:
