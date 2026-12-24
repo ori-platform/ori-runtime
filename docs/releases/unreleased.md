@@ -638,6 +638,9 @@ release is cut.
   the fifth at once, so readings that arrived together lost the notices that
   need a hook. It now takes every call: a sensor has at most one waiting, and
   a call still queued at its two-second deadline is withdrawn and counted.
+  A hook that finds the store locked waits up to 250 ms, was 50 ms, and one
+  that still finds it locked fails alone: the store no longer refuses every
+  hook call for the next second.
   `avg_last_hours`, behind a hook's `avg_hours` and a condition's `avg_24h`,
   summed every row in its window on every reading. The store now keeps exact
   sums per five-minute slot in memory and reads only the rows it has not
