@@ -125,8 +125,8 @@ class TestLoadExample:
 
     def test_sensors_count_and_types(self):
         cfg = Config.load(EXAMPLE_YAML)
-        # example has 3 uncommented sensors
-        assert len(cfg.sensors) == 3
+        # three electrical sensors and five for the Pi's own health
+        assert len(cfg.sensors) == 8
         types = {s.type for s in cfg.sensors}
         assert "ads1115_current" in types
         assert "ads1115_voltage" in types
@@ -173,10 +173,10 @@ class TestLoadExample:
 
     def test_skill_parsed(self):
         cfg = Config.load(EXAMPLE_YAML)
-        assert len(cfg.skills) == 1
-        skill = cfg.skills[0]
-        assert skill.name == "energy-anomaly-detector"
-        assert skill.version == "0.1.0"
+        assert [(skill.name, skill.version) for skill in cfg.skills] == [
+            ("energy-anomaly-detector", "0.1.0"),
+            ("pc-system-health", "0.1.0"),
+        ]
 
     def test_skill_config_fields(self):
         cfg = Config.load(EXAMPLE_YAML)

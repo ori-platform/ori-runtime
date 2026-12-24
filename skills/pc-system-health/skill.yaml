@@ -5,9 +5,10 @@ name: pc-system-health
 version: 0.1.0
 author: wasiubakare
 description: >
-  Monitors PC and MacBook health — CPU, memory, storage wear,
-  battery drain, and sleep-blocking processes. Runs on any
-  laptop or server using psutil. No hardware required.
+  Looks after the machine Ori runs on: CPU, memory, storage,
+  battery drain and sleep-blocking processes. Tells the operator
+  what is wrong, and asks before it ends a process. Runs on a
+  Raspberry Pi, laptop or server using psutil.
 license: Apache-2.0
 signature: bundled
 
@@ -32,21 +33,21 @@ sensors_required:
 triggers:
   # ── Tier A: High CPU load ──────────────────────────────────────────────
   - name: high_cpu
-    condition: "cpu_percent > 90"
-    cooldown_seconds: 600
+    condition: "sensor_type == 'cpu_percent' and value > 90"
+    cooldown_seconds: 3600
     escalate_to: local_slm
     action_tier: A
 
   # ── Tier A: High memory pressure ──────────────────────────────────────
   - name: high_memory
-    condition: "memory_percent > 85"
-    cooldown_seconds: 600
+    condition: "sensor_type == 'memory_percent' and value > 85"
+    cooldown_seconds: 3600
     escalate_to: local_slm
     action_tier: A
 
   # ── Tier A: Storage nearly full ───────────────────────────────────────
   - name: disk_almost_full
-    condition: "disk_percent > 90"
+    condition: "sensor_type == 'disk_percent' and value > 90"
     cooldown_seconds: 3600
     escalate_to: rule
     action_tier: A
@@ -55,13 +56,13 @@ triggers:
   # hooks.py computes write_rate_mb_per_min from disk_write_mb delta
   - name: abnormal_disk_writes
     condition: "write_rate_mb_per_min > 50"
-    cooldown_seconds: 300
+    cooldown_seconds: 3600
     escalate_to: local_slm
     action_tier: A
 
   # ── Tier A: Sleep drain detected on wake ──────────────────────────────
   - name: excessive_sleep_drain
-    condition: "battery_drain_rate > 5.0"
+    condition: "sensor_type == 'battery_drain_rate' and value > 5.0"
     cooldown_seconds: 3600
     escalate_to: local_slm
     action_tier: A
@@ -87,66 +88,55 @@ triggers:
     safe_default_action: log_to_dashboard
 
   # ── Tier A: CPU overheating — a notice; nothing here is actuated ─────
+  # A Raspberry Pi slows its cores from 80 °C and its firmware holds them at
+  # 85 °C, so a higher limit would never be crossed there.
   - name: cpu_overheating
-    condition: "sensor_type == 'cpu_temp' and value > 90 and quality > 0"
-    cooldown_seconds: 600
+    condition: "sensor_type == 'cpu_temp' and value > 80 and quality > 0"
+    cooldown_seconds: 3600
     escalate_to: rule
     action_tier: A
 
 prompts:
   high_cpu: |
-    CPU usage: {cpu_percent}%
-    Duration above 90%: sustained (triggered cooldown)
-    Memory: {memory_percent}%
+    CPU usage: {value}%
     Time: {time}
 
     What is most likely causing this CPU spike?
     Is this harmful? What should the user do?
 
   high_memory: |
-    Memory usage: {memory_percent}%
-    CPU: {cpu_percent}%
+    Memory usage: {value}%
     Time: {time}
 
     What is most likely consuming this memory?
     Should the user be concerned? What action is recommended?
 
-  disk_almost_full: |
-    Disk usage: {disk_percent}% full.
-    What should the user do to free space?
-    Say where to check first.
-
   abnormal_disk_writes: |
-    Disk write rate: {write_rate_mb_per_min:.1f} MB per minute.
-    Normal baseline: {history.avg_1h('write_rate_mb_per_min'):.1f} MB per minute.
-    Current rate is {write_rate_ratio:.1f}x the 1-hour average.
+    This machine is writing more than 50 MB per minute to its disk.
     Time: {time}
 
     What is most likely causing this write spike?
-    Is the SSD at risk? What should the user check?
+    Is the disk at risk? What should the user check?
 
   excessive_sleep_drain: |
-    Battery drained {battery_drain_rate:.1f}% per hour during sleep.
+    Battery drain: {value}% per hour, probably while asleep.
     Normal sleep drain: approximately 0.5-1.5% per hour.
-    Battery remaining: {battery_percent}%.
-    Sleep duration: approximately {elapsed_hours:.1f} hours.
 
-    Is this drain rate abnormal?
     What is the most likely cause?
     Should the user shut down instead of sleeping?
 
   sleep_blocked: |
-    {sleep_blocking_processes} process(es) are preventing proper sleep.
-    Processes: {blocking_process_names}
-    Battery remaining: {battery_percent}%.
+    {value} process(es) are preventing this machine from sleeping.
 
-    Why would these processes block sleep?
-    Is it safe to let them continue?
+    Why would a process block sleep?
     What should the user do to restore proper sleep behaviour?
 
 actions:
+  # `alert_sms` goes by SMS first and by WhatsApp where SMS is off or refuses;
+  # a spent SMS cap withholds it from both.
+  # Listing both alerts would send every notice twice.
   available:
-    - name: alert_whatsapp
+    - name: alert_sms
       tier: A
     - name: log_to_dashboard
       tier: A
@@ -154,14 +144,15 @@ actions:
       tier: C
 
   defaults:
+    # Ordinary activity crosses these two, so they are logged, not sent.
     high_cpu: [log_to_dashboard]
-    high_memory: [log_to_dashboard]
-    disk_almost_full: [alert_whatsapp, log_to_dashboard]
-    abnormal_disk_writes: [alert_whatsapp, log_to_dashboard]
-    excessive_sleep_drain: [alert_whatsapp, log_to_dashboard]
-    sleep_blocked: [alert_whatsapp, log_to_dashboard]
+    abnormal_disk_writes: [log_to_dashboard]
+    high_memory: [alert_sms, log_to_dashboard]
+    disk_almost_full: [alert_sms, log_to_dashboard]
+    excessive_sleep_drain: [alert_sms, log_to_dashboard]
+    sleep_blocked: [alert_sms, log_to_dashboard]
     sleep_blocked_terminate_candidate: [terminate_process]
-    cpu_overheating: [alert_whatsapp, log_to_dashboard]
+    cpu_overheating: [alert_sms, log_to_dashboard]
 
 requirements:
   min_ram_mb: 128

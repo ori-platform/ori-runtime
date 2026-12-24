@@ -79,7 +79,7 @@ TIER_LABEL = {
 }
 
 ACTION_LABEL = {
-    "A": "Would send WhatsApp / log to dashboard",
+    "A": "Would send an SMS / log to dashboard",
     "B": "Would switch source / soft physical action",
     "C": "Would propose action — awaiting operator YES/NO",
     "D": "⚡ IMMEDIATE AUTONOMOUS CUTOFF — no LLM, no approval",

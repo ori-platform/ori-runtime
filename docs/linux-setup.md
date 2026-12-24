@@ -209,6 +209,11 @@ You should see output like:
 [ori] Sensor system-cpu polling at 5000ms
 [ori] Sensor system-memory polling at 10000ms
 [ori] Sensor system-temp polling at 10000ms
+[ori] Sensor system-disk polling at 60000ms
+[ori] Sensor system-disk-writes polling at 60000ms
+[ori] Sensor system-sleep-blockers polling at 60000ms
+[ori] Sensor system-battery-drain polling at 10000ms
+[ori] Sensor system-battery polling at 60000ms
 [ori] Runtime started. Monitoring active.
 ```
 
@@ -242,7 +247,26 @@ The default config has `external_watchdog.enabled: false`, so this warning only 
 
 ### No Hardware Required
 
-The `psutil` adapter reads CPU usage, memory, and temperature from the host OS. It works on every Linux machine — no GPIO, I2C, or serial hardware needed.
+The `psutil` adapter reads CPU usage, memory, temperature, disk use, disk writes, battery and the programs blocking sleep from the host OS. It works on every Linux machine — no GPIO, I2C, or serial hardware needed. The programs blocking sleep come from logind, through systemd's `busctl`.
+
+On a machine without a battery, delete the two battery sensors from `ori.yaml`. Left in, they read at quality 0, raise no notice and do not mark the installation degraded.
+
+### What pc-system-health does
+
+| Trigger | When | What Ori does |
+| --- | --- | --- |
+| `high_cpu` | a CPU reading above 90% | logs it |
+| `high_memory` | memory above 85% | sends a notice |
+| `disk_almost_full` | the root disk above 90% | sends a notice |
+| `abnormal_disk_writes` | more than 50 MB per minute written between two readings | logs it |
+| `cpu_overheating` | the processor above 80 °C, where a Raspberry Pi starts to slow down | sends a notice |
+| `excessive_sleep_drain` | more than 5% of battery lost per hour while Ori was asleep or stopped for at least 30 minutes | usually sends a notice; none if the battery sensor reads before the drain sensor after the wake |
+| `sleep_blocked` | a program holds a lock that keeps the machine awake | sends a notice |
+| `sleep_blocked_terminate_candidate` | a process holding such a lock belongs to the user Ori runs as, or Ori runs as root | asks an enrolled approver before it ends the process (Tier C) |
+
+A notice goes by SMS first, and by WhatsApp when SMS is off or the provider refuses it. When the monthly SMS cap is spent the notice is withheld: it does not go by WhatsApp instead, even where WhatsApp has no cap. A condition that lasts is sent or logged again after an hour (`sleep_blocked` after 30 minutes).
+
+A service installed system-wide runs as its own user, so there Ori names the programs your desktop session runs but does not ask to end them.
 
 ### Skipping Tests That Need Hardware
 

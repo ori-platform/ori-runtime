@@ -96,7 +96,7 @@ async def test_no_termination_is_proposed_without_a_target(
     dispatched = await _dispatched_for(metadata, value)
 
     assert not [d for d in dispatched if d[0] == "terminate_process"], dispatched
-    assert ("alert_whatsapp", "A") in dispatched, dispatched
+    assert ("alert_sms", "A") in dispatched, dispatched
 
 
 @pytest.mark.parametrize(

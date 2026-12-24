@@ -253,9 +253,7 @@ def test_the_guard_ignores_a_handler_that_cannot_catch_an_import(
     assert _hal_guarded_imports(tmp_path / "hal") == set()
 
 
-@pytest.mark.parametrize(
-    ("system", "tool"), [("Linux", "systemd-inhibit"), ("Darwin", "pmset")]
-)
+@pytest.mark.parametrize(("system", "tool"), [("Linux", "busctl"), ("Darwin", "pmset")])
 def test_a_sleep_assertion_sensor_needs_its_platform_tool(
     system: str, tool: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
