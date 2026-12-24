@@ -1018,6 +1018,14 @@ release is cut.
   and hook reads fail and the gateway refuses every envelope below its replay
   floor. Closes #1273.
 
+- **A replacement identity no longer reports the retired one's alerts.** After
+  `ori config-set retire-identity` and a start under a new `device.id` on the
+  same state store, alert reports and open app notices of the retired identity
+  were signed or published as the new one's. The first start under the new
+  identity now drops them, signed or not, before it records that identity, and
+  counts each report in health's `alert_reports`. Pending SMS and WhatsApp
+  alerts are still sent; their later attempts are counted as unreported. A
+  store that cannot be opened or written refuses that start.
 - **A damaged courier copy no longer holds back its anchor registration.** The
   copy of a registration kept for the courier is separate from the confirmation
   obligation that holds the same bytes. A copy whose stored bytes were damaged
