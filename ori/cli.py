@@ -238,7 +238,8 @@ def _add_config_set(
             "replaced, the runtime's step of evidence-exchange's identity "
             "replacement. Stop the service first. The record is kept beside "
             "the next one, renamed; the next start accepts a new device.id, "
-            "never the retired one. A system installation's record is retired "
+            "never the retired one, and first drops the alert reports and open "
+            "app notices the retired one left. A system installation's record is retired "
             "by root only."
         ),
         epilog=(

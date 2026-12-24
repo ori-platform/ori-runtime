@@ -46,6 +46,10 @@ DROPPED_PREFIX = "dropped_observations:"
 OVERFLOW_PREFIX = "class_overflow:"
 REFUSED_PREFIX = "refused:"
 
+#: Prefixes the epoch of an attempt a retired identity made. It is no key's
+#: identity, so no key signs a later observation of one.
+RETIRED_EPOCH = "retired:"
+
 #: runtime-health/v4 `alert_reports`: each count's member, by its counter.
 HEALTH_COUNT_MEMBERS: dict[str, str] = {
     UNREPORTED_ATTEMPTS: "unreported_attempts",
@@ -467,22 +471,32 @@ class AlertReportStore(StoreCore):
         assert self._conn is not None
         if not self._reset_sync():
             return False
+        self._drop_reports_sync(signed=False)
+        self._conn.commit()
+        return True
+
+    def _drop_reports_sync(self, *, signed: bool) -> None:
+        """Drop every tally and every queued or unqueued observation, those
+        already signed only when *signed*, each counted unreported."""
+        assert self._conn is not None
         unqueued = self._conn.execute(
             "UPDATE alert_observations SET queued = 1 WHERE queued = 0"
         ).rowcount
         dropped = self._conn.execute(
-            "DELETE FROM alert_report_queue WHERE record IS NULL"
+            "DELETE FROM alert_report_queue WHERE kind = ? AND (record IS NULL OR ?)",
+            (KIND_SUBMISSION, signed),
         ).rowcount
         _bump(
             self._conn, UNREPORTED_OBSERVATIONS, int(unqueued or 0) + int(dropped or 0)
         )
+        if signed:
+            # What is left is tally snapshots, counted from their tallies below.
+            self._conn.execute("DELETE FROM alert_report_queue")
         (withheld,) = self._conn.execute(
             "SELECT COALESCE(SUM(count - acked_count), 0) FROM alert_withheld_tallies"
         ).fetchone()
         _bump(self._conn, UNREPORTED_WITHHOLDINGS, int(withheld))
         self._conn.execute("DELETE FROM alert_withheld_tallies")
-        self._conn.commit()
-        return True
 
     async def unsigned_alert_reports(self, limit: int) -> list[dict[str, Any]]:
         """Queued submissions not yet signed, oldest first, with their members."""

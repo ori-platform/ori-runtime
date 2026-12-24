@@ -91,13 +91,15 @@ class AlertDelivery(RuntimeCore):
         """The observer of one reported notice's provider calls, or None.
 
         Reported notices are the operator notices alert-delivery/v1 names: the
-        startup notice and Tier C approval traffic are not among them.
+        startup notice and Tier C approval traffic are not among them. A notice
+        a retired identity raised has an empty *report_alert_id*: its attempts
+        are counted, never reported.
         """
         reporter = self._alert_reporter
         if (
             reporter is None
             or str(intent) != AlertIntent.TIER_A_ALERT.value
-            or not report_alert_id
+            or report_alert_id is None
         ):
             return None
         return reporter.observer(
