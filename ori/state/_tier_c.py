@@ -854,7 +854,7 @@ class TierCStore(StoreCore):
                      WHERE r.proposal_id = p.proposal_id
                        AND r.decision_state = p.decision_state) AS decision_recorded_at_ms
               {_SETTLED_DECLINED}
-               AND p.device_id = ? AND p.device_id <> ''
+               AND p.device_id = ?
              ORDER BY p.created_at_ms, p.proposal_id
             """,
             (*_settled_declined_params(proposal_id), device_id),

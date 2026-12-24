@@ -439,8 +439,9 @@ class TestAReplacementIdentitySignsNoRetiredProposal:
             theirs = await store.get_settled_declined_tier_c_proposals(device_id=DEVICE)
             assert await store.count_foreign_declined_tier_c_proposals(DEVICE) == 0
             for other in ("replacement-device", ""):
-                assert [] == await store.get_settled_declined_tier_c_proposals(
-                    device_id=other
+                assert (
+                    await store.get_settled_declined_tier_c_proposals(device_id=other)
+                    == []
                 )
             # The signer refuses alone what the query leaves out.
             await attest_declined_snapshot(attestor, theirs)
