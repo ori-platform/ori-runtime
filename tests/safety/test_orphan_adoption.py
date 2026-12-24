@@ -63,6 +63,12 @@ def accepted_zone(zone_id: str, zone: dict) -> AcceptedZone:
     )
 
 
+#: The binding sequence a start hands the registry when the configuration record
+#: withholds the binding in force as behind the inventory: none is in force
+#: (`withhold_unlicensed`, `_build_safety_registry`).
+WITHHELD = 0
+
+
 def bindings(case: dict) -> dict[int, dict]:
     return {b["binding_seq"]: b for b in case["bindings"]}
 
@@ -266,7 +272,11 @@ class MachineDrive:
 
     def reading(self, event: dict, where: str) -> None:
         zone = zone_in(self.case, self.in_force)
-        assert zone is not None, where
+        if zone is None:
+            # No binding in force carries the zone: the reading reaches no
+            # evaluation, as the registry delivers it to no zone.
+            assert self.in_force == WITHHELD, where
+            return
         point, refusal = activation_of(self.case, zone)
         assert refusal is None and point is not None, where
         verdict = evaluate_reading(
@@ -286,6 +296,9 @@ class MachineDrive:
             kind = event["event"]
             where = f"{self.case['name']} event {index} ({kind})"
             if kind in ("startup", "restart"):
+                self.start()
+            elif kind == "restart_inventory_advanced":
+                self.in_force = WITHHELD
                 self.start()
             elif kind == "retry_tick":
                 self.retry(event, where)
@@ -509,6 +522,9 @@ class RegistryDrive:
             kind = event["event"]
             where = f"{self.case['name']} event {index} ({kind})"
             if kind in ("startup", "restart"):
+                await self.start()
+            elif kind == "restart_inventory_advanced":
+                self.in_force = WITHHELD
                 await self.start()
             elif kind == "binding_replaced":
                 self.in_force = event["binding_seq"]

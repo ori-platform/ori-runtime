@@ -1,0 +1,2653 @@
+{
+  "contract": "commissioned-safety-binding/v3",
+  "version": "v3",
+  "comment": "A revision that adds a zone, or that revises one at an advanced inventory_generation, under commissioned-safety-binding/v3 *Change Lifecycle*. Every case is binding-vectors-v2.json's proof_only_revision_carries_its_control_leg, named by derived_from, with the zone pump-circuit on GPIO 27 and sensor load-current-pump added to the binding, to the declared inventory, or to both, or with its one zone revised, and, where a case says so, the posture or a leg's time changed. v2's binding and its declared inventory are generation 7's; where a case's declared inventory differs from v2's, it is generation 8, the case's own, and the binding names 8. The revised cases add no zone: they recalibrate the one zone, changing its sensor's calibration_ref, keep v2's inventory contents, name generation 8, issued with those contents unchanged, and state so in reason. The added zone's sensor has its own calibration_ref, and a binding that adds the zone states so in reason. Its documents are in v2's form, as proof-vectors-v3.json's are, and are driven through the stages after authority, from the parsed document, under the declared verifier_context; their inventory stage is run without the source comparison. The documents are unsigned, and signature_valid records that each refusal is decided after the signature. Each reject case has one defect.",
+  "acceptance_order": [
+    "freshness",
+    "mapping_self_consistency",
+    "proof_consistency",
+    "bounds",
+    "disambiguation",
+    "inventory",
+    "activation_posture"
+  ],
+  "cases": [
+    {
+      "name": "added_zone_proven_reaches_in_force",
+      "note": "The zone in force unchanged, its circuit leg later than retained and its control leg at the retained time, and an added zone on GPIO 27 with both legs proven. Both zones have both legs, so the revision is in force.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800001800000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expected_state": "in_force",
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      }
+    },
+    {
+      "name": "added_zone_legs_dated_before_the_retained_proof_accepted",
+      "note": "As added_zone_proven_reaches_in_force, the added zone's legs performed at 1799990000000 and 1799990600000, before every retained time of the zone in force. The added zone matches no retained zone, so nothing is retained for its legs and they are held to no time. A consumer that holds every zone to the retained proof of the binding in force refuses it as stale_proof.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1799990000000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1799990600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expected_state": "in_force",
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      }
+    },
+    {
+      "name": "added_zone_without_control_leg_is_provisional",
+      "note": "An added zone whose circuit leg is proven and whose control leg is absent. One zone short of both legs leaves the whole revision provisional, the zone in force included. The revision is not in force, and the binding in force names generation 7, behind the inventory, so no zone is in force from generation 8 until a revision is.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected_state": "provisional",
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      }
+    },
+    {
+      "name": "added_zone_undemonstrated_in_development_is_provisional",
+      "note": "An added zone whose circuit leg is undemonstrated and whose control leg is absent, under development posture: accepted, and provisional.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "undemonstrated",
+              "performed_at_ms": 1800001500000,
+              "reason": "pump serves a live ward; interruption refused by site",
+              "observations": []
+            }
+          }
+        ]
+      },
+      "expected_state": "provisional",
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "development",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      }
+    },
+    {
+      "name": "revised_zone_at_an_advanced_generation_with_both_legs_fresh",
+      "note": "The zone in force recalibrated, its sensor's calibration_ref changed, and both legs performed after their retained proofs, in a binding that names generation 8 over v2's inventory contents. The binding in force is behind generation 8 while the revision is proven, and stays its predecessor. Both legs are fresh, so the revision is in force.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "main-distribution sensor recalibrated; generation 8 issued with unchanged inventory contents",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-12-23-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800001800000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expected_state": "in_force",
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      }
+    },
+    {
+      "name": "revised_zone_at_an_advanced_generation_without_control_leg_is_provisional",
+      "note": "As revised_zone_at_an_advanced_generation_with_both_legs_fresh, the control leg absent: provisional, and no zone is in force from generation 8 until a revision is.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "main-distribution sensor recalibrated; generation 8 issued with unchanged inventory contents",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-12-23-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected_state": "provisional",
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      }
+    }
+  ],
+  "reject_cases": [
+    {
+      "name": "zone_in_force_leg_earlier_than_retained_beside_an_added_zone",
+      "note": "The added zone is proven, and the zone in force, unchanged, carries a circuit leg at 1799999999000, before its retained 1800000000000. Adding a zone does not excuse the zone in force from its own retained proof.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1799999999000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800001800000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      },
+      "reason": "stale_proof",
+      "stage": "proof_consistency",
+      "signature_valid": true
+    },
+    {
+      "name": "added_hardware_declared_and_left_unbound",
+      "note": "The inventory of generation 8, which the binding names, declares GPIO 27 and its sensor, and the revision binds nothing to GPIO 27. Declared actuating hardware that no zone binds is refused in hardened posture.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "circuit leg re-proven; nothing changed",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      },
+      "reason": "unbound_actuator",
+      "stage": "inventory",
+      "signature_valid": true
+    },
+    {
+      "name": "added_zone_on_hardware_not_declared",
+      "note": "The binding names inventory_generation 7, whose declared inventory holds only GPIO 26 and its sensor, and adds the zone on GPIO 27 with both legs proven: a binding at a generation that does not declare the hardware it binds.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 7,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800001800000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      },
+      "reason": "unknown_hardware",
+      "stage": "inventory",
+      "signature_valid": true
+    },
+    {
+      "name": "added_zone_sensor_not_declared",
+      "note": "As added_zone_proven_reaches_in_force, the declared inventory of generation 8 declaring GPIO 27 and not load-current-pump: the added zone's sensor is not declared.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800001800000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      },
+      "reason": "unknown_hardware",
+      "stage": "inventory",
+      "signature_valid": true
+    },
+    {
+      "name": "added_zone_actuator_not_declared",
+      "note": "As added_zone_proven_reaches_in_force, the declared inventory of generation 8 declaring load-current-pump and not GPIO 27: the added zone's actuator is not declared.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800001800000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      },
+      "reason": "unknown_hardware",
+      "stage": "inventory",
+      "signature_valid": true
+    },
+    {
+      "name": "added_zone_undemonstrated_in_production",
+      "note": "An added zone whose circuit leg is undemonstrated and whose control leg is absent, under production posture.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "pump circuit added on GPIO 27; main distribution unchanged",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800000900000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "zone_id": "pump-circuit",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-pump",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-b"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "undemonstrated",
+              "performed_at_ms": 1800001500000,
+              "reason": "pump serves a live ward; interruption refused by site",
+              "observations": []
+            }
+          }
+        ]
+      },
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main",
+            "load-current-pump"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            },
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 27,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      },
+      "reason": "undemonstrated_binding",
+      "stage": "activation_posture",
+      "signature_valid": true
+    },
+    {
+      "name": "revised_zone_at_an_advanced_generation_carrying_its_control_leg",
+      "note": "As revised_zone_at_an_advanced_generation_with_both_legs_fresh, the control leg carried at its retained 1800000600000. The binding left behind is still the predecessor the revision rule reads, so a changed zone's carried leg is refused. A consumer that holds a revision naming a generation beyond its predecessor's to no retained time accepts it.",
+      "derived_from": "proof_only_revision_carries_its_control_leg",
+      "binding": {
+        "v": 1,
+        "binding_seq": 2,
+        "device_id": "energy-monitor-ikeja-01",
+        "issued_at_ms": 1800000000000,
+        "signer_id": "commissioning-lagos-ikeja",
+        "signing_key": "ed25519:F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "inventory_generation": 8,
+        "supersedes": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "actor": "installer:ade",
+        "reason": "main-distribution sensor recalibrated; generation 8 issued with unchanged inventory contents",
+        "zones": [
+          {
+            "zone_id": "main-distribution",
+            "rated_capacity": {
+              "parameter": "rated_capacity_amps",
+              "value": 10.0,
+              "provenance": "nameplate"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-12-23-a"
+            },
+            "actuator": {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              },
+              "commissioned_mapping": {
+                "open_protected_circuit": "de_energised",
+                "close_protected_circuit": "energised",
+                "de_energised_terminal_state": "open"
+              }
+            },
+            "proof": {
+              "method": "actuate_and_observe",
+              "performed_at_ms": 1800001500000,
+              "observations": [
+                {
+                  "commanded": "open_protected_circuit",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
+                  "load_present_before": true,
+                  "load_present_after": false,
+                  "sensor_before": 6.4,
+                  "sensor_after": 0.02,
+                  "terminal_state_observed": "open"
+                },
+                {
+                  "commanded": "close_protected_circuit",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
+                  "load_present_before": false,
+                  "load_present_after": true,
+                  "sensor_before": 0.02,
+                  "sensor_after": 6.4,
+                  "terminal_state_observed": "closed"
+                }
+              ],
+              "control_path": {
+                "method": "commanded_and_observed",
+                "performed_at_ms": 1800000600000,
+                "observations": [
+                  {
+                    "commanded": "open_protected_circuit",
+                    "coil_state": "de_energised",
+                    "gpio_level": "high",
+                    "load_present_before": true,
+                    "load_present_after": false,
+                    "sensor_before": 6.4,
+                    "sensor_after": 0.02,
+                    "terminal_state_observed": "open"
+                  },
+                  {
+                    "commanded": "close_protected_circuit",
+                    "coil_state": "energised",
+                    "gpio_level": "low",
+                    "load_present_before": false,
+                    "load_present_after": true,
+                    "sensor_before": 0.02,
+                    "sensor_after": 6.4,
+                    "terminal_state_observed": "closed"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "verifier_context": {
+        "device_id": "energy-monitor-ikeja-01",
+        "commissioning_anchor_current_hex": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "commissioning_anchor_previous_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "provisioning_anchor_hex": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "accepted_binding_seq": 1,
+        "accepted_binding_hash": "sha256:e6dad2c03053975835cd859fee1d36264accab4fe6cabe7ca4c7fa7362f738a7",
+        "declared_inventory": {
+          "sensor_ids": [
+            "load-current-main"
+          ],
+          "actuators": [
+            {
+              "kind": "local_gpio",
+              "identity": {
+                "gpio_pin": 26,
+                "active_high": false
+              }
+            }
+          ]
+        },
+        "deployment_posture": "production",
+        "profile_multiplier": 5.0,
+        "accepted_zone_state": {
+          "main-distribution": {
+            "identity": {
+              "gpio_pin": 26,
+              "active_high": false
+            },
+            "mapping": {
+              "open_protected_circuit": "de_energised",
+              "close_protected_circuit": "energised",
+              "de_energised_terminal_state": "open"
+            },
+            "sensor": {
+              "sensor_id": "load-current-main",
+              "quantity": "current",
+              "unit": "ampere",
+              "range_min": 0.0,
+              "range_max": 100.0,
+              "direction": "positive_is_load_draw",
+              "noise_floor": 0.05,
+              "calibration_ref": "sct013-100-2026-08-19-a"
+            },
+            "proof_at_ms": 1800000000000,
+            "control_proof_at_ms": 1800000600000
+          }
+        }
+      },
+      "reason": "stale_proof",
+      "stage": "proof_consistency",
+      "signature_valid": true
+    }
+  ]
+}

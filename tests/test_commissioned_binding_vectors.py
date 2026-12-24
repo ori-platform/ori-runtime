@@ -51,6 +51,7 @@ from tests.golden.verify_commissioned_binding_vectors import (
     PROFILE_AFTER_AUTHORITY,
     PROFILE_ORDER,
     V2_NOT_CARRIED,
+    V2_REFUSED_HERE,
     RefusedError,
     cbytes,
     run,
@@ -60,7 +61,12 @@ from tests.golden.verify_commissioned_binding_vectors import (
 
 VECTOR_DIR = Path(__file__).parent / "vectors" / "commissioned_safety_binding"
 VECTORS = json.loads((VECTOR_DIR / "binding-vectors-v2.json").read_text())
-CASES = [c for c in VECTORS["cases"] if c["name"] not in V2_NOT_CARRIED]
+CASES = [
+    c
+    for c in VECTORS["cases"]
+    if c["name"] not in V2_NOT_CARRIED and c["name"] not in V2_REFUSED_HERE
+]
+REFUSED_HERE = [c for c in VECTORS["cases"] if c["name"] in V2_REFUSED_HERE]
 REJECT_CASES = [
     c
     for c in VECTORS["reject_cases"]
@@ -84,6 +90,7 @@ V3_SIZED = [c for c in V3_REJECT_CASES if "without_size_check" in c]
 PROOFS = json.loads((VECTOR_DIR / "proof-vectors-v3.json").read_text())
 PROOF_CASES = PROOFS["cases"]
 PROOF_REJECT_CASES = PROOFS["reject_cases"]
+ADDED = json.loads((VECTOR_DIR / "added-zone-vectors-v3.json").read_text())
 
 #: v3's base document: an S1 binding signed with Ed25519 alone.
 BASE_CASE = next(
@@ -186,6 +193,18 @@ def test_the_cases_not_carried_are_the_three_v3_names() -> None:
     assert {c["name"] for c in NOT_CARRIED} == V2_NOT_CARRIED
 
 
+def test_the_case_carried_with_another_verdict_is_v3_s_one_name() -> None:
+    assert {c["name"] for c in REFUSED_HERE} == set(V2_REFUSED_HERE)
+
+
+@pytest.mark.parametrize("case", REFUSED_HERE, ids=lambda c: c["name"])
+def test_a_v2_case_carried_with_another_verdict_is_refused_here(case: dict) -> None:
+    """v2 accepts it; v3 holds an unchanged zone's legs to its hardware's retained times."""
+    with pytest.raises(RefusedError) as excinfo:
+        run(case["binding"], case["verifier_context"])
+    assert (excinfo.value.stage, excinfo.value.reason) == V2_REFUSED_HERE[case["name"]]
+
+
 @pytest.mark.parametrize("case", NOT_CARRIED, ids=lambda c: c["name"])
 def test_a_v2_case_not_carried_is_refused_by_the_response_rule(case: dict) -> None:
     """Each has a pre_energisation circuit leg without readings, which v3 refuses."""
@@ -213,6 +232,24 @@ def test_a_v2_case_not_carried_is_restated_under_its_v2_verdict(case: dict) -> N
         if c["derived_from"] == case["name"] and _verdict(c) == verdict
     ]
     assert len(restated) == 1
+
+
+@pytest.mark.parametrize("case", ADDED["cases"], ids=lambda c: c["name"])
+def test_added_zone_accept_cases_reach_their_declared_state(case: dict) -> None:
+    """An added zone is held to no retained time; the zones beside it to theirs."""
+    accepted = run(case["binding"], case["verifier_context"])
+    reached = "in_force" if accepted.in_force_eligible else "provisional"
+    assert reached == case["expected_state"]
+
+
+@pytest.mark.parametrize("case", ADDED["reject_cases"], ids=lambda c: c["name"])
+def test_added_zone_reject_cases_refuse_at_their_declared_stage(case: dict) -> None:
+    with pytest.raises(RefusedError) as excinfo:
+        run(case["binding"], case["verifier_context"])
+    assert (excinfo.value.stage, excinfo.value.reason) == (
+        case["stage"],
+        case["reason"],
+    )
 
 
 @pytest.mark.parametrize("case", PROOF_CASES, ids=lambda c: c["name"])
