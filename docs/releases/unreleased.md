@@ -660,6 +660,14 @@ release is cut.
   name and start time are now compared immediately before the signal, with or
   without an ask. A process that has already ended is recorded as not
   terminated, where it was recorded as executed. Closes ori-runtime #1433.
+- **An offline token read from an SMS or WhatsApp store approves nothing.** With
+  `actions.local_console.approval_channel_id` set to `sms` or `whatsapp`, a valid
+  v1 token texted by the operator contact approved a Tier B ask for a host-state
+  action. A reply from a phone store now decides only as `YES-<reply_code>` or
+  `NO-<reply_code>`. A v1 token there also no longer ends a host-state Tier C
+  ask as rejected, and no longer writes a token audit row or a refusal notice
+  for a Tier C proposal: it is ignored and the ask stays open. A token on the
+  `local_console` store works as before (tier-c-approval/v2). Closes ori-runtime #1480.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

@@ -51,10 +51,10 @@ def classify_approval_response(
     and bare only when scoped replies are not required. A phone reply, given
     its ask's *reply_code*, is scoped as `YES-<reply_code>` / `NO-<reply_code>`
     and nothing else: bare or naming the proposal ID it is `invalid`, whatever
-    *require_scoped* says (tier-c-approval/v2). Only ASCII case, surrounding
-    ASCII whitespace and trailing periods, which phone keyboards add, are
-    tolerated; every other reply is `invalid`. Trimming a period is safe only
-    because no proposal id or code contains one.
+    *require_scoped* says (tier-c-approval/v2), and an offline token is never
+    one. Only ASCII case, surrounding ASCII whitespace and trailing periods,
+    which phone keyboards add, are tolerated; every other reply is `invalid`.
+    Trimming a period is safe only because no proposal id or code contains one.
     """
     if response is None:
         return "invalid"
@@ -62,7 +62,8 @@ def classify_approval_response(
         proposal_id, require_scoped = reply_code, True
 
     raw = response.strip(ASCII_WHITESPACE)
-    if allow_offline_token and raw[:6].isascii() and raw[:6].upper() == "TOKEN:":
+    token = raw[:6].isascii() and raw[:6].upper() == "TOKEN:"
+    if token and allow_offline_token and reply_code is None:
         return "token"
     parsed = _decision(raw)
     if parsed is None:
