@@ -864,7 +864,7 @@ def _normalise_sql(sql: str) -> str:
 #: name beside the receipt — and never a ranking, a freshness, or a retention
 #: decision.
 CLASSIFIED_CLAUSES: dict[tuple[str, str], str] = {
-    ("_avg_last_hours_sync", "timestamp >= ?"): (
+    ("_avg_window_by_query", "timestamp >= ?"): (
         "an age bound paired with received_at_ms >= ? on the same row: the measured "
         "time can exclude a row the store received inside the window and never admit "
         "one it received outside it"
@@ -875,7 +875,11 @@ CLASSIFIED_CLAUSES: dict[tuple[str, str], str] = {
         "exclude that row and never choose another, so a sensor whose latest arrival "
         "is stale is absent rather than represented by an older row"
     ),
-    ("_avg_last_hours_sync", "bucket_ms >= ?"): (
+    ("_avg_window_by_query", "bucket_ms >= ?"): (
+        "the same age bound on a rollup, paired with max_received_at_ms >= ?: the "
+        "measured bucket can only exclude, the receipt bound decides admission"
+    ),
+    ("_avg_window_from", "bucket_ms >= ?"): (
         "the same age bound on a rollup, paired with max_received_at_ms >= ?: the "
         "measured bucket can only exclude, the receipt bound decides admission"
     ),

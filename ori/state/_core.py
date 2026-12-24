@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Concatenate, Optional, ParamSpec, TypeVar
 
+from ori.state._history_window import RawWindow
 from ori.state._migrations import StoreMigrations
 from ori.state.deferred_writer import DeferredWriter
 from ori.utils.sqlite_utils import closed_on_failure, connect_existing
@@ -190,6 +191,8 @@ class StoreCore(StoreMigrations):
         # order, so every row at or below it was committed before it was read.
         self._history_frontier = 0
         self._history_writer = self._new_history_writer()
+        # Per averaged sensor, its raw rows' sums; derived from the open file.
+        self._raw_windows: dict[str, RawWindow] = {}
         # When this process began holding each alert it queued, on the
         # monotonic clock; an alert found already queued is held from here.
         self._alert_hold_origin_ms = monotonic_ms()
@@ -245,6 +248,7 @@ class StoreCore(StoreMigrations):
                 if not self._read_only:
                     self._history_frontier = frontier
                 self._history_writer = writer
+                self._raw_windows = {}
                 self._conn = conn
 
     def _open_claimed_sync(self, claim: _OpenClaim) -> tuple[sqlite3.Connection, int]:

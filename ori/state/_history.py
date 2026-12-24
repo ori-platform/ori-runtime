@@ -6,6 +6,7 @@
 import datetime
 import json
 import logging
+import math
 import sqlite3
 from typing import Any, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -17,6 +18,7 @@ from ori.network.events import (
 )
 from ori.network.producer_time import PRODUCER_TIMES, read_producer_time
 from ori.state._core import EXPORT_FETCH_MAX, StoreCore
+from ori.state._history_window import RawWindow, WindowBounds
 from ori.state._migrations import _HISTORY_RECEIPT_COLUMNS
 from ori.state.deferred_writer import DeferredWriter
 from ori.utils.time_utils import now_ms
@@ -521,6 +523,61 @@ class HistoryStore(StoreCore):
         hours: int,
         frontier: int | None = None,
     ) -> Optional[float]:
+        """The window's sample-weighted average, or None when it holds nothing.
+
+        The rows are those :meth:`_avg_window_by_query` selects, and the sum is
+        the exact one rounded once, so it does not depend on what was read
+        before. Raw rows come from the sensor's :class:`RawWindow`; that query
+        answers a store read on a connection others share, and values that have
+        no exact finite sum, which admission refuses.
+        """
+        if conn is self._conn or self._read_only:
+            return self._avg_window_by_query(conn, sensor_id, hours, frontier)
+        window = self._raw_windows.setdefault(sensor_id, RawWindow(sensor_id))
+        with window.lock:
+            conn.execute("BEGIN")  # one snapshot: compaction moves rows between tables
+            try:
+                return self._avg_window_from(window, conn, hours, frontier)
+            except (OverflowError, TypeError, ValueError):
+                pass
+            finally:
+                conn.rollback()
+                if window.empty:
+                    self._raw_windows.pop(sensor_id, None)
+        return self._avg_window_by_query(conn, sensor_id, hours, frontier)
+
+    @staticmethod
+    def _avg_window_from(
+        window: RawWindow, conn: sqlite3.Connection, hours: int, frontier: int | None
+    ) -> Optional[float]:
+        now = now_ms()
+        start_ms = now - hours * 3_600_000
+        end_ms = now + RECEIPT_READ_TOLERANCE_MS
+        parts, count = window.total(conn, WindowBounds(start_ms, end_ms, frontier))
+        compacted = conn.execute(
+            " UNION ALL ".join(
+                f"""
+                SELECT avg_value * sample_count, sample_count FROM {table}
+                WHERE sensor_id = ? AND max_received_at_ms BETWEEN ? AND ?
+                  AND bucket_ms >= ?
+                """
+                for _tier, table, _basis in _COMPACTED_TIERS
+            ),
+            (window.sensor_id, start_ms, end_ms, start_ms) * len(_COMPACTED_TIERS),
+        )
+        for weighted, samples in compacted:
+            parts.append(weighted)
+            count += samples
+        return math.fsum(parts) / count if count > 0 else None
+
+    def _avg_window_by_query(
+        self,
+        conn: sqlite3.Connection,
+        sensor_id: str,
+        hours: int,
+        frontier: int | None,
+    ) -> Optional[float]:
+        """The average over every row of the window, in one statement."""
         current_ms = now_ms()
         cutoff_ms = current_ms - hours * 3_600_000
 
