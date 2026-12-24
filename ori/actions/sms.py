@@ -80,6 +80,10 @@ SENDER_BURST = 5
 #: Across every allowlisted sender: a backstop for the store, not a share.
 ALLOWLISTED_RATE_PER_MINUTE = 30.0
 ALLOWLISTED_BURST = 10
+SENDER_RATE = "sender_rate_exceeded"
+ALLOWLISTED_RATE = "allowlisted_rate_exceeded"
+#: The refusals that pass: the same message is admitted once tokens refill.
+RATE_REFUSALS = frozenset({SENDER_RATE, ALLOWLISTED_RATE})
 
 #: A PDU-mode listing of a full SIM or modem store, with room to spare; a
 #: longer one is not read past this.
@@ -183,8 +187,8 @@ class ApprovalIngress:
             "ingress_unauthenticated": 0,
             "unlisted_sender": 0,
             "message_too_long": 0,
-            "sender_rate_exceeded": 0,
-            "allowlisted_rate_exceeded": 0,
+            SENDER_RATE: 0,
+            ALLOWLISTED_RATE: 0,
         }
         self._logged_at: dict[str, float] = {}
         self._unlogged: dict[str, int] = dict.fromkeys(self.refusals, 0)
@@ -227,9 +231,9 @@ class ApprovalIngress:
             # one bucket costs nothing from the other: an operator retrying
             # while the shared bucket is empty keeps their own allowance.
             if not sender.has_token(now):
-                reason = "sender_rate_exceeded"
+                reason = SENDER_RATE
             elif not shared.has_token(now):
-                reason = "allowlisted_rate_exceeded"
+                reason = ALLOWLISTED_RATE
             else:
                 sender.spend()
                 shared.spend()

@@ -230,12 +230,12 @@ async def test_sms_ingress_stores_an_enrolled_approvers_reply(
         # never sees it.
         assert (
             await store.consume_incoming_reply(
-                "sms", (sender,), 0, ingresses=frozenset({PhoneIngress.MODEM})
+                (("sms", sender),), 0, ingresses=frozenset({PhoneIngress.MODEM})
             )
             is None
         )
         found = await store.consume_incoming_reply(
-            "sms", (sender,), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
+            (("sms", sender),), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
         )
     finally:
         await store.close()
@@ -299,7 +299,7 @@ async def test_an_approvers_number_counts_only_as_sent(
             {"from": sent_as, "text": "YES-AB12CD34"}, authenticated=True
         )
         found = await store.consume_incoming_reply(
-            "sms", (APPROVER_PHONE,), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
+            (("sms", APPROVER_PHONE),), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
         )
     finally:
         await store.close()

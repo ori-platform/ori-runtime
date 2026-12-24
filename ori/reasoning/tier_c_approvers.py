@@ -170,8 +170,8 @@ async def next_approver_reply(
     reply_code: str,
     ingresses: frozenset[PhoneIngress],
 ) -> InboundApprovalResponse | None:
-    """The next reply from an approver since *since_ms*, the earliest on the
-    first channel that has one, or None once
+    """The earliest phone reply from an approver since *since_ms*, whatever its
+    channel, or None once
     *timeout_s* has passed on *clock*, the proposal deadline's own clock.
 
     *approvers* are addresses, each heard on its own channel alone. A reply is
@@ -200,21 +200,17 @@ async def next_approver_reply(
     def leave(reply: str) -> bool:
         return names_another_proposal(reply, reply_code)
 
-    by_channel: dict[str, tuple[str, ...]] = {}
-    for address in approvers:
-        channel = address_channel(address)
-        value = address.removeprefix("whatsapp:")
-        by_channel[channel] = (*by_channel.get(channel, ()), value)
+    senders = tuple(
+        (address_channel(address), address.removeprefix("whatsapp:"))
+        for address in approvers
+    )
 
     while True:
-        found, channel = None, ""
-        for channel, senders in by_channel.items():
-            if reader is None:
-                break
-            own = frozenset(i for i in ingresses if i.channel == channel)
-            found = await reader(channel, senders, since_ms, leave, ingresses=own)
-            if found is not None:
-                break
+        found = (
+            await reader(senders, since_ms, leave, ingresses=ingresses)
+            if reader is not None
+            else None
+        )
         registry = lan_registry() if lan_registry is not None else None
         if found is None and lan_reader is not None and registry is not None:
             surfaced = await lan_reader(proposal_id, registry)
@@ -230,7 +226,7 @@ async def next_approver_reply(
             sender, body, received_at_ms, ingress = found
             return InboundApprovalResponse(
                 body=body,
-                channel=channel,
+                channel=ingress.channel,
                 from_number=sender,
                 received_at_ms=received_at_ms,
                 ingress=ingress,

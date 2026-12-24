@@ -4658,7 +4658,20 @@ actions:
         with pytest.raises(ConfigValidationError, match="TWILIO_ACCOUNT_SID"):
             Config.load(yaml_path)
 
-    def test_whatsapp_from_must_use_whatsapp_prefix(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "+14155238886",
+            "WhatsApp:+14155238886",
+            "whatsapp:+14155238886 ",
+            " whatsapp:+14155238886",
+            "whatsapp:+1 4155238886",
+            "whatsapp:+1415523888x",
+        ],
+    )
+    def test_whatsapp_from_must_be_an_address_a_record_can_carry(
+        self, tmp_path, monkeypatch, address
+    ):
         monkeypatch.setenv("TWILIO_ACCOUNT_SID", "sid")
         monkeypatch.setenv("TWILIO_AUTH_TOKEN", "token")
         yaml_path = _write_yaml(
@@ -4669,7 +4682,7 @@ actions:
                 "    enabled: true\n"
                 "    TWILIO_ACCOUNT_SID: '${TWILIO_ACCOUNT_SID}'\n"
                 "    TWILIO_AUTH_TOKEN: '${TWILIO_AUTH_TOKEN}'\n"
-                "    TWILIO_WHATSAPP_FROM: '+14155238886'\n"
+                f"    TWILIO_WHATSAPP_FROM: '{address}'\n"
             ),
         )
         with pytest.raises(

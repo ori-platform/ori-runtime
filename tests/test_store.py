@@ -1897,11 +1897,11 @@ class TestInboundMessages:
                 ingress=ingress,
             )
         assert await store.consume_incoming_reply(
-            "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.MODEM})
+            (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.MODEM})
         ) == ("+1", "M", 1_000, PhoneIngress.MODEM)
         assert (
             await store.consume_incoming_reply(
-                "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.MODEM})
+                (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.MODEM})
             )
             is None
         )
@@ -1987,12 +1987,12 @@ class TestInboundMessages:
         try:
             assert (
                 await upgraded.consume_incoming_reply(
-                    "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.MODEM})
+                    (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.MODEM})
                 )
                 is None
             )
             assert await upgraded.consume_incoming_reply(
-                "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
+                (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
             ) == ("+1", "YES-AB12CD34", 1, PhoneIngress.WEBHOOK)
             assert upgraded._conn is not None
             with pytest.raises(sqlite3.IntegrityError):
@@ -2082,7 +2082,7 @@ class TestInboundMessages:
             " consumed_at) VALUES ('sms', '+1', 'YES-AB12CD34', 1, NULL)"
         )
         assert await store.consume_incoming_reply(
-            "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
+            (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
         ) == ("+1", "YES-AB12CD34", 1, PhoneIngress.WEBHOOK)
         with pytest.raises(sqlite3.IntegrityError):
             store._conn.execute("UPDATE inbound_messages SET ingress = 'modem'")

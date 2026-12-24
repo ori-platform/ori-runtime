@@ -21,7 +21,7 @@ from ori.actions.alert_delivery import AlertSendReceipt
 from ori.reasoning import approval_ask
 from ori.reasoning import tier_c_admission as adm
 from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
-from ori.reasoning.approval_ask import ApprovalAsk
+from ori.reasoning.approval_ask import ApprovalAsk, SentAsk
 from ori.state.store import StateStore
 from tests.test_tier_c_governed_approval import (
     _dispatcher,
@@ -503,15 +503,17 @@ class TestTheResendIsBounded:
     async def test_it_backs_off_and_stops_at_the_bound(self) -> None:
         sent: list[tuple[str, ...]] = []
 
-        async def send(to: tuple[str, ...]) -> AlertSendReceipt:
+        async def send(to: tuple[str, ...]) -> SentAsk:
             sent.append(to)
-            return AlertSendReceipt.refused(channel="sms", error="down")
+            return SentAsk(AlertSendReceipt.refused(channel="sms", error="down"), to)
 
         async def enrolled() -> tuple[str, ...]:
             return ("+1",)
 
-        ask = ApprovalAsk(AlertSendReceipt.refused(channel="sms", error="first"))
-        ask.resend(send, ("+1",), enrolled, deadline=10.0, clock=lambda: 0.0)
+        ask = ApprovalAsk(
+            SentAsk(AlertSendReceipt.refused(channel="sms", error="first"), ("+1",))
+        )
+        ask.resend(send, enrolled, deadline=10.0, clock=lambda: 0.0)
         assert ask._task is not None
         await asyncio.wait_for(ask._task, 2)
         assert sent == [("+1",)] * len(FAST)
@@ -520,18 +522,20 @@ class TestTheResendIsBounded:
     async def test_a_resend_that_raises_is_not_fatal(self) -> None:
         calls = 0
 
-        async def send(to: tuple[str, ...]) -> AlertSendReceipt:
+        async def send(to: tuple[str, ...]) -> SentAsk:
             nonlocal calls
             calls += 1
             if calls == 1:
                 raise RuntimeError("provider")
-            return AlertSendReceipt.accepted_without_provider_receipt(channel="sms")
+            return SentAsk(
+                AlertSendReceipt.accepted_without_provider_receipt(channel="sms"), ()
+            )
 
         async def enrolled() -> tuple[str, ...]:
             return ("+1",)
 
-        ask = ApprovalAsk(AlertSendReceipt.refused(channel="sms"))
-        ask.resend(send, ("+1",), enrolled, deadline=10.0, clock=lambda: 0.0)
+        ask = ApprovalAsk(SentAsk(AlertSendReceipt.refused(channel="sms"), ("+1",)))
+        ask.resend(send, enrolled, deadline=10.0, clock=lambda: 0.0)
         assert ask._task is not None
         await asyncio.wait_for(ask._task, 2)
         assert calls == 2 and ask.receipt.accepted
@@ -543,15 +547,15 @@ class TestTheResendIsBounded:
         deadline = loop.time() + 0.12
         sent_at: list[float] = []
 
-        async def send(to: tuple[str, ...]) -> AlertSendReceipt:
+        async def send(to: tuple[str, ...]) -> SentAsk:
             sent_at.append(loop.time())
-            return AlertSendReceipt.refused(channel="sms", error="down")
+            return SentAsk(AlertSendReceipt.refused(channel="sms", error="down"), to)
 
         async def enrolled() -> tuple[str, ...]:
             return ("+1",)
 
-        ask = ApprovalAsk(AlertSendReceipt.refused(channel="sms"))
-        ask.resend(send, ("+1",), enrolled, deadline=deadline, clock=loop.time)
+        ask = ApprovalAsk(SentAsk(AlertSendReceipt.refused(channel="sms"), ("+1",)))
+        ask.resend(send, enrolled, deadline=deadline, clock=loop.time)
         assert ask._task is not None
         await asyncio.wait_for(
             ask._task, DEADLINE_S
@@ -565,16 +569,40 @@ class TestTheResendIsBounded:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + 0.08
 
-        async def send(to: tuple[str, ...]) -> AlertSendReceipt:
+        async def send(to: tuple[str, ...]) -> SentAsk:
             await asyncio.sleep(0.1)  # in flight across the deadline
-            return AlertSendReceipt.accepted_without_provider_receipt(channel="sms")
+            return SentAsk(
+                AlertSendReceipt.accepted_without_provider_receipt(channel="sms"), ()
+            )
 
         async def enrolled() -> tuple[str, ...]:
             return ("+1",)
 
         first = AlertSendReceipt.refused(channel="sms", error="first")
-        ask = ApprovalAsk(first)
-        ask.resend(send, ("+1",), enrolled, deadline=deadline, clock=loop.time)
+        ask = ApprovalAsk(SentAsk(first, ("+1",)))
+        ask.resend(send, enrolled, deadline=deadline, clock=loop.time)
         assert ask._task is not None
         await asyncio.wait_for(ask._task, DEADLINE_S)
+        assert ask.receipt is first
+
+    async def test_each_refused_recipient_is_asked_until_theirs_is_accepted(
+        self,
+    ) -> None:
+        sent: list[tuple[str, ...]] = []
+        accepted = AlertSendReceipt.accepted_without_provider_receipt(channel="sms")
+
+        async def send(to: tuple[str, ...]) -> SentAsk:
+            sent.append(to)
+            return SentAsk(accepted, to[1:])  # one more is accepted each time
+
+        async def enrolled() -> tuple[str, ...]:
+            # +4 cannot be read as enrolled at first, and is not given up.
+            return ("+1", "+2", "+3", *(("+4",) if len(sent) >= 2 else ()))
+
+        first = AlertSendReceipt.accepted_without_provider_receipt(channel="whatsapp")
+        ask = ApprovalAsk(SentAsk(first, ("+2", "+3", "+4")))
+        ask.resend(send, enrolled, deadline=10.0, clock=lambda: 0.0)
+        assert ask._task is not None
+        await asyncio.wait_for(ask._task, 2)
+        assert sent == [("+2", "+3"), ("+3",), ("+4",)]
         assert ask.receipt is first

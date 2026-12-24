@@ -31,6 +31,7 @@ from ori.actions.alert_delivery import (
     InboundWhatsAppMessage,
 )
 from ori.actions.alert_failover import AlertFailoverSender
+from ori.actions.sms import INBOUND_RETENTION_MS
 from ori.actions.whatsapp import (
     CLOCK_SKEW_MS,
     INBOUND_PAGE,
@@ -38,10 +39,10 @@ from ori.actions.whatsapp import (
     TwilioProvider,
     WhatsAppAction,
     admitted_record,
-    polled_sender,
 )
 from ori.actions.whatsapp_ingress import WhatsAppPollIngress
 from ori.network.events import ReasoningResult
+from ori.reasoning import approval_ask
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_approvers import (
@@ -49,7 +50,7 @@ from ori.reasoning.tier_c_approvers import (
     next_approver_reply,
     phone_approvers,
 )
-from ori.security.approvers.forms import PhoneIngress
+from ori.security.approvers.forms import PhoneIngress, whatsapp_number
 from ori.security.approvers.registry import (
     POSSESSION_WINDOW_MS,
     ApproverRegistry,
@@ -271,8 +272,8 @@ async def _enrol(
 # ── The record checks, at the provider ───────────────────────────────────────
 
 
-def test_a_polled_sender_is_e164_after_one_prefix() -> None:
-    assert polled_sender("whatsapp:" + APPROVER) == APPROVER
+def test_a_whatsapp_number_is_e164_after_one_prefix() -> None:
+    assert whatsapp_number("whatsapp:" + APPROVER) == APPROVER
 
 
 @pytest.mark.parametrize(
@@ -295,7 +296,7 @@ def test_a_polled_sender_is_e164_after_one_prefix() -> None:
     ],
 )
 def test_any_other_sender_is_refused(sender: Any) -> None:
-    assert polled_sender(sender) is None
+    assert whatsapp_number(sender) is None
 
 
 HOSTILE: list[dict[str, Any]] = [
@@ -697,6 +698,22 @@ async def test_the_floor_passes_what_was_handled(
     assert ingress.poll._floor_ms >= ahead - CLOCK_SKEW_MS - 1_000
 
 
+async def test_a_clock_set_back_while_running_hides_no_new_record(
+    twilio: _Twilio, store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The provider's clock follows: its new records are dated behind the last."""
+    site = _site(store)
+    await _enrol(store, site, _Ingress(store, site), twilio, APPROVER)
+    ingress = _Ingress(store, site)
+    back = -4 * CLOCK_SKEW_MS
+    twilio.records = [_record("YES-AAAA1111")]
+    await ingress.once()
+    _later(monkeypatch, back)
+    twilio.records.append(_record("YES-BBBB2222", at_ms=now_ms() + back))
+    await ingress.once()
+    assert [m[2] for m in await _stored(store)] == ["YES-AAAA1111", "YES-BBBB2222"]
+
+
 async def test_a_record_dated_behind_the_newest_is_read_after_an_outage(
     twilio: _Twilio, store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -821,6 +838,221 @@ async def test_nothing_is_read_before_the_registry_is_prepared(
     )
     await poll.poll_once()
     assert twilio.requests == []
+
+
+# ── The approval rate: a backlog waits for it ────────────────────────────────
+
+
+class _Clock:
+    """The rate's own clock, stopped until moved."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _rated(store: Any, site: Site) -> tuple[_Ingress, _Clock]:
+    ingress, clock = _Ingress(store, site), _Clock()
+    ingress.poll = WhatsAppPollIngress(
+        ingress.action, store, lambda: ingress.service, clock=clock
+    )
+    ingress.once = ingress.poll.poll_once
+    return ingress, clock
+
+
+async def _messages(store: StateStore, sender: str) -> list[str]:
+    return [m[2] for m in await _stored(store) if m[1] == sender]
+
+
+async def _enrolled_site(store: StateStore, twilio: _Twilio, *values: str) -> Site:
+    """A site with these approvers, and no allowance spent on enrolling them."""
+    site = _site(store)
+    await _enrol(store, site, _Ingress(store, site), twilio, *values)
+    return site
+
+
+async def test_a_backlog_after_a_rate_limit_loses_no_reply(
+    twilio: _Twilio, store: StateStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Five messages and a coded YES, eight seconds apart, all within the rate
+    as they were sent, reach the runtime in one read."""
+    site = await _enrolled_site(store, twilio, APPROVER)
+    ingress, clock = _rated(store, site)
+    asker = _Asker(ingress.action)
+    dispatcher, task, acts = await _propose(store, site, asker)
+    now = now_ms()
+    twilio.records = [
+        *(_record(f"hello {i}", at_ms=now - 48_000 + 8_000 * i) for i in range(5)),
+        _record(f"YES-{asker.code(twilio)}", at_ms=now - 8_000),
+    ]
+    twilio.failures = [_RateLimitedError()]
+    ingress.provider._rate_limit_cooldown_s = 0.05
+    await ingress.once()
+    await ingress.once()
+    await ingress.once()  # no token yet, and one line for both
+    assert len(await _stored(store)) == 5 and acts == []
+    assert caplog.text.count("waiting for the rate limit") == 1
+    assert not [r for r in caplog.records if r.name.endswith("whatsapp_ingress")][1:]
+    clock.now += 6.0
+    await ingress.once()
+    outcome = await asyncio.wait_for(task, 30)
+    await drained(dispatcher)
+    assert outcome.approved is True and acts == ["trip_relay"]
+
+
+async def test_two_backlogs_do_not_cost_a_third_approver_their_reply(
+    twilio: _Twilio, store: StateStore
+) -> None:
+    third = "+2348033333333"
+    site = await _enrolled_site(store, twilio, APPROVER, OTHER_APPROVER, third)
+    ingress, clock = _rated(store, site)
+    now = now_ms()
+    twilio.records = [
+        *(_record("a", APPROVER, at_ms=now - 9_000 + i) for i in range(5)),
+        *(_record("b", OTHER_APPROVER, at_ms=now - 8_000 + i) for i in range(5)),
+        _record("YES-AAAA1111", third, at_ms=now - 1_000),
+    ]
+    await ingress.once()
+    assert await _messages(store, third) == []
+    clock.now += 2.0
+    await ingress.once()
+    assert await _messages(store, third) == ["YES-AAAA1111"]
+
+
+async def test_a_sender_past_their_rate_holds_nobody_elses_reply(
+    twilio: _Twilio, store: StateStore
+) -> None:
+    site = await _enrolled_site(store, twilio, APPROVER, OTHER_APPROVER)
+    ingress, clock = _rated(store, site)
+    now = now_ms()
+    twilio.records = [
+        *(_record(f"a{i}", APPROVER, at_ms=now - 9_000 + i) for i in range(9)),
+        _record("YES-BBBB2222", OTHER_APPROVER, at_ms=now - 1_000),
+    ]
+    await ingress.once()
+    assert await _messages(store, APPROVER) == [f"a{i}" for i in range(5)]
+    assert await _messages(store, OTHER_APPROVER) == ["YES-BBBB2222"]
+    clock.now += 12.0  # two tokens
+    await ingress.once()
+    assert await _messages(store, APPROVER) == [f"a{i}" for i in range(7)]
+    assert await _messages(store, OTHER_APPROVER) == ["YES-BBBB2222"]
+
+
+async def test_the_floor_stays_behind_a_record_the_rate_holds(
+    twilio: _Twilio, store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = await _enrolled_site(store, twilio, APPROVER)
+    ingress, clock = _rated(store, site)
+    now = now_ms()
+    twilio.records = [
+        *(_record(f"a{i}", at_ms=now - 9_000 + i) for i in range(6)),
+        _record("hi", STRANGER, at_ms=now + 2 * CLOCK_SKEW_MS),
+    ]
+    await ingress.once()
+    assert len(await _stored(store)) == 5
+    _later(monkeypatch, 4 * CLOCK_SKEW_MS)
+    clock.now += 6.0
+    await ingress.once()
+    assert (await _messages(store, APPROVER))[-1] == "a5"
+
+
+async def test_approvers_waiting_for_the_shared_rate_are_served_in_turn(
+    twilio: _Twilio, store: StateStore
+) -> None:
+    fuller = [f"+23470444444{i:02d}" for i in range(3)]
+    site = await _enrolled_site(store, twilio, *fuller, APPROVER)
+    ingress, clock = _rated(store, site)
+    now = now_ms()
+    twilio.records = [
+        *(_record("a", f, at_ms=now - 9_000 + i) for f in fuller for i in range(8)),
+        _record("YES-AAAA1111", at_ms=now - 1_000),
+    ]
+    await ingress.once()
+    assert await _messages(store, APPROVER) == []
+    for _ in range(4):  # two more tokens each, to the one waiting longest
+        clock.now += 4.0
+        await ingress.once()
+    assert await _messages(store, APPROVER) == ["YES-AAAA1111"]
+
+
+async def test_approvers_who_flood_for_ever_stop_no_other_and_grow_no_state(
+    twilio: _Twilio, store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Six approvers, together twice the shared rate, each with older messages
+    waiting than the seventh's reply when it comes."""
+    flooders = [f"+23470444444{i:02d}" for i in range(6)]
+    site = await _enrolled_site(store, twilio, *flooders, APPROVER)
+    ingress, clock = _rated(store, site)
+    start, reply_at, kept_after, handled = now_ms(), 400, None, []
+    for step in range(0, 1800, 5):
+        _later(monkeypatch, start + step * 1000 - now_ms())
+        clock.now = float(step)
+        at = start + step * 1000
+        twilio.records += [_record("chat", f, at_ms=at) for f in flooders]
+        if step == reply_at:
+            twilio.records.append(_record("YES-AAAA1111", at_ms=at))
+        await ingress.once()
+        if step >= reply_at and kept_after is None and await _messages(store, APPROVER):
+            kept_after = step - reply_at
+        handled.append(len(ingress.poll._handled))
+    assert kept_after is not None and kept_after <= 90
+    # What is remembered levels off: no more later than half-way through.
+    half = len(handled) // 2
+    assert max(handled[half:]) <= max(handled[:half]) * 1.1
+
+
+async def test_a_number_that_can_never_be_read_does_not_grow_state_for_ever(
+    twilio: _Twilio, store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = await _enrolled_site(store, twilio, APPROVER, OTHER_APPROVER)
+    ingress, _ = _rated(store, site)
+    answer = twilio.answer
+
+    def one_fails(**query: Any) -> list[Any]:
+        if query.get("from_") == "whatsapp:" + OTHER_APPROVER:
+            raise ConnectionError
+        return answer(**query)
+
+    twilio.answer = one_fails  # type: ignore[method-assign]
+    now = now_ms()
+    old = _record("YES-AAAA1111", at_ms=now)
+    ahead = INBOUND_RETENTION_MS + 2 * CLOCK_SKEW_MS
+    twilio.records = [
+        old,
+        *(_record("hi", STRANGER, at_ms=now + ahead) for _ in range(INBOUND_PAGE)),
+    ]
+    await ingress.once()
+    assert old.sid in ingress.poll._handled
+    _later(monkeypatch, ahead)
+    await ingress.once()
+    assert old.sid not in ingress.poll._handled
+
+
+async def test_a_reply_held_past_its_deadline_approves_nothing(
+    twilio: _Twilio, store: StateStore
+) -> None:
+    site = await _enrolled_site(store, twilio, APPROVER)
+    ingress, clock = _rated(store, site)
+    asker = _Asker(ingress.action)
+    dispatcher, task, acts = await _propose(store, site, asker)
+    now, reply = now_ms(), f"YES-{asker.code(twilio)}"
+    twilio.records = [
+        *(_record("chat", at_ms=now - 9_000 + i) for i in range(5)),
+        _record(reply, at_ms=now - 1_000),
+    ]
+    await ingress.once()
+    assert reply not in await _messages(store, APPROVER)
+    real = dispatcher._clock
+    dispatcher._clock = lambda: real() + 3600.0
+    clock.now += 6.0
+    await ingress.once()
+    assert reply in await _messages(store, APPROVER)
+    outcome = await asyncio.wait_for(task, 30)
+    await drained(dispatcher)
+    assert outcome.approved is not True and "trip_relay" not in acts
+    assert await _proposal(store, "decision_state") == "proposal_expired"
 
 
 # ── The provider's rate bound ────────────────────────────────────────────────
@@ -1145,6 +1377,72 @@ async def test_a_reply_is_heard_only_on_the_channel_its_credential_holds(
     assert reply.ingress is PhoneIngress.WHATSAPP_POLL
 
 
+@pytest.mark.parametrize("first", ["sms", "whatsapp"])
+@pytest.mark.parametrize("apart_ms", [0, 5])
+async def test_replies_on_two_channels_are_heard_in_the_order_they_were_kept(
+    store: StateStore, first: str, apart_ms: int
+) -> None:
+    """At the same millisecond, the one stored first."""
+    ingress_of = {"sms": PhoneIngress.MODEM, "whatsapp": PhoneIngress.WHATSAPP_POLL}
+    second = "sms" if first == "whatsapp" else "whatsapp"
+    since = now_ms()
+    for index, channel in enumerate((first, second)):
+        await store.store_incoming_message(
+            channel,
+            APPROVER,
+            ("NO", "YES")[index] + "-AB12CD34",
+            received_at_ms=since + index * apart_ms,
+            ingress=ingress_of[channel],
+        )
+    heard = []
+    for _ in range(2):
+        reply = await next_approver_reply(
+            store,
+            (APPROVER, "whatsapp:" + APPROVER),
+            since,
+            0.0,
+            "p",
+            reply_code="AB12CD34",
+            ingresses=frozenset(ingress_of.values()),
+        )
+        assert reply is not None
+        heard.append((reply.channel, reply.body))
+    assert heard == [(first, "NO-AB12CD34"), (second, "YES-AB12CD34")]
+
+
+async def test_only_the_approver_whose_send_was_refused_is_asked_again(
+    twilio: _Twilio, store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(approval_ask, "RESEND_DELAYS_S", (0.05,) * 6)
+    site = await _enrolled_site(store, twilio, APPROVER, OTHER_APPROVER)
+    ingress = _Ingress(store, site)
+    asker = _Asker(ingress.action)
+    create, refused = twilio.client.messages.create, 0
+
+    def flaky(**kwargs: Any) -> Any:
+        nonlocal refused
+        if kwargs["to"] == "whatsapp:" + OTHER_APPROVER and refused < 2:
+            refused += 1
+            raise ConnectionError
+        return create(**kwargs)
+
+    monkeypatch.setattr(type(twilio.client.messages), "create", staticmethod(flaky))
+    dispatcher, task, _ = await _propose(store, site, asker)
+    await wait_until(lambda: len(twilio.sent) == 2, what="the refused ask's resend")
+    await asyncio.sleep(0.2)  # longer than the next delays
+    assert [s["to"] for s in twilio.sent] == [
+        "whatsapp:" + APPROVER,
+        "whatsapp:" + OTHER_APPROVER,
+    ]
+    codes = {json.loads(s["content_variables"])["4"] for s in twilio.sent}
+    assert len(codes) == 1
+    twilio.records = [_record(f"NO-{codes.pop()}", OTHER_APPROVER)]
+    await ingress.once()
+    outcome = await asyncio.wait_for(task, 30)
+    await drained(dispatcher)
+    assert outcome.approved is False
+
+
 async def test_a_host_tier_c_reply_by_whatsapp_needs_its_poll(
     twilio: _Twilio, store: StateStore
 ) -> None:
@@ -1282,6 +1580,9 @@ async def test_the_tier_b_listener_takes_no_registry_text(
         (True, BUSINESS, {}, True, False),
         (False, BUSINESS, TEMPLATES, False, False),
         (True, "+14155238886", TEMPLATES, False, False),
+        (True, "WhatsApp:+14155238886", TEMPLATES, False, False),
+        (True, BUSINESS + " ", TEMPLATES, False, False),
+        (True, "whatsapp:+1 4155238886", TEMPLATES, False, False),
     ],
 )
 async def test_whatsapp_authenticates_only_while_its_poll_runs(

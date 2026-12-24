@@ -111,26 +111,35 @@ class RemoteCommandStore(StoreCore):
 
     async def consume_incoming_reply(
         self,
-        channel: str,
-        senders: tuple[str, ...],
+        senders: tuple[tuple[str, str], ...],
         since_ms: int,
         leave: Callable[[str], bool] | None = None,
         *,
         ingresses: frozenset[PhoneIngress],
     ) -> Optional[tuple[str, str, int, PhoneIngress]]:
         """The earliest unread reply one of *ingresses* stored from any of
-        *senders* since *since_ms*, consumed, as (sender, message,
-        received_at_ms, ingress); None when there is none. A reply from another
-        ingress, or one *leave* matches, stays unread and unchanged."""
-        if not senders or not ingresses:
+        *senders*, each a channel and a number heard on that channel alone,
+        since *since_ms*, consumed, as (sender, message, received_at_ms,
+        ingress); None when there is none. A reply from another ingress, or one
+        *leave* matches, stays unread and unchanged."""
+        matches: list[str] = []
+        params: list[Any] = []
+        for channel in sorted({channel for channel, _ in senders}):
+            numbers = [number for on, number in senders if on == channel]
+            kinds = sorted(i.value for i in ingresses if i.channel == channel)
+            if not kinds:
+                continue
+            matches.append(
+                f"(channel = ? AND from_number IN ({','.join('?' * len(numbers))})"
+                f" AND ingress IN ({','.join('?' * len(kinds))}))"
+            )
+            params += [channel, *numbers, *kinds]
+        if not matches:
             return None
-        marks = ",".join("?" for _ in senders)
-        kinds = sorted(PhoneIngress(ingress).value for ingress in ingresses)
         found = await self._run_write(
             self._consume_first,
-            f"channel = ? AND from_number IN ({marks}) AND ingress IN "
-            f"({','.join('?' for _ in kinds)})",
-            (channel, *senders, *kinds, since_ms),
+            f"({' OR '.join(matches)})",
+            (*params, since_ms),
             leave,
         )
         if found is None:

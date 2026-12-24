@@ -49,6 +49,15 @@ def phone_address(channel: str, value: str) -> str:
     return f"whatsapp:{value}" if channel == "whatsapp" else value
 
 
+def whatsapp_number(address: object) -> str | None:
+    """The E.164 number in a provider's `whatsapp:` address, once exactly one
+    prefix is removed; None for any other form."""
+    if not isinstance(address, str) or not address.startswith("whatsapp:"):
+        return None
+    value = address[len("whatsapp:") :]
+    return value if is_e164(value) else None
+
+
 def address_channel(address: str) -> str:
     """The phone channel :func:`phone_address` made *address* for."""
     return "whatsapp" if address.startswith("whatsapp:") else "sms"

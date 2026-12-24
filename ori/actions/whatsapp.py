@@ -43,7 +43,7 @@ from ori.reasoning.approval_replies import (
     classify_approval_response,
     names_another_proposal,
 )
-from ori.security.approvers.forms import PhoneIngress, is_e164
+from ori.security.approvers.forms import PhoneIngress, phone_address, whatsapp_number
 from ori.security.approvers.registry import is_registry_text, whatsapp_code_in
 from ori.security.remote_commands.commands import (
     RemoteCommand,
@@ -70,7 +70,6 @@ logging.getLogger("urllib3.connectionpool").setLevel(logging.INFO)
 CLOCK_SKEW_MS: Final = 5 * 60 * 1000
 #: Records in one read, newest first. A read that returns this many is partial.
 INBOUND_PAGE: Final = 100
-_ADDRESS_PREFIX: Final = "whatsapp:"
 _POSSESSION_INTENT: Final = "enrolment_possession"
 _DELIVERED_STATUSES = frozenset({"delivered", "read"})
 _TERMINAL_FAILURE_STATUSES = frozenset({"failed", "undelivered", "canceled"})
@@ -89,15 +88,6 @@ class InboundPage:
     partial: bool
 
 
-def polled_sender(address: object) -> str | None:
-    """The E.164 number in a record's sender, once exactly one `whatsapp:`
-    prefix is removed; None for any other form."""
-    if not isinstance(address, str) or not address.startswith(_ADDRESS_PREFIX):
-        return None
-    value = address[len(_ADDRESS_PREFIX) :]
-    return value if is_e164(value) else None
-
-
 def admitted_record(
     message: object, recipient: str
 ) -> tuple[InboundWhatsAppMessage | None, str]:
@@ -111,7 +101,7 @@ def admitted_record(
     if getattr(message, "to", None) != recipient:
         return None, "other_recipient"
     sender = getattr(message, "from_", None)
-    if not isinstance(sender, str) or polled_sender(sender) is None:
+    if not isinstance(sender, str) or whatsapp_number(sender) is None:
         return None, "sender_refused"
     body = getattr(message, "body", None)
     if not isinstance(body, str) or not body:
@@ -206,9 +196,11 @@ class TwilioProvider:
         self._backoff_until_monotonic = 0.0
         self._logged_at: dict[str, float] = {}
         self._ready = bool(self._sid and self._token and self._from)
-        if self._ready and not self._from.lower().startswith("whatsapp:+"):
+        if self._ready and whatsapp_number(self._from) is None:
+            # No record could be addressed to it.
             logger.error(
-                "TwilioProvider: TWILIO_WHATSAPP_FROM must start with 'whatsapp:+'"
+                "TwilioProvider: TWILIO_WHATSAPP_FROM must be 'whatsapp:+' and an "
+                "international number, with nothing else"
             )
             self._ready = False
         if not self._ready:
@@ -560,7 +552,7 @@ class WhatsAppAction:
         if not template_id:
             return False
         receipt = await self._provider.send_template(
-            f"{_ADDRESS_PREFIX}{to_number}", template_id, (code,)
+            phone_address("whatsapp", to_number), template_id, (code,)
         )
         return bool(receipt.accepted)
 

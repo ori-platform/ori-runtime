@@ -71,7 +71,7 @@ from ori.reasoning.action_taken import (
     SUPPRESSED,
     UNRECORDED_SUFFIX,
 )
-from ori.reasoning.approval_ask import ApprovalAsk, submit_ask
+from ori.reasoning.approval_ask import ApprovalAsk, SentAsk, submit_ask
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.approval_replies import (
     classifiable_reply,
@@ -1232,7 +1232,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
 
         Accepted for delivery, or a listening console, counts as asked at the
         gate and on *context*'s plan. With *resend* (enrolled now, deadline, ask
-        for the seconds left), a refused ask is resent until the proposal ends.
+        for the seconds left), a refused send is retried until the proposal ends.
         """
         channel = str(self._config.get("primary_alert_channel", "sms"))
         if isinstance(recipients, str):
@@ -1240,26 +1240,24 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         sender = self._alert_sender if has_comms else None
         console = bool(not has_comms and self._local_console_enabled)
 
-        async def send(
-            to: tuple[str, ...], alert: Any = approval_alert
-        ) -> AlertSendReceipt:
-            receipt = await submit_ask(sender, alert, to, channel, action)
-            if console or receipt.accepted:
+        async def send(to: tuple[str, ...], alert: Any = approval_alert) -> SentAsk:
+            sent = await submit_ask(sender, alert, to, channel, action)
+            if console or sent.receipt.accepted:
                 note_ask_sent(context)
                 if gate_token is not None and self._resource_gate is not None:
                     await self._resource_gate.mark_proposal(gate_token, proposal_id)
-            return receipt
+            return sent
 
         ask = ApprovalAsk(await send(recipients))
         if resend is not None and sender is not None and not console:
             enrolled, deadline, alert_for = resend
 
-            async def again(to: tuple[str, ...]) -> AlertSendReceipt:
+            async def again(to: tuple[str, ...]) -> SentAsk:
                 left = max(1, math.ceil(deadline - self._clock()))
                 return await send(to, alert_for(left))
 
             self._open_asks[proposal_id] = ask
-            ask.resend(again, recipients, enrolled, deadline, self._clock)
+            ask.resend(again, enrolled, deadline, self._clock)
         return ask, console
 
     def _phone_code(
