@@ -18,8 +18,6 @@ from urllib.parse import unquote, unquote_plus, urlsplit
 if TYPE_CHECKING:
     from ori.config import Config
 
-#: A shorter secret is not searched for: replacing it would damage ordinary text.
-SECRET_MIN_CHARS = 8
 _SECRET_VARIABLE = re.compile(
     r"(?:^|_)(?:KEY|SECRET|TOKEN|SEED|PASSWORD|PASSWD|PASS|SID|CREDENTIALS?)(?:_|$)",
     re.IGNORECASE,
@@ -73,8 +71,7 @@ def _url_secrets(value: str) -> Iterator[str]:
 
 
 def held_secrets(config: object, environ: Mapping[str, str]) -> tuple[str, ...]:
-    """Each configured secret's text, longest first, so that one containing
-    another is replaced whole.
+    """Each configured secret's text, however short.
 
     From the environment: a variable a `*_env` member names, or one named as a
     secret. From the configuration: a member named as one, or a URL's.
@@ -87,12 +84,7 @@ def held_secrets(config: object, environ: Mapping[str, str]) -> tuple[str, ...]:
             found.add(value)
         found.update(_url_secrets(value))
     found |= {value.strip() for value in found}
-    return tuple(
-        sorted(
-            (value for value in found if len(value) >= SECRET_MIN_CHARS),
-            key=lambda value: (-len(value), value),
-        )
-    )
+    return tuple(sorted(value for value in found if value.strip()))
 
 
 def configured_numbers(config: Config, environ: Mapping[str, str]) -> tuple[str, ...]:

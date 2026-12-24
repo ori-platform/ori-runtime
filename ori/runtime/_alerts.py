@@ -200,7 +200,7 @@ class AlertDelivery(RuntimeCore):
         the first attempt.
 
         The notice is raised on `app` too, once per *notice_key*, as *app_text*
-        where the message names a person's number. A cap or a missing recipient
+        where the message can hold text the runtime did not write. A cap or a missing recipient
         withholds nothing there, and nothing there changes what this returns.
         """
         alert_class = (

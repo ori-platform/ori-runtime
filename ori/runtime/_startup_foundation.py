@@ -48,6 +48,7 @@ from ori.reasoning.tier_c_declined import (
 )
 from ori.reasoning.tier_c_recovery_context import notice_delivery
 from ori.runtime._alert_text import (
+    app_text_from_context,
     message_from_context,
     resolve_notice_key,
     resolve_notice_kind,
@@ -676,6 +677,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 notice_kind=resolve_notice_kind(ctx),
                 delivery=notice_delivery(ctx),
                 notice_key=resolve_notice_key(ctx),
+                app_text=app_text_from_context(ctx),
             )
 
         return execute

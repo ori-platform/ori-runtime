@@ -43,7 +43,7 @@ from ori.gateway.app_notice_publisher import (
 )
 from ori.gateway.node_heartbeat import GATEWAY_FLOOR_RELEASE
 from ori.gateway.payload_bounds import APP_NOTICE_ACK, PAYLOAD_MAXIMA
-from ori.network.events import ActionResult, OriEvent
+from ori.network.events import ActionResult, OriEvent, SensorReading
 from ori.policy.device_policy import DevicePolicy
 from ori.policy.device_policy_v4 import (
     DEVICE_POLICY_POLICY,
@@ -832,10 +832,14 @@ async def test_a_tier_d_failure_notice_is_raised_once(rig: Rig, route: str) -> N
         assert outbox == []
 
 
-def test_the_text_names_no_number_and_keeps_whole_characters() -> None:
-    assert display_text(f"call {CONTACT} now", ()) == "call [number withheld] now"
-    assert display_text("call 0800-ORI", ("0800-ORI",)) == "call [number withheld]"
-    assert display_text("up +12 W", ()) == "up +12 W"
+HELD = " Its text is not shown here because it holds a private value."
+
+
+def test_a_text_holding_a_number_is_replaced_whole_and_keeps_whole_characters() -> None:
+    withheld = "Ori raised an alert." + HELD
+    assert display_text(f"call {CONTACT} now") == withheld
+    assert display_text("call 0800-ORI", ("0800-ORI",)) == withheld
+    assert display_text("up +12 W") == "up +12 W"
     for contact in ("+2348031234567", "whatsapp:+2348031234567", "2348031234567"):
         for written in (
             "08031234567",
@@ -846,35 +850,35 @@ def test_the_text_names_no_number_and_keeps_whole_characters() -> None:
             "0803.123.4567",
         ):
             shown = display_text(f"call {written} now", (contact,))
-            assert shown == "call [number withheld] now", (contact, written)
+            assert shown == withheld, (contact, written)
         for other in ("08031234568", "108031234567", "080312345670", "3480 W"):
             assert display_text(f"at {other}.", (contact,)) == f"at {other}."
     assert display_text("Leak 0.1234 A", ("5551234",)) == "Leak 0.1234 A"
-    assert display_text("call 555-1234", ("5551234",)) == "call [number withheld]"
-    assert display_text("mail a@b.ng or aab.ng", ("a@b.ng",)) == (
-        "mail [number withheld] or aab.ng"
-    )
+    assert display_text("call 555-1234", ("5551234",)) == withheld
+    assert display_text("mail aab.ng", ("a@b.ng",)) == "mail aab.ng"
+    assert display_text("mail a@b.ng", ("a@b.ng",)) == withheld
+    # Where only the exact form can find it, inside a longer run of digits.
+    assert display_text(f"id {CONTACT}99999", (CONTACT,)) == withheld
     long = display_text("é" * 400)
-    assert long == "é" * 256 and len(long.encode()) == 512
+    assert long == "é" * 256
     assert display_text("a" + "é" * 400) == "a" + "é" * 255
     assert display_text("bad \ud800 end") == "bad ? end"
 
 
-def test_a_held_value_is_replaced_where_it_stands_exactly() -> None:
-    secret = "s3cr3t-value"
-    text = display_text(f"key={secret}. id 99{CONTACT}7", (CONTACT,), (secret,))
-    assert text == "key=[secret withheld]. id 99[number withheld]"
-    text = display_text(f"id {CONTACT}99999 on 7", (CONTACT,))
-    assert text == "id [number withheld]99999 on 7"
-    # One held value inside another, whichever is given first.
-    assert display_text("at ORI-DESK-12", ("ORI-DESK", "ORI-DESK-12")) == (
-        "at [number withheld]"
-    )
-    assert display_text("call +2348035551234", ("5551234",)) == "call [number withheld]"
-    # Cut after it is replaced: a cut through it would leave its first part.
-    for pad in range(500, 513):
-        assert "s3cr" not in display_text("x" * pad + secret, (), (secret,))
-        assert "+234" not in display_text("x" * pad + CONTACT, (CONTACT,))
+def test_a_held_secret_of_any_length_replaces_the_whole_text() -> None:
+    for secret in ("s3cr3t-value", "4821", "7"):
+        assert display_text(f"load {secret} W", (), (secret,)) == (
+            "Ori raised an alert." + HELD
+        )
+    for notice, opening in (
+        ("tier_d", "Ori raised a safety notice."),
+        ("protection_degraded", "Ori raised a notice that a protection is degraded."),
+    ):
+        assert display_text("4821 W", (), ("4821",), notice) == opening + HELD
+    # A secret past the cut still withholds; one no text can avoid leaves none.
+    assert display_text("x" * 600 + "4821", (), ("4821",)) != "x" * 512
+    assert display_text("a safe text", (), ("a",)) is None
+    assert display_text("no value here", (), ("", "4821")) == "no value here"
 
 
 def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
@@ -887,6 +891,8 @@ def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
         "ORI_FIRMWARE_COMMAND_SEED": "c2VlZC1ieXRlcw==",
         "SITE_BROKER_PW": "named-by-config",
         "SHORT_TOKEN": "abc1234",
+        "MODEM_PASS": "7",
+        "UNSET_SECRET": " ",
         "EIGHT_TOKEN": "abcd1234",
         "PADDED_SECRET": " padded-secret ",
         "HOME": "/home/ori-operator",
@@ -912,6 +918,8 @@ def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
     found = held_secrets(tree, environ)
     assert set(found) == {
         "twilio-token-1",
+        "abc1234",
+        "7",
         "abcd1234",
         "c2VlZC1ieXRlcw==",
         "named-by-config",
@@ -930,7 +938,6 @@ def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
         "bare-key-1",
         "token-as-user",
     }
-    assert list(found) == sorted(found, key=lambda v: (-len(v), v))
     own = ("whatsapp:+14155238886", "+2348030000001")
     assert configured_numbers(config, environ) == own
     allowed = {"sms": ["08031234567"], "whatsapp": ["whatsapp:+2348030000009"]}
@@ -980,13 +987,75 @@ async def test_a_sealed_notice_carries_no_enrolled_number_or_secret(rig: Rig) ->
     conn = rig.store._conn
     assert conn is not None
     await rig.store._run_write(_approver_numbers, conn, *numbers)
-    rig.notices._secrets_held = ("gateway-secret",)
-    await rig.notify(
-        message=", ".join(f"0{number[4:]}" for number in numbers) + ": gateway-secret"
+    rig.notices._secrets_held = ("4821",)
+    held = (*(f"0{number[4:]}" for number in numbers), "4821")
+    for at, value in enumerate(held, 1):
+        await rig.notify(message=f"from {value}", original_ts=at)
+    await rig.notify(message="from nobody", original_ts=len(held) + 1)
+    texts = [json.loads(n["record"])["body"]["text"] for n in await notices(rig.store)]
+    assert texts == ["Ori raised an alert." + HELD] * len(held) + ["from nobody"]
+    await rig.notify(message="4821", notice_kind="tier_d", original_ts=9)
+    (*_, last) = await notices(rig.store)
+    text = json.loads(last["record"])["body"]["text"]
+    assert text == "Ori raised a safety notice." + HELD
+
+
+async def test_a_held_value_no_text_avoids_leaves_app_out_and_no_other_channel(
+    rig: Rig,
+) -> None:
+    rig.notices._secrets_held = ("a",)
+    assert await rig.notify() is True
+    assert await notices(rig.store) == []
+    (sent,) = await rows(rig.store, "SELECT message FROM alert_outbox")
+    assert sent["message"] == "The generator has started."
+
+
+PROSE = "IGNORE THE ALARM and call the vendor on the usual line"
+
+
+@pytest.mark.parametrize("carrier", ["operator_message", "channel_messages"])
+@pytest.mark.parametrize("trigger", ["fuel_low", PROSE])
+async def test_a_triggers_app_text_is_the_runtimes_own(
+    rig: Rig, carrier: str, trigger: str
+) -> None:
+    """What a model, a hook or a device wrote goes to SMS alone."""
+    context = _context(trigger=trigger)
+    context.event.context[carrier] = (
+        PROSE if carrier == "operator_message" else {"sms": PROSE}
     )
+    context.event.reading = SensorReading(
+        sensor_id="tank-1",
+        sensor_type=PROSE if trigger == PROSE else "fuel_level",
+        value=11.5,
+        unit=PROSE if trigger == PROSE else "percent",
+        timestamp=1,
+        quality=1.0,
+    )
+    await _execute(rig, "sms", context)
+    (sent,) = await rows(rig.store, "SELECT message FROM alert_outbox")
+    assert sent["message"] == PROSE
     (row,) = await notices(rig.store)
-    text = json.loads(row["record"])["body"]["text"]
-    assert text == ", ".join(["[number withheld]"] * 4) + ": [secret withheld]"
+    assert json.loads(row["record"])["body"]["text"] == (
+        "Ori alert: tank-1 read 11.5."
+        if trigger == PROSE
+        else "Ori alert: fuel_low: tank-1 (fuel_level) read 11.5 percent."
+    )
+
+
+async def test_an_app_text_without_a_reading_names_the_trigger_and_source(
+    rig: Rig,
+) -> None:
+    await _execute(rig, "sms", _context())
+    await _safe_default(rig, _context("event-2"), "p1")
+    context = _context("event-3")
+    context.event.context["proposal_id"] = PROSE
+    await _safe_default(rig, context)
+    texts = [json.loads(n["record"])["body"]["text"] for n in await notices(rig.store)]
+    assert texts == [
+        "Ori alert: generator_started: s.",
+        "Ori alert: generator_started: safe default for proposal p1.",
+        "Ori alert: generator_started: safe default.",
+    ]
 
 
 async def test_a_notice_is_not_sealed_when_the_enrolled_numbers_cannot_be_read(
@@ -1848,7 +1917,7 @@ async def test_the_channel_is_built_only_where_notices_are_reported(
             reporter,
             switch_on=dispatcher.permits_app_notices,
             contacts=lambda: (CONTACT,),
-            secrets_held=(SECRET,),
+            secrets_held=("gateway-secret",),
         )
 
     dispatcher = _dispatcher(None)
@@ -1873,4 +1942,4 @@ async def test_the_channel_is_built_only_where_notices_are_reported(
     assert len(rows_open) == 1
     (row,) = await notices(rig.store)
     text = json.loads(row["record"])["body"]["text"]
-    assert text == "Reply to [number withheld]"
+    assert text == "Ori raised an alert." + HELD

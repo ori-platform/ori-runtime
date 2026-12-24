@@ -6,6 +6,7 @@
 import datetime as dt
 import hashlib
 import json
+import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -16,6 +17,8 @@ from ori.reasoning.tier_c_recovery_context import ProposalContext
 from ori.utils.time_utils import now_ms
 
 SETUP_NOTIFICATION_MAX_CHARS = 320
+#: A name or unit an app notice may show: one short token, never prose.
+_SHOWN_TOKEN = re.compile(r"[\w%°/.:²³-]{1,64}")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -69,6 +72,40 @@ def message_from_context(
     if channel_key == "sms":
         return _cap_sms_message(msg)
     return msg
+
+
+def app_text_from_context(ctx: SkillContext) -> str:
+    """A triggered notice's `app` text: the runtime's words around typed fields.
+
+    A message composed for SMS or WhatsApp can hold a model's, a hook's or a
+    device's own prose, which app-notice/v1 text never carries.
+    """
+
+    def shown(value: object) -> str:
+        text = str(value or "").strip()
+        return text if _SHOWN_TOKEN.fullmatch(text) else ""
+
+    event = ctx.event if ctx else None
+    named = [shown(resolve_trigger_name(ctx))]
+    if event is None:
+        return f"Ori alert: {named[0] or 'a configured rule'}."
+    if isinstance(ctx, ProposalContext) and ctx.safe_default:
+        context = event.context if isinstance(event.context, dict) else {}
+        proposal = shown(context.get("proposal_id"))
+        named.append(
+            f"safe default for proposal {proposal}" if proposal else "safe default"
+        )
+    elif event.reading is not None:
+        r = event.reading
+        source = shown(r.sensor_id) or "a sensor"
+        kind = shown(r.sensor_type)
+        named.append(
+            f"{source}{f' ({kind})' if kind else ''} read {r.value} {shown(r.unit)}"
+        )
+    elif shown(event.sensor_id) != named[0]:
+        named.append(shown(event.sensor_id))
+    facts = ": ".join(part.strip() for part in named if part)
+    return f"Ori alert: {facts or 'a configured rule'}."
 
 
 def resolve_setup_notification_channels(

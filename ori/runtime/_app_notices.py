@@ -29,8 +29,13 @@ logger = logging.getLogger(__name__)
 #: Notices remembered so that one sent on two channels is raised once here.
 REMEMBERED_NOTICES = 1024
 _PHONE_NUMBER = re.compile(r"\+\d{7,15}(?!\d)")
-_WITHHELD_NUMBER = "[number withheld]"
-_WITHHELD_SECRET = "[secret withheld]"
+#: What a notice says in place of a text that holds a held value.
+WITHHELD_TEXT = {
+    "tier_d": "Ori raised a safety notice.",
+    "protection_degraded": "Ori raised a notice that a protection is degraded.",
+}
+_WITHHELD_ALERT = "Ori raised an alert."
+_WITHHELD_WHY = " Its text is not shown here because it holds a private value."
 
 
 def _written_as(contact: str) -> re.Pattern[str]:
@@ -49,25 +54,37 @@ def _written_as(contact: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\d)(?:(?:\+|00)?{spaced(digits)}{national})(?!\d)")
 
 
-def display_text(
-    message: str, contacts: Iterable[str] = (), secrets_held: Iterable[str] = ()
-) -> str:
-    """*message* as the record's `text`: nothing held, at most 512 bytes.
+def _holds(text: str, contacts: Iterable[str], secrets_held: Iterable[str]) -> bool:
+    return (
+        any(secret in text for secret in secrets_held if secret)
+        or _PHONE_NUMBER.search(text) is not None
+        or any(
+            contact in text or _written_as(contact).search(text)
+            for contact in contacts
+            if contact
+        )
+    )
 
-    Each of *secrets_held* is replaced wherever it stands exactly; so is each of
-    *contacts*, and as `_written_as` finds it; and any international number. The
-    end is cut last, on a character boundary, so no cut hides part of one.
+
+def display_text(
+    message: str,
+    contacts: Iterable[str] = (),
+    secrets_held: Iterable[str] = (),
+    notice: str = "optional",
+) -> str | None:
+    """*message* as the record's `text`, at most 512 bytes.
+
+    A message that holds any of *secrets_held*, any of *contacts* as it stands
+    or as `_written_as` finds it, or an international number is replaced whole:
+    taking out the characters alone could change a reading. None when the text
+    in its place holds one too. The end is cut last, on a character boundary.
     """
+    contacts, secrets_held = tuple(contacts), tuple(secrets_held)
     text = str(message)
-    for secret in secrets_held:
-        text = text.replace(secret, _WITHHELD_SECRET)
-    held = sorted({contact for contact in contacts if contact}, key=len, reverse=True)
-    for contact in held:
-        text = _written_as(contact).sub(_WITHHELD_NUMBER, text)
-    text = _PHONE_NUMBER.sub(_WITHHELD_NUMBER, text)
-    # Last, or a short contact would break up a longer number that ends in it.
-    for contact in held:
-        text = text.replace(contact, _WITHHELD_NUMBER)
+    if _holds(text, contacts, secrets_held):
+        text = WITHHELD_TEXT.get(notice, _WITHHELD_ALERT) + _WITHHELD_WHY
+        if _holds(text, contacts, secrets_held):
+            return None
     # An unpaired surrogate has no UTF-8 form, so it is shown as `?`.
     return (
         text.encode("utf-8", "replace")[:TEXT_MAX_BYTES]
@@ -178,13 +195,21 @@ class AppNotices:
                 *self._contacts(),
                 *await self._store.enrolled_phone_numbers(),
             )
+            shown = display_text(text, contacts, self._secrets_held, notice)
+            if shown is None:
+                self._log.warn(
+                    "text",
+                    "[app-notice] a notice is not raised on app: a held value is "
+                    "too short to keep out of any text",
+                )
+                return
             if await self._store.open_app_notice(
                 delivery_attempt_id=secrets.token_hex(16),
                 device_id=self._device_id,
                 alert_id=alert_id,
                 notice=notice,
                 alert_class=alert_class,
-                text=display_text(text, contacts, self._secrets_held),
+                text=shown,
                 created_at_ms=created_at_ms,
                 seal=self._seal,
                 attempted_at_ms=attempted_at_ms,

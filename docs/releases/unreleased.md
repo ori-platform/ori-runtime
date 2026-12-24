@@ -164,8 +164,10 @@ release is cut.
   with. A notice a monthly cap or a missing recipient withholds elsewhere is
   still raised here; one its alert class withholds is not. SMS, WhatsApp and
   Tier D never wait on this channel or read its outcome. The record's text
-  carries no international phone number, and none of the secrets, contacts and
-  approvers' numbers the runtime holds, where the text names one exactly. The
+  is written by the runtime from the trigger and its reading, never copied from
+  a model's, a hook's or a device's message, so it can say less than the SMS. A
+  text that holds an international phone number, or a secret, contact or
+  approver's number the runtime holds, is replaced by a fixed sentence. The
   state database gains `app_notices` and `record_store_epoch`. Outcomes on
   `app` stay in the store and are never reported, so they take no place in
   the alert-delivery report queue: reports are signed at `v` 3
