@@ -1,6 +1,9 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -11,7 +14,9 @@ from ori.actions.alert_delivery import (
     build_outbound_alert,
 )
 from ori.actions.alert_failover import AlertFailoverSender
+from ori.actions.whatsapp import WhatsAppAction
 from ori.reasoning.capability_posture import CapabilityPosture
+from ori.runtime import OriRuntime
 
 
 class TestAlertFailoverSender:
@@ -274,3 +279,99 @@ class TestAlertFailoverSender:
         assert receipt is None
         whatsapp.get_delivery_receipt.assert_awaited_once_with("SM" + "a" * 32)
         sms.get_delivery_receipt.assert_not_awaited()
+
+
+def _submitter(channel: str, *, accepts: bool) -> AsyncMock:
+    receipt = (
+        AlertSendReceipt.accepted_without_provider_receipt(channel=channel)
+        if accepts
+        else AlertSendReceipt.refused(channel=channel)
+    )
+    return AsyncMock(submit=AsyncMock(return_value=receipt))
+
+
+class TestDisabledChannel:
+    """A channel the deployment left off carries nothing, posture or not."""
+
+    @pytest.mark.asyncio
+    async def test_is_no_failover_before_the_first_posture(self):
+        sms = _submitter("sms", accepts=False)
+        whatsapp = _submitter("whatsapp", accepts=True)
+        sender = AlertFailoverSender(
+            primary_channel="sms",
+            sms_sender=sms,
+            whatsapp_sender=whatsapp,
+            enabled_channels=["sms"],
+        )
+
+        receipt = await sender.send(TestAlertFailoverSender._alert(), "+2340000000")
+
+        assert receipt.accepted is False
+        sms.submit.assert_awaited_once()
+        whatsapp.submit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_named_as_preferred_gives_way_to_the_enabled_one(self):
+        sms = _submitter("sms", accepts=True)
+        whatsapp = _submitter("whatsapp", accepts=True)
+        sender = AlertFailoverSender(
+            primary_channel="sms",
+            sms_sender=sms,
+            whatsapp_sender=whatsapp,
+            enabled_channels=["sms"],
+        )
+
+        receipt = await sender.send(
+            TestAlertFailoverSender._alert(),
+            "+2340000000",
+            preferred_channel="whatsapp",
+        )
+
+        assert receipt.channel == "sms"
+        whatsapp.submit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_is_refused_an_exact_send(self):
+        whatsapp = _submitter("whatsapp", accepts=True)
+        sender = AlertFailoverSender(
+            primary_channel="sms",
+            sms_sender=_submitter("sms", accepts=True),
+            whatsapp_sender=whatsapp,
+            enabled_channels=["sms"],
+        )
+
+        receipt = await sender.send_exact(
+            TestAlertFailoverSender._alert(), "+2340000000", channel="whatsapp"
+        )
+
+        assert (receipt.accepted, receipt.error) == (False, "channel_unavailable")
+        whatsapp.submit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_startup_takes_the_enabled_channels_from_the_config(self, caplog):
+        sms = _submitter("sms", accepts=False)
+        context: Any = SimpleNamespace(
+            config=SimpleNamespace(
+                actions=SimpleNamespace(
+                    operator_contact="+2340000000",
+                    secondary_contact="",
+                    primary_alert_channel="sms",
+                    alert_outbox={},
+                    sms={"enabled": True},
+                    whatsapp={"enabled": False},
+                ),
+                reasoning=SimpleNamespace(causal_memory={}),
+            ),
+            relay_enabled=False,
+            sms_action=sms,
+            whatsapp_action=WhatsAppAction(provider=AsyncMock(), templates={}),
+        )
+
+        await OriRuntime()._stage_alerting(context)
+        with caplog.at_level(logging.ERROR, logger="ori.actions.whatsapp"):
+            await context.alert_sender.send(
+                TestAlertFailoverSender._alert(), "+2340000000"
+            )
+
+        sms.submit.assert_awaited_once()
+        assert caplog.records == []

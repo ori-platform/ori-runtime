@@ -89,6 +89,7 @@ from ori.security.firmware.reconciliation import FirmwareConfirmationReconciler
 from ori.startup_stages import StartupContext
 from ori.state._alert_report_migrations import create_reset_database
 from ori.state.store import StateStore, TripJournal
+from ori.utils.bool_utils import is_truthy
 from ori.utils.path_utils import shown
 from ori.utils.sqlite_utils import database_present
 from ori.utils.time_utils import now_ms
@@ -558,6 +559,14 @@ class StartupFoundation(Commissioning, RemoteCommands):
             primary_channel=context.primary_alert_channel,
             sms_sender=context.sms_action,
             whatsapp_sender=context.whatsapp_action,
+            enabled_channels=[
+                channel
+                for channel, settings in (
+                    ("sms", context.config.actions.sms),
+                    ("whatsapp", context.config.actions.whatsapp),
+                )
+                if is_truthy(settings.get("enabled", False))
+            ],
         )
         self._alert_sender = context.alert_sender
         if self._safety_alert_sink is not None:

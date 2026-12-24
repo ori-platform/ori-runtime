@@ -955,6 +955,11 @@ release is cut.
   fetch applies a newer one; the fetch and the refresh loop are one task.
   This does not bound shutdown, since a resolver call already running is not
   stopped, and sensors still connect one after another (ori-runtime #1328).
+- **A disabled alert channel is never sent on.** Until the first capability
+  posture arrived, every channel counted as available, so an alert at start was
+  submitted to a WhatsApp the config leaves disabled and logged an error about
+  its missing template. The sender now takes the enabled channels from the
+  config. Closes ori-runtime #1402.
 - **Tier C recovery at start no longer waits on a safe-default notice's
   provider.** A proposal an earlier process left open is still closed, and
   its safe default settled, before the sensors stage, and nothing is
