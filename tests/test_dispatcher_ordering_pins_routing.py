@@ -110,14 +110,8 @@ async def test_a_tier_d_joiner_writes_no_override_entry_and_the_acting_dispatch_
     autonomously, so only the dispatch that acted writes the entry.
     """
     store, dispatcher, (_signer, release, calls) = await _rig(tmp_path, True)
-    overrides: list[dict[str, object]] = []
-    original = store.log_override
-
-    async def spy(**kwargs: object) -> object:
-        overrides.append(kwargs)
-        return await original(**kwargs)
-
-    store.log_override = spy  # type: ignore[method-assign]
+    overrides = AsyncMock(wraps=store.log_override)
+    store.log_override = overrides  # type: ignore[method-assign]
     try:
         holder = asyncio.create_task(
             dispatcher.dispatch(
@@ -142,13 +136,15 @@ async def test_a_tier_d_joiner_writes_no_override_entry_and_the_acting_dispatch_
             DEADLINE_S,
         )
         assert joined.action_taken == "coalesced"
-        assert overrides == [], "the entry was written while the act still ran"
+        assert not overrides.mock_calls, "the entry was written while the act still ran"
         release.set()
         await asyncio.wait_for(holder, DEADLINE_S)
         await drained(dispatcher)
 
         assert calls == ["trip_relay"]
-        assert [o["reason"] for o in overrides] == ["autonomous_tier_d_safety_action"]
+        assert [c.kwargs["reason"] for c in overrides.call_args_list] == [
+            "autonomous_tier_d_safety_action"
+        ]
     finally:
         await store.close()
 
