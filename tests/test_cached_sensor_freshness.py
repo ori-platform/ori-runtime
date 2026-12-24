@@ -641,9 +641,18 @@ async def _runtime(tmp_path: Path) -> AsyncGenerator[_Harness, None]:
     harness = _Harness(runtime, registry, commander)
     real_observe = registry.observe_reading
 
-    async def spy(sensor_id: str, value: float, unit: str, quality: float) -> Any:
+    async def spy(
+        sensor_id: str,
+        value: float,
+        unit: str,
+        quality: float,
+        *,
+        licenses_close: bool = True,
+    ) -> Any:
         harness.observed.append((sensor_id, value))
-        return await real_observe(sensor_id, value, unit, quality)
+        return await real_observe(
+            sensor_id, value, unit, quality, licenses_close=licenses_close
+        )
 
     registry.observe_reading = spy
 

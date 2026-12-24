@@ -46,6 +46,7 @@ from ori.security.firmware.liveness import (
 from ori.state.store import StateStore
 from tests.empty_outbox import EmptyOutboxStore
 from tests.firmware.declaring import declaring_message, envelope_under
+from tests.firmware.unevaluated import unevaluated
 
 _RUNTIME_SEED = secrets.token_bytes(32)  # never a committed seed
 _PROVISIONER_SEED = secrets.token_bytes(32)  # distinct from the runtime key
@@ -178,7 +179,7 @@ def test_builder_passes_the_supervisor_through_to_the_subscriber(store) -> None:
     """Object identity, not merely 'a supervisor exists'."""
     shared = FirmwareLivenessSupervisor()
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), _fakebus(), store, None, shared
+        _cfg(), _fakebus(), store, None, shared, evaluate_safety=unevaluated
     )
     assert subscriber is not None
     assert subscriber._liveness_supervisor is shared
@@ -192,7 +193,7 @@ async def test_accepted_telemetry_through_the_subscriber_enables_signing(
     arriving on the subscriber makes the service able to sign."""
     shared = FirmwareLivenessSupervisor()
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), _fakebus(), store, None, shared
+        _cfg(), _fakebus(), store, None, shared, evaluate_safety=unevaluated
     )
     assert subscriber is not None
 
@@ -215,7 +216,7 @@ async def test_rejected_telemetry_does_not_establish_supervision(store) -> None:
     backstop suppressed by asserting supervision no runtime provides."""
     shared = FirmwareLivenessSupervisor()
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), _fakebus(), store, None, shared
+        _cfg(), _fakebus(), store, None, shared, evaluate_safety=unevaluated
     )
     assert subscriber is not None
     # Provision first: otherwise this passes because the device is
@@ -284,7 +285,7 @@ def test_composition_root_gives_both_halves_one_supervisor(store, command_keys) 
     """
     cfg = _command_cfg()
     supervisor, subscriber, pair, _scheduler = _build_firmware_liveness_stack(
-        cfg, _fakebus(), store, None
+        cfg, _fakebus(), store, None, evaluate_safety=unevaluated
     )
     assert subscriber is not None and pair is not None
     _, service = pair
@@ -304,7 +305,7 @@ def test_both_builders_receive_the_same_supervisor(store, command_keys) -> None:
     """
     shared = FirmwareLivenessSupervisor()
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), _fakebus(), store, None, shared
+        _cfg(), _fakebus(), store, None, shared, evaluate_safety=unevaluated
     )
     pair = _build_firmware_command_service(_command_cfg(), store, shared)
     assert subscriber is not None and pair is not None
@@ -332,7 +333,7 @@ async def test_service_signs_only_after_the_shared_supervisor_is_populated(
 
     shared = FirmwareLivenessSupervisor()
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), _fakebus(), store, None, shared
+        _cfg(), _fakebus(), store, None, shared, evaluate_safety=unevaluated
     )
     pair = _build_firmware_command_service(_command_cfg(), store, shared)
     assert subscriber is not None and pair is not None
@@ -397,6 +398,7 @@ def test_telemetry_subscriber_cannot_be_built_without_a_supervisor(store) -> Non
             event_bus=_fakebus(),
             state_store=store,
             runtime_device_id="runtime-01",
+            evaluate_safety=unevaluated,
         )
 
 
@@ -411,6 +413,7 @@ def test_telemetry_subscriber_rejects_a_wrongly_typed_supervisor(store) -> None:
             state_store=store,
             runtime_device_id="runtime-01",
             liveness_supervisor=object(),  # type: ignore[arg-type]
+            evaluate_safety=unevaluated,
         )
 
 
@@ -439,7 +442,7 @@ def test_the_stack_builds_a_scheduler_bound_to_the_command_service(
     the assertion that fails if the scheduler is ever built but not
     returned, or returned but built against the wrong object."""
     _supervisor, _subscriber, pair, scheduler = _build_firmware_liveness_stack(
-        _command_cfg(), _fakebus(), store, None
+        _command_cfg(), _fakebus(), store, None, evaluate_safety=unevaluated
     )
     assert pair is not None and scheduler is not None
     assert scheduler._service is pair[1]
@@ -450,7 +453,7 @@ def test_no_command_egress_means_no_scheduler(store) -> None:
     """Without the command service there is no key and no publisher, so a
     loop would have nothing to say and no way to say it."""
     _supervisor, _subscriber, pair, scheduler = _build_firmware_liveness_stack(
-        _cfg(), _fakebus(), store, None
+        _cfg(), _fakebus(), store, None, evaluate_safety=unevaluated
     )
     assert pair is None
     assert scheduler is None
@@ -462,7 +465,7 @@ def test_the_configured_interval_reaches_the_scheduler(store, command_keys) -> N
     cfg = _command_cfg()
     cfg.gateway.firmware_commands["liveness_interval_s"] = 5.0
     _supervisor, _subscriber, _pair, scheduler = _build_firmware_liveness_stack(
-        cfg, _fakebus(), store, None
+        cfg, _fakebus(), store, None, evaluate_safety=unevaluated
     )
     assert scheduler is not None
     assert scheduler.interval_s == 5.0
@@ -482,7 +485,7 @@ async def test_scheduler_publishes_only_for_telemetry_established_devices(
     )
 
     _supervisor, subscriber, pair, scheduler = _build_firmware_liveness_stack(
-        _command_cfg(), _fakebus(), store, None
+        _command_cfg(), _fakebus(), store, None, evaluate_safety=unevaluated
     )
     assert subscriber is not None and pair is not None and scheduler is not None
     publisher, _service = pair
@@ -523,7 +526,7 @@ async def test_the_gate_matches_nonces_against_the_table_the_signer_records_in(
     tracker = _firmware_reading_age(cfg)
     assert tracker is not None
     _supervisor, subscriber, pair, _scheduler = _build_firmware_liveness_stack(
-        cfg, _fakebus(), store, None, reading_age=tracker
+        cfg, _fakebus(), store, None, reading_age=tracker, evaluate_safety=unevaluated
     )
     assert subscriber is not None and pair is not None
     assert tracker.table is not None
@@ -554,7 +557,9 @@ def test_a_configured_interval_above_the_contract_ceiling_fails_startup(
     cfg = _command_cfg()
     cfg.gateway.firmware_commands["liveness_interval_s"] = 30.0
     with pytest.raises(ValueError, match="at most"):
-        _build_firmware_liveness_stack(cfg, _fakebus(), store, None)
+        _build_firmware_liveness_stack(
+            cfg, _fakebus(), store, None, evaluate_safety=unevaluated
+        )
 
 
 # --- The health snapshot derives the degradation reason ---

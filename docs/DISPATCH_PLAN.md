@@ -356,8 +356,8 @@ Tier D check, and that lower work is bounded per sensor. A Tier D latency is
 measured under a declared workload (`tests/test_event_intake_bounded.py`,
 sensor count times rate), not promised unconditionally: above the loop's
 processing capacity no design can promise it. History admission is unchanged
-and admits every reading; the safety registry still observes polled readings
-before any of this.
+and admits every reading; the safety registry still observes polled readings,
+and accepted readings from a firmware node's own channels, before any of this.
 
 ### The gate
 

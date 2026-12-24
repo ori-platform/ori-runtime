@@ -397,12 +397,20 @@ class SafetyRegistry:
         )
 
     async def observe_reading(
-        self, sensor_id: str, value: Any, unit: Any, quality: Any
+        self,
+        sensor_id: str,
+        value: Any,
+        unit: Any,
+        quality: Any,
+        *,
+        licenses_close: bool = True,
     ) -> list[ReadingDecision]:
         """The synchronous consumption of one reading, before deduplication,
-        history, the EventBus, or any skill sees it."""
+        history, the EventBus, or any skill sees it.
+
+        A reading that does not license a close still trips, and still counts
+        against a close; it only never permits one."""
         decisions: list[ReadingDecision] = []
-        tripped_now = False
         for pair in self._by_sensor.get(sensor_id, ()):
             entry = self._active[pair]
             machine = self._machines[pair]
@@ -415,7 +423,7 @@ class SafetyRegistry:
                 range_min=entry.range_min,
                 range_max=entry.range_max,
             )
-            transition = machine.observe(verdict)
+            transition = machine.observe(verdict, licenses_close=licenses_close)
             if verdict.verdict == "rejected_input":
                 # A rejected reading never trips and never silently vanishes:
                 # an immediate Tier A notice under bounded suppression, and a
@@ -441,7 +449,6 @@ class SafetyRegistry:
                         pair[1],
                     )
             if transition.outcome == OPEN_PROTECTED_CIRCUIT:
-                tripped_now = True
                 accepted = await self._attempt_command(pair, entry, machine)
                 decisions.append(
                     ReadingDecision(
@@ -453,13 +460,18 @@ class SafetyRegistry:
                     ReadingDecision(pair, verdict.verdict, reason=verdict.reason)
                 )
         if decisions:
-            await self._settle_deferred_gate(sensor_id, decisions, tripped_now)
+            await self._settle_deferred_gate(
+                sensor_id, decisions, licenses_close=licenses_close
+            )
         return decisions
 
     async def _settle_deferred_gate(
-        self, sensor_id: str, decisions: list[ReadingDecision], tripped_now: bool
+        self,
+        sensor_id: str,
+        decisions: list[ReadingDecision],
+        *,
+        licenses_close: bool,
     ) -> None:
-        del tripped_now
         zone_ids = {pair[0] for pair in self._by_sensor.get(sensor_id, ())}
         for zone_id in zone_ids:
             gate = self._gates.get(zone_id)
@@ -472,6 +484,8 @@ class SafetyRegistry:
             ):
                 if zone_tripped_now:
                     gate.note_trip()
+                continue
+            if not licenses_close:
                 continue
             any_tripped = any(
                 m.state == "tripped"

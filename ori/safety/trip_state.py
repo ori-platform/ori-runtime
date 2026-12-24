@@ -365,13 +365,17 @@ class ZoneTripState:
         self._safety_path_confirmed = True
         return Transition(self.state)
 
-    def observe(self, verdict: EvaluationVerdict) -> Transition:
+    def observe(
+        self, verdict: EvaluationVerdict, *, licenses_close: bool = True
+    ) -> Transition:
         """A reading's evaluation verdict, applied to the state. A trip
         moves the pair to tripped with command_pending — the evidence status
         before any driver call — and the caller commands the outcome, then
         reports what the driver said through record_driver_result(). An
         orphan is tripped, so its readings command nothing; adoption forgets
-        them, since a reading taken while orphaned licenses no close."""
+        them, since a reading taken while orphaned licenses no close. A
+        reading that does not license a close may only add a refusal: it
+        satisfies no close's requirement and lifts no active condition."""
         if verdict.verdict == REJECTED_INPUT:
             if verdict.reason not in REASON_ORDER:
                 raise VerdictError(
@@ -384,8 +388,11 @@ class ZoneTripState:
                 f"verdict {verdict.verdict!r} with reason {verdict.reason!r} "
                 "is outside the closed vocabulary"
             )
-        self._credible_reading_seen = True
-        self._condition_active = verdict.verdict == TRIP
+        if licenses_close:
+            self._credible_reading_seen = True
+            self._condition_active = verdict.verdict == TRIP
+        elif verdict.verdict == TRIP:
+            self._condition_active = True
         if verdict.verdict == TRIP and self.state != TRIPPED:
             self.state = TRIPPED
             self._retry_cancelled = False

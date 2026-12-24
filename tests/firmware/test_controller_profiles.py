@@ -42,6 +42,7 @@ from ori.security.firmware.telemetry import (
 )
 from ori.state.store import StateStore
 from tests.firmware.test_telemetry import signed_manifest_for_key
+from tests.firmware.unevaluated import unevaluated
 
 VECTORS = Path(__file__).parent.parent / "vectors" / "firmware_telemetry"
 CORPUS = json.loads(
@@ -909,7 +910,12 @@ async def test_the_runtime_holds_its_configured_documents_and_reports_alarms(
     config.gateway.firmware_telemetry["controller_profiles_dir"] = str(profiles)
     bus = _fakebus()
     subscriber = _build_firmware_telemetry_subscriber(
-        config, bus, store, None, FirmwareLivenessSupervisor()
+        config,
+        bus,
+        store,
+        None,
+        FirmwareLivenessSupervisor(),
+        evaluate_safety=unevaluated,
     )
     assert subscriber is not None
     gate = subscriber.telemetry_gate
@@ -1130,6 +1136,7 @@ async def test_runtime_health_presents_alarm_snapshots_and_readings_with_an_anch
         None,
         FirmwareLivenessSupervisor(),
         reading_age=tracker,
+        evaluate_safety=unevaluated,
     )
     assert subscriber is not None
     gate = subscriber.telemetry_gate

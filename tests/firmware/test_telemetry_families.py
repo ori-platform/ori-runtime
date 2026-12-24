@@ -30,6 +30,7 @@ from ori.state.store import StateStore
 from tests.firmware.test_envelope_vectors_v2 import ACCEPTED, _wire
 from tests.firmware.test_liveness_composition import _fakebus
 from tests.firmware.test_telemetry import provision_and_approve
+from tests.firmware.unevaluated import unevaluated
 from tests.waiting import wait_until
 
 
@@ -102,6 +103,7 @@ def _subscriber() -> MqttFirmwareTelemetrySubscriber:
         runtime_device_id="runtime-01",
         liveness_supervisor=FirmwareLivenessSupervisor(),
         client_factory=lambda **_: None,
+        evaluate_safety=unevaluated,
     )
 
 

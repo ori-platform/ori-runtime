@@ -1044,6 +1044,9 @@ class TelemetryVerification:
     error_detail: str = ""
     version: int = 0
     liveness_nonce: str | None = None
+    # Sensor ids of the channels the accepted manifest declares unbridged: the
+    # only ones delivered to safety evaluation (safety-profile/v2).
+    evaluable_sensor_ids: frozenset[str] = frozenset()
 
     @property
     def accepted(self) -> bool:

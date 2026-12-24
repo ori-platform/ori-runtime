@@ -26,6 +26,7 @@ from ori.runtime import OriRuntime
 from ori.state.store import StateStore
 from ori.telemetry import http_export
 from ori.telemetry.http_export import HttpTelemetryExporter
+from tests.firmware.unevaluated import unevaluated
 from tests.test_telemetry_http_export import _config, _FakeAsyncClient
 
 DEVICE = "dev-01"
@@ -162,7 +163,12 @@ async def test_a_firmware_node_reading_is_exported(
     bus = EventBus()
     exporter = _wire_exporter(runtime, bus)
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), bus, store, None, FirmwareLivenessSupervisor()
+        _cfg(),
+        bus,
+        store,
+        None,
+        FirmwareLivenessSupervisor(),
+        evaluate_safety=unevaluated,
     )
     assert subscriber is not None
     await _provision(store)

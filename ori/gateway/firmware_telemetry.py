@@ -6,8 +6,9 @@
 Firmware nodes publish signed Layer 1 telemetry and fault events on
 ``ori/fw/<device_id>/telemetry``. This subscriber is transport glue only:
 verification remains in :mod:`ori.security.firmware.ingest`; accepted
-readings are converted to normal runtime events, while signed faults are
-recorded as evidence and never enter reasoning or action dispatch.
+readings are evaluated by the safety registry and then converted to normal
+runtime events, while signed faults are recorded as evidence and never enter
+reasoning or action dispatch.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ import asyncio
 import functools
 import json
 import logging
-from typing import Any, Callable, cast
+from collections.abc import Awaitable, Callable
+from typing import Any, cast
 
 from ori.gateway.mqtt_retry import (
     MqttSession,
@@ -28,7 +30,7 @@ from ori.gateway.route_io import RouteJobs
 from ori.hal.base import MeasurementRefusedError, refuse_unusable_reading
 from ori.network.deduplicator import EventDeduplicator
 from ori.network.event_bus import EventBus
-from ori.network.events import OriEvent
+from ori.network.events import OriEvent, SensorReading
 from ori.security.firmware.ingest import FirmwareTelemetryGate
 from ori.security.firmware.liveness import FirmwareLivenessSupervisor
 from ori.security.firmware.telemetry import payload_family
@@ -73,6 +75,7 @@ class MqttFirmwareTelemetrySubscriber:
         deduplicator: EventDeduplicator | None = None,
         client_factory: Callable[..., Any] | None = None,
         liveness_supervisor: FirmwareLivenessSupervisor,
+        evaluate_safety: Callable[[SensorReading], Awaitable[None]],
         on_connected: Callable[[], None] | None = None,
         on_enrolled_channel: Callable[[str], None] | None = None,
     ) -> None:
@@ -109,6 +112,9 @@ class MqttFirmwareTelemetrySubscriber:
                 "shared with the firmware command service"
             )
         self._liveness_supervisor = liveness_supervisor
+        # Required for the same reason: a subscriber that was not given it would
+        # publish every reading and leave no Tier D profile evaluated.
+        self._evaluate_safety = evaluate_safety
         self._on_connected = on_connected
         self._client_factory = client_factory or _default_client_factory
         self._client: Any = None
@@ -216,6 +222,13 @@ class MqttFirmwareTelemetrySubscriber:
         self._jobs.submit(loop, functools.partial(ingest, payload))
 
     async def _ingest_telemetry(self, payload: dict[str, Any]) -> None:
+        """Verify one envelope, evaluate every reading, then publish each.
+
+        Nothing is awaited between acceptance and evaluation, and every reading
+        of the envelope has been judged before any of them is published. Each
+        then waits only on its own evaluation, so a notice or a store write one
+        of them causes delays neither another's evaluation nor its publication.
+        """
         verification, readings = await self._telemetry_gate.ingest(payload)
         if not verification.accepted:
             return
@@ -228,36 +241,67 @@ class MqttFirmwareTelemetrySubscriber:
             boot_id=verification.boot_id,
             capability_hash=verification.capability_hash,
         )
-        for reading in readings:
-            try:
-                refuse_unusable_reading(reading)
-            except MeasurementRefusedError as exc:
-                # One unusable reading is refused alone; the batch's other
-                # readings are still evaluated.
-                logger.warning(
-                    "[firmware-telemetry] refused a reading on %s: %s",
-                    reading.sensor_id,
-                    exc,
-                )
-                continue
-            if self._on_enrolled_channel is not None:
-                self._on_enrolled_channel(reading.sensor_id)
-            event = OriEvent.published_reading(
-                reading, self._runtime_device_id, default_source="firmware"
+        async with asyncio.TaskGroup() as group:
+            # A task runs in the order it is created, so each verdict and trip
+            # state move here precedes the first publication below.
+            evaluations = [
+                group.create_task(self._evaluate(reading))
+                if reading.sensor_id in verification.evaluable_sensor_ids
+                else None
+                for reading in readings
+            ]
+            for reading, evaluation in zip(readings, evaluations, strict=True):
+                group.create_task(self._publish(reading, after=evaluation))
+
+    async def _evaluate(self, reading: SensorReading) -> None:
+        try:
+            await self._evaluate_safety(reading)
+        except Exception:
+            # Contained: raising would cancel the other readings' evaluations.
+            logger.exception(
+                "[safety] evaluating a firmware reading on %s failed",
+                reading.sensor_id,
             )
-            # Freshness was verified in the gate, ahead of this; the history
-            # row is queued so a busy store cannot delay or drop the reading.
-            self._state_store.admit_history(event)
-            if (
-                self._deduplicator is not None
-                and self._deduplicator.process(event) is None
-            ):
-                logger.debug(
-                    "[firmware-telemetry] deduplicator suppressed duplicate event %s",
-                    event.event_id,
-                )
-                continue
-            await self._event_bus.publish(event)
+
+    async def _publish(
+        self, reading: SensorReading, *, after: asyncio.Task[None] | None
+    ) -> None:
+        if after is not None:
+            await after
+        try:
+            await self._publish_evaluated(reading)
+        except Exception:
+            logger.exception(
+                "[firmware-telemetry] a reading on %s was not published",
+                reading.sensor_id,
+            )
+
+    async def _publish_evaluated(self, reading: SensorReading) -> None:
+        try:
+            refuse_unusable_reading(reading)
+        except MeasurementRefusedError as exc:
+            # One unusable reading is refused alone.
+            logger.warning(
+                "[firmware-telemetry] refused a reading on %s: %s",
+                reading.sensor_id,
+                exc,
+            )
+            return
+        if self._on_enrolled_channel is not None:
+            self._on_enrolled_channel(reading.sensor_id)
+        event = OriEvent.published_reading(
+            reading, self._runtime_device_id, default_source="firmware"
+        )
+        # Freshness was verified in the gate, ahead of this; the history
+        # row is queued so a busy store cannot delay or drop the reading.
+        self._state_store.admit_history(event)
+        if self._deduplicator is not None and self._deduplicator.process(event) is None:
+            logger.debug(
+                "[firmware-telemetry] deduplicator suppressed duplicate event %s",
+                event.event_id,
+            )
+            return
+        await self._event_bus.publish(event)
 
     async def _ingest_fault(self, payload: dict[str, Any]) -> None:
         await self._telemetry_gate.ingest_fault(payload)

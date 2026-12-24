@@ -5,6 +5,16 @@ release is cut.
 
 ## Added
 
+- **Readings from a firmware node reach the safety registry.** An accepted
+  reading from a channel the node measures itself is evaluated by the
+  release-owned Tier D registry before it is published to the event bus and
+  before any skill, as a locally polled reading is (safety-profile/v2, *Source
+  classes*). A bridged channel's reading, and every reading of a refused
+  envelope, never reaches it. A node reading may trip a zone and never licenses
+  closing one. No device behaves differently yet: every shipped profile is a
+  candidate, and no commissioned binding can name a node's channel. A store that
+  is locked before an envelope is accepted still delays and refuses it
+  (ori-runtime#697).
 - **A system install records the operator identity.** `--operator-uid <user id>`
   on `ori install` and `ori-install-linux install` writes `operator-uid` at the
   install root, so the runtime admits that user, besides root, to its operator

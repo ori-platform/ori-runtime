@@ -29,6 +29,7 @@ from ori.gateway.export import MqttGatewayExportServer
 from ori.gateway.firmware_telemetry import MqttFirmwareTelemetrySubscriber
 from ori.network.event_bus import EventBus
 from ori.security.firmware.liveness import FirmwareLivenessSupervisor
+from tests.firmware.unevaluated import unevaluated
 
 
 class _Held:
@@ -98,6 +99,7 @@ def _telemetry(held: _Held, monkeypatch: pytest.MonkeyPatch) -> Route:
         runtime_device_id="runtime-01",
         liveness_supervisor=FirmwareLivenessSupervisor(),
         client_factory=lambda **_: None,
+        evaluate_safety=unevaluated,
     )
     payload = json.dumps({"envelope": {}, "signature": "s"}).encode()
     message = SimpleNamespace(payload=payload)

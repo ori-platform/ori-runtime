@@ -18,7 +18,7 @@ from ori.hal.base import (
 )
 from ori.network.deduplicator import EventDeduplicator
 from ori.network.event_bus import EventBus
-from ori.network.events import OriEvent
+from ori.network.events import OriEvent, SensorReading
 from ori.runtime._constants import (
     READ_FAILURE_LOG_INTERVAL_S,
     STALE_SENSOR_MIN_CHECK_INTERVAL_S,
@@ -66,20 +66,7 @@ class SensorPolling(MeasurementSupervision):
                 # before deduplication, history, the EventBus, or any skill:
                 # a duplicate is irrelevant to skills and still matters to
                 # credible-reading freshness and a latched trip.
-                if self._safety_registry is not None:
-                    for decision in await self._safety_registry.observe_reading(
-                        reading.sensor_id,
-                        reading.value,
-                        reading.unit,
-                        reading.quality,
-                    ):
-                        if decision.tripped:
-                            logger.critical(
-                                "[safety] TRIP zone=%s profile=%s driver_accepted=%s",
-                                decision.pair[0],
-                                decision.pair[1],
-                                decision.driver_accepted,
-                            )
+                await self._evaluate_safety(reading)
                 # After the registry, which judges the value itself, and before
                 # anything counts the sensor as seen: a reading that cannot be
                 # stored or compared would otherwise mark the sensor live and
@@ -171,6 +158,32 @@ class SensorPolling(MeasurementSupervision):
             except Exception:
                 logger.exception("[sensor] unexpected error polling %s", sensor_cfg.id)
             await asyncio.sleep(sensor_cfg.poll_interval_ms / 1000)
+
+    async def _evaluate_safety(
+        self, reading: SensorReading, *, licenses_close: bool = True
+    ) -> None:
+        """The safety registry's evaluation of one reading."""
+        if self._safety_registry is None:
+            return
+        for decision in await self._safety_registry.observe_reading(
+            reading.sensor_id,
+            reading.value,
+            reading.unit,
+            reading.quality,
+            licenses_close=licenses_close,
+        ):
+            if decision.tripped:
+                logger.critical(
+                    "[safety] TRIP zone=%s profile=%s driver_accepted=%s",
+                    decision.pair[0],
+                    decision.pair[1],
+                    decision.driver_accepted,
+                )
+
+    async def _evaluate_node_reading(self, reading: SensorReading) -> None:
+        """Evaluate a reading a firmware node measured. It may trip, and never
+        licenses a close: when it was measured is not established here."""
+        await self._evaluate_safety(reading, licenses_close=False)
 
     def _note_near_floor(
         self, sensor_cfg: Any, value: int | float, heard_at: int

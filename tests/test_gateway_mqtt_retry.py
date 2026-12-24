@@ -21,6 +21,7 @@ import ori.gateway.node_heartbeat as node_module
 from ori.network.event_bus import EventBus
 from ori.reasoning.capability_posture import CapabilityPostureTracker
 from ori.security.firmware.liveness import FirmwareLivenessSupervisor
+from tests.firmware.unevaluated import unevaluated
 from tests.waiting import settle, wait_until
 
 SURFACES = ("node", "export", "gateway_heartbeat", "firmware_telemetry")
@@ -149,6 +150,7 @@ def _service(surface: str, clients: list[_Client]) -> Any:
         runtime_device_id="runtime-01",
         liveness_supervisor=FirmwareLivenessSupervisor(),
         client_factory=factory,
+        evaluate_safety=unevaluated,
     )
 
 

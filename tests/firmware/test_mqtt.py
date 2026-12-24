@@ -12,6 +12,7 @@ import ori.gateway.firmware_telemetry as firmware_mqtt_module
 from ori.network.event_bus import EventBus
 from ori.network.events import SensorReading
 from ori.security.firmware.liveness import FirmwareLivenessSupervisor
+from tests.firmware.unevaluated import unevaluated
 
 
 class _FakeVerification:
@@ -27,6 +28,7 @@ class _FakeVerification:
         self.device_id = "ori-fw-7c9f2b3a"
         self.boot_id = 41
         self.capability_hash = "sha256:" + "a" * 64
+        self.evaluable_sensor_ids = frozenset({"ori-fw-7c9f2b3a:ch0"})
 
 
 class _FakeFirmwareGate:
@@ -126,6 +128,7 @@ def _subscriber(*, payloads: list[dict] | None = None, gate=None, store=None, bu
             runtime_device_id="runtime-01",
             liveness_supervisor=FirmwareLivenessSupervisor(),
             client_factory=lambda **_: fake_client,
+            evaluate_safety=unevaluated,
         ),
         fake_client,
     )
@@ -222,6 +225,7 @@ def test_paho_unavailable_raises():
                 state_store=_fakestore(),
                 runtime_device_id="runtime-01",
                 liveness_supervisor=FirmwareLivenessSupervisor(),
+                evaluate_safety=unevaluated,
             )
 
 
