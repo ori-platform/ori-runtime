@@ -51,12 +51,9 @@ from ori.network.events import (
     event_received_at_ms,
 )
 from ori.network.producer_time import NOT_REPORTED, UNKNOWN, read_producer_time
-from ori.policy.device_policy import DevicePolicy
 from ori.reasoning.action_authority import attestable, authority_snapshot_json
-from ori.reasoning.action_dispatcher._core import (
-    _PENDING_OUTCOME_CEILING,
-    DispatcherCore,
-)
+from ori.reasoning.action_dispatcher._core import _PENDING_OUTCOME_CEILING
+from ori.reasoning.action_dispatcher._policy import PolicyAndCapability
 from ori.reasoning.action_registry import (
     ACTION_REGISTRY,
     capability,
@@ -82,14 +79,13 @@ from ori.reasoning.approval_replies import (
     storable_reply,
 )
 from ori.reasoning.approval_sms import compose_approval_sms, expiry_window
-from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
 )
 from ori.reasoning.dispatch_plan import note_ask_sent, resource_identity
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.phone_replies import is_phone_reply
-from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
+from ori.reasoning.policy_gate import late_refusal
 from ori.reasoning.reasoning_authority import (
     effective_approval_timeout,
     plan_defaults,
@@ -444,7 +440,7 @@ def _holds_tier_d_authority(context: Any) -> bool:
     return getattr(skill, "first_party", False) is True
 
 
-class ActionDispatcher(DispatcherCore):
+class ActionDispatcher(PolicyAndCapability):
     """Routes reasoning results to execution paths based on action tier.
 
     Action executors (WhatsApp, SMS, relay, etc.) are registered via
@@ -539,85 +535,6 @@ class ActionDispatcher(DispatcherCore):
                 "governed before it can run."
             )
         self._executors[action_name] = executor
-
-    def update_policy(self, policy: DevicePolicy | None) -> None:
-        """Update the active DevicePolicy; ``None`` holds none (`_no_policy`)."""
-        self._policy = policy if policy is not None else self._no_policy()
-        self._sync_policy_led_state()
-
-    def _active_policy(self) -> DevicePolicy:
-        """What decides: the held policy, or an expired lease with none held."""
-        return self._policy if self._policy is not None else DevicePolicy.none_held()
-
-    def update_capability_posture(self, posture: CapabilityPosture | None) -> None:
-        self._capability_posture = posture
-
-    def current_policy_version(self) -> int | None:
-        if self._policy is None:
-            return None
-        return int(self._policy.policy_version)
-
-    def get_policy_state_snapshot(self) -> dict[str, Any]:
-        """Return current in-memory DevicePolicy state for diagnostics."""
-        if self._policy is None:
-            return {
-                "available": False,
-                "policy_version": None,
-                "tier": None,
-                "relay_b_enabled": None,
-                "relay_c_enabled": None,
-                "cloud_llm_enabled": None,
-                "alert_sms_monthly_cap": None,
-                "alert_whatsapp_monthly_cap": None,
-                "valid_until": None,
-                "issued_at": None,
-                "is_expired": None,
-            }
-        return {
-            "available": True,
-            "policy_version": int(self._policy.policy_version),
-            "tier": str(self._policy.tier),
-            "relay_b_enabled": bool(self._policy.relay_b_enabled),
-            "relay_c_enabled": bool(self._policy.relay_c_enabled),
-            "cloud_llm_enabled": bool(self._policy.cloud_llm_enabled),
-            "alert_sms_monthly_cap": self._policy.alert_sms_monthly_cap,
-            "alert_whatsapp_monthly_cap": self._policy.alert_whatsapp_monthly_cap,
-            "valid_until": int(self._policy.valid_until),
-            "issued_at": int(self._policy.issued_at),
-            "is_expired": bool(self._policy.is_expired),
-        }
-
-    def permits_tier_b_c_action(self, action: str, action_tier: str) -> bool:
-        """device-policy/v3's decision for any action (`policy_gate`)."""
-        return permits_tier_b_c(
-            action,
-            action_tier,
-            self._active_policy(),
-            relay_enabled=self._relay_b_c_enabled,
-        )
-
-    def permits_external_alert(
-        self,
-        *,
-        channel: str,
-        action_tier: str,
-        current_month_count: int,
-    ) -> bool:
-        active_policy = self._active_policy()
-        return active_policy.permits_external_alert(
-            channel=channel,
-            action_tier=str(action_tier).upper(),
-            current_month_count=current_month_count,
-        )
-
-    def permits_alert_class(
-        self, alert_class: str | None, *, action_tier: str = "A"
-    ) -> bool:
-        """Whether a customer preference leaves this alert class switched on."""
-        active_policy = self._active_policy()
-        return active_policy.permits_alert_class(
-            alert_class, action_tier=str(action_tier).upper()
-        )
 
     def get_inflight_tier_d_tasks(self) -> set[asyncio.Task[Any]]:
         """Return currently running Tier D execution tasks."""
@@ -4225,16 +4142,6 @@ class ActionDispatcher(DispatcherCore):
                 "ActionDispatcher: the notice that action=%r failed was not sent",
                 action,
             )
-
-    def _tier_c_comms_available(self) -> bool:
-        if self._capability_posture is not None:
-            return bool(
-                self._capability_posture.sms_available
-                or self._capability_posture.whatsapp_available
-            )
-        return bool(
-            self._alert_sender is not None and self._config.get("operator_contact")
-        )
 
     async def _log_action(
         self,

@@ -15,7 +15,7 @@ MAX_MODULE_LINES = 1500
 
 #: Modules over the limit, each at the size it may not exceed.
 OVERSIZE_CEILINGS: dict[str, int] = {
-    "ori/reasoning/action_dispatcher/_dispatcher.py": 4599,
+    "ori/reasoning/action_dispatcher/_dispatcher.py": 4506,
     "ori/installer/linux.py": 3325,
     "ori/security/evidence/ledger.py": 2456,
     "ori/reasoning/elevator.py": 1842,
