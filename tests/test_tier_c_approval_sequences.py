@@ -111,6 +111,14 @@ NOTICES = (
 )
 
 
+#: CRITICAL lines that are the live runtime's in-memory unknown-outcome
+#: diagnostic, not an event: no record and no operator notice goes with them.
+LIVE_DIAGNOSTICS = (
+    "the outcome of approved proposal %s cannot be held",
+    "the outcome of approved proposal %s could not be appended",
+)
+
+
 class _Skill:
     name = "protector"
     version = "1.0.0"
@@ -250,7 +258,8 @@ class Replay:
                 format=serialization.PublicFormat.Raw,
             )
         ).decode("ascii")
-        self.critical: list[str] = []
+        #: The corpus's `events` as last stated: every one raised so far.
+        self.events: list[str] = []
         #: How long a step waits for the world to come to rest; a hang bound.
         self.rest_deadline_s = DEADLINE_S
         # Set by the operator-socket corpus, which submits every local
@@ -345,7 +354,7 @@ class Replay:
         )
         await drained(self.dispatcher)
         for proposal_id, task in self.tasks.items():
-            if task.done() and not task.cancelled() and task.exception() is None:
+            if task.done() and not task.cancelled():
                 self.results[proposal_id] = task.result()
 
     def listening_for(self) -> str:
@@ -702,9 +711,17 @@ async def _check(
     if "admitted" in expect:
         pass  # decided by the propose step itself
     if "events" in expect:
-        # A CRITICAL event of either kind is a CRITICAL log line here.
-        if expect["events"]:
-            assert any(r.levelno >= logging.CRITICAL for r in caplog.records), step
+        # A CRITICAL event of either kind is a CRITICAL log line here. A longer
+        # list than the last one is raised now; the same list raises nothing.
+        critical = [
+            r.getMessage()
+            for r in caplog.records
+            if r.levelno >= logging.CRITICAL
+            and not any(line in str(r.msg) for line in LIVE_DIAGNOSTICS)
+        ]
+        raised = len(expect["events"]) > len(replay.events)
+        assert bool(critical) is raised, (critical, replay.events, step)
+        replay.events = list(expect["events"])
     if "proposal_sent" in expect:
         assert (main in replay.proposed) is bool(expect["proposal_sent"]), step
     if "safe_default_attempted" in expect:
@@ -782,6 +799,10 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
         event = step["event"]
         expect = step.get("expect", {})
         replay.phase = f"step {index} {event}"
+        # The executor answers at the dispatch step, so what that answer raises
+        # is the outcome step's.
+        if event != "outcome":
+            caplog.clear()
 
         if event == "create":
             assert replay.store is not None

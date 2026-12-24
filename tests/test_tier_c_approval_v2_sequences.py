@@ -13,15 +13,16 @@ mapped onto the runtime's own path:
 - `settle` is the live settlement of an approval whose workflow failed before
   its executor was invoked (`settle_undispatched`).
 
-The sequences that vary the phone ingress a reply arrived on are decided at the
-store's reader, which the v1 harness replaces with the replies it feeds; they
-are named below rather than driven in silence.
+A reply with a `receive_path` is sent to the SMS webhook server or the modem's
+reader, and the registry's authenticated ingresses are the ones the runtime
+prepares from them. The WhatsApp-poll sequences skip: no Tier C ask hears it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import types
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -32,6 +33,7 @@ import pytest
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.actions.sms import SMSAction
 from ori.network.events import ActionResult, ActionTier
+from ori.network.sms_webhook import SMSWebhookServer, _HttpRequest
 from ori.reasoning import tier_c_admission as adm
 from ori.reasoning import tier_c_settlement
 from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
@@ -41,8 +43,12 @@ from ori.reasoning.tier_c_approvers import (
     from_authenticated_ingress,
     next_approver_reply,
 )
+from ori.runtime import OriRuntime
 from ori.security.approvers.forms import PhoneIngress
+from ori.security.webhook_signatures import sign_webhook_body
 from tests.approvers_seed import APPROVER_PHONE
+from tests.test_approver_phone_ingress import _request, _verifier
+from tests.test_sms_webhook import _fakewriter
 from tests.test_tier_c_approval_sequences import (
     STEP_HANDLERS,
     VECTORS,
@@ -105,12 +111,15 @@ class V2Replay(Replay):
         proposal: dict[str, Any],
         monkeypatch: pytest.MonkeyPatch,
         *,
-        phone_ingress: bool = False,
+        receive_paths: frozenset[str] = frozenset(),
     ) -> None:
         super().__init__(tmp_path, proposal, monkeypatch)
+        self.receive_paths = receive_paths
         self.empty_polls = 0
+        self.requests = 0
         self.sms: SMSAction | None = None
-        if phone_ingress:
+        self.webhook: SMSWebhookServer | None = None
+        if receive_paths:
             self.phone_ingest = self._ingest
             monkeypatch.setattr(
                 dispatcher_module,
@@ -148,7 +157,7 @@ class V2Replay(Replay):
     async def _ingest(
         self, step: dict[str, Any], main: str, caplog: pytest.LogCaptureFixture
     ) -> list[str]:
-        """A reply, written the way the ingress it names writes it."""
+        """A reply, sent to the ingress it names."""
         assert self.sms is not None and self.dispatcher is not None
         decision = "YES" if step["decision"] == "yes" else "NO"
         code = self.dispatcher._reply_codes._codes[main]
@@ -158,28 +167,22 @@ class V2Replay(Replay):
             "bare": decision,
         }[step["names"]]
         path = step["receive_path"]
-        before = self.empty_polls
+        polls, held = self.empty_polls, self._stored_replies()
         if path == "modem":
-            stored = await self.sms.ingest_modem_message(APPROVER_PHONE, text)
+            await self.sms.ingest_modem_message(APPROVER_PHONE, text)
         else:
-            claims = set(step.get("claims", ()))
-            payload: dict[str, Any] = {"from": APPROVER_PHONE, "text": text}
-            if "provider_verified_body" in claims:
-                payload["provider_verified"] = True
-            if "bridge_authenticated" in claims:
-                payload["bridge_authenticated"] = True
-            # A token-only webhook is never an authenticating ingress, whatever
-            # its token verified; a signed one is as its own verification went.
-            stored = await self.sms.ingest_incoming_webhook(
-                payload,
-                authenticated=path == "webhook_signed" and bool(step["authenticated"]),
-            )
+            status = await self._post(step, text)
+            expected = (200, 400) if step["authenticated"] else (401,)
+            assert status in expected, (status, step)
+        stored = self._stored_replies() - held
+        if path == "webhook_token_only" or not step["authenticated"]:
+            assert not stored, ("an unauthenticated reply was stored", step)
         if stored:
 
             async def read() -> bool:
                 task = self.tasks.get(main)
                 return (
-                    self.empty_polls >= before + 2
+                    self.empty_polls >= polls + 2
                     or task is None
                     or task.done()
                     or await self.state_of(main) != adm.PROPOSED
@@ -188,6 +191,73 @@ class V2Replay(Replay):
             await wait_until(read, what="the stored reply to be read or left")
         await self.at_rest("phone ingress reply")
         return await _check(self, step, main, caplog)
+
+    def _stored_replies(self) -> int:
+        with sqlite3.connect(self.path) as reader:
+            row = reader.execute("SELECT count(*) FROM inbound_messages").fetchone()
+        return int(row[0])
+
+    async def _post(self, step: dict[str, Any], text: str) -> int:
+        """*text* as an HTTP request to the webhook, with what it claims of
+        itself; the answer's status."""
+        assert self.webhook is not None
+        signed = step["receive_path"] == "webhook_signed"
+        claims = set(step.get("claims", ()))
+        members: dict[str, str] = {}
+        if "provider_verified_body" in claims:
+            members["provider_verified"] = "true"
+        if "bridge_authenticated" in claims:
+            members["bridge_authenticated"] = "true"
+        headers: dict[str, str] = {}
+        if "provider_verified_header" in claims:
+            headers["x-ori-provider-verified"] = "true"
+        self.requests += 1
+        nonce = f"reply-{self.requests}"
+        request = _request(
+            text,
+            nonce=nonce,
+            sign=signed,
+            sender=APPROVER_PHONE,
+            members=members,
+            headers=headers,
+        )
+        if not step["authenticated"]:
+            assert signed, "only a signed webhook's verification is failed here"
+            request.headers["x-ori-webhook-signature"] = sign_webhook_body(
+                request.body,
+                shared_secret="not-the-shared-secret",
+                signed_at_ms=int(request.headers["x-ori-webhook-timestamp"]),
+                nonce=nonce,
+            )
+        writer = _fakewriter()
+        await self.webhook._handle_client(_wire(request), writer)
+        return int(writer.buffer.split()[1])
+
+    async def _configure_ingresses(self) -> None:
+        """The webhook the sequence names, and the registry the runtime prepares
+        from the ingresses that started."""
+        assert self.store is not None and self.sms is not None
+        webhooks = self.receive_paths - {"modem"}
+        assert len(webhooks) == 1, webhooks
+        mode = "hmac_required" if webhooks == {"webhook_signed"} else "token_only"
+        self.webhook = SMSWebhookServer(
+            sms_action=self.sms,
+            token="t",
+            signature_verifier=_verifier(mode),
+            state_store=self.store,
+        )
+        runtime = OriRuntime(config_path="ori.yaml")
+        runtime._state_store = self.store
+        runtime._config = types.SimpleNamespace(  # type: ignore[assignment]
+            device=types.SimpleNamespace(
+                id="edge-1", site_id="site-1", deployment_profile="development"
+            ),
+            security={},
+        )
+        runtime._sms_webhook_server = self.webhook
+        if "modem" in self.receive_paths:
+            runtime._sms_modem_inbox = object()  # type: ignore[assignment]
+        self.seeded = await runtime._prepare_approver_registry()
 
     async def start(self, *, recover: bool) -> None:
         await super().start(recover=recover)
@@ -204,6 +274,8 @@ class V2Replay(Replay):
             self.dispatcher._governed_listen, self._unless_failed
         )
         self.workflow_failure.clear()
+        if self.receive_paths:
+            await self._configure_ingresses()
 
     async def _counted(
         self, call: Callable[[], Awaitable[R]], _args: tuple[object, ...]
@@ -234,6 +306,19 @@ class V2Replay(Replay):
         row = await self.store.get_tier_c_proposal(proposal_id)
         assert row is not None, proposal_id
         return dict(row)
+
+
+def _wire(request: _HttpRequest) -> asyncio.StreamReader:
+    """*request* as the bytes a client sends."""
+    headers = {**request.headers, "content-length": str(len(request.body))}
+    head = "".join(f"{name}: {value}\r\n" for name, value in headers.items())
+    reader = asyncio.StreamReader()
+    reader.feed_data(
+        f"{request.method} {request.path} HTTP/1.1\r\n{head}\r\n".encode()
+        + request.body
+    )
+    reader.feed_eof()
+    return reader
 
 
 def _context(replay: Replay) -> SkillContext:
@@ -326,6 +411,10 @@ async def _settle(
             resolved,
         )
         await replay.at_rest("settle")
+        if state != adm.APPROVED_PENDING_DISPATCH:
+            # The runtime settles only before its executor is invoked, so on a
+            # settled row this call's own report is no event of the runtime's.
+            caplog.clear()
     return await _check(replay, step, main, caplog)
 
 
@@ -376,7 +465,9 @@ async def test_admission_v2_sequence(
         tmp_path,
         {**ADMISSION_V2["proposal"], **sequence.get("proposal", {})},
         monkeypatch,
-        phone_ingress=sequence["name"] in RECEIVE_PATH_SEQUENCES,
+        receive_paths=frozenset(
+            step["receive_path"] for step in sequence["steps"] if "receive_path" in step
+        ),
     )
     try:
         unrepresented = await _bounded_run(replay, sequence, caplog)
