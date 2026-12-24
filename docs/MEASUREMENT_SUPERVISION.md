@@ -236,7 +236,7 @@ its trip state, because v1 never opens a circuit on loss. The time is counted on
 a clock no wall-clock correction moves. The pair-scoped health
 view exists too: `measurement_degraded` and `last_credible_at_ms` per pair in
 the registry's snapshot, and `measurement_degraded` on each entry of
-`safety_zones` in `runtime-health/v3`.
+`safety_zones` in `runtime-health/v4`.
 
 **What is genuinely missing**, and what an implementer at the Stage 5 cutover
 would still have to decide:
