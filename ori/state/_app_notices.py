@@ -14,7 +14,7 @@ import sqlite3
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from ori.state._alert_reports import AlertReportStore
+from ori.state._alert_reports import RETIRED_EPOCH, AlertReportStore
 
 #: Seals one record from its members; None while no key is loaded.
 SealRecord = Callable[[Mapping[str, object]], bytes | None]
@@ -225,6 +225,11 @@ class AppNoticeStore(AlertReportStore):
 
     def _record_silence_sync(self, record_id: int, end: bool) -> None:
         assert self._conn is not None
+        self._silence_sync(record_id, end)
+        self._conn.commit()
+
+    def _silence_sync(self, record_id: int, end: bool) -> None:
+        assert self._conn is not None
         row = self._conn.execute(_OPEN_ROW + "record_id = ?", (record_id,)).fetchone()
         if row is None:
             return
@@ -239,6 +244,38 @@ class AppNoticeStore(AlertReportStore):
             )
         if end:
             self._end_sync(record_id)
+
+    async def drop_retired_identity_reports(self) -> None:
+        """alert-delivery/v1 *Key changes*, the act that changes `device_id`.
+
+        Every report not yet acknowledged is dropped, signed or not, and every
+        open `app` handover ends, so nothing here is left for the next identity
+        to sign or publish. Notices in the outbox are sent as before; their
+        later attempts, and later observations of earlier ones, are counted
+        unreported. One transaction, and running it again drops and counts
+        nothing more.
+        """
+        await self._run_write(self._drop_retired_identity_reports_sync)
+
+    def _drop_retired_identity_reports_sync(self) -> None:
+        assert self._conn is not None
+        # The new identity's record is committed next, on the strength of this.
+        self._conn.execute("PRAGMA synchronous = FULL")
+        self._immediate(self._drop_retired_sync)
+
+    def _drop_retired_sync(self) -> None:
+        assert self._conn is not None
+        for row in self._conn.execute(
+            "SELECT record_id FROM app_notices WHERE ended = 0"
+        ).fetchall():
+            self._silence_sync(int(row[0]), end=True)
+        self._drop_reports_sync(signed=True)
+        self._conn.execute(
+            "UPDATE alert_attempts SET key_identity = ? || COALESCE(key_identity, '')",
+            (RETIRED_EPOCH,),
+        )
+        # A notice with no published id is sent, and each attempt of it counted.
+        self._conn.execute("UPDATE alert_outbox SET report_alert_id = ''")
         self._conn.commit()
 
     def _observed_sync(self, attempt_seq: int) -> bool:

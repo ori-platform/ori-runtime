@@ -144,6 +144,40 @@ rewrite `record.json` itself, so the record and its retired copies bind what
 an installer, a delivery or a presented document can do, never that account.
 "Root only" refuses the command, not the account's own file writes.
 
+The first start under the new `device.id` completes the replacement
+(`ori/runtime/_config_set_wiring.py`). Over a record directory that holds only
+retired records, and after every other refusal, it opens the state store beside
+the presented document and, in one transaction, before the new record is
+committed:
+
+- drops every alert report not yet acknowledged, signed or not, and every
+  withholding tally, each counted in runtime-health/v4's `alert_reports`
+  (alert-delivery/v1, *Key changes*). A later observation of an attempt the
+  retired identity made is counted there too, never signed;
+- ends every open app-notice handover. The notice is not published again, and
+  an attempt with nothing recorded is recorded `unconfirmed`;
+- leaves the alert outbox to be sent as before. Later attempts of a notice
+  queued then are counted as unreported attempts.
+
+A start stopped before the record is committed does it again, and drops and
+counts nothing twice. A store that is locked, damaged or cannot be written
+refuses the start, and nothing is recorded; an absent store is left absent.
+Limits:
+
+- Only the store beside the first presented document is covered. A store
+  another identity used, put there later, is not recognised: what it holds is
+  published, and its unsigned reports signed, as this identity's.
+- The retired identity's process must have ended before the first start under
+  the new one. Reports it records after the drop are published as the new
+  identity's.
+- A `record.json` lost while retired records remain reads as a replacement. The
+  current identity's queued reports are then dropped and counted.
+- No new report key is made (ori-runtime#1478). Before the first start under
+  the new identity, move the retired identity's `ori_evidence.key` and evidence
+  store out of the document's directory, and keep them. Left there, the key
+  signs the new identity's reports, which a receiver refuses as
+  `key_not_enrolled`.
+
 Limits:
 
 - An unmanaged run has no data root, so only the store and the key beside the

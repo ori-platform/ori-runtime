@@ -264,12 +264,16 @@ async def accept_presented(
     runtime_state: tuple[Path, ...],
     hardened: bool | None = None,
     admit: Callable[[Config], None] | None = None,
+    replacing: Callable[[Config], Awaitable[None]] | None = None,
     wait_s: float = DEFAULT_WAIT_S,
 ) -> StartReport:
     """Decide the presented provisioning document at start and commit the set.
 
     *admit* runs on the decided Config before the commit, under the lock; a
-    `ConfigValidationError` it raises refuses the document. *hardened*
+    `ConfigValidationError` it raises refuses the document. *replacing* runs
+    last before the commit when the record directory holds only retired
+    records, so it has completed before a new identity is ever recorded, and
+    runs again at the next start if this one stops first. *hardened*
     defaults to the decided Config's posture. Every refusal is a `refuse`
     report, the record directory's and the commit's included; nothing is
     committed for a refused document.
@@ -279,7 +283,7 @@ async def accept_presented(
         return StartReport(collided[0], None, collided[1], None, None)
     try:
         return await _accept_under_lock(
-            directory, config_path, runtime_state, hardened, admit, wait_s
+            directory, config_path, runtime_state, hardened, admit, replacing, wait_s
         )
     except (RecordLockError, OSError) as exc:
         return _refused(f"the configuration record cannot be held: {exc}")
@@ -291,6 +295,7 @@ async def _accept_under_lock(
     runtime_state: tuple[Path, ...],
     hardened: bool | None,
     admit: Callable[[Config], None] | None,
+    replacing: Callable[[Config], Awaitable[None]] | None,
     wait_s: float,
 ) -> StartReport:
     async with acquire(directory, wait_s=wait_s) as lock:
@@ -319,13 +324,15 @@ async def _accept_under_lock(
                 state,
                 view_of(state),
             )
-        if admit is not None:
-            try:
+        try:
+            if admit is not None:
                 admit(decided.config)
-            except ConfigValidationError as exc:
-                return StartReport(
-                    "refuse", None, str(exc), state, view_of(state), document
-                )
+            if replacing is not None and isinstance(state, Fresh) and state.retired:
+                await replacing(decided.config)
+        except ConfigValidationError as exc:
+            return StartReport(
+                "refuse", None, str(exc), state, view_of(state), document
+            )
         after = decided.state
         if after != state or isinstance(state, Fresh):
             record = as_record(after, _arrival(document).device_id)

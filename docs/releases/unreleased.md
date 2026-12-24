@@ -1045,6 +1045,15 @@ release is cut.
   and hook reads fail and the gateway refuses every envelope below its replay
   floor. Closes #1273.
 
+- **A replacement identity no longer reports the retired one's alerts.** After
+  `ori config-set retire-identity` and a start under a new `device.id` on the
+  same state store, alert reports and open app notices of the retired identity
+  were signed or published as the new one's. The first start under the new
+  identity now drops them, signed or not, before it records that identity, and
+  counts each report in health's `alert_reports`. Pending SMS and WhatsApp
+  alerts are still sent; their later attempts are counted as unreported. A
+  store that cannot be opened or written refuses that start. No new report key
+  is made: move the retired identity's evidence key and store aside first.
 - **A damaged courier copy no longer holds back its anchor registration.** The
   copy of a registration kept for the courier is separate from the confirmation
   obligation that holds the same bytes. A copy whose stored bytes were damaged
@@ -1089,8 +1098,9 @@ release is cut.
   remove `ori_state.db` and `ori_evidence.key` beside `ori.yaml`. There the
   record is per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`;
   set `XDG_STATE_HOME` per configuration to run two devices on one account.
-  To replace the device identity on the same installation, stop the service
-  and run `ori config-set retire-identity` (root on a system installation)
+  To replace the device identity on the same installation, stop the service,
+  run `ori config-set retire-identity` (root on a system installation), and
+  move the retired identity's evidence key and evidence store aside, kept,
   before starting under the new `device.id`; the retired identity is refused
   from then on (docs/CONFIG_SET_RECORD.md).
 

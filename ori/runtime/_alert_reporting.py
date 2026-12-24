@@ -275,7 +275,11 @@ class _NoticeAttempts:
 
     async def begin(self, channel: str) -> object | None:
         reporter = self._reporter
-        if self._notice not in NOTICES or channel not in ("sms", "whatsapp"):
+        if (
+            not self._report_alert_id
+            or self._notice not in NOTICES
+            or channel not in ("sms", "whatsapp")
+        ):
             reporter.spawn(reporter._count(UNREPORTED_ATTEMPTS))
             return None
         try:

@@ -14,6 +14,7 @@ actuation only while the record accepts that same binding (`withhold_unlicensed`
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -37,6 +38,8 @@ from ori.security.commissioning.loader import (
     CommissioningState,
     Verdict,
 )
+from ori.state.store import StateStore
+from ori.utils.sqlite_utils import database_present
 from ori.utils.time_utils import now_ms
 
 
@@ -60,12 +63,37 @@ async def accept_configuration(
         config_path=config_path,
         runtime_state=runtime_state,
         admit=admit,
+        replacing=_drop_retired_identity_reports,
     )
     if report.config is None:
         raise ConfigValidationError(
             report.reason or f"the presented document is refused: {report.verdict}"
         )
     return report.config
+
+
+async def _drop_retired_identity_reports(config: Config) -> None:
+    """Drop the alert reports and open app notices a retired identity left in
+    the store this start is about to run on, before the new one is recorded.
+
+    An absent store is left absent, for the store stage's reset check.
+    """
+    path = str(config.database_path)
+    if not await asyncio.to_thread(database_present, path):
+        return
+    # Opened as the store stage opens it a moment later.
+    store = StateStore(db_path=path, allow_history_rebuild=True, create=False)
+    try:
+        try:
+            await store.open()
+            await store.drop_retired_identity_reports()
+        finally:
+            await store.close()
+    except (sqlite3.Error, OSError, RuntimeError) as exc:
+        raise ConfigValidationError(
+            "the retired identity's alert reports could not be dropped, so the "
+            f"new identity is not recorded: {exc}; start again to retry"
+        ) from exc
 
 
 def _record_directory() -> Path:
