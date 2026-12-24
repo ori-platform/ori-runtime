@@ -236,9 +236,10 @@ class MqttFirmwareTelemetrySubscriber:
 
         Envelopes are accepted in arrival order. Nothing is awaited between
         acceptance and evaluation, and every reading of the envelope has been
-        judged before any is queued for history or published. Each publication
-        then waits only for the driver to answer the trips its own reading
-        caused, never for a notice, a record write or another reading.
+        judged before any is queued for history or published. A channel's
+        readings are then published in order, each once the driver has answered
+        the trips it caused, never waiting for a notice, a record write or
+        another channel.
         """
         received = now_ms()
         async with self._acceptance:
@@ -259,18 +260,19 @@ class MqttFirmwareTelemetrySubscriber:
         async with asyncio.TaskGroup() as group:
             # A task runs in the order it is created, so each verdict and trip
             # state move here precedes the first history row and publication.
-            commanded: list[asyncio.Event | None] = []
+            channels: dict[str, list[tuple[SensorReading, asyncio.Event | None]]] = {}
             for reading in readings:
-                if reading.sensor_id not in verification.evaluable_sensor_ids:
-                    commanded.append(None)
-                    continue
-                answered = asyncio.Event()
-                commanded.append(answered)
-                group.create_task(
-                    self._evaluate(reading, verification.signing_start_ns, answered)
-                )
-            for reading, after in zip(readings, commanded, strict=True):
-                group.create_task(self._publish(reading, after=after))
+                commanded: asyncio.Event | None = None
+                if reading.sensor_id in verification.evaluable_sensor_ids:
+                    commanded = asyncio.Event()
+                    group.create_task(
+                        self._evaluate(
+                            reading, verification.signing_start_ns, commanded
+                        )
+                    )
+                channels.setdefault(reading.sensor_id, []).append((reading, commanded))
+            for channel in channels.values():
+                group.create_task(self._publish(channel))
 
     async def _evaluate(
         self,
@@ -290,33 +292,36 @@ class MqttFirmwareTelemetrySubscriber:
             commanded.set()
 
     async def _publish(
-        self, reading: SensorReading, *, after: asyncio.Event | None
+        self, readings: list[tuple[SensorReading, asyncio.Event | None]]
     ) -> None:
-        try:
-            event = self._admit(reading)
+        """Queue one channel's readings for history, then publish each in turn
+        once the trips it caused are answered."""
+        admitted = [(self._admit(reading), after) for reading, after in readings]
+        for event, after in admitted:
             if event is None:
-                return
+                continue
             if after is not None:
                 await after.wait()
-            if (
-                self._deduplicator is not None
-                and self._deduplicator.process(event) is None
-            ):
-                logger.debug(
-                    "[firmware-telemetry] deduplicator suppressed duplicate event %s",
-                    event.event_id,
+            try:
+                await self._publish_admitted(event)
+            except Exception:
+                logger.exception(
+                    "[firmware-telemetry] a reading on %s was not published",
+                    event.sensor_id,
                 )
-                return
-            await self._event_bus.publish(event)
-        except Exception:
-            logger.exception(
-                "[firmware-telemetry] a reading on %s was not published",
-                reading.sensor_id,
+
+    async def _publish_admitted(self, event: OriEvent) -> None:
+        if self._deduplicator is not None and self._deduplicator.process(event) is None:
+            logger.debug(
+                "[firmware-telemetry] deduplicator suppressed duplicate event %s",
+                event.event_id,
             )
+            return
+        await self._event_bus.publish(event)
 
     def _admit(self, reading: SensorReading) -> OriEvent | None:
         """The reading's event with its history row queued, or None when the
-        reading is unusable. Awaits nothing, so rows are in arrival order."""
+        reading cannot be used. Awaits nothing, so rows are in arrival order."""
         try:
             refuse_unusable_reading(reading)
         except MeasurementRefusedError as exc:
@@ -327,13 +332,20 @@ class MqttFirmwareTelemetrySubscriber:
                 exc,
             )
             return None
-        if self._on_enrolled_channel is not None:
-            self._on_enrolled_channel(reading.sensor_id)
-        event = OriEvent.published_reading(
-            reading, self._runtime_device_id, default_source="firmware"
-        )
-        # Queued, so a busy store cannot delay or drop the reading.
-        self._state_store.admit_history(event)
+        try:
+            if self._on_enrolled_channel is not None:
+                self._on_enrolled_channel(reading.sensor_id)
+            event = OriEvent.published_reading(
+                reading, self._runtime_device_id, default_source="firmware"
+            )
+            # Queued, so a busy store cannot delay or drop the reading.
+            self._state_store.admit_history(event)
+        except Exception:
+            logger.exception(
+                "[firmware-telemetry] a reading on %s was not admitted",
+                reading.sensor_id,
+            )
+            return None
         return event
 
     async def _ingest_fault(self, payload: dict[str, Any]) -> None:

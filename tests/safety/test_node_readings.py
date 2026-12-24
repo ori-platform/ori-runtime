@@ -225,7 +225,7 @@ async def test_a_channel_in_another_unit_than_its_zone_is_rejected_input(
     assert [sensor for sensor, _, _ in site.published] == [f"{NODE}:ch1"]
 
 
-async def test_a_store_locked_after_acceptance_delays_no_trip(
+async def test_a_store_locked_after_acceptance_stops_no_trip(
     store: StateStore,
 ) -> None:
     """The circuit is commanded, and the reading published, while the store is
@@ -323,6 +323,34 @@ async def test_a_slow_command_leaves_history_and_the_pair_on_the_latest_reading(
     assert site.commander.outcome_calls == OPENED
 
 
+async def test_one_envelopes_readings_of_a_channel_are_published_in_order(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The later one waits behind the trip; another channel does not, and the
+    later one is judged without waiting."""
+    site = await NodeSite(store).start()
+    answer = asyncio.Event()
+    command = site.commander.command_outcome
+
+    async def slow(zone_id: str, outcome: str) -> bool:
+        await answer.wait()
+        return await command(zone_id, outcome)
+
+    monkeypatch.setattr(site.commander, "command_outcome", slow)
+    named = site.envelope(
+        ("ch0", OVER), ("ch0", SAFE), ("ch1", 230.0), v=2, liveness_nonce=site.nonce()
+    )
+    site.send(signed(named))
+    await wait_until(lambda: site.published, what="the other channel's publication")
+    assert await _stored(site, 2) == [SAFE, OVER]
+    assert site.registry._machines[PAIR]._condition_active is False
+    assert _values(site) == []
+    answer.set()
+    await _ended(site)
+    assert _values(site) == [OVER, SAFE]
+    assert site.commander.outcome_calls == OPENED
+
+
 async def test_publication_waits_for_no_trip_record(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -353,8 +381,9 @@ def _hold_first_device_read(site: NodeSite) -> asyncio.Event:
     async def held(device_id: str) -> dict[str, Any] | None:
         nonlocal calls
         calls += 1
+        mine = calls
         row = await read(device_id)
-        if calls == 1:
+        if mine == 1:
             await release.wait()
         return row
 
