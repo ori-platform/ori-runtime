@@ -41,7 +41,7 @@ class _Held:
         self.released = False
         self.after_release: list[str] = []
 
-    async def __call__(self, *_args: Any) -> Any:
+    async def __call__(self, *_args: object, **_kwargs: object) -> Any:
         self.entered.set()
         await self.release.wait()
         if self.released:
@@ -194,7 +194,7 @@ class _Stubborn(_Held):
         super().__init__()
         self.cancelled = asyncio.Event()
 
-    async def __call__(self, *_args: Any) -> Any:
+    async def __call__(self, *_args: object, **_kwargs: object) -> Any:
         self.entered.set()
         try:
             await self.release.wait()

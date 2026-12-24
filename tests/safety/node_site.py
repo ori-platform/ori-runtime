@@ -65,12 +65,16 @@ CHANNELS = [
 
 
 def signed(envelope: dict[str, Any], seed: bytes = GOLDEN_SEED) -> bytes:
+    return _signed("envelope", envelope, seed)
+
+
+def _signed(family: str, body: dict[str, Any], seed: bytes = GOLDEN_SEED) -> bytes:
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(
-        canonical_json_bytes(envelope)
+        canonical_json_bytes(body)
     )
     return json.dumps(
         {
-            "envelope": envelope,
+            family: body,
             "signature": "ed25519:" + base64.b64encode(signature).decode("ascii"),
         }
     ).encode()
@@ -224,6 +228,26 @@ class NodeSite:
         }
         body.update(over)
         return body
+
+    def fault(self) -> bytes:
+        """The node's next message, a signed fault."""
+        self.seq += 1
+        return _signed(
+            "fault",
+            {
+                "v": 1,
+                "alg": "ed25519",
+                "device_id": NODE,
+                "boot_id": self.boot_id,
+                "seq": self.seq,
+                "capability_hash": self.capability_hash,
+                "posture": "development",
+                "device_uptime_ms": self.seq * 1000,
+                "code": "sensor_fault",
+                "subject": "ch1",
+                "detail": "read_failed",
+            },
+        )
 
     def send(self, payload: bytes) -> None:
         self.subscriber._on_message(None, None, SimpleNamespace(payload=payload))

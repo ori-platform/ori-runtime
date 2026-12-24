@@ -5,7 +5,7 @@
 
 import logging
 import math
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any
 
 from ori.config import Config
@@ -18,10 +18,12 @@ from ori.gateway.firmware_liveness_publisher import (
     MIN_LIVENESS_PUBLISH_INTERVAL_S,
     FirmwareLivenessScheduler,
 )
-from ori.gateway.firmware_telemetry import MqttFirmwareTelemetrySubscriber
+from ori.gateway.firmware_telemetry import (
+    EvaluateSafety,
+    MqttFirmwareTelemetrySubscriber,
+)
 from ori.network.deduplicator import EventDeduplicator
 from ori.network.event_bus import EventBus
-from ori.network.events import SensorReading
 from ori.security.commissioning.anchors import provisioning_anchor
 from ori.security.commissioning.key_sets import KeySet
 from ori.security.firmware.controller_profiles import (
@@ -79,7 +81,7 @@ def _build_firmware_telemetry_subscriber(
     reading_age: ReadingAgeTracker | None = None,
     on_enrolled_channel: Callable[[str], None] | None = None,
     *,
-    evaluate_safety: Callable[[SensorReading, int | None], Awaitable[None]],
+    evaluate_safety: EvaluateSafety,
 ) -> MqttFirmwareTelemetrySubscriber | None:
     """Instantiate the signed firmware telemetry subscriber when configured."""
     firmware_cfg = firmware_telemetry_config(config)
@@ -218,7 +220,7 @@ def build_firmware_liveness_stack(
     reading_age: ReadingAgeTracker | None = None,
     on_enrolled_channel: Callable[[str], None] | None = None,
     *,
-    evaluate_safety: Callable[[SensorReading, int | None], Awaitable[None]],
+    evaluate_safety: EvaluateSafety,
 ) -> tuple[
     FirmwareLivenessSupervisor,
     MqttFirmwareTelemetrySubscriber | None,

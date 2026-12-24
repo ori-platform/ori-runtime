@@ -105,7 +105,9 @@ class _Gate:
     def __init__(self) -> None:
         self.received: list[dict[str, Any]] = []
 
-    async def ingest(self, payload: dict[str, Any]) -> tuple[Any, list[Any]]:
+    async def ingest(
+        self, payload: dict[str, Any], *, received_at_ms: int
+    ) -> tuple[Any, list[Any]]:
         self.received.append(payload)
         return SimpleNamespace(accepted=False), []
 

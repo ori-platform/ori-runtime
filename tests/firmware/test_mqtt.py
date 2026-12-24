@@ -37,7 +37,7 @@ class _FakeFirmwareGate:
         self.telemetry_payloads: list[dict] = []
         self.fault_payloads: list[dict] = []
 
-    async def ingest(self, payload: dict):
+    async def ingest(self, payload: dict, *, received_at_ms: int):
         self.telemetry_payloads.append(payload)
         return _FakeVerification(), [
             SensorReading(
@@ -55,7 +55,7 @@ class _FakeFirmwareGate:
             )
         ]
 
-    async def ingest_fault(self, payload: dict):
+    async def ingest_fault(self, payload: dict, *, received_at_ms: int):
         self.fault_payloads.append(payload)
         return _FakeVerification()
 
@@ -245,7 +245,7 @@ async def test_an_unusable_firmware_reading_is_refused_alone():
         )
 
     class _Gate(_FakeFirmwareGate):
-        async def ingest(self, payload: dict):
+        async def ingest(self, payload: dict, *, received_at_ms: int):
             return _FakeVerification(), [
                 _reading("ch0", float("nan")),
                 _reading("ch1", 8.21),

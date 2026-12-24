@@ -15,8 +15,12 @@ release is cut.
   zone's measurement-loss bound, and one older than that does not end
   measurement loss. No device behaves differently yet: every shipped profile is a
   candidate, and no commissioned binding can name a node's channel. A store that
-  is locked before an envelope is accepted still delays and refuses it
-  (ori-runtime#697).
+  is locked before an envelope is accepted still delays its readings, and refuses
+  the envelope once SQLite's busy timeout passes (ori-runtime#697).
+- **Signed node messages are accepted in arrival order.** Envelopes and faults
+  were verified at the same time, so a later one could advance the freshness
+  mark first and an earlier one, sent and received in order, was refused as
+  `sequence_replay`.
 - **A system install records the operator identity.** `--operator-uid <user id>`
   on `ori install` and `ori-install-linux install` writes `operator-uid` at the
   install root, so the runtime admits that user, besides root, to its operator

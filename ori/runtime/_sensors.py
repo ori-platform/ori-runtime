@@ -5,6 +5,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from ori.actions.alert_failover import AlertFailoverSender
@@ -161,7 +162,11 @@ class SensorPolling(MeasurementSupervision):
             await asyncio.sleep(sensor_cfg.poll_interval_ms / 1000)
 
     async def _evaluate_safety(
-        self, reading: SensorReading, *, signed: SignedOrigin | None = None
+        self,
+        reading: SensorReading,
+        *,
+        signed: SignedOrigin | None = None,
+        commanded: Callable[[], None] | None = None,
     ) -> None:
         """The safety registry's evaluation of one reading."""
         if self._safety_registry is None:
@@ -172,6 +177,7 @@ class SensorPolling(MeasurementSupervision):
             reading.unit,
             reading.quality,
             signed=signed,
+            commanded=commanded,
         ):
             if decision.tripped:
                 logger.critical(
@@ -182,11 +188,17 @@ class SensorPolling(MeasurementSupervision):
                 )
 
     async def _evaluate_node_reading(
-        self, reading: SensorReading, signing_start_ns: int | None
+        self,
+        reading: SensorReading,
+        signing_start_ns: int | None,
+        commanded: Callable[[], None],
     ) -> None:
         """Evaluate a reading a firmware node measured, with the signing start
-        that bounds its age, or None when nothing does."""
-        await self._evaluate_safety(reading, signed=SignedOrigin(signing_start_ns))
+        that bounds its age, or None when nothing does. `commanded` is called
+        once the driver has answered every trip it caused."""
+        await self._evaluate_safety(
+            reading, signed=SignedOrigin(signing_start_ns), commanded=commanded
+        )
 
     def _note_near_floor(
         self, sensor_cfg: Any, value: int | float, heard_at: int

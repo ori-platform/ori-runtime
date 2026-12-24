@@ -37,6 +37,7 @@ from ori.security.firmware.telemetry import payload_family
 from ori.state.store import StateStore
 from ori.utils.coalesced_log import CoalescedWarning
 from ori.utils.strict_json import unique_members
+from ori.utils.time_utils import now_ms
 
 # Annotated Any so the fallback assignment needs no ignore, which would be
 # reported unused in whichever environment does not match it.
@@ -53,6 +54,12 @@ logger = logging.getLogger(__name__)
 
 #: The families this runtime consumes. The others are not acted on.
 CONSUMED_FAMILIES = frozenset({"envelope", "fault"})
+
+#: Evaluates one reading, given the signing start that bounds its age, and calls
+#: back once the driver has answered every trip the reading caused.
+EvaluateSafety = Callable[
+    [SensorReading, int | None, Callable[[], None]], Awaitable[None]
+]
 
 
 FIRMWARE_TELEMETRY_TOPIC = "ori/fw/+/telemetry"
@@ -75,7 +82,7 @@ class MqttFirmwareTelemetrySubscriber:
         deduplicator: EventDeduplicator | None = None,
         client_factory: Callable[..., Any] | None = None,
         liveness_supervisor: FirmwareLivenessSupervisor,
-        evaluate_safety: Callable[[SensorReading, int | None], Awaitable[None]],
+        evaluate_safety: EvaluateSafety,
         on_connected: Callable[[], None] | None = None,
         on_enrolled_channel: Callable[[str], None] | None = None,
     ) -> None:
@@ -123,6 +130,9 @@ class MqttFirmwareTelemetrySubscriber:
         # Unbounded, as before: a reading left unprocessed could be one a
         # Tier D condition reads.
         self._jobs = RouteJobs(None, logger)
+        # Jobs run together, and a device's messages are accepted only in the
+        # order it sent them: one overtaken by the next is refused as a replay.
+        self._acceptance = asyncio.Lock()
 
     @property
     def telemetry_gate(self) -> FirmwareTelemetryGate:
@@ -224,12 +234,17 @@ class MqttFirmwareTelemetrySubscriber:
     async def _ingest_telemetry(self, payload: dict[str, Any]) -> None:
         """Verify one envelope, evaluate every reading, then publish each.
 
-        Nothing is awaited between acceptance and evaluation, and every reading
-        of the envelope has been judged before any of them is published. Each
-        then waits only on its own evaluation, so a notice or a store write one
-        of them causes delays neither another's evaluation nor its publication.
+        Envelopes are accepted in arrival order. Nothing is awaited between
+        acceptance and evaluation, and every reading of the envelope has been
+        judged before any is queued for history or published. Each publication
+        then waits only for the driver to answer the trips its own reading
+        caused, never for a notice, a record write or another reading.
         """
-        verification, readings = await self._telemetry_gate.ingest(payload)
+        received = now_ms()
+        async with self._acceptance:
+            verification, readings = await self._telemetry_gate.ingest(
+                payload, received_at_ms=received
+            )
         if not verification.accepted:
             return
         # Supervision is established by ACCEPTED, AUTHENTICATED telemetry
@@ -243,44 +258,65 @@ class MqttFirmwareTelemetrySubscriber:
         )
         async with asyncio.TaskGroup() as group:
             # A task runs in the order it is created, so each verdict and trip
-            # state move here precedes the first publication below.
-            evaluations = [
+            # state move here precedes the first history row and publication.
+            commanded: list[asyncio.Event | None] = []
+            for reading in readings:
+                if reading.sensor_id not in verification.evaluable_sensor_ids:
+                    commanded.append(None)
+                    continue
+                answered = asyncio.Event()
+                commanded.append(answered)
                 group.create_task(
-                    self._evaluate(reading, verification.signing_start_ns)
+                    self._evaluate(reading, verification.signing_start_ns, answered)
                 )
-                if reading.sensor_id in verification.evaluable_sensor_ids
-                else None
-                for reading in readings
-            ]
-            for reading, evaluation in zip(readings, evaluations, strict=True):
-                group.create_task(self._publish(reading, after=evaluation))
+            for reading, after in zip(readings, commanded, strict=True):
+                group.create_task(self._publish(reading, after=after))
 
     async def _evaluate(
-        self, reading: SensorReading, signing_start_ns: int | None
+        self,
+        reading: SensorReading,
+        signing_start_ns: int | None,
+        commanded: asyncio.Event,
     ) -> None:
         try:
-            await self._evaluate_safety(reading, signing_start_ns)
+            await self._evaluate_safety(reading, signing_start_ns, commanded.set)
         except Exception:
             # Contained: raising would cancel the other readings' evaluations.
             logger.exception(
                 "[safety] evaluating a firmware reading on %s failed",
                 reading.sensor_id,
             )
+        finally:
+            commanded.set()
 
     async def _publish(
-        self, reading: SensorReading, *, after: asyncio.Task[None] | None
+        self, reading: SensorReading, *, after: asyncio.Event | None
     ) -> None:
-        if after is not None:
-            await after
         try:
-            await self._publish_evaluated(reading)
+            event = self._admit(reading)
+            if event is None:
+                return
+            if after is not None:
+                await after.wait()
+            if (
+                self._deduplicator is not None
+                and self._deduplicator.process(event) is None
+            ):
+                logger.debug(
+                    "[firmware-telemetry] deduplicator suppressed duplicate event %s",
+                    event.event_id,
+                )
+                return
+            await self._event_bus.publish(event)
         except Exception:
             logger.exception(
                 "[firmware-telemetry] a reading on %s was not published",
                 reading.sensor_id,
             )
 
-    async def _publish_evaluated(self, reading: SensorReading) -> None:
+    def _admit(self, reading: SensorReading) -> OriEvent | None:
+        """The reading's event with its history row queued, or None when the
+        reading is unusable. Awaits nothing, so rows are in arrival order."""
         try:
             refuse_unusable_reading(reading)
         except MeasurementRefusedError as exc:
@@ -290,25 +326,21 @@ class MqttFirmwareTelemetrySubscriber:
                 reading.sensor_id,
                 exc,
             )
-            return
+            return None
         if self._on_enrolled_channel is not None:
             self._on_enrolled_channel(reading.sensor_id)
         event = OriEvent.published_reading(
             reading, self._runtime_device_id, default_source="firmware"
         )
-        # Freshness was verified in the gate, ahead of this; the history
-        # row is queued so a busy store cannot delay or drop the reading.
+        # Queued, so a busy store cannot delay or drop the reading.
         self._state_store.admit_history(event)
-        if self._deduplicator is not None and self._deduplicator.process(event) is None:
-            logger.debug(
-                "[firmware-telemetry] deduplicator suppressed duplicate event %s",
-                event.event_id,
-            )
-            return
-        await self._event_bus.publish(event)
+        return event
 
     async def _ingest_fault(self, payload: dict[str, Any]) -> None:
-        await self._telemetry_gate.ingest_fault(payload)
+        received = now_ms()
+        # A fault consumes the same freshness stream as telemetry.
+        async with self._acceptance:
+            await self._telemetry_gate.ingest_fault(payload, received_at_ms=received)
 
 
 def _default_client_factory(*, client_id: str) -> Any:
