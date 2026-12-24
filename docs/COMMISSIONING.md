@@ -296,9 +296,14 @@ dies. The two were discussed together before they were measured apart.
 Releasing the pin leaves the line undriven. That is not by itself the zone's
 commissioned controller-loss condition: the operation does not read back the
 pull the platform leaves, and neither process death nor loss of power is
-reproduced by a released line. Each of those modes has to be observed at the
-panel and recorded. What the release does establish is that the operation holds
-the output only for the command and the operator's observation of it.
+reproduced by a released line. Loss of coil power is the only one of these
+modes a binding states, as `de_energised_terminal_state`. What process loss,
+kernel failure or a reset leaves on the output is a property of the platform,
+qualified once per platform and never at a site, so those modes are reported as
+unqualified. **Never kill the runtime, crash the kernel or reset the controller
+at a site to observe one.** What the release does establish is that the
+operation holds the output only for the command and the operator's observation
+of it.
 
 The ceremony commands run as their own process, started from a shell. Only
 the runtime service loads the environment file, through `EnvironmentFile=`, so
