@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The approver registry's state transitions, decided in one store transaction.
 
-tier-c-approvers/v1 owns what each operation means and operator-socket/v3 the
+tier-c-approvers/v2 owns what each operation means and operator-socket/v3 the
 order in which a request is refused. Every operation here reads and writes the
 registry inside one ``BEGIN IMMEDIATE`` on the store's writer connection, so
 registry operations, phone commits and Tier C admission run in one serial
@@ -58,6 +58,10 @@ CHALLENGE_WINDOW_MS: Final = 60_000
 POSSESSION_WINDOW_MS: Final = 600_000
 MAX_TARGETS: Final = 32
 
+#: A `whatsapp` possession code: 15 characters of Crockford base32.
+WHATSAPP_CODE_ALPHABET: Final = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+WHATSAPP_CODE_LENGTH: Final = 15
+
 POSSESS_TOKEN: Final = "ORI-POSSESS-V1"
 ENROL_TOKEN: Final = "ORI-ENROL-V1"
 _REGISTRY_TOKENS: Final = frozenset({ENROL_TOKEN, POSSESS_TOKEN})
@@ -71,6 +75,20 @@ def is_registry_text(text: str) -> bool:
     text that is not exact.
     """
     return text.strip(ASCII_WHITESPACE).split(" ", 1)[0] in _REGISTRY_TOKENS
+
+
+def whatsapp_code_in(text: str) -> str | None:
+    """The possession code *text* is, folded to upper case, or None.
+
+    Only space, tab, CR and LF are stripped and only ASCII letters folded;
+    `I`, `L` and `O` are not decoded (tier-c-approvers/v2, *WhatsApp
+    possession by a code alone*).
+    """
+    code = text.strip(" \t\r\n")
+    if len(code) != WHATSAPP_CODE_LENGTH or not code.isascii():
+        return None
+    code = code.upper()
+    return code if all(c in WHATSAPP_CODE_ALPHABET for c in code) else None
 
 
 class RegistryRefusedError(Exception):
@@ -105,7 +123,11 @@ class Minter(Protocol):
         raise NotImplementedError
 
     def possession_code(self) -> str:
-        """A fresh phone possession code."""
+        """A fresh `sms` possession code."""
+        raise NotImplementedError
+
+    def whatsapp_possession_code(self) -> str:
+        """A fresh `whatsapp` possession code."""
         raise NotImplementedError
 
 
@@ -126,6 +148,11 @@ class CsprngMinter:
 
     def possession_code(self) -> str:
         return b64(secrets.token_bytes(16))
+
+    def whatsapp_possession_code(self) -> str:
+        return "".join(
+            secrets.choice(WHATSAPP_CODE_ALPHABET) for _ in range(WHATSAPP_CODE_LENGTH)
+        )
 
 
 @dataclass(frozen=True)
@@ -174,16 +201,25 @@ class RunContext:
     device_id: str
     verified_site_id: str | None
     #: The phone ingresses that started this run and authenticate what they
-    #: receive: the modem, and an SMS webhook that signs every request with a
-    #: mandatory nonce (tier-c-approvers/v2).
+    #: receive: the modem, an SMS webhook that signs every request with a
+    #: mandatory nonce, and the WhatsApp poll (tier-c-approvers/v2).
     authenticated_ingresses: frozenset[PhoneIngress]
     anchors: Anchors
     run_id: str
+    #: Whether a template for a `whatsapp` possession code is configured.
+    whatsapp_possession: bool = False
 
     @property
     def authenticated_phone_channels(self) -> frozenset[str]:
         """The phone channels with an authenticated ingress this run."""
         return frozenset(ingress.channel for ingress in self.authenticated_ingresses)
+
+    def can_enrol(self, channel: str) -> bool:
+        """Whether a phone candidate on *channel* can be sent a code and answer
+        it through an authenticated ingress this run."""
+        return channel in self.authenticated_phone_channels and (
+            channel != "whatsapp" or self.whatsapp_possession
+        )
 
 
 @dataclass
@@ -433,7 +469,7 @@ class ApproverRegistry:
         if (
             operation == "enrol"
             and candidate["channel"] in PHONE_CHANNELS
-            and candidate["channel"] not in self.context.authenticated_phone_channels
+            and not self.context.can_enrol(candidate["channel"])
         ):
             raise RegistryRefusedError("channel_unauthenticated")
         active = self._active(conn)
@@ -481,7 +517,10 @@ class ApproverRegistry:
         )
         code = None
         message = None
-        if candidates and candidates[0]["channel"] in PHONE_CHANNELS:
+        if candidates and candidates[0]["channel"] == "whatsapp":
+            code = self._minter.whatsapp_possession_code()
+            message = ("whatsapp", candidates[0]["value"], code)
+        elif candidates and candidates[0]["channel"] in PHONE_CHANNELS:
             code = self._minter.possession_code()
             message = (
                 candidates[0]["channel"],
@@ -548,8 +587,11 @@ class ApproverRegistry:
             or challenge["site_id"] != site
         ):
             raise _ConsumedError("challenge_stale", challenge_id)
+        # An `sms` reply names its challenge, so a recovery can answer it; a
+        # code alone names none and finds nothing pending.
         invalidated = conn.execute(
-            "SELECT challenge_id FROM approver_pending_phone WHERE run_id = ?",
+            "SELECT challenge_id FROM approver_pending_phone"
+            " WHERE run_id = ? AND channel = 'sms'",
             (self.context.run_id,),
         ).fetchall()
         for table in (
@@ -954,7 +996,9 @@ class ApproverRegistry:
         it did not authenticate, or one on a channel with no authenticated
         ingress this run, reaches no registry state. An `ORI-ENROL-V1` text
         authorizes nothing and nothing it carries is recorded
-        (tier-c-approvers/v2, Phone authorization of an enrolment).
+        (tier-c-approvers/v2, Phone authorization of an enrolment). On
+        `whatsapp` a possession reply is the code alone, for the operation
+        pending on that channel for *sender*; any other text there is none.
         """
         if (
             not authenticated
@@ -962,14 +1006,31 @@ class ApproverRegistry:
             or not is_e164(sender)
         ):
             return Outcome({"outcome": "ingress_unauthenticated"})
+        if channel == "whatsapp":
+            code = whatsapp_code_in(text)
+            pending = None if code is None else self._whatsapp_pending(conn, sender)
+            if code is None or pending is None:
+                return Outcome({"outcome": "not_possession_reply"})
+            return self._phone_commit(conn, channel, sender, pending, code)
         tokens = text.split(" ")
-        if " ".join(tokens) != text or len(tokens) != 3:
+        if (
+            " ".join(tokens) != text
+            or len(tokens) != 3
+            or tokens[0] not in _REGISTRY_TOKENS
+        ):
             return Outcome({"outcome": "not_registry_text"})
         if tokens[0] == ENROL_TOKEN:
             return Outcome({"outcome": "authorizes_nothing"})
-        if tokens[0] != POSSESS_TOKEN:
-            return Outcome({"outcome": "not_registry_text"})
         return self._phone_commit(conn, channel, sender, tokens[1], tokens[2])
+
+    def _whatsapp_pending(self, conn: sqlite3.Connection, value: str) -> str | None:
+        """The challenge ID of *value*'s pending `whatsapp` operation, if any."""
+        row = conn.execute(
+            "SELECT challenge_id FROM approver_pending_phone"
+            " WHERE value = ? AND channel = 'whatsapp' AND run_id = ?",
+            (value, self.context.run_id),
+        ).fetchone()
+        return None if row is None else str(row[0])
 
     def _phone_commit(
         self,
@@ -998,6 +1059,9 @@ class ApproverRegistry:
             return Outcome({"outcome": "pending_unavailable"})
         value, pending_channel, candidate_json, code_sha256, start, authorizer = row[:6]
         revision, epoch, site, minted = row[6:]
+        if channel == "sms" and pending_channel == "whatsapp":
+            # Its challenge ID is no secret, so an SMS naming it ends nothing.
+            return Outcome({"outcome": "not_possession_reply"})
         # An attempted commit consumes the pending operation, whatever it decides.
         conn.execute(
             "DELETE FROM approver_pending_phone WHERE value = ? AND run_id = ?",

@@ -2250,12 +2250,12 @@ and the registry. Deterministic escalation signals (missing baseline, history
 failure, calibrated-range breach, related-sensor conflict) also selected a tier
 above what a trigger requested, which the contract forbids; they are removed.
 
-## 2026-12-21 — A phone reply names its ask's reply code, and each SMS ingress authenticates on its own
+## 2026-12-21 — A phone reply names its ask's reply code, and each phone ingress authenticates on its own
 
 **Status:** Accepted
 
-Contracts: tier-c-approvers/v2 (SMS received on the webhook, the modem) and
-tier-c-approval/v2 (Admission).
+Contracts: tier-c-approvers/v2 (SMS received on the webhook, the modem,
+WhatsApp received through the poll) and tier-c-approval/v2 (Admission).
 
 - **Two authenticated SMS ingresses.** The GSM modem, and an SMS webhook that
   signs every request (`hmac_required` or `token_and_hmac`) with a mandatory
@@ -2264,7 +2264,12 @@ tier-c-approval/v2 (Admission).
   token-only or nonce-optional webhook authenticates nothing, and the runtime
   stores none of its approval replies. Each stored reply carries the ingress
   that received it, and the set of authenticated ingresses is data the run
-  fixes at start (`PhoneIngress`, a closed enum a WhatsApp poll can join).
+  fixes at start (`PhoneIngress`, a closed enum).
+- **One authenticated WhatsApp ingress.** The runtime's own poll of its Twilio
+  account. Each record is judged on its own fields: inbound, addressed to
+  `TWILIO_WHATSAPP_FROM`, from one `whatsapp:`-prefixed E.164 number, with a
+  text. The poll reads for every active `whatsapp` credential and pending
+  candidate, and passes its floor over a record only once it is handled.
 - **One reply code per phone ask.** Each proposal asked on a phone draws an
   8-character code (`A`–`Z`, `0`–`9`, CSPRNG), redrawn against live
   proposal IDs and live codes. The ask carries it (SMS body, WhatsApp template
@@ -2277,8 +2282,11 @@ tier-c-approval/v2 (Admission).
   null, and log lines about a reply never carry its text.
 - **Phone `ORI-ENROL-V1` authorizes nothing** on any ingress until the
   operator-socket/v4 enrolment ask is adopted; nothing about it is recorded.
-- **A Tier C ask goes as SMS only.** It is never failed over to WhatsApp, and
-  while `gsm.receive` is true it goes from the modem only.
+- **A Tier C ask goes to each approver on their own credential's channel.** It
+  is never failed over to the other, and while `gsm.receive` is true an SMS ask
+  goes from the modem only.
+- **WhatsApp sends only through templates.** The runtime sends no free-form
+  text there, a remote command's result included.
 
 Why: `proposal_id` is public on the LAN (`lan_proposal`), so a reply naming it
 proves nothing about who saw the ask; a code only the ask carries does. A

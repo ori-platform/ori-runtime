@@ -41,6 +41,26 @@ release is cut.
   decision requires has no row: so far every `rejected` one, since a `no`
   records no admitted credential until ori-runtime #1193. Refs ori-runtime
   #1205.
+- **WhatsApp is an authenticated phone channel for Tier C.** While
+  `actions.whatsapp` is enabled, the runtime polls its own Twilio account as the
+  `whatsapp` ingress of tier-c-approvers/v2. A record counts only when it is
+  inbound, addressed to `TWILIO_WHATSAPP_FROM`, from one international number
+  and carries a text. A `whatsapp` approver enrols by answering with the
+  15-character code alone, sent under the new `enrolment_possession` template;
+  with no such template, or no poll, the candidate is refused
+  `channel_unauthenticated` at issue. A Tier C ask goes to each approver on
+  their own channel and is never failed over to the other; a `whatsapp`
+  approver answers `YES-<code>` or `NO-<code>` there. An approver whose own ask
+  was not confirmed as accepted is asked again even when another's was, so an
+  approver may receive the same ask more than once. The poll reads for every
+  active credential and pending candidate, spaces its requests and waits out a
+  provider rate limit, and passes a record only once it is handled. A message
+  past its sender's approval rate waits for it to refill and is not refused; a
+  reply still waiting at the deadline approves nothing. Expiry is judged after
+  the read, against the ask's live deadline. The contract's
+  phone-ingress corpus is vendored at ori-specs 38a50e3; its six scenarios that
+  rest on the enrolment ask wait for ori-runtime #1302. Host-tested; not yet run
+  against the live provider. Refs #1383.
 - **Tier C replies read from the GSM modem.** While `actions.sms.gsm.receive`
   is true, the runtime reads SMS from its own modem as an authenticated `sms`
   ingress (tier-c-approvers/v2, ori-specs #770): a sender that is not an
@@ -394,7 +414,7 @@ release is cut.
   `actions.approval_require_scoped_replies` says; the console still answers
   with the proposal ID. A phone decision records `operator_response` as null,
   and the code reaches no log, export, evidence or health surface. A Tier C
-  ask goes by SMS only, never failing over to another channel. The
+  ask never fails over to another channel. The
   authenticated SMS ingresses are the modem and a webhook that signs every
   request with a mandatory nonce. **A `token_only` webhook, the default, no
   longer stores any approval reply, Tier B included,** so it answers no phone
@@ -1061,6 +1081,16 @@ release is cut.
   damaged copy under a stop stays in health's stopped counts.
 
 ## Upgrade notes
+
+- **A remote command received on WhatsApp is no longer answered there.** The
+  runtime sends no free-form WhatsApp text. As before, one is verified, run and
+  recorded only while a Tier B approval request is waiting for that number's
+  reply on WhatsApp; at any other time it is passed over, with nothing run or
+  recorded.
+- **`TWILIO_WHATSAPP_FROM` must be exactly `whatsapp:+` and one international
+  number to receive.** With a capital in the prefix or a space anywhere the
+  runtime starts and sends as before, but reads no WhatsApp reply, Tier B
+  included, and logs a CRITICAL line; correct it before upgrading.
 
 - `actions.coap.retries` must be an integer from 0 to 10. A larger or negative
   value, a quoted number, a boolean or a fraction stops the start; correct it

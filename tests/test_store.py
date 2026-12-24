@@ -1897,11 +1897,11 @@ class TestInboundMessages:
                 ingress=ingress,
             )
         assert await store.consume_incoming_reply(
-            "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.MODEM})
+            (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.MODEM})
         ) == ("+1", "M", 1_000, PhoneIngress.MODEM)
         assert (
             await store.consume_incoming_reply(
-                "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.MODEM})
+                (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.MODEM})
             )
             is None
         )
@@ -1987,12 +1987,12 @@ class TestInboundMessages:
         try:
             assert (
                 await upgraded.consume_incoming_reply(
-                    "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.MODEM})
+                    (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.MODEM})
                 )
                 is None
             )
             assert await upgraded.consume_incoming_reply(
-                "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
+                (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
             ) == ("+1", "YES-AB12CD34", 1, PhoneIngress.WEBHOOK)
             assert upgraded._conn is not None
             with pytest.raises(sqlite3.IntegrityError):
@@ -2005,6 +2005,52 @@ class TestInboundMessages:
             upgraded._conn.rollback()
         finally:
             await upgraded.close()
+
+    async def test_a_column_from_before_the_whatsapp_poll_admits_it(self, tmp_path):
+        path = str(tmp_path / "old.db")
+        conn = sqlite3.connect(path)
+        conn.execute(
+            "CREATE TABLE inbound_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " channel TEXT NOT NULL, from_number TEXT NOT NULL, message TEXT NOT NULL,"
+            " received_at INTEGER NOT NULL, consumed_at INTEGER,"
+            " ingress TEXT NOT NULL DEFAULT 'webhook'"
+            " CHECK (ingress IN ('webhook', 'modem')))"
+        )
+        rows = [
+            (3, "sms", "+1", "YES-AB12CD34", 1, None, "modem"),
+            (7, "sms", "+2", "NO-AB12CD34", 2, 5, "webhook"),
+        ]
+        conn.executemany(
+            "INSERT INTO inbound_messages VALUES (?, ?, ?, ?, ?, ?, ?)", rows
+        )
+        conn.commit()
+        conn.close()
+        for _ in range(2):
+            upgraded = StateStore(db_path=path)
+            await upgraded.open()
+            try:
+                assert upgraded._conn is not None
+                kept = upgraded._conn.execute(
+                    "SELECT id, channel, from_number, message, received_at,"
+                    " consumed_at, ingress FROM inbound_messages WHERE id < 8"
+                )
+                assert [tuple(row) for row in kept] == rows
+                await upgraded.store_incoming_message(
+                    channel="whatsapp",
+                    from_number="+3",
+                    message="YES-AB12CD34",
+                    ingress=PhoneIngress.WHATSAPP_POLL,
+                )
+                for statement in (
+                    "UPDATE inbound_messages SET ingress = 'whatsapp_poll'",
+                    "INSERT INTO inbound_messages (channel, from_number, message,"
+                    " received_at, ingress) VALUES ('sms', '+1', 'm', 1, 'other')",
+                ):
+                    with pytest.raises(sqlite3.IntegrityError):
+                        upgraded._conn.execute(statement)
+                    upgraded._conn.rollback()
+            finally:
+                await upgraded.close()
 
     async def test_a_fresh_store_takes_an_older_releases_reply_as_a_migrated_one_does(
         self, tmp_path, store
@@ -2036,7 +2082,7 @@ class TestInboundMessages:
             " consumed_at) VALUES ('sms', '+1', 'YES-AB12CD34', 1, NULL)"
         )
         assert await store.consume_incoming_reply(
-            "sms", ("+1",), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
+            (("sms", "+1"),), 0, ingresses=frozenset({PhoneIngress.WEBHOOK})
         ) == ("+1", "YES-AB12CD34", 1, PhoneIngress.WEBHOOK)
         with pytest.raises(sqlite3.IntegrityError):
             store._conn.execute("UPDATE inbound_messages SET ingress = 'modem'")

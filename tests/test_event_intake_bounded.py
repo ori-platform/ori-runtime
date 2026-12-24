@@ -939,8 +939,8 @@ class TestAnAskHandsOnTheLane:
         store = StateStore(str(tmp_path / "state.db"))
         await store.open()
 
-        async def enrolled(*_args: object) -> list[str]:
-            return ["+2348000000001"]
+        async def enrolled(channel: str, *_args: object) -> list[str]:
+            return ["+2348000000001"] if channel == "sms" else []
 
         replied: list[str] = []
 

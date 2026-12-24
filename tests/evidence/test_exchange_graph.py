@@ -626,6 +626,12 @@ VECTOR_CONSUMERS = {
     ("tier_c_approvers", "transitions"): (
         "test_approver_registry_transitions.py::test_every_scenario",
     ),
+    ("tier_c_approvers", "phone-ingress-v2"): (
+        "test_approver_phone_ingress_vectors.py"
+        "::test_every_scenario_that_needs_no_enrolment_ask",
+        "test_approver_phone_ingress_vectors.py"
+        "::test_every_scenario_is_driven_or_named",
+    ),
     ("lan_app_api", "reply-vectors-v2"): (
         "test_lan_reply_vectors.py::test_every_corpus_case_is_decided_at_its_step",
     ),

@@ -8,6 +8,8 @@ import logging
 from typing import Any
 
 from ori.actions.sms_modem_inbox import ModemInbox
+from ori.actions.whatsapp import WhatsAppAction
+from ori.actions.whatsapp_ingress import WhatsAppPollIngress
 from ori.config import Config
 from ori.network.events import SensorReading
 from ori.network.sms_webhook import SMSWebhookServer
@@ -777,6 +779,31 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
         return asyncio.create_task(
             self._sms_modem_inbox.serve_until(self._shutdown_event),
             name="sms-modem-receive",
+        )
+
+    def _start_whatsapp_ingress_if_enabled(
+        self, config: Config, action: WhatsAppAction
+    ) -> asyncio.Task | None:
+        """Poll the WhatsApp provider while ``actions.whatsapp`` is enabled.
+
+        Not started when the provider cannot be polled this run; WhatsApp is
+        then no ingress, and a `whatsapp` candidate is refused at issue.
+        """
+        if not is_truthy(config.actions.whatsapp.get("enabled", False)):
+            return None
+        if self._state_store is None or not action.can_receive:
+            logger.critical(
+                "[runtime] actions.whatsapp is enabled but its provider cannot be "
+                "polled; no WhatsApp reply is received and no `whatsapp` approver "
+                "can enrol"
+            )
+            return None
+        self._whatsapp_ingress = WhatsAppPollIngress(
+            action, self._state_store, lambda: self._approver_registry
+        )
+        return asyncio.create_task(
+            self._whatsapp_ingress.serve_until(self._shutdown_event),
+            name="whatsapp-poll",
         )
 
     async def _modem_message(self, sender: str, text: str) -> None:

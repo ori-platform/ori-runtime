@@ -77,7 +77,7 @@ A field is unset until its stage runs, and reading it earlier raises.
 | `commissioning_anchors` | configuration | safety envelope |
 | `status_cfg` | configuration | loops |
 | `status_indicator` | configuration | dispatcher, event path, loops, health and reconciliation |
-| `whatsapp_action` | actions | alerting |
+| `whatsapp_action` | actions | alerting, services |
 | `sms_action` | actions | alerting, dispatcher |
 | `coap_action`, `logger_action`, `process_manager_action`, `system_control_action` | actions | dispatcher |
 | `has_relay_config` | actions, then the safety envelope | safety envelope |
@@ -145,7 +145,7 @@ runtime surface is the table above.
 | 13 | tier C recovery | Settles the Tier C proposals a previous process left, or fails Tier C closed if the store cannot be read | dispatcher | |
 | 14 | sensors | Connects every adapter, records it before any notice is awaited, tells the registry about a sensor that could not connect or whose adapter is still retrying its source, starts a poll task per connected or retrying sensor | config, event_bus | |
 | 15 | loops | Starts the staleness watch, the watchdogs, the heartbeat, compaction, alert delivery, policy refresh, the posture loop and status signalling | config, status_cfg, status_indicator, relay_action, alert_sender, dispatcher, elevator, local_llm, posture_cfg, posture_tracker | yes |
-| 16 | services | Starts the SMS webhook, telemetry export, the gateway export responder and heartbeat subscriber, the evidence subscribers, registration reconciler and checkpoint loop, and the firmware liveness stack, with the security posture warnings | config, event_bus, evidence_attestor, posture_tracker, gateway_envelope_state | yes |
+| 16 | services | Starts the phone ingresses (the SMS webhook, the modem read and the WhatsApp poll) and prepares the approver registry over those that authenticate, then telemetry export, the gateway export responder and heartbeat subscriber, the evidence subscribers, registration reconciler and checkpoint loop, and the firmware liveness stack, with the security posture warnings | config, whatsapp_action, event_bus, evidence_attestor, posture_tracker, gateway_envelope_state | yes |
 | 17 | operator services | Starts the firmware operator, the node heartbeat, and the posture, alert-delivery and app-notice publishers | config, gateway_envelope_state, evidence_attestor, app_notice_publisher | yes |
 | 18 | health and reconciliation | Starts the health socket and the operator socket, drains pending firmware confirmations, starts the reconciler loop, reconciles pending attestations, sets the indicator NORMAL | config, status_indicator | yes |
 | 19 | announce | Sends the setup notifications, starts the registry retry loop, completes startup and waits for shutdown | config, alert_sender | |

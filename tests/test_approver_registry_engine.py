@@ -82,6 +82,10 @@ class _Minter:
     def possession_code(self) -> str:
         return b64(b"\x01" * 16)
 
+    def whatsapp_possession_code(self) -> str:
+        self.count += 1
+        return f"{self.count:015d}"
+
 
 class Site:
     def __init__(self, store: StateStore, *, device: str = "edge-1") -> None:

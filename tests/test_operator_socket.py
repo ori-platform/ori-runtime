@@ -858,6 +858,7 @@ def _bare_runtime() -> OriRuntime:
     runtime._device_id = "dev-1"
     runtime._sms_webhook_server = None
     runtime._sms_modem_inbox = None
+    runtime._whatsapp_ingress = None
     runtime._sms_action = None
     runtime._approver_registry = None
     return runtime

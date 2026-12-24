@@ -373,8 +373,7 @@ async def _dispatch_answered(
     polled = False
 
     async def read_after_listening(
-        channel: str,
-        senders: tuple[str, ...],
+        senders: tuple[tuple[str, str], ...],
         since_ms: int,
         leave: Callable[[str], bool] | None = None,
         *,
@@ -384,7 +383,7 @@ async def _dispatch_answered(
         if not polled:
             polled = True
             await deliver(runtime, proposal[0])
-        return await consume(channel, senders, since_ms, leave, ingresses=ingresses)
+        return await consume(senders, since_ms, leave, ingresses=ingresses)
 
     monkeypatch.setattr(store, "consume_incoming_reply", read_after_listening)
     dispatcher = ActionDispatcher(
@@ -748,7 +747,9 @@ async def test_a_modem_reply_meets_the_webhooks_checks_before_it_is_stored(
     assert await action.ingest_modem_message(sender, text) is stored
     assert await _unread(store) == int(stored)
     if stored:
-        found = await store.consume_incoming_reply("sms", (sender,), 0, ingresses=MODEM)
+        found = await store.consume_incoming_reply(
+            (("sms", sender),), 0, ingresses=MODEM
+        )
         assert found is not None and found[1] == text.strip()
         assert found[3] is PhoneIngress.MODEM
 
@@ -797,8 +798,7 @@ async def _governed_answered(
         polled = False
 
         async def read_after_listening(
-            channel: str,
-            senders: tuple[str, ...],
+            senders: tuple[tuple[str, str], ...],
             since_ms: int,
             leave: Callable[[str], bool] | None = None,
             *,
@@ -808,7 +808,7 @@ async def _governed_answered(
             if not polled and operator.proposals:
                 polled = True
                 await deliver(runtime, operator.codes[operator.proposals[-1]])
-            return await consume(channel, senders, since_ms, leave, ingresses=ingresses)
+            return await consume(senders, since_ms, leave, ingresses=ingresses)
 
         store.consume_incoming_reply = read_after_listening  # type: ignore[method-assign]
         await _propose(dispatcher, store, timeout=2)

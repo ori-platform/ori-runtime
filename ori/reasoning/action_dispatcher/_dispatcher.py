@@ -81,7 +81,7 @@ from ori.reasoning.action_targets import (
     run_executor,
     target_refusal,
 )
-from ori.reasoning.approval_ask import ApprovalAsk, submit_ask
+from ori.reasoning.approval_ask import ApprovalAsk, SentAsk, submit_ask
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.approval_replies import (
     classifiable_reply,
@@ -138,7 +138,7 @@ from ori.reasoning.tier_c_approvers import (
     listen_for_reply,
     may_approve,
     next_approver_reply,
-    sms_approvers,
+    phone_approvers,
 )
 from ori.reasoning.tier_c_decision_record import log_tier_c_decision
 from ori.reasoning.tier_c_declined import defer_declined
@@ -1226,7 +1226,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
 
         Accepted for delivery, or a listening console, counts as asked at the
         gate and on *context*'s plan. With *resend* (enrolled now, deadline, ask
-        for the seconds left), a refused ask is resent until the proposal ends.
+        for the seconds left), a refused send is retried until the proposal ends.
         """
         channel = str(self._config.get("primary_alert_channel", "sms"))
         if isinstance(recipients, str):
@@ -1234,26 +1234,24 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         sender = self._alert_sender if has_comms else None
         console = bool(not has_comms and self._local_console_enabled)
 
-        async def send(
-            to: tuple[str, ...], alert: Any = approval_alert
-        ) -> AlertSendReceipt:
-            receipt = await submit_ask(sender, alert, to, channel, action)
-            if console or receipt.accepted:
+        async def send(to: tuple[str, ...], alert: Any = approval_alert) -> SentAsk:
+            sent = await submit_ask(sender, alert, to, channel, action)
+            if console or sent.receipt.accepted:
                 note_ask_sent(context)
                 if gate_token is not None and self._resource_gate is not None:
                     await self._resource_gate.mark_proposal(gate_token, proposal_id)
-            return receipt
+            return sent
 
         ask = ApprovalAsk(await send(recipients))
         if resend is not None and sender is not None and not console:
             enrolled, deadline, alert_for = resend
 
-            async def again(to: tuple[str, ...]) -> AlertSendReceipt:
+            async def again(to: tuple[str, ...]) -> SentAsk:
                 left = max(1, math.ceil(deadline - self._clock()))
                 return await send(to, alert_for(left))
 
             self._open_asks[proposal_id] = ask
-            ask.resend(again, recipients, enrolled, deadline, self._clock)
+            ask.resend(again, enrolled, deadline, self._clock)
         return ask, console
 
     def _phone_code(
@@ -2671,7 +2669,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         *window* is its lifetime and deadline: who was asked, the ask, and
         whether a console listens. With nobody enrolled, the operator is told."""
         proposal_id = str(row["proposal_id"])
-        approvers = await sms_approvers(store, self._approvers)
+        approvers = await phone_approvers(store, self._approvers)
         if not approvers and self._tier_c_comms_available():
             self._governed_notify(
                 action, context, f"no approver is enrolled for proposal {proposal_id}"
@@ -2686,7 +2684,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             gate_token,
             proposal_id,
             context,
-            (lambda: sms_approvers(store, self._approvers), window[1], alert_for),
+            (lambda: phone_approvers(store, self._approvers), window[1], alert_for),
         )
         return approvers, ask, console
 
@@ -3839,7 +3837,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             inbound = raw if isinstance(raw, InboundApprovalResponse) else None
             reply = raw if inbound is None else inbound.body
             reply = None if reply is None else str(reply)
-            if reply is None:
+            if reply is None or time.monotonic() - listen_started > window_seconds:
                 if not ask.receipt.accepted:
                     return None, None, APPROVAL_UNDELIVERED
                 end = self._unanswered_approval_end(listen_started, window_seconds)

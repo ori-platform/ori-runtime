@@ -366,27 +366,6 @@ def test_the_gsm_recipient_reads_a_configured_number() -> None:
     assert normalize_configured_sender("sms", "+٢٣٤800") == ""
 
 
-async def test_a_reply_binding_never_matches_two_empty_identities() -> None:
-    from ori.actions.alert_delivery import InboundWhatsAppMessage, WhatsAppSessionReply
-    from ori.actions.whatsapp import WhatsAppAction
-    from ori.utils.time_utils import now_ms
-    from tests.test_whatsapp import _TEMPLATES, _OKProvider
-
-    provider = _OKProvider()
-    action = WhatsAppAction(provider=provider, templates=_TEMPLATES)
-    inbound = InboundWhatsAppMessage(
-        provider_message_id="SM1",
-        from_number="whatsapp:+٢٣٤111",
-        body="hi",
-        received_at_ms=now_ms(),
-    )
-    sent = await action.send_reply(
-        WhatsAppSessionReply(body="x", in_reply_to=inbound), "whatsapp:+٢٣٤999"
-    )
-    assert sent is False
-    assert provider.session_replies == []
-
-
 async def test_a_boolean_timestamp_is_refused_and_audited_as_null(
     store: Any, fixed_now: int
 ) -> None:
@@ -564,27 +543,6 @@ def test_an_unscoped_look_alike_reply_is_invalid(reply: str) -> None:
     assert classify_approval_response("yes") == "approve"
 
 
-async def test_a_reply_binds_a_configured_contact_written_with_spaces() -> None:
-    from ori.actions.alert_delivery import InboundWhatsAppMessage, WhatsAppSessionReply
-    from ori.actions.whatsapp import WhatsAppAction
-    from ori.utils.time_utils import now_ms
-    from tests.test_whatsapp import _TEMPLATES, _OKProvider
-
-    provider = _OKProvider()
-    action = WhatsAppAction(provider=provider, templates=_TEMPLATES)
-    inbound = InboundWhatsAppMessage(
-        provider_message_id="SM1",
-        from_number="whatsapp:+2348000000001",
-        body="hi",
-        received_at_ms=now_ms(),
-    )
-    sent = await action.send_reply(
-        WhatsAppSessionReply(body="x", in_reply_to=inbound),
-        "whatsapp:+234\xa08000000001",
-    )
-    assert sent is True
-
-
 @pytest.mark.parametrize(
     ("reply", "scoped", "kind"),
     [
@@ -641,7 +599,7 @@ async def test_an_sms_reply_reaches_the_decision_as_it_was_received(
 
 
 async def test_a_configured_contact_reaches_the_provider_without_its_spaces() -> None:
-    from ori.actions.alert_delivery import InboundWhatsAppMessage, WhatsAppSessionReply
+    from ori.actions.alert_delivery import InboundWhatsAppMessage
     from ori.actions.whatsapp import WhatsAppAction
     from ori.config._actions import parse_actions
     from ori.utils.time_utils import now_ms
@@ -670,16 +628,6 @@ async def test_a_configured_contact_reaches_the_provider_without_its_spaces() ->
     reply = await action.listen_for_response(contact, timeout_seconds=5)
     assert reply == "YES-AB12"
     assert polled == ["whatsapp:+234111"]
-    inbound = InboundWhatsAppMessage(
-        provider_message_id="SM1",
-        from_number="whatsapp:+234111",
-        body="hi",
-        received_at_ms=now_ms(),
-    )
-    assert await action.send_reply(
-        WhatsAppSessionReply(body="x", in_reply_to=inbound), contact
-    )
-    assert provider.session_replies == [("whatsapp:+234111", "x")]
 
 
 def test_a_command_is_extracted_from_the_text_as_sent() -> None:

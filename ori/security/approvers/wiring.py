@@ -13,12 +13,13 @@
   `ORI_CONFIG_TRUST_ANCHOR_PREVIOUS_PUBLIC_KEY_B64`, and every other configured
   anchor (commissioning, current and previous, and the entitlement key from
   `ORI_DEVICE_POLICY_PUBLIC_KEY_B64`) is of another class.
-- **Authenticated phone ingress** (tier-c-approvers/v2). `sms` only, through
-  the modem read under `actions.sms.gsm.receive` and an SMS webhook that signs
+- **Authenticated phone ingress** (tier-c-approvers/v2). `sms` through the
+  modem read under `actions.sms.gsm.receive` and an SMS webhook that signs
   every request with a mandatory nonce
-  (`SMSWebhookServer.authenticates_each_request`), each only when it started;
-  with neither, a phone candidate is refused `channel_unauthenticated`.
-  WhatsApp has none here.
+  (`SMSWebhookServer.authenticates_each_request`), and `whatsapp` through the
+  provider poll, each only when it is started; a candidate on a channel with
+  none is refused `channel_unauthenticated`, as is a `whatsapp` candidate
+  while no template can carry its possession code.
 """
 
 from __future__ import annotations
@@ -111,6 +112,7 @@ def run_context_for(
     environ: Mapping[str, str] | None = None,
     *,
     authenticated_ingresses: frozenset[PhoneIngress],
+    whatsapp_possession: bool = False,
 ) -> RunContext:
     return RunContext(
         device_id=config.device.id,
@@ -118,6 +120,7 @@ def run_context_for(
         authenticated_ingresses=authenticated_ingresses,
         anchors=anchors_for(config, environ),
         run_id=secrets.token_hex(16),
+        whatsapp_possession=whatsapp_possession,
     )
 
 
@@ -126,6 +129,7 @@ async def prepare_registry_service(
     config: Config | None,
     *,
     authenticated_ingresses: frozenset[PhoneIngress],
+    whatsapp_possession: bool = False,
     send_possession: PossessionSender | None = None,
 ) -> RegistryService | None:
     """The registry the operator socket serves, or None.
@@ -142,6 +146,7 @@ async def prepare_registry_service(
     context = run_context_for(
         config,
         authenticated_ingresses=authenticated_ingresses,
+        whatsapp_possession=whatsapp_possession,
     )
     try:
         await store.retire_approver_runs(context.run_id)

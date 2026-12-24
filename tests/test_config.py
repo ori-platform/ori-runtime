@@ -4677,6 +4677,29 @@ actions:
         ):
             Config.load(yaml_path)
 
+    @pytest.mark.parametrize(
+        "address", ["whatsapp:+14155238886 ", "whatsapp:+1 4155238886"]
+    )
+    def test_a_whatsapp_from_that_cannot_receive_does_not_stop_the_start(
+        self, tmp_path, monkeypatch, address
+    ):
+        monkeypatch.setenv("TWILIO_ACCOUNT_SID", "sid")
+        monkeypatch.setenv("TWILIO_AUTH_TOKEN", "token")
+        yaml_path = _write_yaml(
+            tmp_path,
+            self._yaml(
+                "  primary_alert_channel: whatsapp\n"
+                "  whatsapp:\n"
+                "    enabled: true\n"
+                "    TWILIO_ACCOUNT_SID: '${TWILIO_ACCOUNT_SID}'\n"
+                "    TWILIO_AUTH_TOKEN: '${TWILIO_AUTH_TOKEN}'\n"
+                f"    TWILIO_WHATSAPP_FROM: '{address}'\n"
+                "    OWNER_WHATSAPP_NUMBER: 'whatsapp:+2340000000000'\n"
+                + self._whatsapp_templates()
+            ),
+        )
+        assert Config.load(yaml_path).actions.whatsapp["enabled"] is True
+
     def test_whatsapp_requires_all_business_template_content_sids(self, tmp_path):
         yaml_path = _write_yaml(
             tmp_path,

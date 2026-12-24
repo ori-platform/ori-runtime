@@ -1,0 +1,2640 @@
+{
+  "contract": "tier-c-approvers/v2",
+  "note": "Cases for tier-c-approvers/v2's phone ingresses, SMS received on the webhook and WhatsApp received through the provider poll, in the step grammar of tier-c-approvers/vectors/transitions.json, whose proof states each scenario's starting configuration. Every phone message, a Tier C reply on a phone channel, a phone candidate's possession reply and a reply to an enrolment ask, carries receive_path: the ingress of the runtime's own configuration that received it, given as test context and never stated by the message. webhook_signed is the SMS webhook of runtime-config/v2's actions.sms.incoming_webhook whose signature.mode is hmac_required or token_and_hmac with require_nonce true, directly or behind the gateway bridge of webhook-bridge/v1; webhook_token_only is that webhook under token_only, or with require_nonce false; modem is an SMS the runtime receives through its own modem, the authenticated SMS ingress transitions.json models; whatsapp_poll is the runtime's poll of its messaging provider under actions.whatsapp. A restart step's whatsapp_ingress, a v2 member, configures the poll from that restart on; without one no WhatsApp ingress is authenticated, as in transitions.json. authenticated is whether that ingress's own verification passed: on a signed webhook its signature, timestamp and nonce. claims lists what the message itself asserts about its origin: bridge_authenticated, a value the bridge sets saying it authenticated the sender; provider_verified_body, a body member saying the provider was verified; provider_verified_header, a header saying so. No claim changes a decision. An admit step's decision is yes when absent; a no admitted closes the proposal rejected. An enrol or phone_authorize step whose authorizer is a phone credential is the request naming that credential; enrol_replies lists the replies received to its enrolment ask, in arrival order: sender_credential_id, the credential the sender's value is attributed to, or null when no credential holds it; receive_path; names, what the text names: enrolment_code, the ask's code, enrol_v1_text, an ORI-ENROL-V1 text naming the challenge, or bare, nothing; and decision, yes or no. A whatsapp candidate's possession code is 15 characters of Crockford base32 under v2's WhatsApp possession by a code alone, and phone_code_sha256 is the SHA-256 of its 15 upper-case ASCII bytes; an sms candidate's is v1's. A phone_commit step that names no challenge_id is one received message that may be a code-only possession reply: it names no challenge, so the pending operation it commits is the one held for the sender's value on whatsapp, and not_possession_reply is the answer for a message that is no possession reply, which changes nothing and consumes nothing. phone_elapsed_ms is the time since that operation's window started. The poll's record checks, a record's direction, recipient and sender, are not exercised. State-model representability only; no runtime or gateway consumer.",
+  "scenarios": [
+    {
+      "initial_mode": "locked",
+      "name": "signed_webhook_tier_c_yes_admitted",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "signed_webhook_tier_c_yes_admitted.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "signed_webhook_tier_c_yes_admitted.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "signed_webhook_tier_c_yes_admitted.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "signed_webhook_tier_c_yes_admitted.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "signed_webhook_tier_c_yes_admitted.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "f5733a94daf203d055552544fe6ff4e06c038c21c58c6df6f270d3843301c238"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "signed_webhook_tier_c_yes_admitted.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "signed_webhook_tier_c_yes_admitted.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "claims": [
+              "bridge_authenticated",
+              "provider_verified_body",
+              "provider_verified_header"
+            ],
+            "receive_path": "webhook_signed",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 signed_webhook_tier_c_yes_admitted.2 P5KyOxZZ1NM8E+/Aq9A7Cw=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "expect": "opened",
+          "op": "open",
+          "proposal": "p1"
+        },
+        {
+          "authenticated": false,
+          "channel": "sms",
+          "claims": [
+            "bridge_authenticated",
+            "provider_verified_body",
+            "provider_verified_header"
+          ],
+          "credential": "phone-1",
+          "expect": "ingress_unauthenticated",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "webhook_signed"
+        },
+        {
+          "authenticated": true,
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "approved",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "webhook_signed"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "signed_webhook_tier_c_no_admitted",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "signed_webhook_tier_c_no_admitted.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "signed_webhook_tier_c_no_admitted.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "signed_webhook_tier_c_no_admitted.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "signed_webhook_tier_c_no_admitted.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "signed_webhook_tier_c_no_admitted.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "d1a1101d9feca1bc7ee8897f0679092fa4412013efcb6528185046b1a845ad01"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "signed_webhook_tier_c_no_admitted.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "signed_webhook_tier_c_no_admitted.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 signed_webhook_tier_c_no_admitted.2 uwrOwE0pqKxe/ThHlNOlIA=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "expect": "opened",
+          "op": "open",
+          "proposal": "p1"
+        },
+        {
+          "authenticated": true,
+          "channel": "sms",
+          "claims": [
+            "bridge_authenticated",
+            "provider_verified_body",
+            "provider_verified_header"
+          ],
+          "credential": "phone-1",
+          "decision": "no",
+          "expect": "rejected",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "webhook_signed"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "token_only_webhook_tier_c_refused",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "token_only_webhook_tier_c_refused.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "token_only_webhook_tier_c_refused.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "token_only_webhook_tier_c_refused.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "token_only_webhook_tier_c_refused.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "token_only_webhook_tier_c_refused.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "eced44a7a9e9b39426d9fcd7f30b72b1c88b6b8e630ffaadd4e462e86aa01ff1"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "token_only_webhook_tier_c_refused.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "token_only_webhook_tier_c_refused.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 token_only_webhook_tier_c_refused.2 0YRL9bYG2SqGQbCLIVMFQg=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "expect": "opened",
+          "op": "open",
+          "proposal": "p1"
+        },
+        {
+          "authenticated": true,
+          "channel": "sms",
+          "claims": [
+            "bridge_authenticated",
+            "provider_verified_body",
+            "provider_verified_header"
+          ],
+          "credential": "phone-1",
+          "expect": "ingress_unauthenticated",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "webhook_token_only"
+        },
+        {
+          "authenticated": true,
+          "channel": "sms",
+          "credential": "phone-1",
+          "decision": "no",
+          "expect": "ingress_unauthenticated",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "webhook_token_only"
+        },
+        {
+          "authenticated": true,
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "approved",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "modem"
+        },
+        {
+          "expect": "opened",
+          "op": "open",
+          "proposal": "p2"
+        },
+        {
+          "authenticated": true,
+          "channel": "sms",
+          "credential": "phone-1",
+          "decision": "no",
+          "expect": "rejected",
+          "op": "admit",
+          "proposal": "p2",
+          "receive_path": "modem"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "signed_webhook_enrolment_reply_authorizes",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "860e4ef484e971ba7b4ed0dcb45a2c294b5f1407fc24c42470db5b09680f39f1"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 signed_webhook_enrolment_reply_authorizes.2 /fuRUqtSaoWkgglah7bWCA=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.3",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "signed_webhook_enrolment_reply_authorizes.3",
+          "credential": "app-1",
+          "enrol_replies": [
+            {
+              "claims": [
+                "bridge_authenticated",
+                "provider_verified_body",
+                "provider_verified_header"
+              ],
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "webhook_signed",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "enrolled",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-2",
+            "channel": "sms",
+            "credential": "phone-2",
+            "value": "+2348012345670"
+          },
+          "challenge_id": "phone-2-signed-reply",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "65da574e3111391d5ec36f9b49fed5ccf374e1b3a959f5d5330227c55cb57ee9"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "phone-2-signed-reply",
+          "channel": "sms",
+          "credential": "phone-2",
+          "enrol_replies": [
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "webhook_signed",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345670"
+        },
+        {
+          "challenge_id": "phone-2-signed-reply",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "webhook_signed",
+            "sender": "+2348012345670",
+            "text": "ORI-POSSESS-V1 phone-2-signed-reply EjYTR2x1vYmOp7uo7QEyrA=="
+          },
+          "value": "+2348012345670"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "enrolment_replies_reserve_nothing",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "enrolment_replies_reserve_nothing.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "enrolment_replies_reserve_nothing.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "enrolment_replies_reserve_nothing.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "enrolment_replies_reserve_nothing.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "enrolment_replies_reserve_nothing.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "a85cd0b81f5ee5665197c970ccc3b2afb4b63df6ceb643a91f85ca6a914a8a3a"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "enrolment_replies_reserve_nothing.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "enrolment_replies_reserve_nothing.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 enrolment_replies_reserve_nothing.2 kFjtv3kOiBY4gscEY9GeIw=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-3",
+            "channel": "sms",
+            "credential": "phone-3",
+            "value": "+2348012345673"
+          },
+          "challenge_id": "enrolment_replies_reserve_nothing.3",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "d9869ee1ce9ebf99dbbc9eaf361510df745049171adc314bff820bd71e1e5c91"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "enrolment_replies_reserve_nothing.3",
+          "channel": "sms",
+          "credential": "phone-3",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345673"
+        },
+        {
+          "challenge_id": "enrolment_replies_reserve_nothing.3",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345673",
+            "text": "ORI-POSSESS-V1 enrolment_replies_reserve_nothing.3 mLrI4tFCE3uDWusqrvlVVw=="
+          },
+          "value": "+2348012345673"
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "enrolment_replies_reserve_nothing.4",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "enrolment_replies_reserve_nothing.4",
+          "credential": "app-1",
+          "enrol_replies": [
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-3"
+            },
+            {
+              "decision": "no",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-3"
+            },
+            {
+              "claims": [
+                "bridge_authenticated",
+                "provider_verified_body",
+                "provider_verified_header"
+              ],
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "webhook_signed",
+              "sender_credential_id": null
+            },
+            {
+              "claims": [
+                "bridge_authenticated",
+                "provider_verified_body",
+                "provider_verified_header"
+              ],
+              "decision": "no",
+              "names": "enrolment_code",
+              "receive_path": "webhook_signed",
+              "sender_credential_id": null
+            },
+            {
+              "claims": [
+                "bridge_authenticated",
+                "provider_verified_body",
+                "provider_verified_header"
+              ],
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "webhook_token_only",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "claims": [
+                "bridge_authenticated",
+                "provider_verified_body",
+                "provider_verified_header"
+              ],
+              "decision": "no",
+              "names": "enrolment_code",
+              "receive_path": "webhook_token_only",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "yes",
+              "names": "enrol_v1_text",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "no",
+              "names": "enrol_v1_text",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "yes",
+              "names": "bare",
+              "receive_path": "webhook_signed",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "no",
+              "names": "bare",
+              "receive_path": "webhook_signed",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "enrolled",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "token_only_enrolment_reply_authorizes_nothing",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "20be15f4faea60b1f3f92ac95b9ce3f7bcb156265491072d0b8618f1205d2f48"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 token_only_enrolment_reply_authorizes_nothing.2 9z/3K8B/R5dGnWG7ThBf9A=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.3",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.3",
+          "credential": "app-1",
+          "enrol_replies": [
+            {
+              "claims": [
+                "bridge_authenticated",
+                "provider_verified_body",
+                "provider_verified_header"
+              ],
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "webhook_token_only",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "authorizer_unavailable",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-2",
+            "channel": "sms",
+            "credential": "phone-2",
+            "value": "+2348012345670"
+          },
+          "challenge_id": "phone-2-token-reply",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "9ba6823fcaedad84f7d8f45e778d3d92a2587bebda8a2d4c375d25d8d22410ab"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "phone-2-token-reply",
+          "channel": "sms",
+          "credential": "phone-2",
+          "enrol_replies": [
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "webhook_token_only",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "authorizer_unavailable",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345670"
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.6",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "token_only_enrolment_reply_authorizes_nothing.6",
+          "credential": "app-1",
+          "expect": "enrolled",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "enrol_v1_text_authorizes_nothing",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "enrol_v1_text_authorizes_nothing.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "enrol_v1_text_authorizes_nothing.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "enrol_v1_text_authorizes_nothing.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "enrol_v1_text_authorizes_nothing.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "enrol_v1_text_authorizes_nothing.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "36ff30e8d7b9c6d18308f6c81c34c0cee21e5879564c80ec8f3c9083253e26b1"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "enrol_v1_text_authorizes_nothing.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "enrol_v1_text_authorizes_nothing.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 enrol_v1_text_authorizes_nothing.2 u9YzyhrCIBZRMTxjJZi+eg=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-3",
+            "channel": "sms",
+            "credential": "phone-3",
+            "value": "+2348012345673"
+          },
+          "challenge_id": "enrol_v1_text_authorizes_nothing.3",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "dd2135ffb912636243655a82d3ef7e95578fbb9304cb6073ec66095d8923522d"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "enrol_v1_text_authorizes_nothing.3",
+          "channel": "sms",
+          "credential": "phone-3",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345673"
+        },
+        {
+          "challenge_id": "enrol_v1_text_authorizes_nothing.3",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345673",
+            "text": "ORI-POSSESS-V1 enrol_v1_text_authorizes_nothing.3 pxDxn4B9IoawMiTjcZQJog=="
+          },
+          "value": "+2348012345673"
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "enrol_v1_text_authorizes_nothing.4",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "enrol_v1_text_authorizes_nothing.4",
+          "credential": "app-1",
+          "enrol_replies": [
+            {
+              "decision": "yes",
+              "names": "enrol_v1_text",
+              "receive_path": "webhook_signed",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "yes",
+              "names": "enrol_v1_text",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-3"
+            },
+            {
+              "decision": "yes",
+              "names": "bare",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "authorizer_unavailable",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "enrolment_no_declines",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "enrolment_no_declines.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "enrolment_no_declines.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "enrolment_no_declines.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "enrolment_no_declines.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "enrolment_no_declines.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "b6ad3cfc4a36506619dc63cf073a81aa0a1366c9229217a30f5cac7fc61b66eb"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "enrolment_no_declines.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "enrolment_no_declines.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 enrolment_no_declines.2 wc5sGdWeMDar9mo4AJWRag=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "enrolment_no_declines.3",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "enrolment_no_declines.3",
+          "credential": "app-1",
+          "enrol_replies": [
+            {
+              "decision": "no",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "authorization_declined",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "enrolment_first_yes_decides",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "enrolment_first_yes_decides.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "enrolment_first_yes_decides.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "enrolment_first_yes_decides.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "enrolment_first_yes_decides.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "enrolment_first_yes_decides.2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "ac13d9f240e5942403ace95f3b455b0b647a69ee82b6e615f12c5e37b9623fcd"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "enrolment_first_yes_decides.2",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "enrolment_first_yes_decides.2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 enrolment_first_yes_decides.2 PViQhETUQo51Mrz2dY4mjg=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "enrolment_first_yes_decides.3",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "phone-1",
+          "challenge_id": "enrolment_first_yes_decides.3",
+          "credential": "app-1",
+          "enrol_replies": [
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            },
+            {
+              "decision": "no",
+              "names": "enrolment_code",
+              "receive_path": "modem",
+              "sender_credential_id": "phone-1"
+            }
+          ],
+          "expect": "enrolled",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "token_only_possession_reply_refused",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "token_only_possession_reply_refused.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "token_only_possession_reply_refused.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "token_only_possession_reply_refused.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "token_only_possession_reply_refused.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "phone-1-token",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "478f35797f59fb61e7044594569ef4985d45e41b814e193987fb3655f4ba3bd0"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "phone-1-token",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "phone-1-token",
+          "channel": "sms",
+          "expect": "possession_invalid",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "claims": [
+              "bridge_authenticated",
+              "provider_verified_body",
+              "provider_verified_header"
+            ],
+            "receive_path": "webhook_token_only",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 phone-1-token PnzqNSWHrybilwm4bFB2dg=="
+          },
+          "value": "+2348012345678"
+        },
+        {
+          "candidate": {
+            "approver_id": "phone-1",
+            "channel": "sms",
+            "credential": "phone-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "token_only_possession_reply_refused.5",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "2bb4735f91d43e90f64b24c836d2077d438ee645e6b179af83612cdfe47bc87d"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "token_only_possession_reply_refused.5",
+          "channel": "sms",
+          "credential": "phone-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "challenge_id": "token_only_possession_reply_refused.5",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345678",
+            "text": "ORI-POSSESS-V1 token_only_possession_reply_refused.5 h8uNJudDIQ3KlWwquEv0mg=="
+          },
+          "value": "+2348012345678"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_poll_carries_every_purpose",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_poll_carries_every_purpose.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_poll_carries_every_purpose.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_poll_carries_every_purpose.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_poll_carries_every_purpose.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-1",
+            "channel": "whatsapp",
+            "credential": "wa-1",
+            "value": "+2348012345678"
+          },
+          "challenge_id": "whatsapp_poll_carries_every_purpose.3",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "78fc870ec0ca5f2a7c9c5c1e78a2c1e9ccc49c958b47a339109f5be964547998"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "whatsapp_poll_carries_every_purpose.3",
+          "channel": "whatsapp",
+          "credential": "wa-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345678"
+        },
+        {
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345678",
+            "text": "DFRKZV65RFF5MQ4"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "app-1",
+            "channel": "lan_ed25519",
+            "credential": "app-1",
+            "value": "app-1"
+          },
+          "challenge_id": "whatsapp_poll_carries_every_purpose.4",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue"
+        },
+        {
+          "authorizer": "wa-1",
+          "challenge_id": "whatsapp_poll_carries_every_purpose.4",
+          "credential": "app-1",
+          "enrol_replies": [
+            {
+              "decision": "yes",
+              "names": "enrolment_code",
+              "receive_path": "whatsapp_poll",
+              "sender_credential_id": "wa-1"
+            }
+          ],
+          "expect": "enrolled",
+          "local_request": true,
+          "op": "enrol",
+          "possession": true
+        },
+        {
+          "expect": "opened",
+          "op": "open",
+          "proposal": "p1"
+        },
+        {
+          "authenticated": true,
+          "channel": "whatsapp",
+          "credential": "wa-1",
+          "expect": "approved",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "whatsapp_poll"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_without_poll_refused",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_without_poll_refused.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_without_poll_refused.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_without_poll_refused.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_without_poll_refused.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-2",
+            "channel": "whatsapp",
+            "credential": "wa-2",
+            "value": "+2348012345670"
+          },
+          "challenge_id": "wa-unpolled",
+          "expect": "channel_unauthenticated",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "4bb00a285331dfca75985dec13b61f0d015a2c9a78b6a541fb6f3e937d8fbe3b"
+        },
+        {
+          "expect": "opened",
+          "op": "open",
+          "proposal": "p1"
+        },
+        {
+          "authenticated": true,
+          "channel": "whatsapp",
+          "credential": "owner-key",
+          "expect": "ingress_unauthenticated",
+          "op": "admit",
+          "proposal": "p1",
+          "receive_path": "whatsapp_poll"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_code_folded_and_stripped",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_code_folded_and_stripped.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_code_folded_and_stripped.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_code_folded_and_stripped.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_code_folded_and_stripped.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-fold",
+            "channel": "whatsapp",
+            "credential": "wa-fold",
+            "value": "+2348012345601"
+          },
+          "challenge_id": "wa-fold",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "1a2317020734f123ea207a53314fcd4d606952a369270ba044fba318f64cd381"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-fold",
+          "channel": "whatsapp",
+          "credential": "wa-fold",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345601"
+        },
+        {
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345601",
+            "text": "728n1xz4q897y7z"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-strip",
+            "channel": "whatsapp",
+            "credential": "wa-strip",
+            "value": "+2348012345602"
+          },
+          "challenge_id": "wa-strip",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "c67b46caa2fe616ef3245634d7b03aae0af2f0b70f0dc0af4b84f2340cc12e51"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-strip",
+          "channel": "whatsapp",
+          "credential": "wa-strip",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345602"
+        },
+        {
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345602",
+            "text": " \tNSNABBCM5JPJ9GN\r\n"
+          }
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_code_attempt_consumes",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_code_attempt_consumes.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_code_attempt_consumes.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_code_attempt_consumes.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_code_attempt_consumes.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-wrong",
+            "channel": "whatsapp",
+            "credential": "wa-wrong",
+            "value": "+2348012345603"
+          },
+          "challenge_id": "wa-wrong",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "1c9db2b26a2341fcea4e8050a40d9050962aebdb6b8e40448391a56683111534"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-wrong",
+          "channel": "whatsapp",
+          "credential": "wa-wrong",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345603"
+        },
+        {
+          "expect": "possession_invalid",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345603",
+            "text": "W2NDF5RC2Q8Y7E6"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345603",
+            "text": "W2NDF5RC2Q8Y7E5"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-late",
+            "channel": "whatsapp",
+            "credential": "wa-late",
+            "value": "+2348012345604"
+          },
+          "challenge_id": "wa-late",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "09e66fa875159cc35beef80df1d3c80d81076adb5ccecb6e2ef91639f0e88c53"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-late",
+          "channel": "whatsapp",
+          "credential": "wa-late",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345604"
+        },
+        {
+          "expect": "possession_expired",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 600001,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345604",
+            "text": "QXER9QADDXAJD6R"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 600002,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345604",
+            "text": "QXER9QADDXAJD6R"
+          }
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_non_replies_consume_nothing",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_non_replies_consume_nothing.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_non_replies_consume_nothing.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_non_replies_consume_nothing.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_non_replies_consume_nothing.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-nonreply",
+            "channel": "whatsapp",
+            "credential": "wa-nonreply",
+            "value": "+2348012345605"
+          },
+          "challenge_id": "wa-nonreply",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "45099b33deb8a5f076d9301106629771490542dad0011822e744cd8a6f5e5836"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-nonreply",
+          "channel": "whatsapp",
+          "credential": "wa-nonreply",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345605"
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "7Q0M1XZ4KD9T2V"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "7Q0M1XZ4KD9T2VH0"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "7Q0MIXZ4KD9T2VH"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "7Q0MLXZ4KD9T2VH"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "7QOM1XZ4KD9T2VH"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "7Q0M1XZUKD9T2VH"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "ORI-POSSESS-V1 wa-nonreply XbLsBK+OiBjkLbdIvGkc7w=="
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345605",
+            "text": "7Q0M1XZ4KD9T2VH"
+          }
+        },
+        {
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345605",
+            "text": "7Q0M1XZ4KD9T2VH"
+          }
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "sms_possession_text_names_whatsapp_operation",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "sms_possession_text_names_whatsapp_operation.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "sms_possession_text_names_whatsapp_operation.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "sms_possession_text_names_whatsapp_operation.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "sms_possession_text_names_whatsapp_operation.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-sms-named",
+            "channel": "whatsapp",
+            "credential": "wa-sms-named",
+            "value": "+2348012345608"
+          },
+          "challenge_id": "wa-sms-named",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "8541ff980ca50e4f5f5ddd16bd9f323598dc87471a07cf1c1ba708c043365fbe"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-sms-named",
+          "channel": "whatsapp",
+          "credential": "wa-sms-named",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345608"
+        },
+        {
+          "challenge_id": "wa-sms-named",
+          "channel": "whatsapp",
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348099999999",
+            "text": "ORI-POSSESS-V1 wa-sms-named kxp17hGaDlC753dvON8BQQ=="
+          },
+          "value": "+2348012345608"
+        },
+        {
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345608",
+            "text": "N7SPZE01RPMAEN5"
+          }
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_repeat_against_later_sms_operation",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_repeat_against_later_sms_operation.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_repeat_against_later_sms_operation.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_repeat_against_later_sms_operation.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_repeat_against_later_sms_operation.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-repeat-1",
+            "channel": "whatsapp",
+            "credential": "wa-repeat-1",
+            "value": "+2348012345609"
+          },
+          "challenge_id": "wa-repeat-1",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "0aa50965b6b85a53972700394766adb0123df43de87984a719882cbd1d82da52"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-repeat-1",
+          "channel": "whatsapp",
+          "credential": "wa-repeat-1",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345609"
+        },
+        {
+          "expect": "possession_invalid",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345609",
+            "text": "6KNBWEYN8WT9XQV"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "sms-repeat-2",
+            "channel": "sms",
+            "credential": "sms-repeat-2",
+            "value": "+2348012345609"
+          },
+          "challenge_id": "sms-repeat-2",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "44843e37a80b3b4054820a7bb88968b8ea73a543358480a1f9b282fe1daf475a"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "sms-repeat-2",
+          "channel": "sms",
+          "credential": "sms-repeat-2",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345609"
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345609",
+            "text": "6KNBWEYN8WT9XQV"
+          }
+        },
+        {
+          "challenge_id": "sms-repeat-2",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345609",
+            "text": "ORI-POSSESS-V1 sms-repeat-2 SakHvwGob450tHQVRHFxLQ=="
+          },
+          "value": "+2348012345609"
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_repeat_against_later_whatsapp_operation",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_repeat_against_later_whatsapp_operation.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_repeat_against_later_whatsapp_operation.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_repeat_against_later_whatsapp_operation.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_repeat_against_later_whatsapp_operation.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-repeat-a",
+            "channel": "whatsapp",
+            "credential": "wa-repeat-a",
+            "value": "+2348012345610"
+          },
+          "challenge_id": "wa-repeat-a",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "8a32fb1137f254dee9d570404fcea4d732554bfa1156fb5771424147c0bb61cf"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-repeat-a",
+          "channel": "whatsapp",
+          "credential": "wa-repeat-a",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345610"
+        },
+        {
+          "expect": "possession_invalid",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345610",
+            "text": "R4H4VQ9SX256THF"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-repeat-b",
+            "channel": "whatsapp",
+            "credential": "wa-repeat-b",
+            "value": "+2348012345610"
+          },
+          "challenge_id": "wa-repeat-b",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "bebd5847a52ee7dd088bbf88db5e17552c5ec0517e2741d8eb67e3377319e8f9"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-repeat-b",
+          "channel": "whatsapp",
+          "credential": "wa-repeat-b",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345610"
+        },
+        {
+          "expect": "possession_expired",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 600001,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345610",
+            "text": "R4H4VQ9SX256THF"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 600002,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345610",
+            "text": "X6X9SRRXFDH14ZY"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-repeat-c",
+            "channel": "whatsapp",
+            "credential": "wa-repeat-c",
+            "value": "+2348012345610"
+          },
+          "challenge_id": "wa-repeat-c",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "6365e76681b2d1fb3958cbc633c490ea5f2a9e090d304da244392506adba9839"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-repeat-c",
+          "channel": "whatsapp",
+          "credential": "wa-repeat-c",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345610"
+        },
+        {
+          "expect": "possession_invalid",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345610",
+            "text": "R4H4VQ9SX256THF"
+          }
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345610",
+            "text": "SGPXBR6HA8G5SSG"
+          }
+        }
+      ]
+    },
+    {
+      "initial_mode": "locked",
+      "name": "whatsapp_code_without_whatsapp_operation",
+      "steps": [
+        {
+          "candidate": [],
+          "challenge_id": "whatsapp_code_without_whatsapp_operation.0",
+          "expect": "issued",
+          "kind": "recover",
+          "op": "issue",
+          "proposed_epoch": "MDEyMzQ1Njc4OTo7PD0+Pw=="
+        },
+        {
+          "challenge_id": "whatsapp_code_without_whatsapp_operation.0",
+          "contacts": [],
+          "epoch": "MDEyMzQ1Njc4OTo7PD0+Pw==",
+          "expect": "recovered",
+          "local_request": true,
+          "op": "recover"
+        },
+        {
+          "candidate": {
+            "approver_id": "owner-key",
+            "channel": "lan_ed25519",
+            "credential": "owner-key",
+            "value": "owner-key"
+          },
+          "challenge_id": "whatsapp_code_without_whatsapp_operation.1",
+          "expect": "issued",
+          "kind": "local_seed",
+          "op": "issue"
+        },
+        {
+          "approver_id": "owner-key",
+          "challenge_id": "whatsapp_code_without_whatsapp_operation.1",
+          "channel": "lan_ed25519",
+          "credential": "owner-key",
+          "expect": "seeded",
+          "local_request": true,
+          "op": "local_seed",
+          "possession": true
+        },
+        {
+          "expect": "restarted",
+          "op": "restart",
+          "whatsapp_ingress": true
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345606",
+            "text": "A3C9X42R1C1F7QD"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "wa-none",
+            "channel": "whatsapp",
+            "credential": "wa-none",
+            "value": "+2348012345606"
+          },
+          "challenge_id": "wa-none",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "b2467e7bcdb7ad75fb44ffee4b3568f444498de12b17b1ffcc7e72ac6b5d48d3"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "wa-none",
+          "channel": "whatsapp",
+          "credential": "wa-none",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345606"
+        },
+        {
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345606",
+            "text": "A3C9X42R1C1F7QD"
+          }
+        },
+        {
+          "candidate": {
+            "approver_id": "sms-pending",
+            "channel": "sms",
+            "credential": "sms-pending",
+            "value": "+2348012345607"
+          },
+          "challenge_id": "sms-pending",
+          "expect": "issued",
+          "kind": "enrol",
+          "op": "issue",
+          "phone_code_sha256": "6e306fb66d52cb56256bded93ed4dccae5c9bb5a5095ee7fc947d1ea978d3306"
+        },
+        {
+          "authorizer": "owner-key",
+          "challenge_id": "sms-pending",
+          "channel": "sms",
+          "credential": "sms-pending",
+          "expect": "phone_pending",
+          "local_request": true,
+          "op": "phone_authorize",
+          "value": "+2348012345607"
+        },
+        {
+          "expect": "not_possession_reply",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "whatsapp",
+            "receive_path": "whatsapp_poll",
+            "sender": "+2348012345607",
+            "text": "1QMP3ZWN62KDWFV"
+          }
+        },
+        {
+          "challenge_id": "sms-pending",
+          "channel": "sms",
+          "expect": "enrolled",
+          "op": "phone_commit",
+          "phone_elapsed_ms": 1000,
+          "phone_reply": {
+            "authenticated": true,
+            "channel": "sms",
+            "receive_path": "modem",
+            "sender": "+2348012345607",
+            "text": "ORI-POSSESS-V1 sms-pending w7EySEvc3fpVgQnZ3p88Zg=="
+          },
+          "value": "+2348012345607"
+        }
+      ]
+    }
+  ]
+}

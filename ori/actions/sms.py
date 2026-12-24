@@ -80,6 +80,7 @@ SENDER_BURST = 5
 #: Across every allowlisted sender: a backstop for the store, not a share.
 ALLOWLISTED_RATE_PER_MINUTE = 30.0
 ALLOWLISTED_BURST = 10
+SENDER_RATE = "sender_rate_exceeded"
 
 #: A PDU-mode listing of a full SIM or modem store, with room to spare; a
 #: longer one is not read past this.
@@ -148,7 +149,7 @@ class _Bucket:
         self._tokens -= 1.0
 
 
-class _ApprovalIngress:
+class ApprovalIngress:
     """Who may leave an approval reply, and how fast.
 
     The allowlist is decided first, so a refused sender costs a set lookup and
@@ -157,7 +158,8 @@ class _ApprovalIngress:
     bucket, and one bucket over all of them backs the store; buckets exist only
     for senders that were allowlisted, so the state is bounded by the contacts
     and the registry. Both are held per ingress, as the store's eviction is,
-    so no webhook traffic spends the modem's allowance for a Tier C reply.
+    so no webhook traffic spends the modem's allowance for a Tier C reply. With
+    *shared_rate* off, one sender's rate never refuses another's reply.
     Every refusal is counted by reason.
     """
 
@@ -166,8 +168,10 @@ class _ApprovalIngress:
         allowed: frozenset[str],
         *,
         clock: Callable[[], float] = time.monotonic,
+        shared_rate: bool = True,
     ) -> None:
         self._allowed = allowed
+        self._shared_rate = shared_rate
         self._clock = clock
         now = clock()
         self._senders = {
@@ -183,7 +187,7 @@ class _ApprovalIngress:
             "ingress_unauthenticated": 0,
             "unlisted_sender": 0,
             "message_too_long": 0,
-            "sender_rate_exceeded": 0,
+            SENDER_RATE: 0,
             "allowlisted_rate_exceeded": 0,
         }
         self._logged_at: dict[str, float] = {}
@@ -227,8 +231,8 @@ class _ApprovalIngress:
             # one bucket costs nothing from the other: an operator retrying
             # while the shared bucket is empty keeps their own allowance.
             if not sender.has_token(now):
-                reason = "sender_rate_exceeded"
-            elif not shared.has_token(now):
+                reason = SENDER_RATE
+            elif self._shared_rate and not shared.has_token(now):
                 reason = "allowlisted_rate_exceeded"
             else:
                 sender.spend()
@@ -319,7 +323,7 @@ class SMSAction:
         self._allowed_senders: frozenset[str] = (
             frozenset(allowed_senders) if allowed_senders else frozenset()
         )
-        self._approval_ingress = _ApprovalIngress(self._allowed_senders)
+        self._approval_ingress = ApprovalIngress(self._allowed_senders)
         self._ip_ready = bool(self._api_key)
 
         raw_gsm_cfg = sms_cfg.get("gsm")

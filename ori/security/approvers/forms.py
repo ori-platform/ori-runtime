@@ -28,13 +28,15 @@ class PhoneIngress(StrEnum):
     """Which phone ingress received a message, fixed by its writer at write
     time; never by anything the message carries.
 
-    The modem authenticates what it reads, and the SMS webhook only while it
-    signs every request with a mandatory nonce (tier-c-approvers/v2). A run
-    holds the ones that authenticate as data, never as a fixed check.
+    The modem and the WhatsApp provider poll authenticate what they read, and
+    the SMS webhook only while it signs every request with a mandatory nonce
+    (tier-c-approvers/v2). A run holds the ones that authenticate as data,
+    never as a fixed check.
     """
 
     WEBHOOK = "webhook"
     MODEM = "modem"
+    WHATSAPP_POLL = "whatsapp_poll"
 
     @property
     def channel(self) -> str:
@@ -42,9 +44,29 @@ class PhoneIngress(StrEnum):
         return _INGRESS_CHANNEL[self]
 
 
+def phone_address(channel: str, value: str) -> str:
+    """An approver's E.164 *value* as its channel's senders take it."""
+    return f"whatsapp:{value}" if channel == "whatsapp" else value
+
+
+def whatsapp_number(address: object) -> str | None:
+    """The E.164 number in a provider's `whatsapp:` address, once exactly one
+    prefix is removed; None for any other form."""
+    if not isinstance(address, str) or not address.startswith("whatsapp:"):
+        return None
+    value = address[len("whatsapp:") :]
+    return value if is_e164(value) else None
+
+
+def address_channel(address: str) -> str:
+    """The phone channel :func:`phone_address` made *address* for."""
+    return "whatsapp" if address.startswith("whatsapp:") else "sms"
+
+
 _INGRESS_CHANNEL: Final[dict[PhoneIngress, str]] = {
     PhoneIngress.WEBHOOK: "sms",
     PhoneIngress.MODEM: "sms",
+    PhoneIngress.WHATSAPP_POLL: "whatsapp",
 }
 
 
