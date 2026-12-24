@@ -610,7 +610,7 @@ def _unreadable(site: Site) -> None:
 @pytest.mark.parametrize(
     ("plant", "state", "status"),
     [
-        (lambda _site: None, "missing", doctor.WARN),
+        (lambda _site: None, "missing", doctor.PASS),
         (_plant_invalid, "invalid", doctor.WARN),
         (_symlink, "invalid", doctor.WARN),
         (lambda site: site.file.write_bytes(b"998\n"), "invalid", doctor.WARN),

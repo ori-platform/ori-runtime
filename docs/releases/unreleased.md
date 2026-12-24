@@ -14,8 +14,7 @@ release is cut.
   one refuses the install before anything is changed, a run without it leaves
   the file as it is, a rollback restores the earlier file, and uninstall removes
   it. `ori doctor` reports `operator.identity` as `installed`, `missing` or
-  `invalid`, never the user ID; `missing` is a warning on every system install
-  that has not named one.
+  `invalid`, never the user ID; only `invalid` is a warning.
 - **Declined Tier C proposals are attested.** A proposal that closes as
   `proposal_expired`, `proposal_aborted_restart`, or, on a turned-down `yes`,
   `approval_binding_changed` or `proposal_blocked_uncertain_outcome`, is

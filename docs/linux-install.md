@@ -360,10 +360,14 @@ sudo ori install --bundle ... --signature ... --scope system \
   is, valid or not. With it the file is replaced, and a rollback restores what
   was there. To withdraw the identity, delete the file as root and restart the
   service.
+- **The grant follows the user ID, not the account.** Withdraw it before
+  deleting that account: an account later created with the same ID would hold
+  it.
 - **Uninstall** always removes it, with or without `--remove-data`.
 
 `ori doctor` reports it as `operator.identity`: `installed`, `missing` or
-`invalid` (a warning for the last two, since root is still admitted). It never
+`invalid`. Only `invalid` is a warning: naming no operator is a complete
+configuration in which root alone is admitted. It never
 reports the user ID; root can read that from the file.
 
 ---
@@ -824,8 +828,8 @@ reports `"changed": false`.
 
 Rollback is automatic. There is no manual rollback command because there is no
 window in which you need one: if the new release fails to start or fails its
-health check, the installer restores the previous release, its config, and its
-unit, restarts the service, and confirms the previous release is healthy before
+health check, the installer restores the previous release, its config, its
+unit, and the operator identity if the run replaced it, restarts the service, and confirms the previous release is healthy before
 reporting failure.
 
 The failure is reported as `post_install_health_failed`. Rollback goes only to

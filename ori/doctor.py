@@ -742,11 +742,11 @@ def check_operator_identity(identity: InstallIdentity) -> list[DoctorCheck]:
     path = identity.install_root / OPERATOR_UID_FILE
     accepted = read_operator_uid(identity.install_root, service_uid=service.uid)
     if not os.path.lexists(path):
-        state, status = "missing", WARN
+        state, status = "missing", PASS
         message = (
             "No operator identity is installed; the operator socket admits root alone."
         )
-        remedy = "Re-run the install with --operator-uid and that person's user ID."
+        remedy = ""
     elif accepted is None or not _grants(path, service, READ):
         state, status = "invalid", WARN
         message = (
