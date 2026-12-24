@@ -127,7 +127,7 @@ release is cut.
   long the two cannot be told apart and asserts no fault; it decides no
   condition and never changes `status`. Refs ori-runtime #633.
 - **Telemetry export resumes at a newer device policy.** Under
-  runtime-telemetry/v3, a terminal refusal's suspension also ends when the
+  runtime-telemetry/v4, a terminal refusal's suspension also ends when the
   runtime accepts and applies a device policy whose `policy_version` is
   strictly higher than the one in force when the refusal was recorded, or
   any policy when none was; a refused fetch or an equal version ends
