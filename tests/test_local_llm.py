@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ori.reasoning.local_llm import (
+    OUTPUT_CONTRACT,
     LocalInferenceQueueFullError,
     LocalInferenceTimeoutError,
     LocalLLM,
@@ -144,7 +145,60 @@ class TestReasonInference:
         call_kwargs = mock_llama.call_args
         sent_prompt = call_kwargs[0][0]
         assert "my prompt text" in sent_prompt
-        assert "Do NOT produce quizzes" in sent_prompt
+        assert OUTPUT_CONTRACT in sent_prompt
+
+    async def test_a_model_with_a_chat_template_is_asked_in_one_user_message(
+        self, tmp_path
+    ):
+        """A template may refuse a system message, so none is sent."""
+        model_file = tmp_path / "model.gguf"
+        model_file.write_bytes(b"fake")
+        llm, model = _llm_with_mock(str(model_file))
+        model.metadata = {"tokenizer.chat_template": "{{ messages }}"}
+        model.create_chat_completion.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": " Check it. "}}],
+            "usage": {"completion_tokens": 3},
+        }
+        with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
+            reply = await llm.reason("Load is high.", max_tokens=55)
+        assert (reply.text, reply.tokens_used) == ("Check it.", 3)
+        model.assert_not_called()
+        sent = model.create_chat_completion.call_args.kwargs
+        (message,) = sent["messages"]
+        assert message["role"] == "user"
+        assert message["content"] == f"{OUTPUT_CONTRACT}\n\nLoad is high."
+        assert sent["max_tokens"] == 55
+        assert sent["temperature"] == 0.0
+        assert "\n\n" in sent["stop"]
+
+    @pytest.mark.parametrize(
+        "metadata",
+        [{"general.architecture": "llama"}, {"tokenizer.chat_template": ""}, None],
+    )
+    async def test_a_model_without_a_chat_template_is_asked_to_complete(
+        self, tmp_path, metadata
+    ):
+        model_file = tmp_path / "model.gguf"
+        model_file.write_bytes(b"fake")
+        llm, model = _llm_with_mock(str(model_file))
+        model.metadata = metadata
+        with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
+            await llm.reason("Load is high.")
+        model.create_chat_completion.assert_not_called()
+        assert model.call_args.args[0].endswith("Load is high.\n\nResponse:")
+
+    async def test_a_chat_reply_with_no_content_is_the_empty_answer(self, tmp_path):
+        model_file = tmp_path / "model.gguf"
+        model_file.write_bytes(b"fake")
+        llm, model = _llm_with_mock(str(model_file))
+        model.metadata = {"tokenizer.chat_template": "x"}
+        model.create_chat_completion.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": None}}],
+            "usage": {"completion_tokens": 0},
+        }
+        with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
+            reply = await llm.reason("Load is high.")
+        assert reply.text == LocalLLM._normalize_output("")
 
     async def test_max_tokens_passed_to_llm(self, tmp_path):
         model_file = tmp_path / "model.gguf"

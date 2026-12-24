@@ -30,6 +30,7 @@ from ori.reasoning.action_registry import ActionCapability
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.elevator import IntelligenceElevator
+from ori.reasoning.local_llm import OUTPUT_CONTRACT
 from ori.reasoning.reasoning_authority import (
     MIN_APPROVAL_TIMEOUT_S,
     ModelReply,
@@ -894,5 +895,6 @@ async def test_gateway_egress(case: dict[str, Any]) -> None:
     assert "PACKAGE-TEMPLATE" not in prompt
     assert "HOOK-" not in prompt
     assert expected["carries_runtime_context"] is True
-    assert "Sensor: soil-1 (soil_moisture)" in prompt
+    # The gateway adds no rules of its own, so the runtime's travel with it.
+    assert prompt.startswith(f"{OUTPUT_CONTRACT}\n\nSensor: soil-1 (soil_moisture)")
     assert "Value: 5.0 percent" in prompt

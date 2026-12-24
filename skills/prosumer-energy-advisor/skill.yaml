@@ -102,51 +102,51 @@ prompts:
   self_consume_or_store_surplus: |
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
-    Write one plain sentence for a business owner explaining that solar surplus
-    is available and why using or storing it is usually better than exporting it
-    at a lower credit.
+    Explain to a business owner that solar surplus
+    is available and why using or storing it on site is usually better than
+    exporting it.
 
   export_cap_approaching: |
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
-    Write one plain sentence explaining that export is near the configured
+    Explain that export is near the configured
     regulatory/site cap and should be reviewed before exporting more.
 
   export_cap_exceeded: |
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
-    Write one plain sentence explaining that export is above the configured
+    Explain that export is above the configured
     regulatory/site cap and the operator should use or store surplus on-site
     instead of adding more export.
 
   export_surplus_with_headroom: |
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
-    Write one plain sentence explaining that the battery has enough reserve,
-    surplus power is available, and export can be considered within the
-    configured cap.
+    Explain that the battery has enough reserve,
+    surplus power is available, and export can be considered, within any export
+    cap the site has.
 
   defer_deferrable_load: |
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
-    Write one plain sentence explaining that non-urgent loads should be delayed
+    Explain that non-urgent loads should be delayed
     because grid draw is high while solar and battery reserve are low.
 
   preserve_battery_reserve: |
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
-    Write one plain sentence explaining that battery reserve is low and the
+    Explain that battery reserve is low and the
     operator should protect backup energy for outages.
 
   reduce_generator_use: |
     Your job is advisory only. Do not command the generator or inverter or imply
     that Ori changed any setting.
-    Write one plain sentence explaining that generator use may be reduced by
+    Explain that generator use may be reduced by
     using available solar or battery energy for non-urgent loads.
 
   net_billing_compliance_attention: |
     Your job is advisory only. Do not present Ori as the regulator, DisCo, NERC,
-    NEMSA, or billing meter of record. Write one plain sentence explaining that
+    NEMSA, or billing meter of record. Explain that
     the operator should review the supplied net-billing compliance records.
 
 actions:

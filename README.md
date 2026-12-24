@@ -433,8 +433,8 @@ async def main():
         # model_path="/home/<you>/models/qwen2.5-0.5b-instruct-q4_k_m.gguf",  # Linux
         context_window=2048,
     )
-    result = await llm.reason("CPU at 96% for 10 minutes. Give 2 short operator actions.")
-    print(result.tier, result.model)
+    result = await llm.reason("CPU at 96% for 10 minutes.")
+    print(result.model, result.tokens_used)
     print(result.text)
 
 asyncio.run(main())

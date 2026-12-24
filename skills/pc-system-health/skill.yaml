@@ -100,7 +100,6 @@ prompts:
 
     What is most likely causing this CPU spike?
     Is this harmful? What should the user do?
-    Answer in 2-3 plain sentences.
 
   high_memory: |
     Memory usage: {memory_percent}%
@@ -109,13 +108,11 @@ prompts:
 
     What is most likely consuming this memory?
     Should the user be concerned? What action is recommended?
-    Answer in 2-3 plain sentences.
 
   disk_almost_full: |
     Disk usage: {disk_percent}% full.
     What should the user do to free space?
-    Name 2-3 specific locations to check first.
-    Answer in 2-3 plain sentences.
+    Say where to check first.
 
   abnormal_disk_writes: |
     Disk write rate: {write_rate_mb_per_min:.1f} MB per minute.
@@ -125,7 +122,6 @@ prompts:
 
     What is most likely causing this write spike?
     Is the SSD at risk? What should the user check?
-    Answer in 2-3 plain sentences.
 
   excessive_sleep_drain: |
     Battery drained {battery_drain_rate:.1f}% per hour during sleep.
@@ -136,7 +132,6 @@ prompts:
     Is this drain rate abnormal?
     What is the most likely cause?
     Should the user shut down instead of sleeping?
-    Answer in 2-3 plain sentences.
 
   sleep_blocked: |
     {sleep_blocking_processes} process(es) are preventing proper sleep.
@@ -146,7 +141,6 @@ prompts:
     Why would these processes block sleep?
     Is it safe to let them continue?
     What should the user do to restore proper sleep behaviour?
-    Answer in 2-3 plain sentences.
 
 actions:
   available:

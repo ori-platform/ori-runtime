@@ -56,25 +56,25 @@ prompts:
     A new network listener appeared on the host.
     Evaluate whether this matches host behavioral indicators of post-exploitation
     foothold behavior or expected local services.
-    Give 2 short operator actions in plain language.
+    Say what the operator should check first.
 
   suspicious_connection_surge: |
     Outbound established connections surged compared to baseline.
     Evaluate whether this matches host behavioral indicators of command-and-
     control or benign burst traffic.
-    Give 2 short operator actions in plain language.
+    Say what the operator should check first.
 
   suspicious_terminal_user_increase: |
     Active terminal sessions increased unexpectedly.
     Evaluate whether this looks like authorized maintenance or suspicious shell
     access behavior.
-    Give 2 short operator actions in plain language.
+    Say what the operator should check first.
 
   probable_c2_or_shell_foothold: |
     Correlated host behavioral indicators were observed: recent listener spike
     plus elevated connection/session activity.
     Assess whether this warrants containment proposal to the operator.
-    Give 2 short operator actions in plain language.
+    Say what the operator should check first.
 
 actions:
   available:
