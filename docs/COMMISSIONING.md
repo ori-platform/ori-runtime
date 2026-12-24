@@ -124,9 +124,10 @@ wrong inverts every later command — an instruction to release the coil
 energises it. So the startup coil command is not exempt: a provisional binding
 leaves the output untouched.
 
-**An untouched output is not a safe circuit.** It preserves whatever
-controller-loss state the site commissioned, which may be `closed`. Health
-reports such a zone `unavailable`, never protected.
+**An untouched output is not a safe circuit.** The runtime drives nothing, so
+the output stays as the platform left it (after a killed process it may still
+be driving), and the circuit may be `closed`. Health reports such a zone
+`unavailable`, never protected.
 
 **A revision invalidates the proof leg by leg.** A revision changing any field
 of a zone's sensor, its actuator identity or its mapping requires every leg it
@@ -191,8 +192,9 @@ and health reports the actuator's coil state and last command under
   provisioning document; drives the relay only through the binding.
 - Does **not** yet arm a zone, activate a safety profile, latch a trip, or
   migrate the packaged Tier D triggers to profile outcomes. Those land with
-  the safety registry. What the coil does when the controller is lost is a
-  property of the wiring the commissioning observed, not of this software.
+  the safety registry. What the circuit does when the coil loses power is what
+  commissioning observed; what the output does on process loss, kernel
+  failure or a reset is a property of the platform. Neither is a property of this software.
 - Offers the commissioning proof operation that closes the control leg. It is
   runtime-owned code that a local tool invokes and does not perform: a tool
   that built the actuator and drove the pin would prove what the tool did
@@ -230,7 +232,8 @@ or it refuses.
 Consent is taken interactively from `/dev/tty`, which the operation opens
 itself. Before each command it states the binding hash, the zone, the pin and
 its asserted polarity, the outcome, the coil state expected, the level to be
-driven, and what losing the controller does to this zone. One authorisation
+driven, the circuit state on loss of coil power, and that a process killed
+outright may leave the output commanded. One authorisation
 permits one command. It cannot be given by a pipe, a flag, an environment
 variable or a cached token, and it is recorded in the same row as the actuation
 it permitted.
@@ -257,7 +260,7 @@ code runs**: success, refusal, driver error, cancellation, and a terminating
 signal, which is turned into a cancellation so the release still runs. A process
 killed outright runs none of it — see below. It is never parked in a
 chosen state on the way out, because choosing one derives it from `active_high`.
-### Controller loss is not one condition — the contract names five; this bench measured four
+### Controller loss is not one condition: what this bench measured
 
 Observed on the bench Pi 4 (2026-09-01), board on its own supply so that
 removing the Pi's power left it running. The full record — platform, wiring,
@@ -266,7 +269,7 @@ method, raw outputs and the limits of what it establishes — is
 
 | Mode | Coil | GPIO pad |
 |---|---|---|
-| Loss of power | **de-energises** | unpowered, cannot drive |
+| Loss of the Pi's power (relay board powered separately) | **de-energises** | unpowered, cannot drive |
 | Process killed outright (`SIGKILL`) | **stays energised** | still an output, still driving |
 
 An orderly exit releases the line; `pinctrl` then reports it an input. After a
@@ -286,19 +289,25 @@ coil power is only a fail-safe where commissioning has established that the
 resulting terminal state is acceptable.** On a zone whose de-energised state is
 the hazardous one, the same mechanism creates the hazard it exists to prevent.
 The site-specific safety design decides, not the coil terminology; the
-remaining option is accepting that a crashed controller leaves the coil where
-it was commanded.
+remaining option is accepting that a controller that fails may leave the coil
+where it was commanded.
 
 This is why a binding's `de_energised_terminal_state` describes what the circuit
 does when the **coil loses power**, and not what it does when the controller
-dies. The two were discussed together before they were measured apart.
+dies.
 
-Releasing the pin leaves the line undriven. That is not by itself the zone's
-commissioned controller-loss condition: the operation does not read back the
+Releasing the pin leaves the line undriven. That stands in for none of the
+controller-loss conditions: the operation does not read back the
 pull the platform leaves, and neither process death nor loss of power is
-reproduced by a released line. Each of those modes has to be observed at the
-panel and recorded. What the release does establish is that the operation holds
-the output only for the command and the operator's observation of it.
+reproduced by a released line. Of loss of coil power, process loss, kernel
+failure and controller reset, a binding states only the first, as
+`de_energised_terminal_state`. What the others leave on the output is a
+property of the platform, to be established once per platform and never at a
+site. No contract for that qualification exists yet, so they are unqualified
+and no outcome may be claimed for them. **Never kill the runtime, crash the kernel or reset the controller
+at a site to observe one.** What the release does establish is that the
+operation holds the output only for the command and the operator's observation
+of it.
 
 The ceremony commands run as their own process, started from a shell. Only
 the runtime service loads the environment file, through `EnvironmentFile=`, so

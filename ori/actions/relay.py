@@ -26,18 +26,18 @@ Used for Tier B (soft physical) and Tier D (safety-critical) actions.
       whatever commissioning observed, and nothing else.  A process
       killed outright runs no cleanup, and the platform may leave the
       output driving its last commanded state — measured to do exactly
-      that on a Pi 4 (see docs/evidence/).  Only observation, per mode,
-      licenses a claim about either.
+      that on a Pi 4 (see docs/evidence/).
     - **Polarity arrives from the commissioned binding, not from ori.yaml**,
       which refuses ``actions.relay.active_high`` as a foreign field. Taking
       the line always drives it, so the coil state is chosen at acquisition:
       ``de_energised`` for startup, or the state a caller is deliberately
       taking the line at.
-    - **A released line is not the zone's controller-loss condition.**
+    - **A released line stands in for no controller-loss condition.**
       The modes were measured apart on the bench Pi 4 (2026-09-01):
-      power loss and reset de-energise; abrupt process loss leaves the
-      pad driving.  A different platform must be observed at
-      commissioning, not assumed.
+      removing the Pi's power and a ``sysrq-b`` reset de-energised the
+      coil; abrupt process loss left the pad driving.  That is one bench record: no platform is qualified,
+      because no qualification contract exists yet, and none of these
+      modes is ever induced at a site.
     - Test with the load de-energised before connecting live circuits.
     - Never operate a relay above its rated duty cycle.
 
@@ -418,12 +418,11 @@ class RelayAction:
         the pin an output. This surrenders the line; what the coil then does is
         whatever the wiring does with the line undriven.
 
-        That is not the zone's controller-loss condition, and this does not
-        establish one. Those are two conditions, and on a Pi 4 they were
-        measured to differ: losing power de-energises the coil, while a process
-        killed outright leaves the pad driving and the coil commanded, because
-        releasing a line needs code to run and SIGKILL is defined by code not
-        running. No release written here can cover that mode.
+        That stands in for no controller-loss condition, and this establishes
+        none. On a Pi 4, removing the Pi's power (relay board powered
+        separately) de-energised the coil, while a process killed outright left
+        the pad driving and the coil commanded, because releasing a line needs
+        code to run and SIGKILL is defined by code not running. No release written here can cover that mode.
         """
         device, self._device = self._device, None
         self._connected = False

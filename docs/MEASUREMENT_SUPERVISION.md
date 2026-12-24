@@ -167,7 +167,7 @@ a reset clears the driving pad and de-energises the coil, and states explicitly
 that a genuine watchdog reset was not among the conditions tested. What
 de-energising does to the protected circuit is commissioned per channel, and
 for a zone whose mapping makes `de_energised` the closed state, a watchdog
-reset **reconnects the load** at the exact moment the runtime cannot measure
+reset that cleared the pad **would reconnect the load** at the exact moment the runtime cannot measure
 whether that is safe.
 
 ## The connect-time contention case
@@ -273,11 +273,11 @@ Not on the strength of any argument available today. Each of the following is a
 separate prerequisite, and all of them are necessary:
 
 1. **Platform qualification of what a reset does to the actuator.**
-   `docs/evidence/2026-09-01-pi4-gpio-controller-loss.md` covers power loss, a
+   `docs/evidence/2026-09-01-pi4-gpio-controller-loss.md` covers removal of the Pi's power, a
    process killed outright, a controlled stop, and a `sysrq-b` reset. A genuine
    watchdog expiry was not induced, and is not implied by the `sysrq-b` result.
    Required evidence: the measured pad and coil state through a real watchdog
-   reset to a cleared pad, per board.
+   reset to a cleared pad, per platform.
 2. **Commissioning evidence of what that actuator state does to the site
    circuit.** De-energised is not a synonym for safe; the protected circuit's
    behaviour is established per channel at commissioning by observing it.
