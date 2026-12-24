@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from ori.network.events import ActionResult, ReasoningResult
+from ori.reasoning.action_taken import REFUSED_TARGET_CHANGED
 from ori.reasoning.dispatch_plan import (
     DispatchOutcome,
     PlannedAction,
@@ -134,14 +135,15 @@ def record_planned_outcome(planned: PlannedAction, outcome: ActionResult) -> Non
     resource gate, and a trigger refused there has not had its turn.
     """
     taken = str(getattr(outcome, "action_taken", "") or "")
-    if taken.startswith("refused_"):
+    asked = getattr(outcome, "approved", None) is not None
+    if taken.startswith("refused_") and not (asked and taken == REFUSED_TARGET_CHANGED):
         planned.outcome = DispatchOutcome.FULLY_REFUSED
         planned.refusal = taken[len("refused_") :]
     elif taken == "coalesced":
         planned.outcome = DispatchOutcome.JOINED_ATTEMPT
-    elif getattr(outcome, "approved", None) is not None:
+    elif asked:
         # An operator was asked. Asking again immediately is the noise cooldown
-        # exists to stop, whatever the answer was.
+        # exists to stop, whatever the answer was and whether the target held.
         planned.outcome = DispatchOutcome.PROPOSAL_OPENED
     else:
         planned.outcome = DispatchOutcome.ATTEMPTED

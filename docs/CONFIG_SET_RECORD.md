@@ -157,10 +157,18 @@ refuses the start, and nothing is recorded; an absent store is left absent.
 Limits:
 
 - Only the store beside the first presented document is covered. A store
-  another identity used, put there later, is not recognised.
-- No new report key is made. The start loads the evidence key beside the
-  document, so the key and evidence store of the retired identity must be set
-  aside for the new one to get a key of its own.
+  another identity used, put there later, is not recognised: what it holds is
+  published, and its unsigned reports signed, as this identity's.
+- The retired identity's process must have ended before the first start under
+  the new one. Reports it records after the drop are published as the new
+  identity's.
+- A `record.json` lost while retired records remain reads as a replacement. The
+  current identity's queued reports are then dropped and counted.
+- No new report key is made (ori-runtime#1478). Before the first start under
+  the new identity, move the retired identity's `ori_evidence.key` and evidence
+  store out of the document's directory, and keep them. Left there, the key
+  signs the new identity's reports, which a receiver refuses as
+  `key_not_enrolled`.
 
 Limits:
 

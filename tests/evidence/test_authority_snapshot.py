@@ -518,12 +518,12 @@ class TestTheEmissionCallerRefuses:
         self, tmp_path, caplog
     ):
         from ori.network.events import ActionResult
-        from ori.reasoning.action_dispatcher import ActionDispatcher
         from ori.security.evidence.first_party import (
             AUTHORITY_UNAVAILABLE_REASON,
             FirstPartyEvidenceAttestor,
         )
         from ori.state.store import StateStore
+        from tests.targets import TargetedDispatcher as ActionDispatcher
 
         store = StateStore(db_path=str(tmp_path / "emit.db"))
         await store.open()
@@ -592,9 +592,10 @@ class TestAMissingTriggerNeverBecomesAnAuthority:
         from unittest.mock import AsyncMock
 
         from ori.network.events import OriEvent, SensorReading
-        from ori.reasoning.action_dispatcher import ActionDispatcher, ActionTier
+        from ori.reasoning.action_dispatcher import ActionTier
         from ori.reasoning.elevator import SkillContext
         from ori.state.store import StateStore
+        from tests.targets import TargetedDispatcher as ActionDispatcher
 
         store = StateStore(db_path=str(tmp_path / "notrigger.db"))
         await store.open()
@@ -690,9 +691,10 @@ class TestADispatchedActionIsAttested:
 
     async def _dispatch(self, tmp_path, tier, *, reply=None, store_cls=None):
         from ori.network.events import OriEvent, ReasoningResult, SensorReading
-        from ori.reasoning.action_dispatcher import ActionDispatcher, SkillContext
+        from ori.reasoning.action_dispatcher import SkillContext
         from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
         from ori.state.store import StateStore
+        from tests.targets import TargetedDispatcher as ActionDispatcher
 
         class _Sender:
             proposal_id = ""

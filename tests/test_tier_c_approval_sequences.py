@@ -50,6 +50,7 @@ from ori.security.offline_tokens import V2_SIGNATURE_DOMAIN, OfflineTierCTokenVe
 from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
 from tests.approvers_seed import APPROVER_PHONE, seed_sms_approver
+from tests.targets import TargetedDispatcher
 from tests.waiting import DEADLINE_S, drained, settle, wait_until
 
 VECTORS = Path(__file__).parent / "vectors"
@@ -401,7 +402,7 @@ class Replay:
             async def reply_admitted(self, _token: Any) -> bool:
                 return not harness.contention
 
-        self.dispatcher = ActionDispatcher(
+        self.dispatcher = TargetedDispatcher(
             state_store=self.store,
             alert_sender=self.operator,
             offline_token_verifier=OfflineTierCTokenVerifier(
@@ -1228,7 +1229,7 @@ async def test_host_state_token_cases(case: dict[str, Any], tmp_path: Path) -> N
     else:
         signature = key.sign(canonical_signed_payload(payload))
     payload["signature"] = "ed25519:" + base64.b64encode(signature).decode("ascii")
-    dispatcher = ActionDispatcher(
+    dispatcher = TargetedDispatcher(
         state_store=store,
         offline_token_verifier=OfflineTierCTokenVerifier(public_key_b64=public),
         config={"local_console_enabled": True, "operator_contact": "+2348000000000"},

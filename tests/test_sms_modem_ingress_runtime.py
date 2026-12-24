@@ -352,8 +352,8 @@ async def _dispatch_answered(
     """Dispatch host-state Tier C; the approver's answer to the ask's reply
     code is delivered once the dispatcher first listens, so it is stored after
     the ask. The registry trusts the modem and a signing webhook."""
-    from ori.reasoning.action_dispatcher import ActionDispatcher
     from ori.reasoning.elevator import SkillContext
+    from tests.targets import TargetedDispatcher as ActionDispatcher
     from tests.test_tier_c_governed_approval import _event, _HostSkill
 
     monkeypatch.delenv("AT_API_KEY", raising=False)
@@ -661,12 +661,17 @@ async def test_webhook_traffic_leaves_the_modem_reply_its_own_allowance(
 
 def test_only_a_tier_c_ask_is_marked_for_the_modem() -> None:
     from ori.reasoning.action_dispatcher import ActionDispatcher
+    from ori.reasoning.action_targets import on_target
     from ori.reasoning.elevator import SkillContext
+    from tests.targets import FixedTarget
     from tests.test_tier_c_governed_approval import _event, _HostSkill
 
     dispatcher = ActionDispatcher(config={"operator_contact": CONTACT})
-    context = SkillContext(
-        skill=_HostSkill(), event=_event(), state_store=None, trigger_name="t"
+    context = on_target(
+        SkillContext(
+            skill=_HostSkill(), event=_event(), state_store=None, trigger_name="t"
+        ),
+        FixedTarget(),
     )
     for tier_c in (True, False):
         alert = dispatcher._approval_alert(
@@ -691,8 +696,8 @@ class _TierBSkill:
 async def test_a_tier_b_ask_is_not_a_tier_c_ask(
     store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ori.reasoning.action_dispatcher import ActionDispatcher
     from ori.reasoning.elevator import SkillContext
+    from tests.targets import TargetedDispatcher as ActionDispatcher
     from tests.test_tier_c_governed_approval import _event
 
     asked: list[tuple[str, bool]] = []

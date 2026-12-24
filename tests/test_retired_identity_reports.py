@@ -288,7 +288,7 @@ async def test_the_same_identity_still_reports_what_it_recorded_before_its_key(
         assert await rig.store.alert_report_counters() == {}
 
 
-async def test_only_the_first_start_of_an_identity_drops(config: Path) -> None:
+async def test_a_restart_of_the_replacement_drops_nothing(config: Path) -> None:
     """The replacement's own queue outlives its restarts, and goes when it is
     replaced in turn."""
     await _start(config, RETIRED)
@@ -305,6 +305,34 @@ async def test_only_the_first_start_of_an_identity_drops(config: Path) -> None:
     async with _running(config, "site-a-03") as rig:
         assert await _published(rig) == []
     assert await _counters(config) == {"unreported_observations": 1}
+
+
+async def test_the_drop_is_synced_before_the_new_record_is_committed(
+    config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    levels: list[int] = []
+    drop = StateStore._drop_retired_sync
+
+    def _seen(self: StateStore) -> None:
+        assert self._conn is not None
+        levels.append(self._conn.execute("PRAGMA synchronous").fetchone()[0])
+        drop(self)
+
+    opened = StateStore.open
+
+    async def _open(self: StateStore) -> None:
+        await opened(self)
+        if self._conn is not None:
+            self._conn.execute("PRAGMA synchronous = NORMAL")
+
+    await _start(config, RETIRED)
+    async with _running(config, RETIRED) as rig:
+        await _attempt(rig, "a", key=False)
+    assert await _retire() == cli.EXIT_OK
+    monkeypatch.setattr(StateStore, "open", _open)
+    monkeypatch.setattr(StateStore, "_drop_retired_sync", _seen)
+    await _start(config, REPLACEMENT)
+    assert levels == [2]
 
 
 # ─── stops and refusals ──────────────────────────────────────────────────────
