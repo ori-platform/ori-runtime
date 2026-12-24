@@ -21,7 +21,7 @@ import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, Unpack, cast
+from typing import Any, NotRequired, TypedDict, Unpack, cast
 
 import pytest
 
@@ -81,10 +81,6 @@ TEMPLATES = {
     "enrolment_possession": POSSESSION_TEMPLATE,
     "tier_c_approval": ASK_TEMPLATE,
 }
-
-
-if TYPE_CHECKING:
-    import requests
 
 
 class _Query(TypedDict):
