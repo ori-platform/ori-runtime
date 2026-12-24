@@ -373,9 +373,9 @@ def config_record_per_test(
 def no_log_file_outlives_its_test() -> Iterator[None]:
     """Detach every log file a started runtime left on the root logger.
 
-    A start adds one and a stop leaves it. Once the test's directory is gone, a
-    later test's log record raises inside the handler and prints a traceback to
-    stderr, which fails whichever test reads stderr.
+    A start adds one and a stop leaves it. If it is closed and the test's
+    directory is gone, a later log record fails to reopen it and prints a
+    traceback to stderr, which fails whichever test reads stderr.
     """
     before = set(logging.getLogger().handlers)
     yield
