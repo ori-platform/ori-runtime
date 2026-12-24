@@ -67,8 +67,8 @@ SETS=(
   "runtime-config-orchestration/vectors:tests/vectors/runtime_config_orchestration:v1"
   # runtime-health/v5: v4's corpus, and v5's delta for the local members. The
   # snapshot adopts them block by block, and the consumer registry names which
-  # rows are consumed. The remote projection stays v4's until the gateway floor
-  # reads v5's mark, so v5's projection corpus is excluded until then.
+  # rows are consumed. The runtime serves no marked remote projection yet, so
+  # v5's projection corpus is excluded until it does.
   "runtime-health:tests/vectors/runtime_health:v5:projection-vectors-v5.json"
   # Commissioned safety binding: a separate contract again, and the only
   # vendored set whose vectors describe physical commissioning rather than

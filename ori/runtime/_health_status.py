@@ -85,10 +85,10 @@ def firmware_liveness_severity(block: dict[str, Any]) -> str | None:
 
 
 def floor_conditions(snapshot: dict[str, Any]) -> list[str]:
-    """The adopted-gateway-first runtime-health/v4 conditions the snapshot holds.
+    """The runtime-health/v4 conditions held that a floor token may come from.
 
-    Returned whether or not this build's gateway floor names them; the
-    snapshot names only those in `snapshot_degradation_reasons()`.
+    Returned whether or not this build names them; the snapshot names only
+    those in `snapshot_degradation_reasons()`.
     """
     held = firmware_liveness_conditions(snapshot["firmware_liveness"])
     held.extend(alert_outbox_conditions(snapshot["alert_outbox"]))
