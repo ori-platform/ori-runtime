@@ -22,18 +22,25 @@ from __future__ import annotations
 
 import asyncio
 import json
+import types
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.actions.sms import SMSAction
-from ori.network.events import ActionResult
-from ori.reasoning import action_dispatcher as dispatcher_module
+from ori.network.events import ActionResult, ActionTier
 from ori.reasoning import tier_c_admission as adm
 from ori.reasoning import tier_c_settlement
+from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
 from ori.reasoning.elevator import SkillContext
-from ori.reasoning.tier_c_approvers import next_approver_reply
+from ori.reasoning.tier_c_approvers import (
+    approval_contacts,
+    from_authenticated_ingress,
+    next_approver_reply,
+)
+from ori.security.approvers.forms import PhoneIngress
 from tests.approvers_seed import APPROVER_PHONE
 from tests.test_tier_c_approval_sequences import (
     STEP_HANDLERS,
@@ -59,25 +66,12 @@ RECEIVE_PATH_SEQUENCES: frozenset[str] = frozenset(
 )
 
 #: Those with a reply through the WhatsApp provider poll, which no Tier C ask
-#: listens to: the governed workflow hears only the `sms` store and the LAN
-#: (`next_approver_reply`), and the ingress type has no WhatsApp member.
+#: listens to. They are skipped only while `_assert_no_whatsapp_route` holds.
 WHATSAPP_POLL_SEQUENCES: frozenset[str] = frozenset(
     seq["name"]
     for seq in ADMISSION_V2["sequences"]
     if any(step.get("receive_path") == "whatsapp_poll" for step in seq["steps"])
 )
-
-#: Sequences whose expectation the runtime does not meet, with what differs. The
-#: runtime closes a late-reply expiry through the same path as every unapproved
-#: close, which creates the proposal's safe-default intent; the sequence expects
-#: none to exist. Strict, so the entry fails once the runtime or the corpus moves.
-DEVIATIONS: dict[str, str] = {
-    "a proposal already expired is left as it is when the live process can no "
-    "longer serve it": (
-        "expects no safe-default intent after a late reply recorded "
-        "proposal_expired; the runtime's close creates one"
-    ),
-}
 
 
 class _WorkflowFailureError(RuntimeError):
@@ -108,7 +102,7 @@ class V2Replay(Replay):
         self.settlement_failure = False
         real = tier_c_settlement.refuse_before_act
 
-        async def refuse_before_act(*args: object, **kwargs: object) -> object:
+        async def refuse_before_act(*args: Any, **kwargs: Any) -> object:
             if self.settlement_failure:
                 self.settlement_failure = False
                 raise _WorkflowFailureError("the workflow failed before its executor")
@@ -116,7 +110,7 @@ class V2Replay(Replay):
 
         monkeypatch.setattr(tier_c_settlement, "refuse_before_act", refuse_before_act)
 
-    async def _real_reader(self, *args: object, **kwargs: object) -> object:
+    async def _real_reader(self, *args: Any, **kwargs: Any) -> object:
         """The production reader of the `sms` store, noted as listening."""
         proposal_id = str(args[4])
         self.replies.setdefault(proposal_id, asyncio.Queue())
@@ -180,7 +174,7 @@ class V2Replay(Replay):
         )
         real_consume = self.store.consume_incoming_reply
 
-        async def consume(*args: object, **kwargs: object) -> object:
+        async def consume(*args: Any, **kwargs: Any) -> object:
             found = await real_consume(*args, **kwargs)
             if found is None:
                 self.empty_polls += 1
@@ -189,7 +183,7 @@ class V2Replay(Replay):
         self.store.consume_incoming_reply = consume  # type: ignore[method-assign]
         real_listen = self.dispatcher._governed_listen
 
-        async def listen(*args: object, **kwargs: object) -> object:
+        async def listen(*args: Any, **kwargs: Any) -> object:
             waiting = asyncio.ensure_future(real_listen(*args, **kwargs))
             failing = asyncio.ensure_future(self.workflow_failure.wait())
             try:
@@ -239,12 +233,11 @@ async def _cannot_serve(
         )
     else:
         task = replay.tasks.get(main)
-        listening = (
+        if (
             task is not None
             and not task.done()
             and await replay.state_of(main) == adm.PROPOSED
-        )
-        if listening:
+        ):
             replay.workflow_failure.set()
             await wait_until(
                 lambda: asyncio.sleep(0, result=task.done()),
@@ -286,7 +279,7 @@ async def _settle(
     else:
         # No live workflow holds the approval: the settlement is asked of the
         # row as it stands, and moves only an approval still pending dispatch.
-        def resolved(*args: object, **kwargs: object) -> ActionResult:
+        def resolved(*args: Any, **kwargs: Any) -> ActionResult:
             return ActionResult(
                 action_name="trip_relay",
                 tier="C",
@@ -312,22 +305,33 @@ STEP_HANDLERS["cannot_serve"] = _cannot_serve
 STEP_HANDLERS["settle"] = _settle
 
 
-def _driven() -> list[Any]:
-    return [
-        pytest.param(
-            param.values[0],
-            id=param.id,
-            marks=(
-                [pytest.mark.xfail(strict=True, reason=DEVIATIONS[param.id])]
-                if param.id in DEVIATIONS
-                else []
-            ),
-        )
-        for param in _sequences(ADMISSION_V2)
-    ]
+async def _assert_no_whatsapp_route() -> None:
+    """Fails once any join of a WhatsApp Tier C route exists, so the skipped
+    sequences are then driven instead."""
+    drive = "the runtime has a WhatsApp Tier C route: drive the whatsapp_poll sequences"
+    # A stored reply is authenticated by the ingress that wrote it.
+    assert {ingress.channel for ingress in PhoneIngress} == {"sms"}, drive
+    # A reply carrying no ingress, as a listener's own would, is refused.
+    heard = InboundApprovalResponse(
+        body="YES",
+        channel="whatsapp",
+        from_number=APPROVER_PHONE,
+        received_at_ms=0,
+    )
+    assert not from_authenticated_ingress(heard, None), drive
+    # A Tier C ask goes to, and hears, only the approvers of the channels read.
+    read: set[str] = set()
+
+    async def active_approver_values(channel: str, _registry: object) -> set[str]:
+        read.add(channel)
+        return set()
+
+    store = types.SimpleNamespace(active_approver_values=active_approver_values)
+    await approval_contacts(ActionTier.HARD_PHYSICAL, {}, store, None)
+    assert read == {"sms"}, drive
 
 
-@pytest.mark.parametrize("sequence", _driven())
+@pytest.mark.parametrize("sequence", _sequences(ADMISSION_V2))
 async def test_admission_v2_sequence(
     sequence: dict[str, Any],
     tmp_path: Path,
@@ -335,9 +339,10 @@ async def test_admission_v2_sequence(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     if sequence["name"] in WHATSAPP_POLL_SEQUENCES:
+        await _assert_no_whatsapp_route()
         pytest.skip(
-            "no Tier C ask listens to the WhatsApp provider poll: the governed "
-            "workflow reads only the sms store and the LAN"
+            "the runtime has no WhatsApp Tier C route: no Tier C ask listens to "
+            "the WhatsApp provider poll"
         )
     replay = V2Replay(
         tmp_path,
@@ -351,10 +356,6 @@ async def test_admission_v2_sequence(
         if replay.store is not None and replay.store._conn is not None:
             await replay.crash()
     assert not unrepresented, (sequence["name"], sorted(set(unrepresented)))
-
-
-def test_every_deviation_names_a_sequence_of_the_corpus() -> None:
-    assert set(DEVIATIONS) <= {seq["name"] for seq in ADMISSION_V2["sequences"]}
 
 
 def test_the_receive_path_sequences_are_the_six_the_corpus_names() -> None:

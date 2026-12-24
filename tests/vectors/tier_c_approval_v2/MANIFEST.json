@@ -1,10 +1,10 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "tier-c-approval/vectors",
-  "source_commit": "2a5d6097702b0aa764643e6524e8b9059f48326a",
+  "source_commit": "92b57f878c3a9531494e9aaf62fe7f5e3fa72e0d",
   "contract_version": "v2",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
-    "admission-v2.json": "9e44cd2c2472415e7275bc1a54ec34b7f472dad3c1f5877d9e75691fa6977a61"
+    "admission-v2.json": "a21a15c398e3d93174d073de11095fb1836a41d87dbfefd3d30f9033641d146b"
   }
 }
