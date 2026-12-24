@@ -32,6 +32,7 @@ from ori.reasoning.tier_c_admission import (
     UNCERTAIN_STATES,
 )
 from ori.reasoning.tier_c_approvers import admitted_as
+from ori.reasoning.tier_c_recovery_context import proposal_context
 
 # The dispatcher's own logger: these lines are its, moved here for room.
 logger = logging.getLogger("ori.reasoning.action_dispatcher")
@@ -276,11 +277,12 @@ async def before_the_act(
 def named_context(
     context: SkillContext, proposal_id: str, reason: str, safe_default_action: str
 ) -> SkillContext:
-    """*context* with its event naming the proposal a safe default follows.
+    """*context* naming the proposal a safe default follows, as its event does.
 
     The alert text and the event context carry the identifier, so an alert and
     a log record can be tied back to the decision they follow.
     """
+    context = dataclasses.replace(proposal_context(context), proposal_id=proposal_id)
     event: OriEvent | None = getattr(context, "event", None)
     if event is None:
         return context

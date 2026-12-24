@@ -486,6 +486,43 @@ def test_an_optional_notice_keeps_the_identity_earlier_releases_gave_it() -> Non
     assert len(set(named.values())) == 3
 
 
+@pytest.mark.parametrize(
+    ("kind", "proposals", "held_once"),
+    [
+        ("protection_degraded", ("P1", "P1"), True),
+        ("protection_degraded", ("P1", "P2"), False),
+        # Without a proposal, and for any other kind, the text and time decide.
+        ("protection_degraded", ("", ""), False),
+        ("optional", ("P1", "P1"), False),
+        ("tier_d", ("P1", "P1"), False),
+    ],
+)
+def test_a_proposal_holds_one_protection_degraded_notice(
+    kind: str, proposals: tuple[str, str], held_once: bool
+) -> None:
+    live, resumed = (
+        build_alert_id(
+            channel=channel,
+            recipient=CONTACT,
+            alert=build_outbound_alert(
+                intent=AlertIntent.TIER_A_ALERT,
+                sms_body=text,
+                template_variables=("t", "site", "now"),
+            ),
+            action_tier="A",
+            trigger_name="t",
+            original_ts=at,
+            notice_kind=kind,
+            proposal_id=proposal,
+        )
+        for channel, text, at, proposal in (
+            ("whatsapp", "live", 1, proposals[0]),
+            ("sms", "resumed", 2, proposals[1]),
+        )
+    )
+    assert (live == resumed) is held_once
+
+
 async def test_no_report_key_signs_nothing_until_one_loads(rig):
     rig.signer.loaded = False
     await rig.notify(rig.sender(_WhatsAppProvider()))

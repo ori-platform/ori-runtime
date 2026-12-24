@@ -668,6 +668,12 @@ release is cut.
   identity is unchanged, so one queued before the upgrade is still held once; a
   mandatory one queued before it can be sent once more. Closes ori-runtime #1451.
 
+- **A Tier C safe default's notice is queued once across a restart.** The live
+  attempt and one resumed after a restart run under different event times and
+  text, so one proposal could queue two `protection_degraded` notices. Such a
+  notice is now identified by its proposal, whichever channel it takes. One
+  queued before the upgrade can be sent once more if its safe default is still
+  unsettled. Closes ori-runtime #1454.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

@@ -311,6 +311,13 @@ def resolve_original_ts(ctx: SkillContext) -> int:
     return now_ms()
 
 
+def resolve_notice_proposal(ctx: SkillContext) -> str:
+    """The proposal a ``protection_degraded`` safe-default notice is held by."""
+    if isinstance(ctx, ProposalContext) and ctx.protection_degraded:
+        return ctx.proposal_id
+    return ""
+
+
 def build_alert_id(
     *,
     channel: str,
@@ -320,13 +327,21 @@ def build_alert_id(
     trigger_name: str,
     original_ts: int,
     notice_kind: str,
+    proposal_id: str = "",
 ) -> str:
     """The outbox identity of one notice on one channel.
+
+    A ``protection_degraded`` notice for *proposal_id* is identified by the
+    proposal alone, whatever its text, time or channel: alert-delivery/v3 allows
+    one per proposal, and a restart resumes it under another context.
 
     A mandatory kind is part of it, so an optional notice with the same text
     never stands in for one. An optional notice's identity names no kind, as in
     earlier releases, so one already queued is still held once.
     """
+    if proposal_id and notice_kind == NoticeKind.PROTECTION_DEGRADED.value:
+        raw = f"{notice_kind}|proposal|{proposal_id}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
     variables = json.dumps(
         list(alert.template_variables), separators=(",", ":"), ensure_ascii=False
     )

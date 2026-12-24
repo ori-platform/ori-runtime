@@ -46,6 +46,7 @@ from ori.runtime._alert_text import (
     message_from_context,
     resolve_notice_key,
     resolve_notice_kind,
+    resolve_notice_proposal,
     resolve_original_ts,
     resolve_skill_identity,
     resolve_trigger_name,
@@ -673,6 +674,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 notice_kind=resolve_notice_kind(ctx),
                 delivery=notice_delivery(ctx),
                 notice_key=resolve_notice_key(ctx),
+                proposal_id=resolve_notice_proposal(ctx),
                 app_text=app_text_from_context(ctx),
             )
 

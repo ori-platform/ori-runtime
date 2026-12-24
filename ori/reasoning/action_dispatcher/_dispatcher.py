@@ -2019,8 +2019,8 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             try:
                 await store.mark_tier_c_safe_default_intent(proposal_id, done)
             except Exception:
-                # Left pending: the next start attempts it again, which for an
-                # alert is a duplicate the contract permits.
+                # Left pending: the next start attempts it again, and finds a
+                # protection_degraded notice already queued by its proposal.
                 logger.exception(
                     "ActionDispatcher: the safe default of proposal %s ran but its "
                     "intent could not be marked %s",

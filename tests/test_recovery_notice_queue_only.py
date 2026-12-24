@@ -30,6 +30,7 @@ from ori.actions.alert_delivery import NoticeDelivery
 from ori.network.events import ActionResult, ActionTier, OriEvent
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
+from ori.reasoning.tier_c_admission import PROPOSAL_EXPIRED
 from ori.reasoning.tier_c_recovery_context import notice_delivery, recovery_context
 from ori.runtime import OriRuntime
 from ori.startup_stages import StartupContext
@@ -391,6 +392,75 @@ async def test_a_stop_interrupted_inside_the_settlement_holds_the_notice_once(
         assert _intent(tmp_path) == "executed"
         (proposal,) = _rows(tmp_path, "SELECT decision_state FROM tier_c_proposals")
         assert proposal["decision_state"] == "proposal_aborted_restart"
+        assert actions == ["alert_sms", "alert_sms"]
+        assert len(send.safe_defaults()) == 1
+    finally:
+        await _stop(runtime, task)
+
+
+async def test_a_live_attempt_interrupted_before_settling_holds_the_notice_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live event's time and text are not the resumed intent's; the proposal is."""
+    monkeypatch.chdir(tmp_path)
+    send = _HeldSend(held=False)
+    monkeypatch.setattr(africastalking.SMSService, "send", send)
+    actions = _executed_actions(monkeypatch)
+    real_mark = StateStore.mark_tier_c_safe_default_intent
+
+    async def lost(self: StateStore, *_: object) -> None:
+        raise sqlite3.OperationalError("the process ended here")
+
+    runtime, _, task = await _run_start(tmp_path)
+    try:
+        store, dispatcher = runtime._state_store, runtime._dispatcher
+        assert (
+            await store.create_tier_c_proposal(
+                proposal_id="P1454",
+                device_id="dev-recovery-01",
+                action="trip_relay",
+                zone_id="zone-a",
+                outcome="open_protected_circuit",
+                trigger_name="overcurrent",
+                safe_default_action="alert_sms",
+                created_at_ms=CREATED_AT,
+                expires_at_ms=CREATED_AT + 300_000,
+            )
+            == "committed"
+        )
+        live = SkillContext(
+            skill=None,
+            event=OriEvent(
+                event_id="live-1",
+                event_type="sensor.reading",
+                device_id="dev-recovery-01",
+                sensor_id="load-current",
+                timestamp=CREATED_AT - 1_000,
+                reading=None,
+                received_at_ms=CREATED_AT - 500,
+            ),
+            state_store=store,
+            trigger_name="overcurrent",
+        )
+        await dispatcher._close_unapproved(
+            store, "P1454", PROPOSAL_EXPIRED, "", "alert_sms"
+        )
+        monkeypatch.setattr(StateStore, "mark_tier_c_safe_default_intent", lost)
+        await dispatcher._safe_default_intent(
+            store, "P1454", "alert_sms", live, reason=PROPOSAL_EXPIRED
+        )
+    finally:
+        await _stop(runtime, task)
+    (row,) = _outbox(tmp_path)
+    assert row["notice_kind"] == "protection_degraded"
+    assert row["original_ts"] == CREATED_AT - 1_000
+    assert _intent(tmp_path) == "pending"
+
+    monkeypatch.setattr(StateStore, "mark_tier_c_safe_default_intent", real_mark)
+    runtime, _, task = await _run_start(tmp_path)
+    try:
+        assert len(_outbox(tmp_path)) == 1
+        assert _intent(tmp_path) == "executed"
         assert actions == ["alert_sms", "alert_sms"]
         assert len(send.safe_defaults()) == 1
     finally:
