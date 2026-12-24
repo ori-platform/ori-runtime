@@ -75,8 +75,9 @@ _NEVER_SHOWN = re.compile(
     re.IGNORECASE,
 )
 _CAMEL_WORD = re.compile(r"(?<=[a-z])(?=[A-Z])")
-# Six digits and three decimals at most: a longer run can be a phone number.
-_NUMBER = re.compile(r"-?(?<![\d.])\d{1,6}(?:\.\d{1,3})?(?![\d.])")
+# Six digits and three decimals at most, and only the last of numbers joined by
+# a space, `+` or `-`: a longer run can be a phone number.
+_NUMBER = re.compile(r"-?(?<![\d.])\d{1,6}(?:\.\d{1,3})?(?![\d.]|[ +-]+\d)")
 
 
 def _shown_payload(payload: bytes, configured: bytes) -> str:
@@ -85,12 +86,12 @@ def _shown_payload(payload: bytes, configured: bytes) -> str:
     An event can choose the payload, and any word it chose could shape the ask,
     so one is shown only as the operator *configured* it, but for its numbers.
     """
-    if not payload:
-        return "no payload"
     text = payload.decode("ascii", errors="replace")
     own = configured.decode("ascii", errors="replace")
     if text != own and _NUMBER.sub("0", text) != _NUMBER.sub("0", own):
         return ""
+    if not payload:
+        return "no payload"
     if _SHOWN_PAYLOAD.fullmatch(text) is None:
         return ""
     if _NEVER_SHOWN.search(text) or _NEVER_SHOWN.search(_CAMEL_WORD.sub("_", text)):

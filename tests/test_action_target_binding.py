@@ -800,7 +800,20 @@ async def test_a_configured_payload_that_cannot_be_shown_is_never_asked_about(
             "1",
         )
     ]
-    + [("", "open"), ("", "1"), ("open", "close"), ("1", "tel:+2348012345678")],
+    + [
+        ("", "open"),
+        ("", "1"),
+        ("open", "close"),
+        ("1", "tel:+2348012345678"),
+        ('{"level":1}', ""),
+        ("1-2-3", "080-312-3456"),
+        ("2026-12-24", "0803-123-4567"),
+        ("+1 2 3", "+234 803 1234"),
+        ("1-2", "1234560"),
+        ("1-2", "0234567"),
+        ("1234567", "7654321"),
+        ("1.2.3", "9.8.7"),
+    ],
 )
 async def test_a_payload_an_event_words_is_never_asked_about(
     monkeypatch: pytest.MonkeyPatch, configured: str, payload: str, source: str
@@ -832,6 +845,8 @@ def _command(payload: str) -> dict[str, Any]:
         ("encoder:2", "encoder:31"),
         ("50%", "7%"),
         ("20", "-21.5"),
+        ("1-2", "1-999999"),
+        ('{"a": 1, "b": 2}', '{"a": 7, "b": 8}'),
         ('{"state":"open","level":[1,2]}', '{"state":"open","level":[999999,0.125]}'),
         ("zones/2/valve", "zones/3/valve"),
         ("x" * 64, None),

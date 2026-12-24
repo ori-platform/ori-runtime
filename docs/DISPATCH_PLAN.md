@@ -873,25 +873,28 @@ and a difference is recorded `refused_target_changed`, never followed.
 
 - A process is its pid, name and start time. The start time is compared once
   more beside the signal, so a new process at a reused pid gets none. The ask
-  shows the pid and the name, not the start time. The name is any local process's
-  choice, so it is shown as one word, each space or punctuation mark as `_`, and
-  never cut. One that is over 128 characters, holds a non-ASCII or control
-  character, or has no letter or digit is recorded `refused_target_not_shown` and
-  not asked about.
+  shows the pid and the name, not the start time. The name is any local
+  process's choice, so it is shown as one word, each space or punctuation mark
+  as `_`, and never cut; that word can still spell a message. One that is over
+  128 characters, holds a non-ASCII or control character, or has no letter or
+  digit is recorded `refused_target_not_shown` and not asked about.
 - A kernel subsystem is its allowlisted driver name.
 - A CoAP command is its name, URI, method and payload. An ask shows the name,
-  method, scheme, host, port and payload. It never shows the path or query, which
-  can carry a secret; the command name stands for them. An event may choose the
-  payload, and any word it chose could shape the ask. So a payload is shown only
-  as `actions.coap.commands` configures it, but for its numbers (at most six
-  digits and three decimals): configure one command per state, not one whose
-  payload an event words. It must also be at most 64 letters, digits, single
-  spaces between them or `_ . , : { } [ ] " + = - / %`, and hold no word such as
-  `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`. Any other is recorded
-  `refused_target_not_shown` and not asked about. A bracket `)` would close the ask's own, and an unseen or doubled space reads as another
-  payload. A secret that nothing in the payload names cannot be recognised, so
-  keep credentials out of command payloads and names. At Tier C a CoAP command is
-  refused as uncommissioned before any ask, whatever its payload.
+  method, scheme, host, port and payload. It never shows the path or query,
+  which can carry a secret; the command name stands for them. An event may
+  choose the payload, and any word it chose could shape the ask. So a payload is
+  shown only as `actions.coap.commands` configures it, but for its numbers (at
+  most six digits and three decimals, only the last of numbers joined by a
+  space, `+` or `-`, and none in dotted text such as `1.2.3`): configure one
+  command per state, not one whose payload an event words. It must also be at
+  most 64 letters, digits, single spaces between them or `_ . , : { } [ ] " + =
+  - / %`, and hold no word such as `token`, `password`, `key`, `pin`, `code`,
+  `otp` or `psk`. Any other is recorded `refused_target_not_shown` and not asked
+  about. A bracket `)` would close the ask's own, and an unseen or doubled space
+  reads as another payload. A secret that nothing in the payload names cannot be
+  recognised, so keep credentials out of command payloads and names. At Tier C a
+  CoAP command is refused as uncommissioned before any ask, whatever its
+  payload.
 - A governed relay ask names its zone. The LAN app's summary does too; a
   proposal whose action and zone do not fit its 256 bytes is not shown there.
 

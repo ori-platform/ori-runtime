@@ -39,9 +39,9 @@ class ActionTarget(Protocol):
 
     @property
     def shown(self) -> str:
-        """The target as an ask names it: no credential, no text another
-        party could shape into part of the ask. Empty when it cannot be
-        shown so, whole; the action then runs only where nothing is asked."""
+        """The target as an ask names it: no credential, and nothing another
+        party chose that ends the ask's bracket or line. Empty when it cannot
+        be shown so, whole; the action then runs only where nothing is asked."""
         ...
 
     @property
