@@ -112,9 +112,11 @@ SETS=(
   # local operations. The runtime serves this socket, so both corpora are its
   # conformance fixtures.
   "operator-socket/vectors:tests/vectors/operator_socket:v3"
-  # tier-c-approvers/v1: the registry's state model, driven through the real
-  # store and operations.
-  "tier-c-approvers/vectors:tests/vectors/tier_c_approvers:v1"
+  # tier-c-approvers: v1's state model, which v2 keeps, and v2's phone ingress
+  # cases, both driven through the real store and operations. The cases that
+  # rest on the enrolment ask wait for operator-socket/v4, and their test names
+  # them.
+  "tier-c-approvers/vectors:tests/vectors/tier_c_approvers:v2"
   # runtime-posture/v1: the runtime authors and signs the record, so the
   # producer cases hold its bytes to the corpus.
   "runtime-posture/vectors:tests/vectors/runtime_posture:v1"

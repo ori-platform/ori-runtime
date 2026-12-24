@@ -1,10 +1,11 @@
 {
   "source_repository": "ori-platform/ori-specs",
   "source_path": "tier-c-approvers/vectors",
-  "source_commit": "3596a5eb928c84a7d01b0e1b674b69811774530b",
-  "contract_version": "v1",
+  "source_commit": "38a50e30d14ad3f201fc272a9388edfc5a5536ba",
+  "contract_version": "v2",
   "note": "Vendored copies of the normative vectors. The runtime must produce and accept the bytes they describe, so they are its conformance fixtures. Digests detect a local edit; the source commit is the provenance trail.",
   "files": {
+    "phone-ingress-v2.json": "9d74e5da92e728957fdc28e33ee56ceb3455374ae783f925602a6f962b3e49c5",
     "transitions.json": "22b74048ee5898a449d3b327c5094efef496d4cfb55ac5c8aaaf7a9605bc30b4"
   }
 }
