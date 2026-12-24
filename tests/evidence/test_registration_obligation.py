@@ -565,6 +565,7 @@ async def test_the_route_survives_counts_that_would_overflow_an_exponent(
 def _tier_d_row(action_log_id: int) -> dict[str, Any]:
     return {
         "id": action_log_id,
+        "device_id": DEVICE,
         "action_name": "trip_relay",
         "tier": "D",
         "executed": 1,

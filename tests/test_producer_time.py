@@ -1107,7 +1107,7 @@ async def test_a_reopened_store_records_each_row_as_every_reader_reads_it(
         }
         for key in rewritten:
             assert settled[key] == ("refused", "reclassified_record"), key
-        pending = await store.get_actions_needing_attestation()
+        pending = await store.get_actions_needing_attestation("dev-01")
         assert not rewritten & {row.get("record_key") for row in pending}
     finally:
         await store.close()
@@ -1207,7 +1207,7 @@ async def test_a_reopen_agrees_with_every_reader_on_hostile_types(
         assert summary["contributor_links_unresolved"] == 0
         assert not {
             row.get("record_key")
-            for row in await store.get_actions_needing_attestation()
+            for row in await store.get_actions_needing_attestation("dev-01")
         } & {
             "b-link",
             "e-text",

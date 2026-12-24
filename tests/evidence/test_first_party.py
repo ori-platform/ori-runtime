@@ -35,6 +35,7 @@ SECRET = "install-secret-for-tests"
 def _action_row(action_log_id: int = 42, **overrides) -> dict:  # noqa: D401
     row = {
         "id": action_log_id,
+        "device_id": DEVICE,
         "action_name": "emergency_cutoff",
         "tier": "D",
         "executed": True,

@@ -394,7 +394,7 @@ async def test_reconciliation_refuses_a_contributor_found_pending(
     store = StateStore(str(tmp_path / "state.db"))
     await store.open()
     try:
-        row = await store.log_action(
+        row = await store.log_action_for_event(
             ActionResult(
                 action_name="trip_relay",
                 tier="C",
@@ -403,7 +403,8 @@ async def test_reconciliation_refuses_a_contributor_found_pending(
                 action_taken="coalesced",
                 timestamp=1,
             ),
-            "t",
+            trigger_name="t",
+            device_id="test-device",
             record_kind="contributor",
             record_key="mine",
             contributed_to="holder",
@@ -443,8 +444,8 @@ async def test_a_roll_forward_reclassifies_joined_rows_a_rolled_back_release_wro
     conn = sqlite3.connect(str(db))
     conn.execute(
         "INSERT INTO action_log (action_name, tier, executed, action_taken,"
-        " trigger_name, timestamp, attestation_status)"
-        " VALUES ('trip_relay', 'C', 1, 'coalesced', 't', 1, 'pending')"
+        " trigger_name, timestamp, device_id, attestation_status)"
+        " VALUES ('trip_relay', 'C', 1, 'coalesced', 't', 1, 'test-device', 'pending')"
     )
     conn.commit()
     conn.close()
@@ -467,7 +468,7 @@ async def test_a_roll_forward_reclassifies_joined_rows_a_rolled_back_release_wro
             "idx_action_log_record_key",
             "idx_action_log_record_key_unique",
         } <= indexes
-        assert (await store.get_actions_needing_attestation()) == []
+        assert (await store.get_actions_needing_attestation("test-device")) == []
     finally:
         await store.close()
 

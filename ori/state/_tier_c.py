@@ -51,6 +51,19 @@ _TIER_C_DECISION_STATES: frozenset[str] = frozenset(
     }
 )
 
+#: The declined proposals whose safe default settled, one of them or all.
+_SETTLED_DECLINED = f"""
+              FROM tier_c_proposals AS p
+              JOIN tier_c_safe_default_intents AS i ON i.proposal_id = p.proposal_id
+             WHERE p.decision_state IN ({",".join("?" for _ in DECLINED_DECISIONS)})
+               AND i.outcome IN ({",".join("?" for _ in SETTLED_OUTCOMES)})
+               AND (? = '' OR p.proposal_id = ?)"""
+
+
+def _settled_declined_params(proposal_id: str) -> tuple[str, ...]:
+    return (*DECLINED_DECISIONS, *SETTLED_OUTCOMES, proposal_id, proposal_id)
+
+
 #: The columns a `tier_c_decision_log` export selects besides `id`, which only
 #: positions the row: gateway-api/v2's item table, before decoding. The store
 #: also keeps the reply's sender number and provider message id; neither leaves.
@@ -817,20 +830,21 @@ class TierCStore(StoreCore):
         return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
     async def get_settled_declined_tier_c_proposals(
-        self, proposal_id: str = ""
+        self, proposal_id: str = "", *, device_id: str
     ) -> list[dict]:
-        """Declined proposals whose safe default settled, with the decision's time.
+        """*device_id*'s declined proposals whose safe default settled, with the
+        decision's time.
 
         Each row is the proposal's columns, its intent's
         ``safe_default_intent_action`` and ``safe_default_outcome``, and
         ``decision_recorded_at_ms``, when the decision state was first recorded.
         """
         return await self._run_read(
-            self._get_settled_declined_tier_c_proposals_sync, proposal_id
+            self._get_settled_declined_tier_c_proposals_sync, proposal_id, device_id
         )
 
     def _get_settled_declined_tier_c_proposals_sync(
-        self, conn: sqlite3.Connection, proposal_id: str
+        self, conn: sqlite3.Connection, proposal_id: str, device_id: str
     ) -> list[dict]:
         cursor = conn.execute(
             f"""
@@ -839,17 +853,30 @@ class TierCStore(StoreCore):
                    (SELECT MIN(r.recorded_at_ms) FROM tier_c_proposal_records AS r
                      WHERE r.proposal_id = p.proposal_id
                        AND r.decision_state = p.decision_state) AS decision_recorded_at_ms
-              FROM tier_c_proposals AS p
-              JOIN tier_c_safe_default_intents AS i ON i.proposal_id = p.proposal_id
-             WHERE p.decision_state IN ({",".join("?" for _ in DECLINED_DECISIONS)})
-               AND i.outcome IN ({",".join("?" for _ in SETTLED_OUTCOMES)})
-               AND (? = '' OR p.proposal_id = ?)
+              {_SETTLED_DECLINED}
+               AND p.device_id = ? AND p.device_id <> ''
              ORDER BY p.created_at_ms, p.proposal_id
             """,
-            (*DECLINED_DECISIONS, *SETTLED_OUTCOMES, proposal_id, proposal_id),
+            (*_settled_declined_params(proposal_id), device_id),
         )
         names = [c[0] for c in cursor.description]
         return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+    async def count_foreign_declined_tier_c_proposals(self, device_id: str) -> int:
+        """Settled declined proposals of an identity other than *device_id*."""
+        return await self._run_read(
+            self._count_foreign_declined_tier_c_proposals_sync, device_id
+        )
+
+    def _count_foreign_declined_tier_c_proposals_sync(
+        self, conn: sqlite3.Connection, device_id: str
+    ) -> int:
+        (count,) = conn.execute(
+            f"SELECT COUNT(*) {_SETTLED_DECLINED}"
+            " AND NOT (p.device_id = ? AND p.device_id <> '')",
+            (*_settled_declined_params(""), device_id),
+        ).fetchone()
+        return int(count)
 
     async def mark_tier_c_safe_default_intent(
         self, proposal_id: str, outcome: str

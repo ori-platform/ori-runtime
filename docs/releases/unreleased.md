@@ -1032,6 +1032,15 @@ release is cut.
   disposition for one is decided on the obligation's bytes, so damage to the
   copy's stored bytes or digest no longer refuses it or leaves it undecided. A
   damaged copy under a stop stays in health's stopped counts.
+- **A replacement identity no longer signs the retired one's actions.** After
+  `device.id` was replaced on the same state store, reconciliation signed the
+  retired identity's `pending` and `failed` action rows into the new identity's
+  chain, and the signed payload does not name the original device. A device now
+  attests only the actions and declined Tier C proposals its own `device.id`
+  recorded, checked both where they are read and where they are signed. A row
+  naming another device, or none, keeps its status, stays in health's
+  `attestation_gap_count`, and is logged as a count at each start. Rows already
+  signed this way stay in the chain. Closes ori-runtime #1453.
 
 ## Upgrade notes
 

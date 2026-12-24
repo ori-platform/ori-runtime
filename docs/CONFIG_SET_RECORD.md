@@ -131,6 +131,13 @@ stopped (`ori/config_set/retire.py`):
   the record directory, a live record included, makes it no fresh start: a
   live record binds its device as before.
 
+The state store is kept, and the new identity signs only what it did itself.
+An action the retired identity left `pending` or `failed` is never signed into
+the new chain: it keeps its status and stays in health's
+`attestation_gap_count`, and each start logs how many there are. A declined
+Tier C proposal the retired identity opened is not attested by the new one
+either, including one the new identity's start closes.
+
 Limit: the record directory belongs to the service account, which can already
 rewrite `record.json` itself, so the record and its retired copies bind what
 an installer, a delivery or a presented document can do, never that account.

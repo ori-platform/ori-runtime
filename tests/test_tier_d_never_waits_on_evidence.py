@@ -172,6 +172,8 @@ class _RecordStore:
 
 
 class _Signer:
+    device_id = "test-device"
+
     def __init__(self, *, block: bool = False) -> None:
         self.block = block
         self.release = asyncio.Event()
@@ -661,7 +663,7 @@ class TestAStopBetweenTheActAndItsRecord:
         restarted = StateStore(path)
         await restarted.open()
         try:
-            needing = await restarted.get_actions_needing_attestation()
+            needing = await restarted.get_actions_needing_attestation("test-device")
             assert [(r["action_name"], r["tier"]) for r in needing] == [
                 ("trip_relay", "D")
             ]
