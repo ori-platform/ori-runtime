@@ -65,9 +65,11 @@ SETS=(
   # runtime-config-orchestration/v1's set transitions: the latch, freshness by
   # inventory generation and composition, held to by the configuration set.
   "runtime-config-orchestration/vectors:tests/vectors/runtime_config_orchestration:v1"
-  # runtime-health/v4. The runtime serves v3 and carries v4's
-  # application-storage fault signal into it; that row is what is consumed.
-  "runtime-health:tests/vectors/runtime_health:v4"
+  # runtime-health/v5: v4's corpus, and v5's delta for the local members. The
+  # snapshot adopts them block by block, and the consumer registry names which
+  # rows are consumed. The runtime serves no marked remote projection yet, so
+  # v5's projection corpus is excluded until it does.
+  "runtime-health:tests/vectors/runtime_health:v5:projection-vectors-v5.json"
   # Commissioned safety binding: a separate contract again, and the only
   # vendored set whose vectors describe physical commissioning rather than
   # evidence carriage. It pins independently because it has no reason to move

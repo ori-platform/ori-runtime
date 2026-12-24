@@ -333,7 +333,9 @@ schedules and the cooldown it charges) runs in the reading's sensor lane:
   added or reloaded meanwhile is first evaluated on the next reading, and the
   skipped evaluation is not counted as superseded.
 - **Replacement is counted,** per sensor, and the waiting event's intake time
-  is kept on the monotonic clock, so its age is known. Under overload a Tier A
+  is kept on the monotonic clock, so its age is known. The health socket serves
+  both in runtime-health/v5's `event_intake` block; the lane that unconfigured
+  sensor ids share has no sensor to name, so it is not listed. Under overload a Tier A
   to C trigger that would match only a replaced reading does not fire, and its
   hooks do not run, so skill state they would update is not updated.
 - **One scope, one task.** The event's arbitration scope is opened and closed

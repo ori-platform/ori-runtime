@@ -352,6 +352,7 @@ class HealthSnapshot(Commissioning):
             "firmware_controller_profiles": (
                 await self._firmware_controller_profiles_health()
             ),
+            "event_intake": self._event_intake_health(),
             "telemetry_export": self._telemetry_export_health(),
             "mqtt_ingress": self._mqtt_ingress_health(),
             "gateway_publication": self._gateway_publication_health(),
@@ -745,6 +746,30 @@ class HealthSnapshot(Commissioning):
             "expires_at_ms": int(posture.expires_at_ms),
             "gateway_last_heartbeat_ms": posture.gateway_last_heartbeat_ms,
         }
+
+    def _event_intake_health(self) -> dict[str, Any]:
+        """runtime-health/v5 `event_intake`: what each sensor's lane superseded.
+
+        Local only, and it decides no severity. The counts are the process's
+        own, so the block is always `available`. The lane unconfigured sensor
+        ids share is one no sensor id names, so it has no entry.
+        """
+        coordinator = self._dispatch_coordinator
+        sensors: list[dict[str, Any]] = []
+        for sensor_id, intake in (coordinator.intake() if coordinator else {}).items():
+            age_s = intake.waiting_age_s
+            if sensor_id is None or (intake.superseded == 0 and age_s is None):
+                continue
+            sensors.append(
+                {
+                    "sensor_id": sensor_id,
+                    "superseded": intake.superseded,
+                    "waiting_ms": None if age_s is None else max(0, int(age_s * 1000)),
+                }
+            )
+        # Code-point order is UTF-8 byte order.
+        sensors.sort(key=lambda entry: str(entry["sensor_id"]))
+        return {"state": "available", "sensors": sensors}
 
     def _gateway_publication_health(self) -> dict[str, Any]:
         """runtime-health/v4 `gateway_publication`: a clock stopping publication.

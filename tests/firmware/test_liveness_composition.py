@@ -44,6 +44,7 @@ from ori.security.firmware.liveness import (
     FirmwareLivenessSupervisor,
 )
 from ori.state.store import StateStore
+from tests.empty_outbox import EmptyOutboxStore
 from tests.firmware.declaring import declaring_message, envelope_under
 
 _RUNTIME_SEED = secrets.token_bytes(32)  # never a committed seed
@@ -598,6 +599,7 @@ def _runtime_with_scheduler(scheduler):
     runtime = OriRuntime(config_path="ori.yaml")
     runtime._device_id = "dev-01"
     runtime._firmware_liveness_scheduler = scheduler
+    runtime._state_store = EmptyOutboxStore()  # type: ignore[assignment]
     return runtime
 
 

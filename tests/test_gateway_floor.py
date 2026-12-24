@@ -22,7 +22,9 @@ from ori.gateway.node_heartbeat import (
     DEGRADATION_REASONS,
     FLOOR_DEGRADATION_REASONS,
     GATEWAY_FLOOR_RELEASE,
+    SNAPSHOT_ONLY_REASONS,
     adopted_degradation_reasons,
+    snapshot_degradation_reasons,
 )
 from ori.runtime import OriRuntime
 from ori.runtime._health_status import named_floor_conditions
@@ -155,10 +157,24 @@ def test_every_floor_token_is_a_degraded_v4_condition() -> None:
         "evidence_registration_overdue",
         "evidence_delivery_stopped",
         "evidence_application_defect",
+        "firmware_signing_domains_undeclared",
+        "subsystem_starting",
     }
     for token in FLOOR_DEGRADATION_REASONS:
         assert HEALTH_V4["conditions"][token] == "degraded", token
     assert not FLOOR_DEGRADATION_REASONS & DEGRADATION_REASONS
+
+
+def test_a_critical_token_is_named_in_the_snapshot_and_never_adopted_on_the_wire() -> (
+    None
+):
+    assert {"subsystem_state_unknown_critical"} == SNAPSHOT_ONLY_REASONS
+    for token in SNAPSHOT_ONLY_REASONS:
+        assert HEALTH_V4["conditions"][token] == "critical", token
+    assert not SNAPSHOT_ONLY_REASONS & adopted_degradation_reasons()
+    assert snapshot_degradation_reasons() == (
+        adopted_degradation_reasons() | SNAPSHOT_ONLY_REASONS
+    )
 
 
 async def test_a_critical_snapshot_never_carries_a_token_above_its_wire_status(
@@ -178,6 +194,7 @@ async def test_a_critical_snapshot_never_carries_a_token_above_its_wire_status(
             "active_triggers": [],
             "degradation_reasons": sorted(
                 FLOOR_DEGRADATION_REASONS
+                | SNAPSHOT_ONLY_REASONS
                 | {"protection_degraded_alert_delivery_unconfirmed"}
             ),
         },
@@ -197,6 +214,7 @@ def test_with_no_floor_only_v1_tokens_are_adopted(
 ) -> None:
     monkeypatch.setattr(node_heartbeat_module, "GATEWAY_FLOOR_RELEASE", None)
     assert adopted_degradation_reasons() == DEGRADATION_REASONS
+    assert snapshot_degradation_reasons() == DEGRADATION_REASONS
     assert (
         node_heartbeat_module._wire_degradation_reasons(
             sorted(FLOOR_DEGRADATION_REASONS)
@@ -220,6 +238,10 @@ def _holding_every_floor_condition() -> dict[str, Any]:
             "signing_clock_refusing": False,
         },
         "alert_outbox": {"state": "unavailable"},
+        "firmware_liveness": {
+            "state": "starting",
+            "undeclared_device_ids": ["fw-01"],
+        },
         "evidence": {
             "registration_confirmation_overdue": True,
             "delivery_stop_status": "epoch_stopped",
@@ -233,6 +255,9 @@ def test_with_no_floor_the_snapshot_names_no_floor_token(
 ) -> None:
     snapshot = _holding_every_floor_condition()
     assert named_floor_conditions(snapshot) == [
+        "subsystem_starting",
+        "firmware_signing_domains_undeclared",
+        "subsystem_state_unknown_critical",
         "gateway_publication_clock_refused",
         "evidence_registration_overdue",
         "evidence_delivery_stopped",

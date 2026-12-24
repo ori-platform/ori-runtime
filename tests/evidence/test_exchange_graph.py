@@ -756,6 +756,10 @@ VECTOR_CONSUMERS = {
         "test_health_status_fold.py"
         "::test_the_storage_fault_folds_at_runtime_health_v4s_severity",
     ),
+    # `event_intake_cases` only: the other v5 members are not served yet.
+    ("runtime_health", "delta-vectors-v5"): (
+        "test_event_intake_health.py::test_the_checker_draws_each_corpus_verdict",
+    ),
     ("firmware_commands", "command-vectors-v2"): (
         "firmware/test_commands.py::test_signer_reproduces_vector_bytes",
         "firmware/test_commands.py::test_signer_never_produces_a_refused_signature",
