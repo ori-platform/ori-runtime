@@ -33,8 +33,8 @@ _WITHHELD_NUMBER = "[number withheld]"
 
 
 def _written_as(contact: str) -> re.Pattern[str]:
-    """*contact* however it is written: with separators, `+` or `00`, or a `0`
-    for its one to three digit country code. Not a number: as it stands."""
+    """*contact* with separators, `+` or `00`, or, from ten digits, a `0` for its
+    one to three digit country code. Not a number: as it stands."""
     digits = re.sub(r"\D", "", contact)
     if len(digits) < 7 or not re.fullmatch(r"(?:whatsapp:)?[\d\s+().-]+", contact):
         return re.compile(re.escape(contact))
@@ -42,14 +42,16 @@ def _written_as(contact: str) -> re.Pattern[str]:
     def spaced(number: str) -> str:
         return r"[\s().-]*".join(number)
 
-    national = "|".join(spaced("0" + digits[code:]) for code in (1, 2, 3))
-    return re.compile(rf"(?<!\d)(?:(?:\+|00)?{spaced(digits)}|{national})(?!\d)")
+    # A shorter contact without its country code could match a measurement.
+    codes = (1, 2, 3) if len(digits) >= 10 else ()
+    national = "".join("|" + spaced("0" + digits[code:]) for code in codes)
+    return re.compile(rf"(?<!\d)(?:(?:\+|00)?{spaced(digits)}{national})(?!\d)")
 
 
 def display_text(message: str, contacts: Iterable[str] = ()) -> str:
     """*message* as the record's `text`: no phone number, at most 512 bytes.
 
-    An international number, and each of *contacts* however it is written, is
+    An international number, and each of *contacts* as `_written_as` finds it, is
     replaced, and the end is cut on a character boundary.
     """
     text = str(message)

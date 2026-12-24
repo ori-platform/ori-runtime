@@ -848,6 +848,8 @@ def test_the_text_names_no_number_and_keeps_whole_characters() -> None:
             assert shown == "call [number withheld] now", (contact, written)
         for other in ("08031234568", "108031234567", "080312345670", "3480 W"):
             assert display_text(f"at {other}.", (contact,)) == f"at {other}."
+    assert display_text("Leak 0.1234 A", ("5551234",)) == "Leak 0.1234 A"
+    assert display_text("call 555-1234", ("5551234",)) == "call [number withheld]"
     assert display_text("mail a@b.ng or aab.ng", ("a@b.ng",)) == (
         "mail [number withheld] or aab.ng"
     )
