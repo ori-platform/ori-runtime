@@ -246,9 +246,9 @@ release is cut.
   line: a closed-terminal zone with a latched trip, active or orphaned, has
   its line left untaken, so software never asserts the close that taking it
   de-energised would, and no zone with a latched trip gets the plain startup
-  command. An untaken line sits at its controller-loss state, which on a
-  closed-terminal zone is closed: a latched trip there is not held open
-  across a restart, and its safety case rests on mechanical latching or an
+  command. Nothing drives an untaken line, so on a closed-terminal zone the
+  circuit is closed whenever that leaves the coil de-energised: a latched trip
+  there is not held open across a restart, and its safety case rests on mechanical latching or an
   interlock, as the commissioned mapping states. `binding_mismatch` reports a pair held
   under another binding or whose zone left the binding in force, not an
   orphan whose profile alone stopped activating. This is safety-profile/v1

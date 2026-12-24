@@ -124,8 +124,9 @@ wrong inverts every later command — an instruction to release the coil
 energises it. So the startup coil command is not exempt: a provisional binding
 leaves the output untouched.
 
-**An untouched output is not a safe circuit.** It preserves whatever
-controller-loss state the site commissioned, which may be `closed`. Health
+**An untouched output is not a safe circuit.** The runtime drives nothing, so
+the circuit stays in whatever state the undriven line leaves it, which may be
+`closed`. Health
 reports such a zone `unavailable`, never protected.
 
 **A revision invalidates the proof leg by leg.** A revision changing any field
@@ -287,15 +288,15 @@ coil power is only a fail-safe where commissioning has established that the
 resulting terminal state is acceptable.** On a zone whose de-energised state is
 the hazardous one, the same mechanism creates the hazard it exists to prevent.
 The site-specific safety design decides, not the coil terminology; the
-remaining option is accepting that a crashed controller leaves the coil where
-it was commanded.
+remaining option is accepting that a controller that fails may leave the coil
+where it was commanded.
 
 This is why a binding's `de_energised_terminal_state` describes what the circuit
 does when the **coil loses power**, and not what it does when the controller
 dies. The two were discussed together before they were measured apart.
 
-Releasing the pin leaves the line undriven. That is not by itself the zone's
-commissioned controller-loss condition: the operation does not read back the
+Releasing the pin leaves the line undriven. That stands in for none of the
+controller-loss conditions: the operation does not read back the
 pull the platform leaves, and neither process death nor loss of power is
 reproduced by a released line. Of loss of coil power, process loss, kernel
 failure and controller reset, a binding states only the first, as

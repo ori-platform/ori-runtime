@@ -32,11 +32,12 @@ Used for Tier B (soft physical) and Tier D (safety-critical) actions.
       the line always drives it, so the coil state is chosen at acquisition:
       ``de_energised`` for startup, or the state a caller is deliberately
       taking the line at.
-    - **A released line is not the zone's controller-loss condition.**
+    - **A released line stands in for no controller-loss condition.**
       The modes were measured apart on the bench Pi 4 (2026-09-01):
       power loss and reset de-energise; abrupt process loss leaves the
-      pad driving.  Another platform is unqualified until it is measured
-      as a platform, never at a site.
+      pad driving.  That is one bench record: no platform is qualified,
+      because no qualification contract exists yet, and none of these
+      modes is ever induced at a site.
     - Test with the load de-energised before connecting live circuits.
     - Never operate a relay above its rated duty cycle.
 
@@ -417,9 +418,8 @@ class RelayAction:
         the pin an output. This surrenders the line; what the coil then does is
         whatever the wiring does with the line undriven.
 
-        That is not the zone's controller-loss condition, and this does not
-        establish one. Those are two conditions, and on a Pi 4 they were
-        measured to differ: losing power de-energises the coil, while a process
+        That stands in for no controller-loss condition, and this establishes
+        none. On a Pi 4 two of them were measured to differ: losing coil power de-energises the coil, while a process
         killed outright leaves the pad driving and the coil commanded, because
         releasing a line needs code to run and SIGKILL is defined by code not
         running. No release written here can cover that mode.
