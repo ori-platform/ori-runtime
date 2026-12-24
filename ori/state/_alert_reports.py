@@ -182,6 +182,8 @@ class AlertReportStore(StoreCore):
         outcome: str,
         detail: str | None,
         provider_message_id: str,
+        *,
+        reported: bool = True,
     ) -> bool:
         assert self._conn is not None
         last = self._conn.execute(
@@ -195,8 +197,8 @@ class AlertReportStore(StoreCore):
             return False
         self._conn.execute(
             "INSERT INTO alert_observations (attempt_seq, observation_seq,"
-            " prior_outcome, outcome, detail) VALUES (?, ?, ?, ?, ?)",
-            (attempt_seq, seq, prior, outcome, detail),
+            " prior_outcome, outcome, detail, queued) VALUES (?, ?, ?, ?, ?, ?)",
+            (attempt_seq, seq, prior, outcome, detail, int(not reported)),
         )
         if outcome == "accepted" and provider_message_id:
             self._conn.execute(
@@ -242,7 +244,8 @@ class AlertReportStore(StoreCore):
         `unconfirmed`.
 
         Its call may have been made before the process stopped, and no answer
-        to it can now arrive. A later attempt is this process's own.
+        to it can now arrive. A later attempt is this process's own. An `app`
+        attempt is a handover that resumes: its publisher records its silence.
         """
         return await self._run_write(self._observe_unobserved_attempts_sync, before_ms)
 
@@ -252,7 +255,7 @@ class AlertReportStore(StoreCore):
             "INSERT INTO alert_observations (attempt_seq, observation_seq,"
             " prior_outcome, outcome, detail)"
             " SELECT attempt_seq, 1, NULL, 'unconfirmed', NULL FROM alert_attempts"
-            " WHERE attempted_at_ms < ?"
+            " WHERE attempted_at_ms < ? AND channel != 'app'"
             " AND attempt_seq NOT IN (SELECT attempt_seq FROM alert_observations)",
             (before_ms,),
         )

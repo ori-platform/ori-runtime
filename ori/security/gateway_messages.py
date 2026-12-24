@@ -1252,8 +1252,11 @@ def _wall_now_ms() -> int:
 
 
 #: The member whose value is the signing input's correlation, per message type
-#: (gateway-api/v2): a LAN proposal and its reply correlate by `proposal_id`.
+#: (gateway-api/v2): a LAN proposal and its reply correlate by `proposal_id`,
+#: an app notice and its acknowledgement by `alert_id` (app-notice/v1).
 _CORRELATION_MEMBER: dict[str, str] = {
+    "app_notice": "alert_id",
+    "app_notice_ack": "alert_id",
     "lan_proposal": "proposal_id",
     "lan_customer_reply": "proposal_id",
 }
