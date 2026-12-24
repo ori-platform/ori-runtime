@@ -632,7 +632,13 @@ release is cut.
   the model is not told whether an action ran. A model that writes its reasoning
   into its answer is not supported. With causal memory enabled (it is off by
   default), an answer cached before the upgrade can still be replayed. Closes ori-runtime #1447.
-
+- **A safety pair that was never measured is reported so from the start.** An
+  active pair's `measurement_degraded` in health is `true` until the safety
+  registry evaluates its first credible reading since the start. Before, a pair
+  whose sensor nothing delivers to the registry, such as a firmware node's
+  channel, read as measured until the loss bound passed. Its notice is still
+  sent once the bound passes. Every shipped profile is a candidate, so no
+  device has an active pair today.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

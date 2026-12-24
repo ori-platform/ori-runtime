@@ -768,6 +768,13 @@ class SafetyRegistry:
             return "not_drivable"
         return "unestablished"
 
+    def _unmeasured(self, pair: tuple[str, str]) -> bool:
+        """Health's `measurement_degraded`: true too until an active pair's first
+        credible reading, since a sensor no path delivers never sends one."""
+        return pair in self._measurement_degraded or (
+            pair in self._active and pair not in self._last_credible_ms
+        )
+
     def _protection_claim(
         self, pair: tuple[str, str], activation: str, drivability: str
     ) -> str:
@@ -795,7 +802,7 @@ class SafetyRegistry:
             return "unprotected"
         if drivability != "drivable":
             return "unprotected"
-        if pair in self._measurement_degraded or pair in self._rejected_active:
+        if self._unmeasured(pair) or pair in self._rejected_active:
             return "unprotected"
         machine = self._machines.get(pair)
         if machine is None or machine.orphaned:
@@ -853,7 +860,7 @@ class SafetyRegistry:
             "trip_state": machine.state if machine is not None else "inactive",
             "command_status": machine.command_status if machine is not None else "none",
             "effect_verified": machine.effect if machine is not None else "unknown",
-            "measurement_degraded": pair in self._measurement_degraded,
+            "measurement_degraded": self._unmeasured(pair),
             "rejected_input_active": pair in self._rejected_active,
             "last_rejected_reason": self._last_rejected_reason.get(pair, ""),
             "binding_seq": binding_seq,
@@ -928,8 +935,7 @@ class SafetyRegistry:
                     "accepted_open_under_binding_in_force": (
                         m.accepted_open_under_binding_in_force
                     ),
-                    "measurement_degraded": (zone_id, profile_id)
-                    in self._measurement_degraded,
+                    "measurement_degraded": self._unmeasured((zone_id, profile_id)),
                     "rejected_input_active": (zone_id, profile_id)
                     in self._rejected_active,
                     "last_credible_at_ms": self._last_credible_ms.get(

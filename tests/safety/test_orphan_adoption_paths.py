@@ -409,13 +409,16 @@ async def test_an_orphan_never_claims_protection(
     registry, _ = build(store, BASE, binding_seq=3)
     await registry.restore()
     registry._machines[PAIR].effect_report("matched")
+    await registry.observe_reading(BASE.sensor_id, 5.0, BASE.unit, 1.0)
     [entry] = registry.safety_zones(undeclared_device_ids=frozenset())
     assert entry["protection_claim"] == "protected"
 
     orphan, _ = build(store, BASE, binding_seq=5)
     await orphan.restore()
     orphan._machines[PAIR].effect_report("matched")
+    await orphan.observe_reading(BASE.sensor_id, 5.0, BASE.unit, 1.0)
     [entry] = orphan.safety_zones(undeclared_device_ids=frozenset())
+    assert entry["measurement_degraded"] is False
     assert entry["protection_claim"] == "unprotected"
 
 

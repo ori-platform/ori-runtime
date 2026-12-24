@@ -848,6 +848,37 @@ async def test_a_clean_pair_claims_protection_once_the_backend_can_be_asked(
     assert _entry(registry)["protection_claim"] == "protected"
 
 
+async def test_a_pair_that_was_never_measured_does_not_claim_protection(
+    store: StateStore, monkeypatch
+) -> None:
+    """A sensor the registry is never given, such as a node channel nothing
+    delivers, reads as unmeasured from the start, not once the loss bound has
+    passed, and the entry carries the member that says so. The start-up window
+    raises no notice of its own."""
+    _backend_answers_drivable(monkeypatch)
+    registry, _, sink, clock = build_watched(store)
+    await registry.start()
+
+    async def claims() -> tuple[bool, str]:
+        await registry.watch_measurement_loss()
+        entry = _entry(registry)
+        pair = registry.health_snapshot()["pairs"][f"{PAIR[0]}/{PAIR[1]}"]
+        assert pair["measurement_degraded"] == entry["measurement_degraded"]
+        return entry["measurement_degraded"], entry["protection_claim"]
+
+    assert await claims() == (True, "unprotected")
+    assert sink.notices == []
+    # A rejected reading measures nothing either.
+    await registry.observe_reading("main-distribution-current", 5.0, "volt", 1.0)
+    assert await claims() == (True, "unprotected")
+    # The loss notice is still sent once, when the bound passes.
+    clock.now += 60_001
+    assert await claims() == (True, "unprotected")
+    assert sink.notices.count(("measurement_loss", "main-distribution")) == 1
+    await registry.observe_reading("main-distribution-current", 5.0, "ampere", 1.0)
+    assert await claims() == (False, "protected")
+
+
 async def test_a_degraded_measurement_withdraws_the_claim_for_its_pair_only(
     store: StateStore, monkeypatch
 ) -> None:
@@ -1080,6 +1111,7 @@ async def test_an_unavailable_sensor_with_no_pair_is_not_an_error(
     """Most sensors carry no safety pair; the runtime tells the registry anyway."""
     registry, _ = build(store)
     await registry.start()
+    await registry.observe_reading("main-distribution-current", 5.0, "ampere", 1.0)
 
     told = await registry.note_sensor_unavailable(
         "some-other-sensor", "could not be connected"
