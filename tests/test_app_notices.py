@@ -1049,7 +1049,7 @@ async def test_a_triggers_app_text_is_the_runtimes_own(
     )
     context.event.reading = SensorReading(
         sensor_id="tank-1",
-        sensor_type=PROSE if trigger == PROSE else "fuel_level",
+        sensor_type=PROSE if trigger == PROSE else "lorawan_tank_level",
         value=11.5,
         unit=PROSE if trigger == PROSE else "percent",
         timestamp=1,
@@ -1062,7 +1062,7 @@ async def test_a_triggers_app_text_is_the_runtimes_own(
     assert json.loads(row["record"])["body"]["text"] == (
         "Ori alert: tank-1 read 11.5."
         if trigger == PROSE
-        else "Ori alert: fuel_low: tank-1 (fuel_level) read 11.5 percent."
+        else "Ori alert: fuel_low: tank-1 (lorawan_tank_level) read 11.5 percent."
     )
 
 
@@ -1089,6 +1089,28 @@ async def test_an_odd_reading_puts_no_prose_on_app_and_holds_no_sms(
     assert sent["message"] == "The tank is hot."
     (row,) = await notices(rig.store)
     assert json.loads(row["record"])["body"]["text"] == f"Ori alert: {said}."
+
+
+@pytest.mark.parametrize(
+    ("kind", "unit", "said"),
+    [
+        ("temperature", "°C", "s (temperature) read 4 celsius"),
+        ("Tunde", "Tunde", "s read 4"),
+        ("Temperature", "Celsius", "s read 4"),
+        ("temperature ", " celsius", "s read 4"),
+    ],
+    ids=["known", "one_word", "case", "spaces"],
+)
+async def test_an_app_text_shows_only_a_type_and_unit_the_release_knows(
+    rig: Rig, kind: str, unit: str, said: str
+) -> None:
+    context = _context()
+    context.event.reading = SensorReading("s", kind, 4, unit, 1, 1.0)
+    await _execute(rig, "sms", context)
+    (row,) = await notices(rig.store)
+    assert json.loads(row["record"])["body"]["text"] == (
+        f"Ori alert: generator_started: {said}."
+    )
 
 
 async def test_an_app_text_without_a_reading_names_the_trigger_and_source(

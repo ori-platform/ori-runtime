@@ -15,12 +15,13 @@ from ori.actions.alert_delivery import AlertSendReceipt, NoticeKind, OutboundAle
 from ori.config import Config
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_recovery_context import ProposalContext
+from ori.runtime._known_readings import KNOWN_SENSOR_TYPES, KNOWN_UNITS
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger("ori.runtime")
 
 SETUP_NOTIFICATION_MAX_CHARS = 320
-#: A name or unit an app notice may show: one short token, never prose.
+#: A name an app notice may show: one short token, never prose.
 _SHOWN_TOKEN = re.compile(r"[\w%°/.:²³-]{1,64}")
 
 
@@ -111,10 +112,11 @@ def _app_text(ctx: SkillContext) -> str:
         r = event.reading
         source = shown(r.sensor_id) or "a sensor"
         number = isinstance(r.value, (int, float)) and not isinstance(r.value, bool)
-        kind = shown(r.sensor_type)
+        kind = r.sensor_type if r.sensor_type in KNOWN_SENSOR_TYPES else ""
+        unit = KNOWN_UNITS.get(r.unit, "")
         named.append(
             f"{source}{f' ({kind})' if kind else ''} "
-            + (f"read {r.value} {shown(r.unit)}" if number else "gave no number")
+            + (f"read {r.value} {unit}" if number else "gave no number")
         )
     elif shown(event.sensor_id) != named[0]:
         named.append(shown(event.sensor_id))
