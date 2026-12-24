@@ -450,17 +450,15 @@ class SafetyRegistry:
         for pair in self._by_sensor.get(sensor_id, ()):
             try:
                 verdict, tripped = self._judge(pair, value, unit, quality, signed)
+                verdicts[pair] = verdict
+                if tripped:
+                    # Before any await, so the retry loop finds the lease taken.
+                    intents[pair] = self._append_intent(pair, self._active[pair])
             except Exception as exc:
                 logger.exception(
                     "[safety] judging a reading failed zone=%s profile=%s", *pair
                 )
                 failures.append(exc)
-                continue
-            verdicts[pair] = verdict
-            if tripped:
-                # Before any await: an unsettled intent is what keeps the retry
-                # loop from commanding the same trip.
-                intents[pair] = self._append_intent(pair, self._active[pair])
         accepted = await self._command_trips(intents, commanded, failures)
         for pair, verdict in verdicts.items():
             if verdict.verdict == "rejected_input":
@@ -546,15 +544,25 @@ class SafetyRegistry:
             if commanded is not None:
                 commanded()
             return {}
-        results = await asyncio.gather(
-            *(
-                self._attempt_command(
-                    pair, self._active[pair], self._machines[pair], intent, answered
-                )
-                for pair, intent in intents.items()
-            ),
-            return_exceptions=True,
-        )
+        not_begun = set(intents)
+
+        async def attempt(
+            pair: tuple[str, str], intent: asyncio.Future[None]
+        ) -> bool | None:
+            not_begun.discard(pair)
+            return await self._attempt_command(
+                pair, self._active[pair], self._machines[pair], intent, answered
+            )
+
+        try:
+            results = await asyncio.gather(
+                *(attempt(pair, intent) for pair, intent in intents.items()),
+                return_exceptions=True,
+            )
+        finally:
+            # A task cancelled before its first step never ran to release its own.
+            for pair in not_begun:
+                self._machines[pair].release_driver_attempt()
         accepted: dict[tuple[str, str], bool | None] = {}
         for pair, result in zip(intents, results, strict=True):
             if isinstance(result, BaseException):
@@ -631,21 +639,28 @@ class SafetyRegistry:
     def _append_intent(
         self, pair: tuple[str, str], entry: ActivePair
     ) -> asyncio.Future[None]:
-        """Start one attempt's intent append, unsettled from this call on.
+        """Take one attempt's driver lease and start its intent append. The
+        lease is `_command`'s to answer or release from here.
 
         The append is never cancelled: a cancelled coroutine's SQLite work keeps
         running in its thread and could commit after the record, which a restart
         would read as a newer unresolved intent. It runs to completion on its
         own, and the record write queues behind it."""
-        intent_task = asyncio.ensure_future(
-            self._journal.append_intent(
-                *pair,
-                attempt_id=str(uuid4()),
-                binding_seq=entry.binding_seq,
-                outcome=entry.outcome,
-                created_at_ms=now_ms(),
+        machine = self._machines[pair]
+        machine.begin_driver_attempt()
+        try:
+            intent_task = asyncio.ensure_future(
+                self._journal.append_intent(
+                    *pair,
+                    attempt_id=str(uuid4()),
+                    binding_seq=entry.binding_seq,
+                    outcome=entry.outcome,
+                    created_at_ms=now_ms(),
+                )
             )
-        )
+        except BaseException:
+            machine.release_driver_attempt()
+            raise
         self._unsettled_intents[pair] = intent_task
         return intent_task
 
@@ -678,7 +693,30 @@ class SafetyRegistry:
         intent_task: asyncio.Future[None],
     ) -> bool | None:
         """Command the outcome once the intent settles or its deadline passes;
-        None when the driver gave no answer."""
+        None when the driver gave no answer. Every way out but the driver's
+        answer releases the lease, or no retry could ever follow."""
+        try:
+            await self._await_intent(pair, intent_task)
+            accepted = await self._executor.execute(
+                self._authority,
+                pair,
+                entry.outcome,
+                binding_seq=entry.binding_seq,
+                actuator_identity=entry.actuator_identity,
+            )
+            machine.record_driver_result(accepted=accepted)
+        except BaseException as exc:
+            machine.release_driver_attempt()
+            if not isinstance(exc, Exception):
+                raise
+            logger.exception("[safety] trip command raised zone=%s", pair[0])
+            return None
+        return accepted
+
+    async def _await_intent(
+        self, pair: tuple[str, str], intent_task: asyncio.Future[None]
+    ) -> None:
+        """Wait for the intent to settle, for its deadline at most."""
         done, _ = await asyncio.wait(
             {intent_task}, timeout=TRIP_INTENT_APPEND_DEADLINE_MS / 1000
         )
@@ -697,21 +735,6 @@ class SafetyRegistry:
                 "[safety] trip intent append missed the deadline zone=%s", pair[0]
             )
             intent_task.add_done_callback(lambda t: t.cancelled() or t.exception())
-        machine.begin_driver_attempt()
-        try:
-            accepted = await self._executor.execute(
-                self._authority,
-                pair,
-                entry.outcome,
-                binding_seq=entry.binding_seq,
-                actuator_identity=entry.actuator_identity,
-            )
-        except Exception:
-            logger.exception("[safety] trip command raised zone=%s", pair[0])
-            machine.release_driver_attempt()
-            return None
-        machine.record_driver_result(accepted=accepted)
-        return accepted
 
     async def _persist_record(
         self,
@@ -757,9 +780,12 @@ class SafetyRegistry:
             entry = self._active.get(pair)
             if entry is None:
                 continue
-            intent = self._append_intent(pair, entry)
-            await self._attempt_command(pair, entry, machine, intent)
             attempted += 1
+            try:
+                intent = self._append_intent(pair, entry)
+                await self._attempt_command(pair, entry, machine, intent)
+            except Exception:
+                logger.exception("[safety] trip retry failed zone=%s", pair[0])
         return attempted
 
     def _record_binding_seq(self, machine: ZoneTripState) -> int:
@@ -818,9 +844,13 @@ class SafetyRegistry:
         if self._alert_sink is None:
             logger.error("[safety] %s (no alert sink wired): %s", kind, message)
             return False
-        delivered = await self._alert_sink.send(
-            kind=kind, zone_id=pair[0], profile_id=pair[1], message=message
-        )
+        try:
+            delivered = await self._alert_sink.send(
+                kind=kind, zone_id=pair[0], profile_id=pair[1], message=message
+            )
+        except Exception:
+            logger.exception("[safety] the alert sink raised zone=%s", pair[0])
+            delivered = False
         if not delivered:
             logger.error(
                 "[safety] %s notice not delivered or queued: %s", kind, message
@@ -895,12 +925,20 @@ class SafetyRegistry:
     async def run_retry_loop(self, shutdown: asyncio.Event) -> None:
         """Bounded backoff, no terminal limit, stops only on shutdown; each
         pass also runs the measurement-loss watch, so its cadence is bounded
-        by the backoff cap."""
+        by the backoff cap. A step that fails ends neither the pass nor the
+        loop: nothing else retries a trip."""
         delay = RETRY_BACKOFF_BASE_S
         while not shutdown.is_set():
-            await self.watch_measurement_loss()
-            attempted = await self.retry_pending_once()
-            attempted += await self.retry_records_once()
+            attempted = 0
+            for step in (
+                self.watch_measurement_loss,
+                self.retry_pending_once,
+                self.retry_records_once,
+            ):
+                try:
+                    attempted += await step() or 0
+                except Exception:
+                    logger.exception("[safety] %s failed", step.__name__)
             delay = (
                 RETRY_BACKOFF_BASE_S
                 if attempted
