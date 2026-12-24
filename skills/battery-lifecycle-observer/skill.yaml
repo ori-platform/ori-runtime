@@ -52,28 +52,28 @@ triggers:
 prompts:
   battery_deep_discharge_risk: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
+    Explain to a non-technical building owner why
     deep battery discharge is risky and why action now matters.
     Do not include timestamps, percentages, units, currency, or action statements.
     Example: "Your backup battery has stayed too low for too long, which can shorten its life quickly."
 
   battery_cycle_stress: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
+    Explain to a non-technical building owner why
     heavy battery cycling increases wear and future replacement risk.
     Do not include timestamps, percentages, units, currency, or action statements.
     Example: "Your battery has been cycling heavily this week, which can speed up wear."
 
   battery_emergency_cutoff: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
-    the battery was cut off before full discharge.
+    Explain to a non-technical building owner why
+    a critically low battery can be damaged.
     Do not include timestamps, percentages, units, currency, or action statements.
-    Example: "The backup battery dropped critically low, so Ori cut it off to prevent permanent damage."
+    Example: "The backup battery is critically low, and draining it further can damage it permanently."
 
   olax_voltage_decay_degraded: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
+    Explain to a non-technical building owner why
     fast battery voltage drop during outage is a concern.
     Do not include timestamps, percentages, units, currency, or action statements.
     Example: "Your backup unit is draining faster than normal during outages, which suggests weakening battery health."

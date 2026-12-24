@@ -48,13 +48,13 @@ prompts:
     Hardhat PPE violation score: {value}
     Detection quality: {quality}
     Evaluate whether this is likely a true missing-hardhat safety violation.
-    Give 2 short operator actions in plain language.
+    Say what the operator should check first.
 
   vest_violation_detected: |
     Safety vest PPE violation score: {value}
     Detection quality: {quality}
     Evaluate whether this is likely a true missing-vest safety violation.
-    Give 2 short operator actions in plain language.
+    Say what the operator should check first.
 
 actions:
   available:

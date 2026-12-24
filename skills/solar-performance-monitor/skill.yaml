@@ -55,14 +55,14 @@ triggers:
 prompts:
   solar_output_degraded: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
+    Explain to a non-technical building owner why
     solar output is below expectation and what typically causes it.
     Do not include timestamps, currency, percentages, units, or action statements.
     Example: "Your solar panels are producing less power than expected, which is often caused by dust or shading."
 
   solar_underperforming_daytime: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical business owner explaining the
+    Explain to a non-technical business owner the
     likely cause and why it matters.
     Do not include timestamps, currency, percentages, units, or action statements.
     Example: "Your solar output is lower than expected for this time of day,
@@ -70,7 +70,7 @@ prompts:
 
   battery_not_charging_when_pv_available: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical business owner explaining the
+    Explain to a non-technical business owner the
     likely cause and why it matters.
     Do not include timestamps, currency, percentages, units, or action statements.
     Example: "Your battery is not charging even with good sun, which can reduce
@@ -78,7 +78,7 @@ prompts:
 
   unexpected_grid_draw_with_good_sun: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical business owner explaining the
+    Explain to a non-technical business owner the
     likely cause and why it matters.
     Do not include timestamps, currency, percentages, units, or action statements.
     Example: "You are drawing notable power from the grid despite strong solar

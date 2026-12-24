@@ -85,16 +85,16 @@ triggers:
 prompts:
   sustained_overdraw: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining the
+    Explain to a non-technical building owner the
     most likely cause and why it matters.
     Do not include timestamps, currency, percentages, units, or action
     statements.
-    Example: "Your generator kept running longer than needed after grid power
-    returned, which wastes fuel."
+    Example: "Your building has been drawing more current than usual, which
+    raises your energy cost."
 
   sudden_load_spike: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining the
+    Explain to a non-technical building owner the
     most likely cause and why it matters.
     Do not include timestamps, currency, percentages, units, or action
     statements.
@@ -103,7 +103,7 @@ prompts:
 
   unstable_power_draw: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining the
+    Explain to a non-technical building owner the
     most likely cause and why it matters.
     Do not include timestamps, currency, percentages, units, or action
     statements.
@@ -112,7 +112,7 @@ prompts:
 
   dangerous_overcurrent: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining the
+    Explain to a non-technical building owner the
     immediate risk in plain language.
     Do not include timestamps, currency, percentages, units, or action
     statements.
@@ -121,31 +121,31 @@ prompts:
 
   voltage_overvoltage: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
+    Explain to a non-technical building owner why
     a sudden voltage spike is dangerous to connected equipment.
     Do not include timestamps, currency, percentages, units, or action statements.
     Example: "An unusually high voltage arrived from the grid and can damage sensitive electronics."
 
   grid_phcn_restored: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
-    Ori switched the building back to grid power.
+    Explain to a non-technical building owner that
+    grid voltage has returned to a normal level.
     Do not include timestamps, currency, percentages, units, or action statements.
-    Example: "PHCN power returned to normal levels, so Ori switched the building back to grid supply."
+    Example: "PHCN voltage is back at a normal level, so grid supply can be used again."
 
   grid_sag_switch_to_inverter: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
-    Ori moved the building away from unstable grid power.
+    Explain to a non-technical building owner that
+    grid voltage is low and why that can harm equipment.
     Do not include timestamps, currency, percentages, units, or action statements.
-    Example: "Grid voltage dropped below a healthy level, so Ori moved the building to backup inverter supply."
+    Example: "Grid voltage dropped below a healthy level, which can damage sensitive equipment."
 
   grid_outage_switch_to_generator: |
     Your job is diagnosis only.
-    Write one plain sentence for a non-technical building owner explaining why
-    Ori moved the building away from failed grid power.
+    Explain to a non-technical building owner that
+    grid power appears to have failed.
     Do not include timestamps, currency, percentages, units, or action statements.
-    Example: "Grid power dropped out, so Ori moved the building to generator supply."
+    Example: "Grid voltage has dropped out, so the building may be without grid supply."
 
 actions:
   available:

@@ -1578,7 +1578,6 @@ class IntelligenceElevator:
             lines.append(prompt_text)
         else:
             lines.append("Is this reading anomalous? What is the most likely cause?")
-            lines.append("Answer in plain English, 2-3 sentences, no jargon.")
         if rejection_note:
             lines.append("")
             lines.append(rejection_note)

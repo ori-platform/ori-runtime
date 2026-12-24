@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import threading
-from typing import Any
+from typing import Any, cast
 
 from ori.network.events import OriEvent, ReasoningResult
 from ori.reasoning.reasoning_authority import ModelReply
@@ -77,14 +77,15 @@ def mark_stub_incomplete(result: ReasoningResult, incomplete: bool) -> Reasoning
     return result
 
 
+#: The most sentences an answer keeps. The runtime owns length and format; a
+#: skill's prompt says only what to explain.
+MAX_SENTENCES = 2
+
 _OUTPUT_CONTRACT = (
     "You are Ori, an offline device reasoning agent.\n"
-    "Respond in plain English, exactly 2-3 short sentences.\n"
-    "Provide direct operator guidance only.\n"
-    "Do NOT ask questions.\n"
-    "Do NOT produce quizzes, multiple-choice options, or A/B/C/D answers.\n"
-    "Do NOT include markdown, bullet points, or numbered lists.\n"
-    "Do NOT prefix steps with numbers like '1.' or '2.'."
+    "Answer the operator in plain English, in one or two short sentences.\n"
+    "Write only the answer: no questions, options, lists, headings or notes.\n"
+    "Say only what the context supports. Never say that Ori has acted."
 )
 
 
@@ -191,7 +192,7 @@ class LocalLLM:
                         decode = asyncio.ensure_future(
                             asyncio.to_thread(
                                 self._infer,
-                                prompt=self._build_inference_prompt(prompt),
+                                prompt=prompt,
                                 max_tokens=max_tokens,
                             )
                         )
@@ -209,8 +210,7 @@ class LocalLLM:
                 ) from exc
 
             latency_ms = now_ms() - start_ms
-            raw_text = output["choices"][0]["text"].strip()
-            text = self._normalize_output(raw_text)
+            text = self._normalize_output(self._reply_text(output))
             tokens_used = output["usage"]["completion_tokens"]
 
             return ModelReply(
@@ -284,13 +284,13 @@ class LocalLLM:
             return self._infer_unlocked(prompt, max_tokens)
 
     def _infer_unlocked(self, prompt: str, max_tokens: int) -> dict:
-        return self._llm(  # type: ignore[operator, misc, no-any-return]
-            prompt,
-            max_tokens=max_tokens,
-            temperature=0.0,
-            top_p=0.9,
-            repeat_penalty=1.1,
-            stop=[
+        llm: Any = self._llm
+        options: dict[str, Any] = {
+            "max_tokens": max_tokens,
+            "temperature": 0.0,
+            "top_p": 0.9,
+            "repeat_penalty": 1.1,
+            "stop": [
                 "\n\n",
                 "Which of the following",
                 "\nA)",
@@ -298,11 +298,33 @@ class LocalLLM:
                 "\nC)",
                 "\nD)",
             ],
-            echo=False,
+        }
+        if self._has_chat_template(llm):
+            # One user message: some models' templates refuse a system one.
+            content = f"{_OUTPUT_CONTRACT}\n\n{prompt}"
+            messages = [{"role": "user", "content": content}]
+            return cast(dict, llm.create_chat_completion(messages=messages, **options))
+        return cast(
+            dict, llm(self._build_inference_prompt(prompt), echo=False, **options)
         )
 
     @staticmethod
+    def _has_chat_template(llm: object) -> bool:
+        """Whether the model file carries the form its instructions were taught
+        in. Without that form an instruction-tuned model continues the
+        instructions as text instead of following them."""
+        metadata = getattr(llm, "metadata", None)
+        return isinstance(metadata, dict) and "tokenizer.chat_template" in metadata
+
+    @staticmethod
+    def _reply_text(output: dict) -> str:
+        choice = output["choices"][0]
+        text = choice["message"]["content"] if "message" in choice else choice["text"]
+        return (text or "").strip()
+
+    @staticmethod
     def _build_inference_prompt(prompt: str) -> str:
+        """The completion form, for a model file with no chat template."""
         return f"{_OUTPUT_CONTRACT}\n\nOperator context:\n{prompt}\n\nResponse:"
 
     @staticmethod
@@ -333,11 +355,11 @@ class LocalLLM:
         cleaned = re.sub(r"(?:^|\s)\d+[.)]\s+", " ", cleaned).strip()
         cleaned = " ".join(cleaned.split())
 
-        # Keep at most 3 sentences to match the skills contract.
+        # The output contract's length, held whatever the model wrote.
         sentence_parts = re.split(r"(?<=[.!?])\s+", cleaned)
         sentence_parts = [s.strip() for s in sentence_parts if s.strip()]
         if sentence_parts:
-            cleaned = " ".join(sentence_parts[:3]).strip()
+            cleaned = " ".join(sentence_parts[:MAX_SENTENCES]).strip()
 
         if not cleaned:
             cleaned = (
