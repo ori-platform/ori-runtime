@@ -106,7 +106,8 @@ class HookRunner:
         self._queue: deque[_Item] = deque()
         self._timeout_s = timeout_s
         self._thread: threading.Thread | None = None
-        # Guards the queue and the closed flag; held only to change them.
+        # Guards the queue, the current call and the closed flag. A call moves
+        # from queued to current in one hold, so close() always finds it.
         self._changed = threading.Condition()
         self._closed = False
         self._current: _Item | None = None
@@ -175,13 +176,15 @@ class HookRunner:
                 self.expired_unstarted += 1
 
     def _next(self) -> _Item | None:
-        """The next call to run, waiting for one; None once stopped."""
+        """Make the next call current, waiting for one; None once stopped."""
         with self._changed:
+            self._current = None
             while not self._queue:
                 if self._closed:
                     return None
                 self._changed.wait()
-            return self._queue.popleft()
+            self._current = self._queue.popleft()
+            return self._current
 
     def _work(self) -> None:
         while (item := self._next()) is not None:
@@ -194,7 +197,6 @@ class HookRunner:
                     self.expired_unstarted += 1
                 _settle(item, error=HookSkippedError("expired before it started"))
                 continue
-            self._current = item
             try:
                 result = item.fn(*item.args)
                 if asyncio.iscoroutine(result):
@@ -210,14 +212,13 @@ class HookRunner:
                 _settle(item, error=exc)
             else:
                 _settle(item, result=result)
-            finally:
-                self._current = None
 
     async def close(self, timeout_s: float = HOOK_SHUTDOWN_S) -> int:
         """Stop taking hooks; wait a bounded time; return how many were lost.
 
-        A hook still queued never starts, and one still running has its
-        result and its skill-state writes discarded.
+        A hook still queued never starts, and one still running has its result
+        and its skill-state writes discarded, unless its result was already
+        accepted: that commit finishes whole, and is counted lost all the same.
         """
         with self._changed:
             self._closed = True
@@ -229,20 +230,21 @@ class HookRunner:
             item.cancel()
             _settle(item, error=HookSkippedError("stopped"))
         lost = len(queued)
-        running = self._current
         if thread is not None and thread.is_alive():
             deadline = time.monotonic() + timeout_s
             while thread.is_alive() and time.monotonic() < deadline:
                 await asyncio.sleep(0.01)
-            if thread.is_alive():
-                current = self._current or running
-                if current is not None:
-                    current.cancel()
+            with self._changed:
+                current = self._current
+            if thread.is_alive() and current is not None:
                 lost += 1
                 logger.warning(
                     "[skills] a skill hook did not finish within %.1fs of stop; "
-                    "it is abandoned, its writes discarded, and counted lost",
+                    "it is abandoned, %s, and counted lost",
                     timeout_s,
+                    "its writes discarded"
+                    if current.cancel()
+                    else "its writes already being kept",
                 )
         self.lost_at_shutdown += lost
         return lost

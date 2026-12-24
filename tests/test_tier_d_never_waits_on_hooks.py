@@ -1265,6 +1265,66 @@ class TestASkippedHookLeavesNothingBehind:
             pending.cancel()
             await store.close()
 
+    async def test_a_hook_taken_but_not_begun_at_stop_persists_nothing(self) -> None:
+        # The worker is held between taking the call and beginning it: stop must
+        # find the call there, neither queued nor visibly running.
+        taken = threading.Event()
+        begin = threading.Event()
+
+        class _Held(HookRunner):
+            def _next(self) -> Any:
+                item = super()._next()
+                if item is not None:
+                    taken.set()
+                    begin.wait(HOLD_S)
+                return item
+
+        runner = _Held(timeout_s=HOLD_S)
+        kept: list[str] = []
+        call = asyncio.ensure_future(
+            runner.run(lambda: None, commit=lambda: kept.append("written"))
+        )
+        try:
+            assert await asyncio.to_thread(taken.wait, HOLD_S)
+            assert runner.pending == 0
+            assert await runner.close(timeout_s=0.1) == 1
+            begin.set()
+            with pytest.raises(HookSkippedError):
+                await call
+            thread = runner._thread
+            assert thread is not None
+            await asyncio.to_thread(thread.join, HOLD_S)
+            assert not thread.is_alive()
+            assert kept == []
+        finally:
+            begin.set()
+
+    async def test_a_commit_in_progress_at_stop_is_not_reported_discarded(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        committing = threading.Event()
+        release = threading.Event()
+        kept: list[str] = []
+
+        def commit() -> None:
+            committing.set()
+            release.wait(HOLD_S)
+            kept.append("written")
+
+        call = asyncio.ensure_future(runner.run(lambda: 5, commit=commit))
+        try:
+            assert await asyncio.to_thread(committing.wait, HOLD_S)
+            with caplog.at_level("WARNING"):
+                assert await runner.close(timeout_s=0.1) == 1
+            assert "already being kept" in caplog.text
+            assert "discarded" not in caplog.text
+            release.set()
+            assert await call == 5
+            assert kept == ["written"]
+        finally:
+            release.set()
+
 
 class TestAnAsynchronousHookNeverRunsOnTheLoop:
     def test_an_asynchronous_hook_is_refused_at_load(self, tmp_path: Path) -> None:
