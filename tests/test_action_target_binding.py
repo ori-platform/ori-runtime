@@ -811,8 +811,8 @@ async def test_a_configured_payload_that_cannot_be_shown_is_never_asked_about(
         ("+1 2 3", "+234 803 1234"),
         ("1-2", "1234560"),
         ("1-2", "0234567"),
-        ("1234567", "7654321"),
-        ("1.2.3", "9.8.7"),
+        ("1234567", "7654327"),
+        ("1.2.3", "9.8.3"),
     ],
 )
 async def test_a_payload_an_event_words_is_never_asked_about(
