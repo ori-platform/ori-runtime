@@ -124,7 +124,7 @@ SETS=(
   "reasoning-authority/vectors:tests/vectors/reasoning_authority:v1"
   # alert-delivery/v1: the runtime authors and signs every record, so the
   # producer cases hold its bytes, and its refusals, to the corpus.
-  "alert-delivery/vectors:tests/vectors/alert_delivery:v1"
+  "alert-delivery/vectors:tests/vectors/alert_delivery:v3"
   # app-notice/v1: the runtime seals every notice's record and decides every
   # outcome on `app`, so the record and outcome cases are its conformance
   # fixtures. The store and cursor cases are the gateway's and the

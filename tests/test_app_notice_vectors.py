@@ -185,14 +185,17 @@ async def test_the_publisher_writes_the_example_notice_around_its_record(
 
 async def _observe(rig: Rig, publisher: AppNoticePublisher, token: str) -> None:
     """One `observed` token, as the runtime meets it."""
-    if token == "no_acknowledgement":
-        rig.time.advance(ACK_WAIT_S)
+    if token in ("no_acknowledgement", "past_24_hours"):
+        past = token == "past_24_hours"
+        rig.time.advance(HANDOVER_BOUND_MS / 1000 if past else ACK_WAIT_S)
         await publisher.record_silence()
-        await publisher.publish_due(rig.client)
-    elif token == "past_24_hours":
-        rig.time.advance(HANDOVER_BOUND_MS / 1000)
-        await publisher.record_silence()
-        await publisher.publish_due(rig.client)
+        if publisher.connected:
+            await publisher.publish_due(rig.client)
+    elif token in ("switch_off", "switch_on"):
+        rig.switch = token == "switch_on"
+    elif token == "publication_left":
+        rig.connect()
+        assert await rig.publish() == 1
     else:
         await publisher.handle_ack(rig.ack(token))
 
@@ -206,12 +209,24 @@ async def test_every_outcome_case_records_what_the_contract_records(
         "refused",
         "no_acknowledgement",
         "past_24_hours",
+        "switch_off",
+        "switch_on",
+        "publication_did_not_leave",
+        "publication_left",
     }
+    observed = list(case["observed"])
+    leaves = observed[:1] != ["publication_did_not_leave"]
+    if not leaves:
+        observed = observed[1:]
     async with open_rig(tmp_path) as rig:
         rig.switch = case["switch"] == "on"
         await rig.raise_notice()
-        await rig.publish()
-        for token in case["observed"]:
+        if leaves:
+            await rig.publish()
+        else:  # the broker is unreachable
+            rig.publisher._session = None
+            await rig.publisher.record_silence()  # the service's first pass
+        for token in observed:
             await _observe(rig, rig.publisher, token)
         assert await outcomes(rig.store) == case["recorded"]
 

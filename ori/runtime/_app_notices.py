@@ -92,7 +92,8 @@ class AppNotices:
         try:
             if not self._switch_on() or not self._first(notice_key):
                 return
-            if self._reporter.key_identity() is None:
+            key_identity = self._reporter.key_identity()
+            if key_identity is None:
                 self._not_sealed()
                 return
             self._reporter.spawn(
@@ -102,10 +103,27 @@ class AppNotices:
                     alert_class=alert_class if notice == "optional" else None,
                     text=text,
                     created_at_ms=now_ms(),
+                    attempted_at_ms=self._reporter.app_attempt_time(),
+                    key_identity=key_identity,
                 )
             )
         except Exception:
             logger.exception("[app-notice] a notice was not raised on app")
+
+    def withheld(self, *, alert_class: str | None, notice_key: str = "") -> None:
+        """Count one notice its class withholds from `app`, once, while the
+        switch is on and reports name `app`. Never waits and never raises."""
+        try:
+            if (
+                self._reporter.reports_app
+                and self._switch_on()
+                and self._first(notice_key)
+            ):
+                self._reporter.withheld(
+                    channel="app", alert_class=alert_class, reason="disabled"
+                )
+        except Exception:
+            logger.exception("[app-notice] a withheld notice was not counted on app")
 
     def _first(self, notice_key: str) -> bool:
         if not notice_key:
@@ -125,6 +143,8 @@ class AppNotices:
         alert_class: str | None,
         text: str,
         created_at_ms: int,
+        attempted_at_ms: int | None,
+        key_identity: str,
     ) -> None:
         try:
             if await self._store.open_app_notice(
@@ -136,6 +156,8 @@ class AppNotices:
                 text=display_text(text, self._contacts()),
                 created_at_ms=created_at_ms,
                 seal=self._seal,
+                attempted_at_ms=attempted_at_ms,
+                key_identity=key_identity,
             ):
                 return
         except Exception:

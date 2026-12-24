@@ -4,8 +4,8 @@
 """app-notice/v1's durable state: each notice's sealed record and its handover.
 
 The attempt and its observations are alert-delivery's own rows, on channel
-`app`, kept here alone: none is ever reported, so none takes a place in the
-report queue. Nothing here reads or writes the SMS and WhatsApp outbox.
+`app`. Those of an attempt that is not reported take no place in the report
+queue. Nothing here reads or writes the SMS and WhatsApp outbox.
 """
 
 from __future__ import annotations
@@ -19,9 +19,7 @@ from ori.state._alert_reports import AlertReportStore
 #: Seals one record from its members; None while no key is loaded.
 SealRecord = Callable[[Mapping[str, object]], bytes | None]
 
-_OPEN_ROW = (
-    "SELECT record_id, attempt_seq, publications FROM app_notices WHERE ended = 0 AND "
-)
+_OPEN_ROW = "SELECT record_id, attempt_seq, reported, publications FROM app_notices WHERE ended = 0 AND "
 
 
 class AppNoticeStore(AlertReportStore):
@@ -38,10 +36,14 @@ class AppNoticeStore(AlertReportStore):
         text: str,
         created_at_ms: int,
         seal: SealRecord,
+        attempted_at_ms: int | None = None,
+        key_identity: str | None = None,
     ) -> bool:
         """Commit one attempt with its record, sealed under the next
         `record_id`; False, with nothing written, when it cannot be sealed.
 
+        The attempt is reported only when it has an *attempted_at_ms*, the
+        signing clock's, under the key *key_identity* names.
         A store holding the reset mark seals nothing: no key signs over it.
         *seal* runs on the store's writer; what it raises is raised.
         """
@@ -59,6 +61,8 @@ class AppNoticeStore(AlertReportStore):
             members,
             delivery_attempt_id,
             seal,
+            attempted_at_ms,
+            key_identity,
         )
 
     def _open_app_notice_sync(
@@ -66,6 +70,8 @@ class AppNoticeStore(AlertReportStore):
         members: Mapping[str, object],
         delivery_attempt_id: str,
         seal: SealRecord,
+        attempted_at_ms: int | None,
+        key_identity: str | None,
     ) -> bool:
         assert self._conn is not None
         if self._reset_sync():
@@ -73,8 +79,8 @@ class AppNoticeStore(AlertReportStore):
         alert_id = members["alert_id"]
         attempt = self._conn.execute(
             "INSERT INTO alert_attempts (delivery_attempt_id, alert_id,"
-            " report_alert_id, notice, alert_class, channel, attempted_at_ms)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            " report_alert_id, notice, alert_class, channel, attempted_at_ms,"
+            " key_identity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 delivery_attempt_id,
                 alert_id,
@@ -82,15 +88,23 @@ class AppNoticeStore(AlertReportStore):
                 members["notice"],
                 members["class"],
                 "app",
-                members["created_at_ms"],
+                members["created_at_ms"]
+                if attempted_at_ms is None
+                else attempted_at_ms,
+                key_identity,
             ),
         ).lastrowid
         # AUTOINCREMENT: an id only rises on this store, and one rolled back
         # with its record named nothing.
         record_id = self._conn.execute(
-            "INSERT INTO app_notices (alert_id, attempt_seq, created_at_ms, record)"
-            " VALUES (?, ?, ?, x'')",
-            (alert_id, attempt, members["created_at_ms"]),
+            "INSERT INTO app_notices (alert_id, attempt_seq, created_at_ms, record,"
+            " reported) VALUES (?, ?, ?, x'', ?)",
+            (
+                alert_id,
+                attempt,
+                members["created_at_ms"],
+                int(attempted_at_ms is not None),
+            ),
         ).lastrowid
         (epoch,) = self._conn.execute("SELECT epoch FROM record_store_epoch").fetchone()
         record = seal({**members, "store_epoch": epoch, "record_id": record_id})
@@ -184,7 +198,7 @@ class AppNoticeStore(AlertReportStore):
             outcome,
             None if accepted else "provider_refused",
             "",
-            reported=False,
+            reported=bool(row["reported"]),
         )
         self._end_sync(int(row["record_id"]))
         self._conn.commit()
@@ -207,7 +221,7 @@ class AppNoticeStore(AlertReportStore):
                 "unconfirmed",
                 "timeout_after_submit" if published else None,
                 "",
-                reported=False,
+                reported=bool(row["reported"]),
             )
         if end:
             self._end_sync(record_id)

@@ -14,6 +14,7 @@ from ori.config import Config, ConfigValidationError
 from ori.gateway.alert_delivery_publisher import (
     AlertDeliveryPublisher,
     AlertReportSigning,
+    report_version,
 )
 from ori.gateway.app_notice_publisher import AppNoticePublisher
 from ori.gateway.envelope_auth import (
@@ -31,6 +32,7 @@ from ori.gateway.heartbeat import (
 from ori.gateway.lan_disclosure import LanDisclosureResponder, MqttLanDisclosureServer
 from ori.gateway.lan_reply_relay import LanProposalProjector, LanReplyRouter
 from ori.gateway.node_heartbeat import (
+    GATEWAY_FLOOR_RELEASE,
     MqttRuntimeNodeHeartbeatPublisher,
     _default_client_factory,
 )
@@ -455,6 +457,7 @@ def build_alert_reporter(
         store,
         issue_time=envelope_state.signing_clock.issue,
         key_identity=signing.key_identity,
+        version=report_version(GATEWAY_FLOOR_RELEASE),
     )
 
 
@@ -484,6 +487,7 @@ def build_alert_delivery_publisher(
                 device_id=str(config.device.id),
                 signer=signer,
                 issue_time=envelope_state.signing_clock.issue,
+                version=report_version(GATEWAY_FLOOR_RELEASE),
             ),
             message_auth=auth,
             client_factory=_default_client_factory,

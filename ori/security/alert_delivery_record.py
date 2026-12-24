@@ -1,11 +1,11 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""alert-delivery/v1's records: their members, canonical bytes and signature.
+"""alert-delivery's records: their members, canonical bytes and signature.
 
 The runtime signs one record for each observation of a provider submission and
 one snapshot of each withholding tally. This module builds a record and refuses
-any member outside v1's forms, and any pair of members its relation rules
+any member outside its version's forms (v1, or v3 with the `app` channel), and any pair of members its relation rules
 refuse, so the runtime never signs a record a receiver would refuse for its
 members. It reads no state and grants nothing: callers supply the members and
 the signer.
@@ -28,7 +28,15 @@ KIND_SUBMISSION = "submission"
 KIND_TALLY = "withheld_tally"
 NOTICES = frozenset({"optional", "tier_d", "protection_degraded"})
 MANDATORY_NOTICES = frozenset({"tier_d", "protection_degraded"})
-CHANNELS = frozenset({"sms", "whatsapp"})
+#: The record versions the runtime signs, each with its channels.
+V1 = 1
+V3 = 3
+CHANNELS = {
+    V1: frozenset({"sms", "whatsapp"}),
+    V3: frozenset({"sms", "whatsapp", "app"}),
+}
+#: The channels a monthly cap names; `capped` applies to no other.
+CAPPED_CHANNELS = CHANNELS[V1]
 OUTCOMES = frozenset({"accepted", "failed", "unconfirmed"})
 REASONS = frozenset({"disabled", "capped"})
 MAX_INTEGER = 2**53 - 1
@@ -131,7 +139,9 @@ def _alert_class(value: object) -> str | None:
     return None if value is None else _text("class", value, _CLASS)
 
 
-def checked_submission(members: Mapping[str, object]) -> dict[str, object]:
+def checked_submission(
+    members: Mapping[str, object], version: int = V1
+) -> dict[str, object]:
     """The submission's members, every form and relation rule held, or raise."""
     outcome = _one_of("outcome", members.get("outcome"), OUTCOMES)
     prior = members.get("prior_outcome")
@@ -146,13 +156,13 @@ def checked_submission(members: Mapping[str, object]) -> dict[str, object]:
     alert_class = _alert_class(members.get("class"))
     observation_seq = _integer("observation_seq", members.get("observation_seq"), 3)
     record: dict[str, object] = {
-        "v": 1,
+        "v": version,
         "kind": KIND_SUBMISSION,
         "device_id": _text("device_id", members.get("device_id"), _DEVICE_ID),
         "alert_id": _text("alert_id", members.get("alert_id"), _OPAQUE_ID),
         "notice": notice,
         "class": alert_class,
-        "channel": _one_of("channel", members.get("channel"), CHANNELS),
+        "channel": _one_of("channel", members.get("channel"), CHANNELS[version]),
         "delivery_attempt_id": _text(
             "delivery_attempt_id", members.get("delivery_attempt_id"), _OPAQUE_ID
         ),
@@ -184,15 +194,19 @@ def detail_permitted(prior: str | None, outcome: str, detail: object) -> bool:
     return detail != "provider_reported_failure"
 
 
-def checked_tally(members: Mapping[str, object]) -> dict[str, object]:
+def checked_tally(
+    members: Mapping[str, object], version: int = V1
+) -> dict[str, object]:
     """The tally's members, every form and relation rule held, or raise."""
     reason = _one_of("reason", members.get("reason"), REASONS)
+    if reason == "capped" and members.get("channel") not in CAPPED_CHANNELS:
+        raise AlertDeliveryRecordError("no cap names the channel")
     alert_class = _alert_class(members.get("class"))
     record: dict[str, object] = {
-        "v": 1,
+        "v": version,
         "kind": KIND_TALLY,
         "device_id": _text("device_id", members.get("device_id"), _DEVICE_ID),
-        "channel": _one_of("channel", members.get("channel"), CHANNELS),
+        "channel": _one_of("channel", members.get("channel"), CHANNELS[version]),
         "class": alert_class,
         "reason": reason,
         "month": _text("month", members.get("month"), _MONTH),
@@ -216,8 +230,9 @@ def build_record(
     *,
     public_key: bytes,
     sign: Callable[[bytes], bytes],
+    version: int = V1,
 ) -> bytes:
-    """The signed record's canonical bytes, exactly as published.
+    """The signed record's canonical bytes at *version*, exactly as published.
 
     *members* carry `kind` and every member but `v`, `key_identity` and
     `signature`; *sign* is the report key's Ed25519 signer and *public_key* its
@@ -231,9 +246,9 @@ def build_record(
     if set(members) != CALLER_MEMBERS[kind]:
         raise AlertDeliveryRecordError("the members are not exactly the kind's")
     if kind == KIND_SUBMISSION:
-        record = checked_submission(members)
+        record = checked_submission(members, version)
     elif kind == KIND_TALLY:
-        record = checked_tally(members)
+        record = checked_tally(members, version)
     else:
         raise AlertDeliveryRecordError("kind is outside v1's vocabulary")
     identity = key_identity(public_key)

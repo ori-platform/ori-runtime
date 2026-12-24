@@ -396,6 +396,11 @@ VECTOR_CONSUMERS = {
         "test_alert_delivery_vectors.py"
         "::test_the_producer_never_emits_a_non_canonical_record",
     ),
+    ("alert_delivery", "app-channel-v3"): (
+        "test_alert_delivery_vectors.py"
+        "::test_the_producer_signs_v3_records_as_the_corpus_judges_them",
+        "test_alert_delivery_vectors.py::test_the_v3_corpus_reaches_app_on_both_kinds",
+    ),
     ("app_notice", "app-notice-v1"): (
         "test_app_notice_vectors.py"
         "::test_the_builder_rebuilds_every_passing_record_byte_for_byte",

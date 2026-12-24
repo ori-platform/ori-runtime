@@ -7,8 +7,8 @@ Each open attempt is published on `ori/{device_id}/runtime/app-notice` in a
 newly signed envelope around the one sealed record. It is published again only
 after its silence is recorded `unconfirmed`, with back-off, until the
 acknowledgement that ends it or 24 hours past its `created_at_ms`. While the
-policy switch is off nothing is published or read, and only the 24 hours
-running out is recorded. No outcome here is read by any other channel.
+policy switch is off nothing is published and no acknowledgement is read; the
+wait for one goes on. No outcome here is read by any other channel.
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ class AppNoticePublisher(PacedPublisher):
         super().__init__(**route)
         self._switch_on = switch_on
         #: When each open attempt's wait began, on the monotonic clock: its
-        #: last publication, or while none has left, when the session was last
-        #: up. An attempt an earlier process published has waited already.
+        #: last publication, or while none has left, when it was first read. One
+        #: an earlier process published has waited already.
         self._waiting_from: dict[int, float] = {}
 
     async def record_silence_until(self, shutdown_event: asyncio.Event) -> None:
@@ -88,20 +88,14 @@ class AppNoticePublisher(PacedPublisher):
         """Record `unconfirmed` for each attempt whose wait has passed, and end
         each one past its 24 hours, `unconfirmed` where nothing is recorded.
 
-        While the switch is off only the 24 hours are read.
+        The switch is not read: the wait does not stop for it.
         """
-        switch_on = self._switch_on()
         rows = await self._open_rows()
         for row in rows:
             record_id = int(row["record_id"])
             if self._past_bound(row):
                 await self._store.record_app_notice_silence(record_id, end=True)
-            elif row["unconfirmed"] or not switch_on:
-                continue
-            elif not row["publications"] and self.connected:
-                # Queued behind the pace, not unanswered.
-                self._waiting_from[record_id] = self._monotonic()
-            elif self._waited(row) >= ACK_WAIT_S:
+            elif not row["unconfirmed"] and self._waited(row) >= ACK_WAIT_S:
                 await self._store.record_app_notice_silence(record_id, end=False)
 
     async def publish_due(self, client: BrokerClient) -> int:
@@ -227,16 +221,22 @@ class AppNoticePublisher(PacedPublisher):
 
 def _well_formed(members: dict[str, Any]) -> bool:
     """Whether an authenticated acknowledgement is one v1 lets the runtime read:
-    a known outcome, and a refusal under any reason, known or not."""
-    version, alert_id = members.get("v"), members.get("alert_id")
+    every member in its form, but a refusal under any reason, known or not."""
     outcome, reason = members.get("outcome"), members.get("reason")
+    alert_id = members.get("alert_id")
     return (
-        version == 1
-        and isinstance(version, int)
-        and not isinstance(version, bool)
+        _integer(members.get("v")) == 1
         and members.get("message_type") == ACK_MESSAGE_TYPE
         and isinstance(alert_id, str)
         and ALERT_ID.fullmatch(alert_id) is not None
+        and _integer(members.get("acknowledged_at_ms")) is not None
         and isinstance(reason, str)
-        and (outcome == "refused" or (outcome == "accepted" and not reason))
+        and (outcome, bool(reason)) in (("accepted", False), ("refused", True))
     )
+
+
+def _integer(value: object) -> int | None:
+    """*value* as a positive JSON integer, or None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value < 2**53 else None

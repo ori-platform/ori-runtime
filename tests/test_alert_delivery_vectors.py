@@ -1,7 +1,7 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-"""alert-delivery/v1's records corpus, driven through the runtime's producer.
+"""alert-delivery's records corpora, v1's and v3's, driven through the runtime's producer.
 
 Every record a receiver stores is rebuilt from its members by the runtime's
 builder under the corpus's test key, byte for byte. Every record refused for
@@ -151,3 +151,76 @@ def test_the_producer_never_emits_a_non_canonical_record(case) -> None:
         return
     built = _try_build(record, next(iter(KEYS.values())))
     assert built != case["record"].encode()
+
+
+# ─── alert-delivery/v3 ───────────────────────────────────────────────────────
+
+APP_CHANNEL = json.loads(
+    (
+        Path(__file__).parent / "vectors" / "alert_delivery" / "app-channel-v3.json"
+    ).read_text()
+)
+#: The gateway's and a receiver's judgements of bytes the runtime never writes.
+V3_READERS_ONLY = frozenset(
+    {
+        "not_canonical",
+        "signature_invalid",
+        "key_not_enrolled",
+        "device_mismatch",
+        "unsupported_version",
+    }
+)
+
+
+def _v3_keys() -> dict[str, Ed25519PrivateKey]:
+    keys = {}
+    for entry in APP_CHANNEL["test_keys"].values():
+        if entry.get("seed_label") is None:
+            continue
+        seed = hashlib.sha256(entry["seed_label"].encode("ascii")).digest()
+        keys[entry["key_identity"]] = Ed25519PrivateKey.from_private_bytes(seed)
+    return keys
+
+
+V3_KEYS = _v3_keys()
+
+
+@pytest.mark.parametrize("case", APP_CHANNEL["records"], ids=lambda c: c["name"])
+def test_the_producer_signs_v3_records_as_the_corpus_judges_them(case) -> None:
+    """A stored record is rebuilt byte for byte at its own `v`; one refused for
+    its members is one the builder refuses at that `v`."""
+    verdict = case["expected_receiver"]
+    if verdict in V3_READERS_ONLY:
+        return
+    record = json.loads(case["record"])
+    version = record["v"]
+    if version not in (1, 3):
+        assert verdict == "malformed", "`v` is the builder's own"
+        return
+    key = V3_KEYS.get(record["key_identity"], next(iter(V3_KEYS.values())))
+    raw = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+    def build() -> bytes:
+        return build_record(
+            _members(record), public_key=raw, sign=key.sign, version=version
+        )
+
+    if verdict == "pass":
+        assert build() == case["record"].encode("ascii")
+        return
+    with pytest.raises(AlertDeliveryRecordError):
+        build()
+
+
+def test_the_v3_corpus_reaches_app_on_both_kinds() -> None:
+    stored = [
+        json.loads(c["record"])
+        for c in APP_CHANNEL["records"]
+        if c["expected_receiver"] == "pass"
+    ]
+    assert {r["kind"] for r in stored if r["channel"] == "app"} == {
+        "submission",
+        "withheld_tally",
+    }
+    # How a receiver orders and reads the records it holds is its own.
+    assert APP_CHANNEL["receiver_sequences"]

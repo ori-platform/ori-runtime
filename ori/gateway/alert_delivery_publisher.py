@@ -24,6 +24,8 @@ from ori.gateway.payload_bounds import ALERT_DELIVERY, ALERT_DELIVERY_ACK
 from ori.security.alert_delivery_record import (
     KIND_SUBMISSION,
     KIND_TALLY,
+    V1,
+    V3,
     AlertDeliveryRecordError,
     previous_month,
     report_month,
@@ -68,12 +70,33 @@ def retry_due(attempts: int, last_ms: int | None, at_ms: int) -> bool:
     return at_ms - last_ms >= delay_s * 1000
 
 
+#: The first gateway release that takes a `v` 3 record; None while none does.
+V3_GATEWAY_RELEASE: str | None = None
+
+
+def report_version(floor: str | None) -> int:
+    """The `v` every report is signed at under the gateway *floor*.
+
+    alert-delivery/v3 *Versions*: 3 only where the named floor takes it.
+    """
+    if floor is None or V3_GATEWAY_RELEASE is None:
+        return V1
+    return V3 if _release(floor) >= _release(V3_GATEWAY_RELEASE) else V1
+
+
+def _release(tag: str) -> tuple[int, ...]:
+    """A release tag's order, `vMAJOR.MINOR.PATCH`."""
+    return tuple(int(part) for part in tag.removeprefix("v").split("."))
+
+
 class ReportSigner(Protocol):
     def posture_public_key(self) -> bytes | None:
         """The report key's raw 32 bytes, or None while it is not loaded."""
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
-        """The signed record, or None while the key is not loaded."""
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
+        """The signed record at *version*, or None while the key is not loaded."""
 
 
 class AlertReportSigning:
@@ -86,8 +109,10 @@ class AlertReportSigning:
         device_id: str,
         signer: ReportSigner,
         issue_time: Callable[[], int],
+        version: int = V1,
     ) -> None:
         self._store = store
+        self._version = version
         self._device_id = str(device_id)
         self._signer = signer
         self._issue_time = issue_time
@@ -122,7 +147,7 @@ class AlertReportSigning:
         month = report_month(now)
         months = (month, previous_month(month))
         await self._store.prune_withheld_tallies(months)
-        while await self._store.queue_alert_observations(identity):
+        while await self._store.queue_alert_observations(identity, self._version):
             pass
         signed = 0
         for row in await self._store.unsigned_alert_reports(SIGN_BATCH):
@@ -175,10 +200,12 @@ class AlertReportSigning:
         except SigningClockUnavailableError:
             return None
         try:
-            return self._signer.sign_alert_delivery_record(members)
+            return self._signer.sign_alert_delivery_record(members, self._version)
         except AlertDeliveryRecordError as exc:
             self._skipped.warn(
-                str(exc), "[alert-delivery] a record v1 refuses is unreported: %s", exc
+                str(exc),
+                "[alert-delivery] a record its version refuses is unreported: %s",
+                exc,
             )
             return b""
 

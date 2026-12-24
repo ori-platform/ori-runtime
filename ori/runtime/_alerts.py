@@ -233,6 +233,10 @@ class AlertDelivery(RuntimeCore):
             action_tier,
             notice_kind,
         ):
+            if self._app_notices is not None:
+                self._app_notices.withheld(
+                    alert_class=alert_class, notice_key=notice_key
+                )
             return SUPPRESSED
 
         if await self._withheld_by_cap(

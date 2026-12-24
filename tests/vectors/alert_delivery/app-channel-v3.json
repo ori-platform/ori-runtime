@@ -1,0 +1,1014 @@
+{
+  "contract": "alert-delivery/v3",
+  "note": {
+    "keys": "Ed25519 private keys are SHA-256 of 'ori alert-delivery/v3 <name> test key', for names runtime, other and long. Test keys only.",
+    "context": "Every case is judged with `forwarder`, `forwarding_registry` and `enrolments` as given at the top level, as alert-delivery-v1.json gives them per case, and by a gateway whose gateway.device_ids is `configured_devices`.",
+    "records": "Each record case is one message, `record` its exact bytes, on the alert-delivery topic of `topic_device`; the bound cases are for the 128-character device, under the key long. `expected_gateway` is `pass` or the reason of checks 3 to 6 of Carriage and custody for a gateway of alert-delivery/v3, which takes v 1 under v2's form and v 3 under v3's; `expected_receiver` is `pass` or the reason of checks 1 to 5 of Verifying for a receiver of v3, whose tally form admits capped only on sms and whatsapp. `also_receiver` lists the later reasons a precedence case also fails, for a capped app tally the reasons it would fail were it within its form; every other refusal fails its reason alone. `expected_v2_gateway` and `expected_v2_receiver` are the verdicts of a gateway and a receiver of v2, which take v 1 alone.",
+    "receiver_sequences": "Each sequence is records in arrival order to one receiver of v3, with each record's verdict: a refusal of checks 1 to 5, which changes nothing, or check 6's, as alert-delivery-v1.json defines them. `expected_reading` is Reading a notice over the stored records, per device_id, epoch (key_identity) and alert_id: per channel the latest attempt state and ever accepted, and accepted on some channel, which counts sms and whatsapp only; `settled` as alert-delivery-v1.json defines it. `expected_tallies` is the greatest-count stored snapshot per tally key."
+  },
+  "test_keys": {
+    "runtime": {
+      "public_key": "ed25519:+gA81SnPtiXwgPfCWhIPPUn4tOjCl1MyWj+RZr4/veE=",
+      "key_identity": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+      "seed_label": "ori alert-delivery/v3 runtime test key"
+    },
+    "other": {
+      "public_key": "ed25519:CCcjLa6qPtCtvBCfa6MlT4Ofk3xKuZ6LAvxabVk0ID8=",
+      "key_identity": "sha256:22e3580a2e35dc16f3e31995c936041ae6a3aee1cbe8dad74fe07117baf255e1",
+      "seed_label": "ori alert-delivery/v3 other test key"
+    },
+    "long": {
+      "public_key": "ed25519:xG0tV5ymE3/JhUwlGHM/tk1pi8wyEd6hFxBAApT8jPk=",
+      "key_identity": "sha256:0277a3c42ca6a5a181e626af9d00bc50f6186fdff3a0dffb3a6a3265fac9396f",
+      "seed_label": "ori alert-delivery/v3 long test key"
+    }
+  },
+  "configured_devices": [
+    "site-a-edge-01",
+    "site-a-edge-02",
+    "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  ],
+  "forwarder": "gateway-site-a",
+  "forwarding_registry": {
+    "gateway-site-a": [
+      {
+        "device_id": "site-a-edge-01",
+        "owner": "site-a"
+      },
+      {
+        "device_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "owner": "site-a"
+      }
+    ]
+  },
+  "enrolments": [
+    {
+      "device_id": "site-a-edge-01",
+      "key": "runtime",
+      "purpose": "alert_delivery_report",
+      "owner": "site-a",
+      "revision": 1,
+      "revoked": false
+    },
+    {
+      "device_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "key": "long",
+      "purpose": "alert_delivery_report",
+      "owner": "site-a",
+      "revision": 1,
+      "revoked": false
+    }
+  ],
+  "records": [
+    {
+      "name": "app_row1_accepted",
+      "note": "Observation table row 1 on app: the next carrier acknowledged custody.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"5ni+zchk9VmxRRL5MJP3VGqrMBw/glYdCEhS1wFX/UIpXThp1ETjVHLTWKASLn1xONrIuto7x9YGFZsOebqkBg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row1_failed_provider_refused",
+      "note": "Row 1 on app: failed with detail provider_refused.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"provider_refused\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"failed\",\"prior_outcome\":null,\"signature\":\"LKWMiKIuvnj5/b2MwRcAwURC4g4Fr0lCv/8RCfzoykynBRb07TxuaNzaoPwJzSS2WKvN9/Og49koiiC8cfX7Dg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row1_failed_not_submitted",
+      "note": "Row 1 on app: failed with detail not_submitted.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"not_submitted\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"failed\",\"prior_outcome\":null,\"signature\":\"lV3Up1Nqvmx21gsuHEZ0e3O7xv1URyQm6Gq45icBi5CbU707RK3QkffPHILPa6EU7F8omDiCdD6Z5gVklXQgDQ==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row1_failed_null",
+      "note": "Row 1 on app: failed with detail null.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"failed\",\"prior_outcome\":null,\"signature\":\"3gFOrMCCFWtdaQXqOjVc7UMlnN6J8zXpwKi/WmYtdiKsFrt/eJg7e4NuU9ky5dmU63pc0xQWN9Z2gfLMRe4uDQ==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row1_unconfirmed_timeout_after_submit",
+      "note": "Row 1 on app: unconfirmed with detail timeout_after_submit.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"timeout_after_submit\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"unconfirmed\",\"prior_outcome\":null,\"signature\":\"gsKgSjj7+AUgw5faPkHCTFiOVLuIx+ORiR0DRAo3qrVYQzCiXZ6mvWW/sKYY0zaVF2g6lvZAPE2XXWL0K7IqAg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row1_unconfirmed_response_unreadable",
+      "note": "Row 1 on app: unconfirmed with detail response_unreadable.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"response_unreadable\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"unconfirmed\",\"prior_outcome\":null,\"signature\":\"X0iyz9Xf12ee9YlI6F3IN5gJuvNUCRf3iDGJ/jBx4206kxyj76Pxx0b+EFqYPniF0+aEC16NSscjWGUpAsfNCg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row1_unconfirmed_null",
+      "note": "Row 1 on app: unconfirmed with detail null.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"unconfirmed\",\"prior_outcome\":null,\"signature\":\"YKbntCghulqGpCX5uAr90O8R5v+krgiWwSYUDggeD53zIMtJbTOt2uPO0Wi+SJhCxPIvSp1wpABcje/xS5q2Bg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row2_unconfirmed_to_accepted",
+      "note": "Row 2 on app: an unconfirmed handover later acknowledged.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"accepted\",\"prior_outcome\":\"unconfirmed\",\"signature\":\"XMpKy/Mj6QD3TfRcONZNMYhtQ9e8ZdmTLaLBlcq9oUMhfn0N7L36173DMZj7a1w0dUDTFINZxSS7fTb0vEhjBA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row2_unconfirmed_to_failed",
+      "note": "Row 2 on app: an unconfirmed handover the carrier refused.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"provider_refused\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"failed\",\"prior_outcome\":\"unconfirmed\",\"signature\":\"pbLhl7JDuW/Zm6HbKEMSFJsNFaODomEjl2ERknZmXgPo5VOaxYJLHoK86E9aFYZHQQIgNQ+7E+vaYQRUpECsDg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row3_accepted_to_failed_reported",
+      "note": "Row 3 on app: the carrier later reported it could not deliver a notice it had accepted.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"provider_reported_failure\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"failed\",\"prior_outcome\":\"accepted\",\"signature\":\"IljR6Q6/dD8R0uAwVuPxfCBx+UVf12st5pV9g356KcwNh1oc1VEyG7dREpgezX0gVXJ/UhJHzEEJhLP6GdUSDw==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_row4_seq3_accepted_to_failed",
+      "note": "Row 4 on app: a third observation, failed after accepted.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":3,\"outcome\":\"failed\",\"prior_outcome\":\"accepted\",\"signature\":\"gL2Lq1eDQFgR7/lvYy1dKzSuVxa1hNct7ByUG7dtxt+Ujk/3OTW78pRXYZvq7LKlK1DKowCV+sJk3MB5n+NDDw==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_tier_d",
+      "note": "A mandatory tier_d notice on app, class null.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":null,\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"tier_d\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"P+y8+7kq5GXHD/Ugmc/v07ZmKlgUf9H9WFNSWa2Xig/ejDhLYsU3AhF1SU0wufs5ND7sVtIdfYIUSZ6n2KcWAA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_protection_degraded",
+      "note": "A mandatory protection_degraded notice on app, class null.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":null,\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"protection_degraded\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"ZpIgmV6s+09wfFJYHFTwderHUjWKjhd6/SWtDhTIOQbq2+rOLcMamWbjLcY4usyrYRnhq6Mo3WIB6dYz8jDWCA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "app_optional_class_null",
+      "note": "An optional notice on app with no class.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":null,\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"BNAPT82cdYxetFS+eJJ7k3iXD7Is14D/BBa1XmfQ2kpCmictYO1bsectjiywCKkmyhxeQYKipbir4ssEFvNjDg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_sms_accepted",
+      "note": "A submission on sms at v 3: v2 refuses it as unsupported_version.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"NjTOfznhYAzbkhXRD6DVb3HG4IAzJT4nWGM1ebfGXuCWA4uo4n7ufQrv7nV2GzjYRjNknSZHZTYGsBLmdYDgBg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_whatsapp_accepted",
+      "note": "A submission on whatsapp at v 3.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"whatsapp\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"EpH3sS6uQD5jTOX4iymWHwtc2vsFehwHTrB5anBrFSpcuS6MUhYgUa77PjHOcZG2FinPHZZXCa0VwzkMMvYKCA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v1_sms_accepted",
+      "note": "A submission on sms at v 1: both versions take it unchanged.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"GyA5xMQJJkxP+8W3FSxNKCGMScgtgZAs++E8iqnM/fdYH2wpr95HBQGOVyq8dqHFW616maPgkyUY041LuxZ6Cw==\",\"v\":1}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "pass",
+      "expected_v2_receiver": "pass"
+    },
+    {
+      "name": "tally_app_disabled",
+      "note": "A disabled tally on app: a class withheld by preference, counted on app.",
+      "record": "{\"channel\":\"app\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"to0RnRonjH96kvFxb+vBlC7mATGGPuHFbP46EV5fCj6l095Sfl05rAYwNf2lvoDtNn8SbNKcdTdwXNUW+cOkDw==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "tally_v3_sms_disabled",
+      "note": "A disabled tally on sms at v 3.",
+      "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"goTJyKo8/9MePxdymYOYkh3kOQJ3DHzjsSaTVZtic2+8cS0VlTO6RLlB8yEZ/uEjZMm1jRbusLqBgoVmdD/RCA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "tally_v3_sms_capped_class",
+      "note": "A capped tally on sms at v 3.",
+      "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"bdUdxkP49uHFwTM18Kb4rnEud0PTWgCZPmfhDKiv+Xq4kA7LG/7RTmdVyZ2rfOhzW/MuONnktbo36RWMUyo1CA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "tally_v3_whatsapp_capped_null",
+      "note": "A capped tally on whatsapp at v 3 with no class.",
+      "record": "{\"channel\":\"whatsapp\",\"class\":null,\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"R+JbY8llaQz0972ENzSC7WdQb4vtBAVZQLNw0wmpP76mpdmyTb9Rb/eBeIBosIEukM/OhKNtgKfosktSQWq8Dg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v1_tally_sms",
+      "note": "A tally at v 1: both versions take it unchanged.",
+      "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"oJIcftvnALOXZ3GQx2lbtx6f0hMZAmPiyodyTv87zhSEASXSQGLDz42cUcE9RzP2iZJ81GmuOzwuaVW8wHe9AQ==\",\"v\":1}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "pass",
+      "expected_v2_receiver": "pass"
+    },
+    {
+      "name": "bound_submission_v3",
+      "note": "The longest submission at v 3 the rules permit together, 814 bytes: under the 1024 bytes of Payload Size.",
+      "record": "{\"alert_id\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"attempt_seq\":9007199254740991,\"attempted_at_ms\":9007199254740991,\"channel\":\"whatsapp\",\"class\":\"cccccccccccccccccccccccccccccccc\",\"delivery_attempt_id\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\",\"detail\":\"provider_reported_failure\",\"device_id\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"issued_at_ms\":9007199254740991,\"key_identity\":\"sha256:0277a3c42ca6a5a181e626af9d00bc50f6186fdff3a0dffb3a6a3265fac9396f\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"failed\",\"prior_outcome\":\"accepted\",\"signature\":\"JBQKMGMeUJEvQi4uOBmlT8CVbhlBcpXIPr0HhslqZrOhVKirzPCl3cocsm1Kt9wm2+ViGNAXMf9uYVItZYkFDw==\",\"v\":3}",
+      "topic_device": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "bound_submission_mandatory_v3",
+      "note": "The longest submission mandatory at v 3 the rules permit together, 795 bytes: under the 1024 bytes of Payload Size.",
+      "record": "{\"alert_id\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"attempt_seq\":9007199254740991,\"attempted_at_ms\":9007199254740991,\"channel\":\"whatsapp\",\"class\":null,\"delivery_attempt_id\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\",\"detail\":\"provider_reported_failure\",\"device_id\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"issued_at_ms\":9007199254740991,\"key_identity\":\"sha256:0277a3c42ca6a5a181e626af9d00bc50f6186fdff3a0dffb3a6a3265fac9396f\",\"kind\":\"submission\",\"notice\":\"protection_degraded\",\"observation_seq\":2,\"outcome\":\"failed\",\"prior_outcome\":\"accepted\",\"signature\":\"4TISfflulOJ05Z82xBOeoE/HkgFjdVT7bL24hS30w3Cwj+oxXfL7EtbZv+w0qVUesv8dcmpHNNO9hfxsmx4EDA==\",\"v\":3}",
+      "topic_device": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "bound_tally_v3",
+      "note": "The longest tally at v 3 the rules permit together, 525 bytes: under the 1024 bytes of Payload Size.",
+      "record": "{\"channel\":\"whatsapp\",\"class\":\"cccccccccccccccccccccccccccccccc\",\"count\":9007199254740991,\"device_id\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"issued_at_ms\":9007199254740991,\"key_identity\":\"sha256:0277a3c42ca6a5a181e626af9d00bc50f6186fdff3a0dffb3a6a3265fac9396f\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"H2q0Q7ZyOVBi0KmcYQYpkLywHH60m64Y2N+aAThtvMh5Q6pAYWeh+HeEL1tVMfZr/smRM7Un8uCK8he+KlI0BQ==\",\"v\":3}",
+      "topic_device": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "expected_gateway": "pass",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v1_submission_app",
+      "note": "A submission at v 1 naming app: outside v 1's form under both versions.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"ERixi/oEvnhMDOpEewrCTlSENGCFDoZTFN40hi1aG0rCbjjd679Hve+icdRlLXYsI0XK6opfDASr9TQ+GV6SDQ==\",\"v\":1}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "malformed",
+      "expected_v2_receiver": "malformed"
+    },
+    {
+      "name": "v1_tally_app",
+      "note": "A tally at v 1 naming app: outside v 1's form under both versions.",
+      "record": "{\"channel\":\"app\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"CGksWq3f4zEM/qbzB+1XDLi983WANK3/PB1jmyf+gIzmuA1+qvMZ0Q0dvsZ5ypoJ4tMLZW3Y1LxHZeoLDjZLAg==\",\"v\":1}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "malformed",
+      "expected_v2_receiver": "malformed"
+    },
+    {
+      "name": "v2_submission",
+      "note": "A submission at v 2, which names no record form: unsupported_version under both.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"he04SVcDvnqIrwYeT/opxqQfPnQWSaEJDL84+C+atSg7f1t+Du/FElOwWGJiFoNF3o2BXdkSt/Xl0zffS8EOAg==\",\"v\":2}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "unsupported_version",
+      "expected_receiver": "unsupported_version",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_unsupported_at_v2_over_malformed",
+      "note": "A submission at v 3 on app with a recipient member: v3 refuses it as malformed, and v2 as unsupported_version, since check 4 judges v before the form.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"recipient\":\"operator-0000001\",\"signature\":\"5ni+zchk9VmxRRL5MJP3VGqrMBw/glYdCEhS1wFX/UIpXThp1ETjVHLTWKASLn1xONrIuto7x9YGFZsOebqkBg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_channel_push",
+      "note": "A submission at v 3 on push, a channel no version defines.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"push\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"6r6lbJupEljF66q4QfErvcfJ1mHwkOh9YMPRROcGakgrmiqP5uM1vE2ArALuizKkg2iL6u/LSEMS3ChEpnfxAA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_channel_upper",
+      "note": "A submission at v 3 on APP: the vocabulary is case-sensitive.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"APP\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"f6DzdTByrwNkd9QOVEhYM/AIZvnJYlDpcQGarnieCWr7BcbbvHj3zPjxa1PEioC8KFgrd9fuWksDKLsTK9oKAg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_tally_channel_push",
+      "note": "A tally at v 3 on push.",
+      "record": "{\"channel\":\"push\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"62dTw/SBGmZKZXV0CThd78H06fljT4NcW1sSBmhGCj4/bwOtbMjOjuJ7xznjnKL3fMN3AUyq3XAD879AQDKQBw==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_app_delivered",
+      "note": "outcome delivered on app: reserved, so outside the form.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"delivered\",\"prior_outcome\":null,\"signature\":\"ad8g/84BMoMIEZy4Y8lrZzZQFkFjH3OlQradAYd7jGyrQDKSU/CMDZqK3KwFJaAraB1J+2Z2f/oAHxXReP7QCQ==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "v3_v_string",
+      "note": "v written as the string \"3\": outside the integer rule, malformed under both.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"5ni+zchk9VmxRRL5MJP3VGqrMBw/glYdCEhS1wFX/UIpXThp1ETjVHLTWKASLn1xONrIuto7x9YGFZsOebqkBg==\",\"v\":\"3\"}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "malformed",
+      "expected_v2_receiver": "malformed"
+    },
+    {
+      "name": "v3_not_canonical",
+      "note": "A v 3 record with a space after its first member separator: not canonical under both.",
+      "record": "{\"alert_id\":\"alert-app-00000001\", \"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"5ni+zchk9VmxRRL5MJP3VGqrMBw/glYdCEhS1wFX/UIpXThp1ETjVHLTWKASLn1xONrIuto7x9YGFZsOebqkBg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "not_canonical",
+      "expected_receiver": "not_canonical",
+      "expected_v2_gateway": "not_canonical",
+      "expected_v2_receiver": "not_canonical"
+    },
+    {
+      "name": "malformed_capped_app_class",
+      "note": "A capped tally on app: no cap names app, so it is outside the tally's form at v 3, malformed at the gateway and the receiver, and its signature is valid.",
+      "record": "{\"channel\":\"app\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"aRvoigcBSbThAuUG/V06aRIrFjOURn+TwTt8DFTh9tno7XxdR17CNH3aVO9jMxRBO2POOLXz+MBKjzjs8s3aDw==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "malformed_capped_app_null",
+      "note": "A capped tally on app with no class: malformed for that rule alone, since the class rule refuses only disabled with null.",
+      "record": "{\"channel\":\"app\",\"class\":null,\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"trAyspeBnfWL8Cafv/oxrC9vVme7HrESuqMofq3OM6AuxiKtloCZf4uCK2qHWzIqonyIxcuSzpR4y9mVPb0VCQ==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "precedence_malformed_over_signature",
+      "note": "A capped app tally changed after signing, count 3 to 4: malformed at Verifying check 1, before the signature is judged at check 4.",
+      "record": "{\"channel\":\"app\",\"class\":\"grid_power_restored\",\"count\":4,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"aRvoigcBSbThAuUG/V06aRIrFjOURn+TwTt8DFTh9tno7XxdR17CNH3aVO9jMxRBO2POOLXz+MBKjzjs8s3aDw==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "malformed",
+      "expected_receiver": "malformed",
+      "also_receiver": [
+        "signature_invalid"
+      ],
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "class_refused_disabled_null_app",
+      "note": "A disabled tally on app with no class: class_refused, the form rule naming capped alone.",
+      "record": "{\"channel\":\"app\",\"class\":null,\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"WGN5PZ3sPr7lUxhQptfUHPjxupNSXhIJaH4i5kfEMPuI37Xk7dqouup6Ii36wxwzP/r4JXH7NACX/2B0cND2Dg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "class_refused",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "class_refused_app_tier_d",
+      "note": "A tier_d notice on app with a class.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"tier_d\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"2M4dxtjrsdEHKISjbRIFcbWCtYTGgQ0kkBDHTSzq4UbJcn583GhrKfzAmIyHJPmGnoBjwAtdVuLc+U3td9CKCg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "class_refused",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "transition_refused_app",
+      "note": "observation_seq 2 after a null prior_outcome, on app.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"oqdFo7RLUbo0dELO+KV9o4TAAfF22lYR8MfFatX/FfFKjXKLBLHaigTW97H3VIchr4Ia9ubmrpqDh2zW3ibaCg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "transition_refused",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "detail_refused_app",
+      "note": "accepted with provider_refused, on app.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"provider_refused\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"bXO3gFYpSpuaiWCf3fqtuKhOtOKVeoWMPJVcgETp9KB6v7vxHUih2fjaYp/dCt6UCpddL6vDbCt4/EcI4bLYAA==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "detail_refused",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "signature_invalid_v1_presented_as_v3",
+      "note": "An sms record signed at v 1, presented at v 3: v is signed.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"GyA5xMQJJkxP+8W3FSxNKCGMScgtgZAs++E8iqnM/fdYH2wpr95HBQGOVyq8dqHFW616maPgkyUY041LuxZ6Cw==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "signature_invalid",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "signature_invalid_v3_presented_as_v1",
+      "note": "An sms record signed at v 3, presented at v 1: signature_invalid under both.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"NjTOfznhYAzbkhXRD6DVb3HG4IAzJT4nWGM1ebfGXuCWA4uo4n7ufQrv7nV2GzjYRjNknSZHZTYGsBLmdYDgBg==\",\"v\":1}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "signature_invalid",
+      "expected_v2_gateway": "pass",
+      "expected_v2_receiver": "signature_invalid"
+    },
+    {
+      "name": "signature_invalid_sms_presented_as_app",
+      "note": "A v 3 record signed on sms, presented on app.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"NjTOfznhYAzbkhXRD6DVb3HG4IAzJT4nWGM1ebfGXuCWA4uo4n7ufQrv7nV2GzjYRjNknSZHZTYGsBLmdYDgBg==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "signature_invalid",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "key_not_enrolled_v3",
+      "note": "A v 3 app record under a key enrolled for no device.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:22e3580a2e35dc16f3e31995c936041ae6a3aee1cbe8dad74fe07117baf255e1\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"nQatxPliKUKOUNDYRefW2mjF0pjouZ8Da9OJAVwV9B31ux1yR42i8xNlAPBibzbfgyl9L7sWziNly9nfCLjfBQ==\",\"v\":3}",
+      "topic_device": "site-a-edge-01",
+      "expected_gateway": "pass",
+      "expected_receiver": "key_not_enrolled",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    },
+    {
+      "name": "device_mismatch_v3",
+      "note": "A v 3 app record on another device's topic: the gateway refuses it at check 6; a v2 gateway stops at check 4.",
+      "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":41,\"attempted_at_ms\":1787000000500,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"5ni+zchk9VmxRRL5MJP3VGqrMBw/glYdCEhS1wFX/UIpXThp1ETjVHLTWKASLn1xONrIuto7x9YGFZsOebqkBg==\",\"v\":3}",
+      "topic_device": "site-a-edge-02",
+      "expected_gateway": "device_mismatch",
+      "expected_receiver": "pass",
+      "expected_v2_gateway": "unsupported_version",
+      "expected_v2_receiver": "unsupported_version"
+    }
+  ],
+  "receiver_sequences": [
+    {
+      "name": "app_only_accepted",
+      "note": "A notice accepted on app alone: ever accepted on app, accepted on no channel.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"wOYwYhUWL5P5rx2TJUdM9pz4fuHaABEDeS3Z/yr3q7nafLrK5WazGpCTYQj4mwS9zR4eY3Bphk9j79kHFqYcDw==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            }
+          },
+          "accepted_on_some_channel": false,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "sms_failed_app_accepted",
+      "note": "sms failed, app accepted: app's acceptance is never reach, so accepted on some channel is false.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":\"provider_refused\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"failed\",\"prior_outcome\":null,\"signature\":\"O0CnH2cA8mmpHxazPd9oBY47XDyxUhBtJWSFz2pPPY2IZiFgdm420hZiKMOh3+oBdg0WyS57VDuSlWpU+LGODw==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":2,\"attempted_at_ms\":1787000000020,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000120,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"ZMKam3tcTtM+QkYXn/SriUu3CgX+NR5NTlwHum4UHQeyOu54BiPaPAHXM8OHIOXrn3FDLYoF942XVxScErKQCw==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            },
+            "sms": {
+              "latest_attempt_state": "failed",
+              "ever_accepted": false
+            }
+          },
+          "accepted_on_some_channel": false,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "sms_and_app_accepted",
+      "note": "Accepted on sms and on app: accepted on some channel, by sms.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"hOiJAz+dxUrp/8/aBdVr+lNe+NOUuZa0VsSue1l9ZRSABXRlRBizCwUv5i5/uNRGlCFk1teQeWdo6j99IDTPCA==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":2,\"attempted_at_ms\":1787000000020,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000120,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"ZMKam3tcTtM+QkYXn/SriUu3CgX+NR5NTlwHum4UHQeyOu54BiPaPAHXM8OHIOXrn3FDLYoF942XVxScErKQCw==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            },
+            "sms": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            }
+          },
+          "accepted_on_some_channel": true,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "mandatory_on_app",
+      "note": "A tier_d notice: sms unconfirmed, app accepted: accepted on no channel.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":null,\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":\"timeout_after_submit\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"tier_d\",\"observation_seq\":1,\"outcome\":\"unconfirmed\",\"prior_outcome\":null,\"signature\":\"5L6nz6KjH9k+zKEHQX/vpexdF+DHmMyyj1nbjTKUgRh9uF9fMQJMBAOJ3/9rjTKSj+1we7UZAyxGmi8o6R/3Ag==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":2,\"attempted_at_ms\":1787000000020,\"channel\":\"app\",\"class\":null,\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000120,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"tier_d\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"T3tTM/Dedfx760dVLmDx/KsZ5Z/lzcXiLSJ5NJdXnft5XshSqd4bUIpsPAtwXQyRMWFE0H90TSRrJYdrC1YWBg==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            },
+            "sms": {
+              "latest_attempt_state": "unconfirmed",
+              "ever_accepted": false
+            }
+          },
+          "accepted_on_some_channel": false,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "mandatory_failover_beside_app",
+      "note": "A protection_degraded notice: sms failed, the failover on whatsapp accepted, and app accepted beside them: accepted on some channel, by whatsapp.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":null,\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":\"not_submitted\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"protection_degraded\",\"observation_seq\":1,\"outcome\":\"failed\",\"prior_outcome\":null,\"signature\":\"0/Nev2a/WEqAzuss3t9YgsgGKo5y78vutBpeHg9grH1LcMMpGnqSOngjB7/8qWGIrBLqOoo2jq5PQBVJkJ2CAA==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":2,\"attempted_at_ms\":1787000000020,\"channel\":\"whatsapp\",\"class\":null,\"delivery_attempt_id\":\"attempt-wa-00001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000120,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"protection_degraded\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"9In5EAu/xCoYN7sTmY8WWIMPleAB1jdk3Suhp/GcHZjxVW9OuvwOdLTJB6Mgm7lM7OKOEMCtXxu2ImzovP5IBw==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":3,\"attempted_at_ms\":1787000000030,\"channel\":\"app\",\"class\":null,\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000130,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"protection_degraded\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"N++oUfNLJRcmp1GoF/C8F4jXpMg1RBdFLHR4tKH6+iGLAIe7jYPA+i6ymQ5wJBKAu/G26jIBzTRd9SqBoup0Aw==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            },
+            "sms": {
+              "latest_attempt_state": "failed",
+              "ever_accepted": false
+            },
+            "whatsapp": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            }
+          },
+          "accepted_on_some_channel": true,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "app_accepted_then_failed",
+      "note": "app accepted, then the carrier reported failure: latest failed, ever accepted kept, accepted on no channel.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"wOYwYhUWL5P5rx2TJUdM9pz4fuHaABEDeS3Z/yr3q7nafLrK5WazGpCTYQj4mwS9zR4eY3Bphk9j79kHFqYcDw==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":\"provider_reported_failure\",\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"failed\",\"prior_outcome\":\"accepted\",\"signature\":\"SozZ/1hiAF7o3fZG54q0m/uRGAJQdyzUaEecNwhcdsADeqKPM1PSGz+ihHPJ3V84oJwbLhOy65aWuZX1VzlUAg==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "failed",
+              "ever_accepted": true
+            }
+          },
+          "accepted_on_some_channel": false,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "mixed_versions_one_notice",
+      "note": "An sms observation signed at v 1 and an app observation at v 3 of one notice: both stored, read together.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"GCY035mjeYm7DVcW9FWxo/EdGraCCcPKQJ+n4f/iUVeyNxY7JyLd1FYZ7j+6Khd0EyhoNARt2DfiCuHP9bPrCg==\",\"v\":1}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":2,\"attempted_at_ms\":1787000000020,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000120,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"ZMKam3tcTtM+QkYXn/SriUu3CgX+NR5NTlwHum4UHQeyOu54BiPaPAHXM8OHIOXrn3FDLYoF942XVxScErKQCw==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            },
+            "sms": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            }
+          },
+          "accepted_on_some_channel": true,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "mixed_versions_one_attempt",
+      "note": "An sms attempt's first observation at v 1, unconfirmed, and its second at v 3, accepted: consistency compares members, never v.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"unconfirmed\",\"prior_outcome\":null,\"signature\":\"ec5gnF9o3omlfCKMea0ywkDm6rl68fRC7+ReMDsqR+EFm7jEalWcr/+7WhPtOLYCNMc/Bt3But5h1Vnze0IWAQ==\",\"v\":1}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"accepted\",\"prior_outcome\":\"unconfirmed\",\"signature\":\"Q13L09eAqj7E4ef7PYdlwZOHxuudcl1c+t28Lr8FDQFiLo6OFNAU4xmLfGUmvBMUKDY9pTdndHubp3DDGbOcCQ==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "sms": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            }
+          },
+          "accepted_on_some_channel": true,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "conflict_channel_within_attempt",
+      "note": "Two observations of one attempt, the first on sms and the second on app: every observation of one attempt carries one channel, so the second is conflict and the notice unsettled.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"unconfirmed\",\"prior_outcome\":null,\"signature\":\"23zScyHGUqEBmi7o1rI761/3vepfmhgXcUy3Bcisp9VMPjfn1PqHAbbhEordDsX6EV+Olyywx1cJdxQ6sBk+DA==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-sms-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":2,\"outcome\":\"accepted\",\"prior_outcome\":\"unconfirmed\",\"signature\":\"ipXUBffoLkfOCA7un5FUfiC+Yazc0JmYNY0z6uEY63c2VbolC3nc9EtegeWkYZ7h45TaLespxgP8jaxKetk7Ag==\",\"v\":3}",
+          "expected": "conflict"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "sms": {
+              "latest_attempt_state": "unconfirmed",
+              "ever_accepted": false
+            }
+          },
+          "accepted_on_some_channel": false,
+          "settled": false
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "duplicate_v3",
+      "note": "The same v 3 app record twice: stored, then duplicate.",
+      "records": [
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"wOYwYhUWL5P5rx2TJUdM9pz4fuHaABEDeS3Z/yr3q7nafLrK5WazGpCTYQj4mwS9zR4eY3Bphk9j79kHFqYcDw==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"alert_id\":\"alert-app-00000001\",\"attempt_seq\":1,\"attempted_at_ms\":1787000000010,\"channel\":\"app\",\"class\":\"grid_power_restored\",\"delivery_attempt_id\":\"attempt-app-0001\",\"detail\":null,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000000110,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"submission\",\"notice\":\"optional\",\"observation_seq\":1,\"outcome\":\"accepted\",\"prior_outcome\":null,\"signature\":\"wOYwYhUWL5P5rx2TJUdM9pz4fuHaABEDeS3Z/yr3q7nafLrK5WazGpCTYQj4mwS9zR4eY3Bphk9j79kHFqYcDw==\",\"v\":3}",
+          "expected": "duplicate"
+        }
+      ],
+      "expected_reading": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "alert_id": "alert-app-00000001",
+          "channels": {
+            "app": {
+              "latest_attempt_state": "accepted",
+              "ever_accepted": true
+            }
+          },
+          "accepted_on_some_channel": false,
+          "settled": true
+        }
+      ],
+      "expected_tallies": []
+    },
+    {
+      "name": "disabled_counted_per_channel",
+      "note": "One class withheld by preference on sms and on app: two tally keys, held apart.",
+      "records": [
+        {
+          "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"goTJyKo8/9MePxdymYOYkh3kOQJ3DHzjsSaTVZtic2+8cS0VlTO6RLlB8yEZ/uEjZMm1jRbusLqBgoVmdD/RCA==\",\"v\":3}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"channel\":\"app\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001100,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"6zU/carU+O1d+ZFrpNQoUUcgPmzFUDrTRiM4ap5U53+JvJ537Wap19725v0H3/RF2lGJuW7xkURQdXfRp6bgDA==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [],
+      "expected_tallies": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "channel": "app",
+          "class": "grid_power_restored",
+          "reason": "disabled",
+          "month": "2026-08",
+          "count": 3,
+          "record_digest": "sha256:9c44574396e3128ed29a16cbf56b59e82429d9d4e1e04ad114cc392cfd681d61",
+          "settled": true
+        },
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "channel": "sms",
+          "class": "grid_power_restored",
+          "reason": "disabled",
+          "month": "2026-08",
+          "count": 3,
+          "record_digest": "sha256:2faafb5cc7d1970a2b737fd0eb313cf58cb368e6716ce6546bfeee4fa1a20937",
+          "settled": true
+        }
+      ]
+    },
+    {
+      "name": "tally_v1_then_v3_rising",
+      "note": "A capped sms tally at v 1, count 2, then the same key at v 3, count 5: the tally key has no v, so the held tally is 5.",
+      "records": [
+        {
+          "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":2,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"C0s6qA39hwQpyKSVIOOrDbYve+x2suqUFQI70kCqYwtAKpalL6EkplC0kTChYDuUf6MhotKjfql4gWluFA+xAw==\",\"v\":1}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":5,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000002000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"NvSrNVnmaoVYYCVTp+iqc2uIp1M+7M+FMi09+dfHF/w2TvPmx10PI1GzZ0d9r0/WBw6yYCBDC+UgK5ybeXMHCw==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [],
+      "expected_tallies": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "channel": "sms",
+          "class": "grid_power_restored",
+          "reason": "capped",
+          "month": "2026-08",
+          "count": 5,
+          "record_digest": "sha256:8180bb512619a425a1a45332af8423b04a5881cf4b50178be568504d111cc3bf",
+          "settled": true
+        }
+      ]
+    },
+    {
+      "name": "tally_v3_below_v1",
+      "note": "A capped sms tally at v 1, count 5, then the same key at v 3, count 2: lower_count.",
+      "records": [
+        {
+          "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":5,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"HjusxakGUlk5NBiQGa++Ofu73TuDUjVkCtXDK/oIuiCBj/q0sdyt9U3wPh63U2Oajgpa/PCkIu9C6AAoY7kiBw==\",\"v\":1}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":2,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000002000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"HsI/wzHjAN++lLpyWxZfb9QBwlRw5V5oVO+GT22+cQqpp1uMt8lquHrJno5VqmXz41m/mk1QJuSzJl1pgwfwAw==\",\"v\":3}",
+          "expected": "lower_count"
+        }
+      ],
+      "expected_reading": [],
+      "expected_tallies": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "channel": "sms",
+          "class": "grid_power_restored",
+          "reason": "capped",
+          "month": "2026-08",
+          "count": 5,
+          "record_digest": "sha256:8456d4056eb8ebebff51a6325ff2eba6a4aee9426df82e3c84dfc05e2195fcef",
+          "settled": true
+        }
+      ]
+    },
+    {
+      "name": "tally_v1_v3_same_count",
+      "note": "The same key and count at v 1 and at v 3: different bytes under one tally identity, conflict, and the key unsettled.",
+      "records": [
+        {
+          "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":4,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"leLAv9Viv2Hku+75MQeEQcBftYEMDOyUeo/niqvJWQdbwaL9TXh8A+Cctw+IGnPYHkD3ET+68ssqWsedx/qyCA==\",\"v\":1}",
+          "expected": "stored"
+        },
+        {
+          "record": "{\"channel\":\"sms\",\"class\":\"grid_power_restored\",\"count\":4,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"JBEL0sOJLCNm1P3YUnQPxNt4IvSmzQCrPq9/MnPPudvf/e6x0j5yzFZmQp+y8/puapa4HbcXyqFmQtXHogkaCA==\",\"v\":3}",
+          "expected": "conflict"
+        }
+      ],
+      "expected_reading": [],
+      "expected_tallies": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "channel": "sms",
+          "class": "grid_power_restored",
+          "reason": "disabled",
+          "month": "2026-08",
+          "count": 4,
+          "record_digest": "sha256:61e9aaae13abd0a973311d011a0461d9dc908e2af9baeb034776aaf4e0e9bbf0",
+          "settled": false
+        }
+      ]
+    },
+    {
+      "name": "capped_app_holds_nothing",
+      "note": "A capped app tally is refused as malformed and changes nothing; the disabled app tally after it is stored.",
+      "records": [
+        {
+          "record": "{\"channel\":\"app\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001000,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"capped\",\"signature\":\"aRvoigcBSbThAuUG/V06aRIrFjOURn+TwTt8DFTh9tno7XxdR17CNH3aVO9jMxRBO2POOLXz+MBKjzjs8s3aDw==\",\"v\":3}",
+          "expected": "malformed"
+        },
+        {
+          "record": "{\"channel\":\"app\",\"class\":\"grid_power_restored\",\"count\":3,\"device_id\":\"site-a-edge-01\",\"issued_at_ms\":1787000001100,\"key_identity\":\"sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2\",\"kind\":\"withheld_tally\",\"month\":\"2026-08\",\"reason\":\"disabled\",\"signature\":\"6zU/carU+O1d+ZFrpNQoUUcgPmzFUDrTRiM4ap5U53+JvJ537Wap19725v0H3/RF2lGJuW7xkURQdXfRp6bgDA==\",\"v\":3}",
+          "expected": "stored"
+        }
+      ],
+      "expected_reading": [],
+      "expected_tallies": [
+        {
+          "device_id": "site-a-edge-01",
+          "epoch": "sha256:b1e45b519bfcb30751e53f8f26eb5ab6df52c2e993f71d2776044db9ef389db2",
+          "channel": "app",
+          "class": "grid_power_restored",
+          "reason": "disabled",
+          "month": "2026-08",
+          "count": 3,
+          "record_digest": "sha256:9c44574396e3128ed29a16cbf56b59e82429d9d4e1e04ad114cc392cfd681d61",
+          "settled": true
+        }
+      ]
+    }
+  ]
+}

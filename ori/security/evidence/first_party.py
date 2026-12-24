@@ -553,8 +553,10 @@ class FirstPartyEvidenceAttestor:
             members, public_key=bytes.fromhex(key.public_key_hex), sign=key.sign
         )
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
-        """The signed alert-delivery/v1 record, or None while the key is not
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
+        """The signed alert-delivery record at *version*, or None while the key is not
         loaded.
 
         alert-delivery/v1's report key is this evidence device key. It signs
@@ -565,7 +567,10 @@ class FirstPartyEvidenceAttestor:
         if key is None:
             return None
         return build_alert_delivery_record(
-            members, public_key=bytes.fromhex(key.public_key_hex), sign=key.sign
+            members,
+            public_key=bytes.fromhex(key.public_key_hex),
+            sign=key.sign,
+            version=version,
         )
 
     def sign_app_notice_record(self, members: Mapping[str, object]) -> bytes | None:

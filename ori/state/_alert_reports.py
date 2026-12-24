@@ -20,6 +20,8 @@ from ori.security.alert_delivery_record import (
     KIND_TALLY,
     MAX_INTEGER,
     TRANSITIONS,
+    V1,
+    V3,
     detail_permitted,
 )
 from ori.state._core import StoreCore
@@ -28,6 +30,9 @@ from ori.state._core import StoreCore
 #: tallies of the current epoch take.
 QUEUE_LIMIT = 4096
 TALLY_RESERVE = 84
+#: What alert-delivery/v3 adds to them for `app`: 10 `disabled` tallies in each
+#: of two months.
+APP_TALLY_RESERVE = 20
 #: Withholding tallies: distinct class names per channel and month.
 CLASS_NAMES_PER_MONTH = 10
 #: How many unqueued observations one write moves into the queue.
@@ -264,21 +269,27 @@ class AlertReportStore(StoreCore):
 
     # ─── the report queue ────────────────────────────────────────────────────
 
-    async def queue_alert_observations(self, current_key: str | None) -> int:
+    async def queue_alert_observations(
+        self, current_key: str | None, version: int = V1
+    ) -> int:
         """Move committed, unqueued observations into the report queue.
 
         One write of its own, after the observations' writes. The queue's
         bound and drop order are applied to each one as it arrives; with no
-        key loaded, none moves.
+        key loaded, none moves. *version* is the `v` records are signed at,
+        which sets the places kept for tallies.
         """
-        return await self._run_write(self._queue_observations_sync, current_key)
+        return await self._run_write(
+            self._queue_observations_sync, current_key, version
+        )
 
-    def _queue_observations_sync(self, current_key: str | None) -> int:
+    def _queue_observations_sync(self, current_key: str | None, version: int) -> int:
         assert self._conn is not None
         # The bound ranks records against the current epoch, which only a
         # loaded key names: until one loads, observations wait unqueued.
         if not current_key:
             return 0
+        reserve = TALLY_RESERVE + (APP_TALLY_RESERVE if version == V3 else 0)
         rows = self._conn.execute(
             "SELECT o.attempt_seq, o.observation_seq, a.notice, a.key_identity"
             " FROM alert_observations o JOIN alert_attempts a"
@@ -300,6 +311,7 @@ class AlertReportStore(StoreCore):
                 key_identity=key,
                 attempt_seq=attempt_seq,
                 observation_seq=observation_seq,
+                reserve=reserve,
             )
         self._conn.commit()
         return len(rows)
@@ -317,6 +329,7 @@ class AlertReportStore(StoreCore):
         count: int | None = None,
         record: bytes | None = None,
         digest: str | None = None,
+        reserve: int = 0,
     ) -> bool:
         """The queue's one way in: refused under a reset, else room is made
         under Publication *Bounded*, then the record is inserted; False, and
@@ -334,7 +347,7 @@ class AlertReportStore(StoreCore):
                 )
             return False
         if not self._make_room_sync(
-            notice if kind == KIND_SUBMISSION else None, current_key
+            notice if kind == KIND_SUBMISSION else None, current_key, reserve
         ):
             self._count_dropped_sync(kind, notice, count, identity)
             return False
@@ -356,14 +369,16 @@ class AlertReportStore(StoreCore):
         )
         return True
 
-    def _make_room_sync(self, notice: str | None, current_key: str) -> bool:
+    def _make_room_sync(
+        self, notice: str | None, current_key: str, reserve: int
+    ) -> bool:
         """Drop until one more record fits; False when none can be dropped
         for it, so the arrival is itself the record dropped.
 
         *notice* is an arriving observation's, or None for a tally of
         *current_key*. Every record counts against the bound, whatever its
         kind or epoch; an observation also leaves the current epoch's tallies
-        their reserved places. An earlier epoch's records go first, then, for
+        their *reserve* of places. An earlier epoch's records go first, then, for
         an observation only, observations as its kind permits; a current
         tally never. A tally takes no current record's place: its reserve
         holds every tally of a signing pass's two months.
@@ -377,7 +392,7 @@ class AlertReportStore(StoreCore):
                 (KIND_TALLY, current_key),
             ).fetchone()
             if int(total) < QUEUE_LIMIT and (
-                notice is None or int(untallied) < QUEUE_LIMIT - TALLY_RESERVE
+                notice is None or int(untallied) < QUEUE_LIMIT - reserve
             ):
                 return True
             victim = self._conn.execute(

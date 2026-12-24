@@ -76,10 +76,12 @@ class _Signer:
     def posture_public_key(self) -> bytes | None:
         return RAW if self.loaded else None
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
         if not self.loaded:
             return None
-        return build_record(members, public_key=RAW, sign=KEY.sign)
+        return build_record(members, public_key=RAW, sign=KEY.sign, version=version)
 
 
 class _Clock:
@@ -834,7 +836,9 @@ class _RotatingSigner(_Signer):
     def posture_public_key(self) -> bytes | None:
         return self.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
         raw = self.posture_public_key()
         assert raw is not None
         return build_record(members, public_key=raw, sign=self.key.sign)
@@ -885,8 +889,14 @@ class _UnloadableSigner(_RotatingSigner):
     def posture_public_key(self) -> bytes | None:
         return super().posture_public_key() if self.loaded else None
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
-        return super().sign_alert_delivery_record(members) if self.loaded else None
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
+        return (
+            super().sign_alert_delivery_record(members, version)
+            if self.loaded
+            else None
+        )
 
 
 async def _queue_size(store: StateStore) -> int:

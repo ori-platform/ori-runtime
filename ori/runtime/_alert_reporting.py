@@ -24,6 +24,8 @@ from typing import Any
 from ori.actions.attempt_observation import AttemptObserver, Observation
 from ori.security.alert_delivery_record import (
     NOTICES,
+    V1,
+    V3,
     AlertDeliveryRecordError,
     checked_tally,
     report_month,
@@ -49,9 +51,9 @@ CLOCK_RETRY_S = 1.0
 
 
 def _tally_allowed(
-    channel: str, alert_class: str | None, reason: str, month: str
+    channel: str, alert_class: str | None, reason: str, month: str, version: int
 ) -> bool:
-    """Whether v1 can carry a tally of this key; one it cannot is never counted."""
+    """Whether *version* can carry a tally of this key; one it cannot is never counted."""
     try:
         checked_tally(
             {
@@ -62,7 +64,8 @@ def _tally_allowed(
                 "month": month,
                 "count": 1,
                 "issued_at_ms": 1,
-            }
+            },
+            version,
         )
     except AlertDeliveryRecordError:
         return False
@@ -91,6 +94,7 @@ class AlertReporter:
         issue_time: Callable[[], int],
         key_identity: Callable[[], str | None],
         observation_bound_s: float = OBSERVATION_BOUND_S,
+        version: int = V1,
     ) -> None:
         self._store = store
         self._clock = issue_time
@@ -98,6 +102,7 @@ class AlertReporter:
         #: this process is stamped at or after it, every earlier one before.
         self._first_issued_ms: int | None = None
         self.key_identity = key_identity
+        self._version = version
         self._observation_bound_s = observation_bound_s
         self._tasks: set[asyncio.Future[Any]] = set()
         #: Losses whose durable count itself failed, by name.
@@ -119,6 +124,22 @@ class AlertReporter:
             notice=notice,
             alert_class=None if notice != "optional" else alert_class,
         )
+
+    @property
+    def reports_app(self) -> bool:
+        """Whether the `v` reports are signed at names the `app` channel."""
+        return self._version == V3
+
+    def app_attempt_time(self) -> int | None:
+        """The signing time an `app` attempt is reported under; None for one
+        that is not. One lost to the clock is counted, as on any channel."""
+        if not self.reports_app:
+            return None
+        try:
+            return self._issue_time()
+        except SigningClockUnavailableError:
+            self.spawn(self._count(UNREPORTED_ATTEMPTS))
+            return None
 
     def _issue_time(self) -> int:
         value = self._clock()
@@ -164,7 +185,7 @@ class AlertReporter:
         if (
             key is None
             or month is None
-            or not _tally_allowed(channel, alert_class, reason, month)
+            or not _tally_allowed(channel, alert_class, reason, month, self._version)
         ):
             self.spawn(self._count(UNREPORTED_WITHHOLDINGS))
             return
@@ -221,7 +242,9 @@ class AlertReporter:
             )
 
     async def _queue(self) -> None:
-        while await self._store.queue_alert_observations(self.key_identity()):
+        while await self._store.queue_alert_observations(
+            self.key_identity(), self._version
+        ):
             pass
 
     async def _count(self, name: str) -> None:

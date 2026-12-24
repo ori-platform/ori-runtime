@@ -30,8 +30,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ori.actions.alert_delivery import AlertIntent, AlertSendReceipt, NoticeKind
 from ori.actions.alert_failover import AlertFailoverSender
 from ori.actions.whatsapp import WhatsAppAction
+from ori.gateway import alert_delivery_publisher
 from ori.gateway import app_notice_publisher as publisher_module
-from ori.gateway.alert_delivery_publisher import AlertReportSigning
+from ori.gateway.alert_delivery_publisher import AlertReportSigning, report_version
 from ori.gateway.app_notice_publisher import (
     ACK_WAIT_S,
     HANDOVER_BOUND_MS,
@@ -39,6 +40,7 @@ from ori.gateway.app_notice_publisher import (
     AppNoticePublisher,
     retry_delay_s,
 )
+from ori.gateway.node_heartbeat import GATEWAY_FLOOR_RELEASE
 from ori.gateway.payload_bounds import APP_NOTICE_ACK, PAYLOAD_MAXIMA
 from ori.policy.device_policy import DevicePolicy
 from ori.policy.device_policy_v4 import (
@@ -136,24 +138,6 @@ class Rig:
         self.switch = True
         self.signer = _Signer()
         self.clock = SigningTimes(self.time)
-        self.reporter = AlertReporter(
-            store,
-            issue_time=self.clock.issue,
-            key_identity=AlertReportSigning(
-                store,
-                device_id=device_id,
-                signer=self.signer,
-                issue_time=self.clock.issue,
-            ).key_identity,
-        )
-        self.notices = AppNotices(
-            store,
-            device_id=device_id,
-            reporter=self.reporter,
-            seal=self.seal,
-            switch_on=lambda: self.switch,
-            contacts=lambda: (CONTACT,),
-        )
         self.client = Client()
         self.auth = self._authenticator()
         self.gateway = self._authenticator()
@@ -162,8 +146,39 @@ class Rig:
         self.runtime._state_store = store
         self.runtime._operator_contact = CONTACT
         self.runtime._primary_alert_channel = "whatsapp"
+        self.sign_at(1)
+
+    def sign_at(self, version: int) -> None:
+        """Build the report side as a release that signs at *version* does."""
+        self.signing = AlertReportSigning(
+            self.store,
+            device_id=self.device_id,
+            signer=self.signer,
+            issue_time=self.clock.issue,
+            version=version,
+        )
+        self.reporter = AlertReporter(
+            self.store,
+            issue_time=self.clock.issue,
+            key_identity=self.signing.key_identity,
+            version=version,
+        )
+        self.notices = AppNotices(
+            self.store,
+            device_id=self.device_id,
+            reporter=self.reporter,
+            seal=self.seal,
+            switch_on=lambda: self.switch,
+            contacts=lambda: (CONTACT,),
+        )
         self.runtime._alert_reporter = self.reporter
         self.runtime._app_notices = self.notices
+
+    async def signed_reports(self) -> list[dict[str, Any]]:
+        """Every report signed so far, after a signing pass."""
+        await self.signing.sign_pending()
+        held = await self.store.signed_alert_reports(4096)
+        return [json.loads(bytes(row["record"])) for row in held]
 
     def _authenticator(self) -> GatewayMessageAuthenticator:
         config = GatewayMessageAuthConfig(shared_secret=SECRET)
@@ -191,8 +206,13 @@ class Rig:
             now=lambda: self.time.ms,
             switch_on=lambda: self.switch,
         )
-        publisher._session = SimpleNamespace(connected=True)  # type: ignore[assignment]
+        self.connect(publisher)
         return publisher
+
+    def connect(self, publisher: AppNoticePublisher | None = None) -> None:
+        """Bring *publisher*'s broker session up."""
+        session: Any = SimpleNamespace(connected=True)
+        (publisher or self.publisher)._session = session
 
     def auth_signs_at(self, at_ms: int) -> None:
         self.clock.fixed = at_ms
@@ -400,22 +420,23 @@ async def test_a_switch_that_is_off_or_cannot_be_read_raises_nothing(rig: Rig) -
     assert await attempts(rig.store) == []
 
 
-async def test_the_switch_off_mid_handover_publishes_and_records_nothing(
+async def test_the_switch_off_mid_handover_publishes_and_reads_nothing(
     rig: Rig,
 ) -> None:
     await rig.raise_notice()
     await rig.publish()
     await rig.raise_notice()
     rig.switch = False
+    assert await rig.publish() == 0
+    assert await rig.publisher.handle_ack(rig.ack("refused")) == "ignored"
+    assert await outcomes(rig.store) == []
+    await rig.publisher.record_silence()
     rig.time.advance(ACK_WAIT_S)
     await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == ["unconfirmed"] * 2, "the wait goes on"
     assert await rig.publish() == 0
-    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "ignored"
-    assert await outcomes(rig.store) == []
 
     rig.switch = True  # within its 24 hours, the attempt resumes
-    await rig.publisher.record_silence()
-    assert await outcomes(rig.store) == ["unconfirmed"]
     assert await rig.publish() == 2
     assert await rig.publisher.handle_ack(rig.ack("accepted")) == "accepted"
 
@@ -615,6 +636,7 @@ async def test_a_withheld_class_makes_no_app_attempt(
     assert await attempts(rig.store) == []
     tallies = await rows(rig.store, "SELECT channel FROM alert_withheld_tallies")
     assert {t["channel"] for t in tallies} == {"whatsapp", "sms"}, "none for app"
+    assert await counters(rig.store) == {}, "nor counted as unreported"
 
 
 async def test_startup_and_mandatory_notices(rig: Rig) -> None:
@@ -920,19 +942,11 @@ async def test_silence_is_recorded_while_the_broker_is_down(rig: Rig) -> None:
     await rig.publisher.record_silence()
     (seen,) = await rows(rig.store, "SELECT outcome, detail FROM alert_observations")
     assert seen == {"outcome": "unconfirmed", "detail": None}, "nothing was submitted"
-    rig.publisher._session = SimpleNamespace(connected=True)  # type: ignore[assignment]
+    rig.connect()
     assert await rig.publish() == 1, "a first publication may follow it"
     assert await rig.publisher.handle_ack(rig.ack("refused")) == "ignored"
     assert await rig.publisher.handle_ack(rig.ack("accepted")) == "accepted"
     assert await outcomes(rig.store) == ["unconfirmed", "accepted"]
-
-
-async def test_a_notice_queued_behind_the_pace_is_not_unanswered(rig: Rig) -> None:
-    await rig.raise_notice()
-    for _ in range(20):
-        rig.time.advance(ACK_WAIT_S / 2)
-        await rig.publisher.record_silence()
-    assert await outcomes(rig.store) == []
 
 
 async def test_a_refused_or_failed_publish_waits_like_any_other(rig: Rig) -> None:
@@ -1017,6 +1031,11 @@ def _forged(rig: Rig) -> bytes:
         (lambda rig: rig.ack("accepted", alert_id=7), "ignored"),
         (lambda rig: rig.ack("accepted", reason="store_full"), "ignored"),
         (lambda rig: rig.ack("refused", reason=None), "ignored"),
+        (lambda rig: rig.ack("refused", reason=""), "ignored"),
+        (lambda rig: rig.ack("accepted", acknowledged_at_ms="now"), "ignored"),
+        (lambda rig: rig.ack("accepted", acknowledged_at_ms=None), "ignored"),
+        (lambda rig: rig.ack("accepted", acknowledged_at_ms=0), "ignored"),
+        (lambda rig: rig.ack("accepted", acknowledged_at_ms=2**53), "ignored"),
         (lambda rig: rig.ack("queued", reason=""), "ignored"),
         (lambda rig: rig.ack("accepted", v=2), "ignored"),
         (lambda rig: rig.ack("accepted", v=True), "ignored"),
@@ -1193,13 +1212,7 @@ async def test_app_is_recorded_and_not_reported_while_v1_is_signed(rig: Rig) -> 
     await rig.notify()
     await rig.publish()
     await rig.publisher.handle_ack(rig.ack("accepted"))
-    signing = AlertReportSigning(
-        rig.store, device_id=DEVICE, signer=rig.signer, issue_time=rig.clock.issue
-    )
-    await signing.sign_pending()
-    signed = [
-        json.loads(bytes(r["record"])) for r in await rig.store.signed_alert_reports(99)
-    ]
+    signed = await rig.signed_reports()
     assert [(r["v"], r["channel"]) for r in signed] == [(1, "whatsapp")]
     assert await outcomes(rig.store) == ["accepted"]
     held = await rows(
@@ -1208,6 +1221,109 @@ async def test_app_is_recorded_and_not_reported_while_v1_is_signed(rig: Rig) -> 
         " WHERE channel = 'app'",
     )
     assert held == [{"queued": 1}]
+
+
+async def test_a_release_whose_floor_takes_v3_reports_app(rig: Rig) -> None:
+    await rig.raise_notice(alert_id="b" * 16)  # made while `v` 1 was signed
+    await rig.publish()
+    rig.sign_at(3)
+    rig.clock._last = START_MS + 5000  # the signing clock runs ahead of the wall
+    await rig.notify()
+    (made,) = [a for a in await attempts(rig.store) if a["alert_id"] != "b" * 16]
+    await rig.publisher.record_silence()
+    rig.time.advance(ACK_WAIT_S)
+    await rig.publisher.record_silence()
+    await rig.publish()
+    for payload in rig.payloads():
+        ack = rig.ack("accepted", alert_id=payload["alert_id"])
+        await rig.publisher.handle_ack(ack)
+    assert await outcomes(rig.store) == ["unconfirmed", "accepted"] * 2
+    signed = await rig.signed_reports()
+    assert {r["v"] for r in signed} == {3}, "every record, whatever its channel"
+    app = [r for r in signed if r["channel"] == "app"]
+    assert [(r["observation_seq"], r["outcome"], r["detail"]) for r in app] == [
+        (1, "unconfirmed", None),
+        (2, "accepted", None),
+    ]
+    assert {r["alert_id"] for r in app} == {made["report_alert_id"]}, "not the earlier"
+    assert app[0]["attempted_at_ms"] > START_MS + 5000, "the signing clock's"
+    assert await counters(rig.store) == {}
+
+
+async def test_a_class_withheld_on_app_is_tallied_once_at_v3(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ori.runtime import _alerts
+
+    monkeypatch.setattr(
+        _alerts, "alert_class_for_trigger", lambda *_a, **_k: "grid_power_restored"
+    )
+    rig.sign_at(3)
+    rig.runtime._dispatcher = _dispatcher(
+        _policy(app_notices=True, alerts={"grid_power_restored": False})
+    )
+    for channel in ("whatsapp", "sms"):
+        assert await rig.notify(channel=channel, notice_key="k") == "suppressed"
+    rig.switch = False
+    assert await rig.notify(channel="sms", notice_key="off") == "suppressed"
+    signed = await rig.signed_reports()
+    assert {(r["v"], r["channel"], r["reason"], r["count"]) for r in signed} == {
+        (3, "whatsapp", "disabled", 1),
+        (3, "sms", "disabled", 2),
+        (3, "app", "disabled", 1),
+    }
+    rig.reporter.withheld(channel="app", alert_class=None, reason="capped")
+    await rig.reporter.drain(5.0)
+    assert await counters(rig.store) == {"unreported_withholdings": 1}
+
+
+async def test_an_app_attempt_with_no_signing_time_is_counted_at_v3(rig: Rig) -> None:
+    rig.sign_at(3)
+    rig.clock.refuse = True
+    await rig.raise_notice()
+    assert await counters(rig.store) == {"unreported_attempts": 1}
+    rig.clock.refuse = False
+    await rig.publish()
+    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "accepted"
+    assert await rig.signed_reports() == []
+
+
+@pytest.mark.parametrize(("version", "queued"), [(1, 3), (3, 1)])
+async def test_the_places_kept_for_tallies_grow_with_app(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, version: int, queued: int
+) -> None:
+    from ori.state import _alert_reports
+
+    assert _alert_reports.TALLY_RESERVE + _alert_reports.APP_TALLY_RESERVE == 104
+    monkeypatch.setattr(_alert_reports, "QUEUE_LIMIT", 105 if queued == 1 else 87)
+    rig.sign_at(version)
+    for at in range(4):
+        await rig.notify(original_ts=at + 1)
+    assert len(await rows(rig.store, "SELECT * FROM alert_report_queue")) == queued
+
+
+@pytest.mark.parametrize(
+    ("first", "floor", "version"),
+    [
+        (None, "v1.0.0", 1),
+        ("v1.1.0", None, 1),
+        ("v1.1.0", "v1.0.0", 1),
+        ("v1.1.0", "v1.0.9", 1),
+        ("v1.1.0", "v1.1.0", 3),
+        ("v1.9.0", "v1.10.0", 3),
+        ("v1.1.0", "v2.0.0", 3),
+    ],
+)
+def test_v3_is_signed_only_where_the_named_floor_takes_it(
+    monkeypatch: pytest.MonkeyPatch, first: str | None, floor: str | None, version: int
+) -> None:
+    monkeypatch.setattr(alert_delivery_publisher, "V3_GATEWAY_RELEASE", first)
+    assert report_version(floor) == version
+
+
+def test_this_release_signs_at_v1() -> None:
+    """The floor it names, v1.0.0, does not take a `v` 3 record."""
+    assert report_version(GATEWAY_FLOOR_RELEASE) == 1
 
 
 async def test_app_outcomes_take_no_place_in_a_full_report_queue(

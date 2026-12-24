@@ -156,7 +156,7 @@ release is cut.
   `true`, each operator notice is also handed to the site gateway on
   `ori/{device_id}/runtime/app-notice`, as one record signed by the report key,
   in a gateway envelope. It is published again, in a new envelope around the
-  same record, only after 60 s of silence has been recorded `unconfirmed`:
+  same record, only after 60 s without an acknowledgement is recorded `unconfirmed`:
   with back-off from 60 s to 15 minutes, across restarts, until the gateway's
   authenticated acknowledgement ends it or 24 hours after the notice was
   raised. Off is the default: no policy, a missing member or any value but
@@ -167,8 +167,9 @@ release is cut.
   carries no international phone number and neither configured contact. The
   state database gains `app_notices` and `record_store_epoch`. Outcomes on
   `app` stay in the store and are never reported, so they take no place in
-  the alert-delivery report queue: those reports stay at `v` 1, which has no
-  `app` channel. Refs ori-runtime #1363.
+  the alert-delivery report queue: reports are signed at `v` 3
+  (alert-delivery/v3), which names `app`, only once the gateway floor is a
+  release that takes it, and `v1.0.0` does not. Refs ori-runtime #1363.
 - **firmware-commands/v3 at step S1.** A device whose accepted manifest
   declares `runtime_key_domains: "firmware-commands/v3"` is signed commands
   and liveness as signature sets, and its provisioning approval at `"v":2`
