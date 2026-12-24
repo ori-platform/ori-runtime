@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ori.reasoning.action_dispatcher import ActionDispatcher
+from tests.supervised_process import Supervised
 
 TARGETED_ACTIONS = ("terminate_process", "reset_kernel_subsystem", "coap_command")
 
@@ -39,10 +40,10 @@ class ProcessHandle:
         return self.started
 
 
-def running_child() -> subprocess.Popen[bytes]:
+def running_child() -> Supervised:
     """A sleeping child whose interpreter has started, so that its name no
     longer changes: a macOS framework Python replaces itself as it starts."""
-    child = subprocess.Popen(
+    child = Supervised(
         [sys.executable, "-c", "print(flush=True); import time; time.sleep(60)"],
         stdout=subprocess.PIPE,
     )

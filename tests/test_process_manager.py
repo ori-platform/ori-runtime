@@ -9,7 +9,6 @@ replaced except in the one test that ends its own child.
 
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Iterator
 from unittest.mock import patch
 
@@ -21,17 +20,17 @@ from ori.actions.process_manager import (
     ProcessManagerAction,
     ProcessTarget,
 )
+from tests.supervised_process import Supervised
 from tests.targets import running_child
 
 
 @pytest.fixture
-def child() -> Iterator[subprocess.Popen[bytes]]:
+def child() -> Iterator[Supervised]:
     process = running_child()
     try:
         yield process
     finally:
-        process.kill()
-        process.wait()
+        process.stop()
 
 
 @pytest.fixture
@@ -41,7 +40,7 @@ def signalled(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return pids
 
 
-def _resolved(child: subprocess.Popen[bytes]) -> ProcessTarget:
+def _resolved(child: Supervised) -> ProcessTarget:
     target = ProcessManagerAction().resolve(child.pid, psutil.Process(child.pid).name())
     assert target is not None
     return target
@@ -57,13 +56,13 @@ def _restart_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-async def test_the_resolved_process_is_ended(child: subprocess.Popen[bytes]) -> None:
+async def test_the_resolved_process_is_ended(child: Supervised) -> None:
     assert await ProcessManagerAction().terminate_process(_resolved(child)) is True
     assert child.wait(timeout=10) != 0
 
 
 async def test_the_same_pid_and_name_started_at_another_time_gets_no_signal(
-    child: subprocess.Popen[bytes],
+    child: Supervised,
     signalled: list[int],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -75,7 +74,7 @@ async def test_the_same_pid_and_name_started_at_another_time_gets_no_signal(
 
 
 async def test_the_same_process_under_another_name_gets_no_signal(
-    child: subprocess.Popen[bytes],
+    child: Supervised,
     signalled: list[int],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -86,17 +85,16 @@ async def test_the_same_process_under_another_name_gets_no_signal(
 
 
 async def test_a_process_that_ended_is_not_reported_as_terminated(
-    child: subprocess.Popen[bytes], signalled: list[int]
+    child: Supervised, signalled: list[int]
 ) -> None:
     target = _resolved(child)
-    child.kill()
-    child.wait()
+    child.stop()
     assert await ProcessManagerAction().terminate_process(target) is False
     assert signalled == []
 
 
 async def test_a_refused_signal_is_a_failure(
-    child: subprocess.Popen[bytes], monkeypatch: pytest.MonkeyPatch
+    child: Supervised, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = _resolved(child)
 
@@ -108,7 +106,7 @@ async def test_a_refused_signal_is_a_failure(
 
 
 def test_a_process_whose_start_time_cannot_be_read_is_not_resolved(
-    child: subprocess.Popen[bytes], monkeypatch: pytest.MonkeyPatch
+    child: Supervised, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = _resolved(child).name
 
@@ -122,7 +120,7 @@ def test_a_process_whose_start_time_cannot_be_read_is_not_resolved(
 
 @pytest.mark.parametrize("name", ["", "   ", "not-its-name"])
 def test_a_name_that_is_not_the_process_s_resolves_nothing(
-    child: subprocess.Popen[bytes], name: str
+    child: Supervised, name: str
 ) -> None:
     assert ProcessManagerAction().resolve(child.pid, name) is None
 
@@ -134,7 +132,7 @@ def test_a_pid_that_cannot_exist_resolves_nothing(pid: int) -> None:
 
 @pytest.mark.parametrize("name", ["systemd", "SystemD", " launchd "])
 def test_a_system_process_is_never_resolved(
-    child: subprocess.Popen[bytes], monkeypatch: pytest.MonkeyPatch, name: str
+    child: Supervised, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     monkeypatch.setattr(psutil.Process, "name", lambda _self: name)
     assert ProcessManagerAction().resolve(child.pid, name) is None

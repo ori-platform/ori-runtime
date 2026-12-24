@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import subprocess
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,11 +40,12 @@ from ori.reasoning.resource_gate import ResourceGate
 from ori.runtime._targeted_actions import register_targeted_actions
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
+from tests.supervised_process import Supervised
 from tests.targets import FixedTarget, running_child
 from tests.waiting import drained, quiesce
 
 CONTACT = "+2348000000000"
-Children = Callable[[], subprocess.Popen[bytes]]
+Children = Callable[[], Supervised]
 
 
 class _Skill:
@@ -211,17 +211,16 @@ def _event(
 
 
 @pytest.fixture
-def children() -> Iterator[Callable[[], subprocess.Popen[bytes]]]:
-    started: list[subprocess.Popen[bytes]] = []
+def children() -> Iterator[Callable[[], Supervised]]:
+    started: list[Supervised] = []
 
-    def start() -> subprocess.Popen[bytes]:
+    def start() -> Supervised:
         started.append(running_child())
         return started[-1]
 
     yield start
     for process in started:
-        process.kill()
-        process.wait()
+        process.stop()
 
 
 @pytest.fixture(autouse=True)
@@ -342,8 +341,7 @@ async def test_a_process_that_ended_after_the_ask_is_refused(
     host, child = _Host(), children()
 
     def end() -> None:
-        child.kill()
-        child.wait()
+        child.stop()
 
     _named(monkeypatch, "Zoom")
     host.answering(monkeypatch, before=end)
