@@ -319,14 +319,7 @@ def build_alert_id(
     action_tier: str,
     trigger_name: str,
     original_ts: int,
-    notice_kind: str,
 ) -> str:
-    """The outbox identity of one notice on one channel.
-
-    A mandatory kind is part of it, so an optional notice with the same text
-    never stands in for one. An optional notice's identity names no kind, as in
-    earlier releases, so one already queued is still held once.
-    """
     variables = json.dumps(
         list(alert.template_variables), separators=(",", ":"), ensure_ascii=False
     )
@@ -334,8 +327,6 @@ def build_alert_id(
         f"{channel}|{recipient}|{action_tier}|{trigger_name}|{original_ts}|"
         f"{alert.intent.value}|{variables}|{alert.sms_body}"
     )
-    if notice_kind != NoticeKind.OPTIONAL.value:
-        raw = f"{notice_kind}|{raw}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

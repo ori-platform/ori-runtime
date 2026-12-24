@@ -283,7 +283,6 @@ class AlertDelivery(RuntimeCore):
             action_tier=action_tier,
             trigger_name=trigger_name,
             original_ts=original_ts,
-            notice_kind=notice_kind,
         )
         with self._first_attempt(alert_id) as attempt:
             return await self._first_send(
@@ -480,7 +479,6 @@ class AlertDelivery(RuntimeCore):
             action_tier="A",
             trigger_name=trigger_name,
             original_ts=alert_ts,
-            notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
         )
         with self._first_attempt(alert_id) as attempt:
             return await self._first_safety_send(
@@ -641,7 +639,7 @@ class AlertDelivery(RuntimeCore):
             intent=AlertIntent.TIER_A_ALERT,
             sms_body=failure_notice_text(action, device_id),
             template_variables=(
-                f"{action} failed"[:64],
+                f"{action} may not have run"[:64],
                 self._device_location or self._device_id or "site",
                 format_alert_timestamp(alert_ts, self._device_timezone),
             ),
@@ -743,7 +741,7 @@ class AlertDelivery(RuntimeCore):
                 return False
         elif not receipt.accepted and not inserted:
             logger.critical(
-                "[runtime] the notice that a Tier D act failed was neither accepted "
+                "[runtime] the notice that a Tier D act is not confirmed was neither accepted "
                 "nor queued: nothing will retry it (alert id %s)",
                 alert_id,
             )

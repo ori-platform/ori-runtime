@@ -19,6 +19,9 @@ from ori.utils.bool_utils import is_truthy
 # abstraction rather than removing startup pin validation.
 _VALID_BCM_PINS: frozenset[int] = frozenset(range(2, 28))
 
+# Release-owned: a failing command holds its executor for every retry.
+MAX_COAP_RETRIES = 10
+
 
 @dataclass
 class ActionChannelConfig:
@@ -70,17 +73,17 @@ def _check_coap_commands(commands: Any) -> None:
 
 def _check_coap_reads(coap: dict) -> None:
     """Default and check what the CoAP action reads when it is built, which it
-    is whether or not CoAP is on: two numbers it casts, and the host list it
-    iterates."""
-    coap.setdefault("timeout_s", 2.0)
-    for key, cast in (("timeout_s", float), ("retries", int)):
-        if key in coap:
-            try:
-                cast(coap[key])
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ConfigValidationError(
-                    f"actions.coap.{key} must be a number."
-                ) from exc
+    is whether or not CoAP is on: its timeout, its retry count, and the host
+    list it iterates."""
+    try:
+        float(coap.setdefault("timeout_s", 2.0))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ConfigValidationError("actions.coap.timeout_s must be a number.") from exc
+    retries = coap.get("retries", 0)
+    if type(retries) is not int or not 0 <= retries <= MAX_COAP_RETRIES:
+        raise ConfigValidationError(
+            f"actions.coap.retries must be an integer from 0 to {MAX_COAP_RETRIES}."
+        )
     try:
         iter(coap.get("allowed_hosts") or [])
     except TypeError as exc:

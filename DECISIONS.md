@@ -232,6 +232,8 @@ Rules:
 - If post-action reasoning fails, times out, or no reasoner is available, the
   reasoning audit record must contain `reasoning_status: incomplete` and the
   operator-facing fallback is "Action executed. Explanation unavailable."
+  Where the request joined an act another holds, or the trigger names no Tier B
+  action, the fallback says that instead of claiming an execution.
 - If the Tier B physical action fails, post-action reasoning is skipped, the
   action failure remains in `action_log`, and the reasoning audit record
   contains `reasoning_status: skipped`.

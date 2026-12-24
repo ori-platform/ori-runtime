@@ -60,21 +60,44 @@ def _load(tmp_path: Path, actions: dict[str, Any]) -> Config:
 
 
 @pytest.mark.parametrize("value", _COAP_VALUES)
-@pytest.mark.parametrize("key", ["timeout_s", "retries"])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_a_coap_number_loads_only_if_the_action_can_be_built_with_it(
-    tmp_path: Path, key: str, value: Any, enabled: bool
+def test_a_coap_timeout_loads_only_if_the_action_can_be_built_with_it(
+    tmp_path: Path, value: Any, enabled: bool
 ) -> None:
-    coap: dict[str, Any] = {key: value}
+    coap: dict[str, Any] = {"timeout_s": value}
     if enabled:
         coap.update(enabled=True, commands={}, allowed_hosts=["127.0.0.1"])
     try:
         CoAPAction(config=coap)
     except (TypeError, ValueError, OverflowError):
-        with pytest.raises(ConfigValidationError, match=f"actions.coap.{key}"):
+        with pytest.raises(ConfigValidationError, match="actions.coap.timeout_s"):
             _load(tmp_path, {"coap": coap})
         return
     CoAPAction(config=_load(tmp_path, {"coap": coap}).actions.coap)
+
+
+@pytest.mark.parametrize(
+    "value", [v for v in _COAP_VALUES if v != 3] + [-1, 11, 100_000, 1.0, 0.0, "0"]
+)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_a_malformed_or_unbounded_coap_retry_count_is_refused(
+    tmp_path: Path, value: object, enabled: bool
+) -> None:
+    coap: dict[str, Any] = {"retries": value}
+    if enabled:
+        coap.update(enabled=True, commands={}, allowed_hosts=["127.0.0.1"])
+    with pytest.raises(ConfigValidationError, match="retries must be an integer from"):
+        _load(tmp_path, {"coap": coap})
+
+
+@pytest.mark.parametrize("value", [0, 1, 10])
+def test_a_coap_retry_count_in_bounds_loads_unchanged(
+    tmp_path: Path, value: int
+) -> None:
+    assert _load(tmp_path, {"coap": {"retries": value}}).actions.coap == {
+        "timeout_s": 2.0,
+        "retries": value,
+    }
 
 
 @pytest.mark.parametrize("hosts", [5, True, 1.5, "abc", ["127.0.0.1"], {}, None, 0])

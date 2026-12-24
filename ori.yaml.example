@@ -604,7 +604,7 @@ actions:
   coap:
     enabled: false
     timeout_s: 2.0
-    retries: 1  # 0 to 10; a larger value is refused at load
+    retries: 1  # integer, 0 to 10, else refused at load; a POST is sent again only when it was never sent
     allowed_hosts: ["192.168.1.70"]  # required when enabled
     commands:
       open_bypass_valve:

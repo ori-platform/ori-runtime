@@ -4,7 +4,9 @@
 """What the runtime writes in ``action_log.action_taken`` other than an action.
 
 The column names the action an executor carried out, and otherwise says why
-none was: a marker below, a Tier C decision state, a ``refused_`` reason, or
+none was: a marker below, a Tier C decision state (at any tier,
+``dispatch_outcome_unknown`` is an executor's answer that the action may have
+run and its result was lost), a ``refused_`` reason, or
 the empty string when no action is reported taken (an executor that ran and
 failed, or a dispatch interrupted before it could say more). A Tier C decision
 that could not be recorded is named with an ``_unrecorded`` suffix, beside a safe

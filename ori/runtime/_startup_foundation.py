@@ -801,7 +801,7 @@ class StartupFoundation(Commissioning, RemoteCommands):
             "reset_kernel_subsystem", _subsystem_resource
         )
 
-        async def _exec_coap_command(action: str, ctx: SkillContext) -> bool:
+        async def _exec_coap_command(action: str, ctx: SkillContext) -> bool | str:
             command_name, payload_override = coap_command_from_context(ctx)
             if not command_name:
                 logger.warning(

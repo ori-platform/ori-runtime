@@ -60,6 +60,7 @@ from ori.reasoning.rule_engine import (
     RuleEngineSafetyError,
     RuleResult,
 )
+from ori.reasoning.tier_c_admission import DISPATCH_OUTCOME_UNKNOWN
 from ori.reasoning.tier_hold import GatewayTierHold
 from ori.skills.hook_runner import HookRunner, HookSkippedError
 from ori.skills.hooks_api import BufferedHookState
@@ -1056,7 +1057,7 @@ class IntelligenceElevator:
             return
         correlation_id = self._ensure_correlation_id(event)
         immediate_result = ReasoningResult(
-            text="Action executed. Explanation pending.",
+            text="Action requested. Explanation pending.",
             tier="rule",
             model="post_action",
             tokens_used=0,
@@ -1082,14 +1083,16 @@ class IntelligenceElevator:
         tier_b_actions = [
             action for action in actions if action_tiers.get(action) == "B"
         ]
-        physical_failed = False
+        failure = ""
+        done = "Action" if tier_b_actions else "No Tier B action"
+        performed = f"{done} executed."
         for action in tier_b_actions:
             try:
                 action_result = await dispatcher.dispatch(
                     action=action, context=context, result=immediate_result
                 )
             except Exception:
-                physical_failed = True
+                failure = "Action outcome unknown: it may have run."
                 logger.exception(
                     "IntelligenceElevator: Tier B post-action dispatch failed for "
                     "action=%r trigger=%r",
@@ -1098,18 +1101,19 @@ class IntelligenceElevator:
                 )
                 break
             if getattr(action_result, "action_taken", "") == "coalesced":
-                # Joined an act another dispatch holds on the same resource.
-                # The act is that dispatch's to perform and record; this
-                # request performed nothing, which is not a failure of it.
+                # Joined an act another dispatch holds, performs and records.
+                # This request performed nothing, which is not a failure of it.
+                performed = "Action already requested; its outcome is not known here."
                 continue
-            if action_tiers.get(action) == "B" and not bool(
-                getattr(action_result, "executed", True)
-            ):
-                physical_failed = True
+            if not bool(getattr(action_result, "executed", True)):
+                failure = "Action failed."
+                taken = getattr(action_result, "action_taken", "")
+                if taken == DISPATCH_OUTCOME_UNKNOWN:
+                    failure = "Action outcome unknown: it may have run."
                 break
 
-        if physical_failed:
-            skipped = self._post_action_skipped_result(rule_result, event)
+        if failure:
+            skipped = self._post_action_skipped_result(failure)
             skipped.correlation_id = correlation_id
             if isinstance(getattr(event, "context", None), dict):
                 event.context["operator_message"] = str(skipped.text or "")
@@ -1131,6 +1135,7 @@ class IntelligenceElevator:
             skill=skill,
             state_store=state_store,
             rule_result=rule_result,
+            performed=performed,
         )
         enrichment.correlation_id = correlation_id
         if isinstance(getattr(event, "context", None), dict):
@@ -1176,6 +1181,7 @@ class IntelligenceElevator:
         skill: Any,
         state_store: Any,
         rule_result: Any,
+        performed: str,
     ) -> ReasoningResult:
         try:
             result, _, _ = await self._reason_with_rule_result(
@@ -1185,9 +1191,7 @@ class IntelligenceElevator:
                 precomputed_rule_result=rule_result,
             )
             if result.reasoning_source == UNAVAILABLE:
-                incomplete = self._post_action_incomplete_result(rule_result, event)
-                incomplete.correlation_id = self._ensure_correlation_id(event)
-                return incomplete
+                return self._post_action_incomplete_result(performed)
             result.reasoning_status = "complete"
             result.correlation_id = self._ensure_correlation_id(event)
             return result
@@ -1196,16 +1200,12 @@ class IntelligenceElevator:
                 "IntelligenceElevator: post-action reasoning failed for trigger=%r",
                 getattr(rule_result, "rule_name", ""),
             )
-            incomplete = self._post_action_incomplete_result(rule_result, event)
-            incomplete.correlation_id = self._ensure_correlation_id(event)
-            return incomplete
+            return self._post_action_incomplete_result(performed)
 
     @staticmethod
-    def _post_action_incomplete_result(
-        rule_result: Any, event: OriEvent
-    ) -> ReasoningResult:
+    def _post_action_incomplete_result(performed: str) -> ReasoningResult:
         return ReasoningResult(
-            text="Action executed. Explanation unavailable.",
+            text=f"{performed} Explanation unavailable.",
             tier="post_action",
             model="post_action_fallback",
             tokens_used=0,
@@ -1215,11 +1215,9 @@ class IntelligenceElevator:
         )
 
     @staticmethod
-    def _post_action_skipped_result(
-        rule_result: Any, event: OriEvent
-    ) -> ReasoningResult:
+    def _post_action_skipped_result(failure: str) -> ReasoningResult:
         return ReasoningResult(
-            text="Action failed. Explanation skipped.",
+            text=f"{failure} Explanation skipped.",
             tier="post_action",
             model="post_action_skipped",
             tokens_used=0,

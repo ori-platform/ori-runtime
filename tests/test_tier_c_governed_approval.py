@@ -491,9 +491,10 @@ class TestLiveImmediateDispatch:
         for answer, expected in (
             (NOT_PERFORMED, adm.DISPATCH_FAILED),
             (False, adm.DISPATCH_OUTCOME_UNKNOWN),
+            (adm.DISPATCH_OUTCOME_UNKNOWN, adm.DISPATCH_OUTCOME_UNKNOWN),
         ):
             journal: list[str] = []
-            store = StateStore(str(tmp_path / f"{expected}.db"))
+            store = StateStore(str(tmp_path / f"{answer}.db"))
             await store.open()
 
             async def executor(*_a: Any, _answer: Any = answer, **_k: Any) -> Any:

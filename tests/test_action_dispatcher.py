@@ -457,7 +457,7 @@ class TestTierD:
         assert any(
             "Tier D executor is not registered" in msg for msg in critical_messages
         )
-        assert any("TIER D ACTION FAILED" in msg for msg in critical_messages)
+        assert any("TIER D ACTION NOT CONFIRMED" in msg for msg in critical_messages)
         mock_sms.assert_awaited_once_with("close_gas_valve", "dev-01")
 
     async def test_tier_d_tasks_are_tracked_without_task_attribute_hacks(self):
@@ -512,8 +512,8 @@ class TestTierD:
         critical_messages = [
             str(call.args) for call in mock_logger.critical.call_args_list
         ]
-        assert any("TIER D ACTION FAILED" in msg for msg in critical_messages), (
-            f"Expected 'TIER D ACTION FAILED' in critical log calls: {critical_messages}"
+        assert any("TIER D ACTION NOT CONFIRMED" in msg for msg in critical_messages), (
+            f"Expected 'TIER D ACTION NOT CONFIRMED' in critical log calls: {critical_messages}"
         )
 
         # _emergency_sms must have been awaited with the action name and device_id
