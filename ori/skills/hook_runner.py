@@ -4,12 +4,19 @@
 
 A hook is first-party Python that may read history, write skill state, or
 simply compute; any of it can be slow. On the event loop that time is taken
-from every reading behind it. Here a hook runs on one daemon thread fed by a
-small fixed queue, with a deadline. A hook that is still queued at its
-deadline never starts; one that runs past it, or is abandoned at stop, has its
-result and its skill-state writes discarded. The triggers that need its output
-are then not evaluated for that reading. Tier D, decided before any hook runs,
-never waits for one.
+from every reading behind it. Here a hook runs on one daemon thread, in the
+order asked, with a deadline. A hook that is still queued at its deadline is
+withdrawn and never starts; one that runs past it, or is abandoned at stop, has
+its result and its skill-state writes discarded. The triggers that need its
+output are then not evaluated for that reading. Tier D, decided before any hook
+runs, never waits for one.
+
+The queue takes every call and is bounded by who may call: each queued call is
+one dispatch task's, and leaves the queue when that task stops awaiting it, by
+its deadline or its own cancellation. Below
+Tier D the dispatch coordinator runs one event per sensor lane and that event's
+skills in turn, so there is at most one ``pre_trigger_eval`` per lane, and one
+``post_reasoning`` per plan in flight.
 
 Hooks are synchronous. A hook that returns a coroutine is refused at load;
 one that reaches here anyway is closed unrun, never awaited on the loop.
@@ -19,17 +26,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import queue
 import threading
 import time
+from collections import deque
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
-#: Hook calls waiting behind the one running. Past it a hook is skipped.
-HOOK_QUEUE_CAPACITY = 4
 #: How long a reading's hook has, from being queued. A shipped hook makes a
-#: handful of store calls, each bounded by the hooks' 50 ms busy timeout, and
+#: handful of store calls, each a few milliseconds unless it meets a lock, and
 #: some arithmetic; two seconds is ample for that on a loaded Pi, and a hook
 #: slower than this only delays the notices that depend on it, so they are
 #: dropped.
@@ -95,21 +100,17 @@ class _Item:
 
 
 class HookRunner:
-    """One daemon thread and a bounded queue for synchronous skill hooks."""
+    """One daemon thread and a queue of awaited calls for synchronous skill hooks."""
 
-    def __init__(
-        self,
-        *,
-        capacity: int = HOOK_QUEUE_CAPACITY,
-        timeout_s: float = HOOK_TIMEOUT_S,
-    ) -> None:
-        self._queue: queue.Queue[Any] = queue.Queue(maxsize=capacity)
+    def __init__(self, *, timeout_s: float = HOOK_TIMEOUT_S) -> None:
+        self._queue: deque[_Item] = deque()
         self._timeout_s = timeout_s
         self._thread: threading.Thread | None = None
-        self._lock = threading.Lock()
+        # Guards the queue, the current call and the closed flag. A call moves
+        # from queued to current in one hold, so close() always finds it.
+        self._changed = threading.Condition()
         self._closed = False
         self._current: _Item | None = None
-        self.skipped_saturated = 0
         self.timed_out = 0
         self.expired_unstarted = 0
         self.discarded = 0
@@ -118,7 +119,7 @@ class HookRunner:
     @property
     def pending(self) -> int:
         """Hook calls queued, not counting one running."""
-        return self._queue.qsize()
+        return len(self._queue)
 
     async def run(
         self,
@@ -131,51 +132,74 @@ class HookRunner:
         *commit*, when given, runs on the hook thread after ``fn`` returns and
         only if the result is still wanted: it is how a hook's buffered
         skill-state writes are kept or discarded with its result.
+
+        Cancelling the caller withdraws the call as its deadline does. A result
+        already accepted by then keeps its writes, whole, though nobody reads it.
         """
         loop = asyncio.get_running_loop()
         done: asyncio.Future[Any] = loop.create_future()
         # Settled after a timeout, when nobody is awaiting it any more.
         done.add_done_callback(lambda f: f.cancelled() or f.exception())
         item = _Item(fn, args, commit, done, loop, time.monotonic() + self._timeout_s)
-        with self._lock:
+        with self._changed:
             if self._closed:
                 raise HookSkippedError("the hook runner has stopped")
-            try:
-                self._queue.put_nowait(item)
-            except queue.Full:
-                self.skipped_saturated += 1
-                raise HookSkippedError("the hook queue is full") from None
+            # Started first: a thread that cannot start leaves no call queued.
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(
                     target=self._work, name="ori-skill-hooks", daemon=True
                 )
                 self._thread.start()
+            self._queue.append(item)
+            self._changed.notify()
         try:
             return await asyncio.wait_for(asyncio.shield(done), self._timeout_s)
         except asyncio.TimeoutError:
+            if done.done():
+                return done.result()  # the hook's own TimeoutError, or just in time
             if not item.cancel():
                 # Accepted before its deadline and committing its writes: the
-                # commit is a handful of bounded store calls, so it is awaited.
+                # commit is one bounded store call, so it is awaited.
                 return await done
             self.timed_out += 1
+            self._withdraw(item)
             raise HookSkippedError(
                 f"the hook did not finish within {self._timeout_s:.1f}s"
             ) from None
+        except asyncio.CancelledError:
+            if item.cancel():
+                self._withdraw(item)
+            raise
+
+    def _withdraw(self, item: _Item) -> None:
+        """Take a call nobody awaits out of the queue, unless the thread has it."""
+        with self._changed:
+            if item in self._queue:
+                self._queue.remove(item)
+                self.expired_unstarted += 1
+
+    def _next(self) -> _Item | None:
+        """Make the next call current, waiting for one; None once stopped."""
+        with self._changed:
+            self._current = None
+            while not self._queue:
+                if self._closed:
+                    return None
+                self._changed.wait()
+            self._current = self._queue.popleft()
+            return self._current
 
     def _work(self) -> None:
-        while True:
-            item = self._queue.get()
-            if item is None:
-                return
+        while (item := self._next()) is not None:
             with item.lock:
                 start = not item.cancelled and time.monotonic() <= item.deadline
                 if not start:
                     item.cancelled = True
             if not start:
-                self.expired_unstarted += 1
+                with self._changed:
+                    self.expired_unstarted += 1
                 _settle(item, error=HookSkippedError("expired before it started"))
                 continue
-            self._current = item
             try:
                 result = item.fn(*item.args)
                 if asyncio.iscoroutine(result):
@@ -188,51 +212,46 @@ class HookRunner:
                 if item.commit is not None:
                     item.commit()
             except BaseException as exc:  # noqa: BLE001 - handed to the awaiting loop
+                if isinstance(exc, StopIteration) or not isinstance(exc, Exception):
+                    # An exit or cancellation raised by a hook is its failure,
+                    # never the runtime's; a future cannot carry StopIteration.
+                    exc = RuntimeError(f"the hook raised {type(exc).__name__}")
                 _settle(item, error=exc)
             else:
                 _settle(item, result=result)
-            finally:
-                self._current = None
 
     async def close(self, timeout_s: float = HOOK_SHUTDOWN_S) -> int:
         """Stop taking hooks; wait a bounded time; return how many were lost.
 
-        A hook still queued never starts, and one still running has its
-        result and its skill-state writes discarded.
+        A hook still queued never starts, and one still running has its result
+        and its skill-state writes discarded, unless its result was already
+        accepted: that commit finishes whole, and is counted lost all the same.
         """
-        with self._lock:
+        with self._changed:
             self._closed = True
             thread = self._thread
-        lost = 0
-        while True:
-            try:
-                item = self._queue.get_nowait()
-            except queue.Empty:
-                break
-            if item is not None:
-                item.cancel()
-                lost += 1
-                _settle(item, error=HookSkippedError("stopped"))
-        running = self._current
+            queued = list(self._queue)
+            self._queue.clear()
+            self._changed.notify()
+        for item in queued:
+            item.cancel()
+            _settle(item, error=HookSkippedError("stopped"))
+        lost = len(queued)
         if thread is not None and thread.is_alive():
-            try:
-                self._queue.put_nowait(None)
-            except queue.Full:
-                # Unreachable: submit refuses once closed and the queue was
-                # drained above; the deadline below still bounds the wait.
-                pass
             deadline = time.monotonic() + timeout_s
             while thread.is_alive() and time.monotonic() < deadline:
                 await asyncio.sleep(0.01)
-            if thread.is_alive():
-                current = self._current or running
-                if current is not None:
-                    current.cancel()
+            with self._changed:
+                current = self._current
+            if thread.is_alive() and current is not None:
                 lost += 1
                 logger.warning(
                     "[skills] a skill hook did not finish within %.1fs of stop; "
-                    "it is abandoned, its writes discarded, and counted lost",
+                    "it is abandoned, %s, and counted lost",
                     timeout_s,
+                    "its writes discarded"
+                    if current.cancel()
+                    else "its writes already being kept",
                 )
         self.lost_at_shutdown += lost
         return lost

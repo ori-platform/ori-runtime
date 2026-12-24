@@ -11,11 +11,11 @@ import math
 import os
 import sqlite3
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Concatenate, Optional, ParamSpec, TypeVar
 
+from ori.state._history_window import RawWindow
 from ori.state._migrations import StoreMigrations
 from ori.state.deferred_writer import DeferredWriter
 from ori.utils.sqlite_utils import closed_on_failure, connect_existing
@@ -118,14 +118,10 @@ HISTORY_DRAIN_S = 2.0
 _READ_WORKERS = 4
 
 
-#: How long a skill hook's store call waits on a lock. Hooks run on the event
-#: loop, so this is how long a hook can hold it; past it the call fails.
-HOOK_BUSY_TIMEOUT_S = 0.05
-
-
-#: After a hook's store call meets a lock, how long further hook calls fail at
-#: once rather than each waiting out the timeout again.
-HOOK_BUSY_BACKOFF_S = 1.0
+#: How long a skill hook's store call waits on a lock; past it the call fails.
+#: Hooks have their own thread, so it holds only the hooks behind it. An SD card
+#: can take over 50 ms to commit the write that holds the lock.
+HOOK_BUSY_TIMEOUT_S = 0.25
 
 
 class _OpenClaim:
@@ -190,6 +186,8 @@ class StoreCore(StoreMigrations):
         # order, so every row at or below it was committed before it was read.
         self._history_frontier = 0
         self._history_writer = self._new_history_writer()
+        # Per averaged sensor, its raw rows' sums; derived from the open file.
+        self._raw_windows: dict[str, RawWindow] = {}
         # When this process began holding each alert it queued, on the
         # monotonic clock; an alert found already queued is held from here.
         self._alert_hold_origin_ms = monotonic_ms()
@@ -209,7 +207,6 @@ class StoreCore(StoreMigrations):
         self._hook_local = threading.local()
         self._hook_conns: list[tuple[threading.Thread, sqlite3.Connection]] = []
         self._hook_lock = threading.Lock()
-        self._hook_busy_until = 0.0
 
     # ─── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -245,6 +242,7 @@ class StoreCore(StoreMigrations):
                 if not self._read_only:
                     self._history_frontier = frontier
                 self._history_writer = writer
+                self._raw_windows = {}
                 self._conn = conn
 
     def _open_claimed_sync(self, claim: _OpenClaim) -> tuple[sqlite3.Connection, int]:
@@ -501,12 +499,11 @@ class StoreCore(StoreMigrations):
     ) -> _T:
         """Run a skill hook's store call on the hooks' own connection.
 
-        Hooks run synchronously on the event loop, so a call here must not wait
-        out the store's ordinary busy timeout, and must never touch the
+        Every hook shares one thread and has a deadline, so a call here must not
+        wait out the store's ordinary busy timeout, and must never touch the
         writer's connection, whose transactions it would otherwise commit in
         the middle of. A locked store fails the call within
-        ``HOOK_BUSY_TIMEOUT_S``, and the calls after it fail at once for
-        ``HOOK_BUSY_BACKOFF_S``.
+        ``HOOK_BUSY_TIMEOUT_S``, and only that call: the next one tries again.
         """
         if self._db_path == ":memory:" or self._read_only:
             conn, close_when_done = self._open_read_conn_sync()
@@ -520,17 +517,9 @@ class StoreCore(StoreMigrations):
             finally:
                 if close_when_done:
                     conn.close()
-        if time.monotonic() < self._hook_busy_until:
-            raise sqlite3.OperationalError(
-                "database is locked; hook store access is deferred"
-            )
         conn = self._hook_connection()
         try:
             return fn(conn, *args, **kwargs)
-        except sqlite3.OperationalError as exc:
-            if "locked" in str(exc) or "busy" in str(exc):
-                self._hook_busy_until = time.monotonic() + HOOK_BUSY_BACKOFF_S
-            raise
         finally:
             # This thread's later hook writes would commit whatever is left.
             if conn.in_transaction:

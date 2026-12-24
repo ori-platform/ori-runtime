@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,13 @@ import pytest
 from ori.network.event_bus import EventBus
 from ori.network.events import OriEvent, SensorReading
 from ori.reasoning.rule_engine import RULES_ALL, RuleEngine, evaluate_condition_safely
+from ori.skills.hook_runner import (
+    HOOK_TIMEOUT_S,
+    HookRunner,
+    HookSkippedError,
+    _Item,
+)
+from ori.skills.hooks_api import HookContext
 from ori.skills.loader import (
     SkillLoader,
     SkillValidationError,
@@ -36,7 +45,7 @@ from tests.test_dispatch_never_waits_on_delivery import (
     _Site,
     _site,
 )
-from tests.waiting import HOLD_S, latency_bounds_apply, wait_until
+from tests.waiting import DEADLINE_S, HOLD_S, latency_bounds_apply, wait_until
 
 _SKILLS = Path(__file__).resolve().parent.parent / "skills"
 _READING_NAMES = {"value", "sensor_id", "sensor_type", "unit", "quality"}
@@ -591,6 +600,30 @@ class TestAHookWriteNeverJoinsTheWritersTransaction:
             await store.close()
 
 
+class TestOneLockedHookCallCostsNoOther:
+    async def test_the_call_after_a_locked_one_is_tried(self, tmp_path: Path) -> None:
+        """A burst queues one hook a skill: the lock one meets is its own."""
+        from ori.state.store import StateStore
+
+        path = tmp_path / "state.db"
+        store = StateStore(db_path=str(path))
+        await store.open()
+        holder = sqlite3.connect(str(path), isolation_level=None)
+        try:
+            holder.execute("BEGIN IMMEDIATE")
+            with pytest.raises(sqlite3.OperationalError):
+                store.hooks_set_skill_state("battery-lifecycle-observer", "k", "1")
+            assert (
+                store.hooks_get_skill_state("battery-lifecycle-observer", "k") is None
+            )
+            holder.execute("ROLLBACK")
+            store.hooks_set_skill_state("retail-occupancy-optimizer", "k", "2")
+            assert store.hooks_get_skill_state("retail-occupancy-optimizer", "k") == "2"
+        finally:
+            holder.close()
+            await store.close()
+
+
 # ── Hooks run off the event loop ─────────────────────────────────────────────
 
 
@@ -755,29 +788,95 @@ class TestAStalledHookRunsOffTheLoop:
             finally:
                 release.set()
 
-    async def test_readings_past_a_stuck_hook_are_skipped_not_queued(
+    async def test_readings_behind_a_stuck_hook_leave_the_queue_at_their_deadline(
         self, tmp_path: Path
     ) -> None:
-        from ori.skills.hook_runner import HOOK_QUEUE_CAPACITY
-
         release = threading.Event()
+        sensors = 40
         async with _site(tmp_path) as site:
             bus, (skill,) = _register(site, ["energy-anomaly-detector"])
             skill.hooks.pre_trigger_eval = _stall("event", release)
             runner = site.coordinator._elevator._hooks
+            runner._timeout_s = 0.3
+            most = 0
             try:
-                # One sensor each: a sensor's own readings reach its hook one
-                # at a time, and this is the runner's bound across sensors.
-                for n in range(HOOK_QUEUE_CAPACITY + 6):
-                    await bus.publish(_reading("current_clamp", 5.0, f"ct-{n}"))
-                await wait_until(
-                    lambda: runner.skipped_saturated >= 5,
-                    what="runner.skipped_saturated >= 5",
-                )
-                assert runner.pending <= HOOK_QUEUE_CAPACITY
-                assert runner.skipped_saturated >= 5
+                for round_ in range(1, 4):
+                    # One sensor each: a sensor's own readings reach its hook
+                    # one at a time, so the sensors bound what can wait.
+                    for n in range(sensors):
+                        await bus.publish(_reading("current_clamp", 5.0, f"ct-{n}"))
+                    most = max(most, runner.pending)
+                    await wait_until(
+                        lambda: runner.timed_out >= round_ * sensors,
+                        what="every call to reach its deadline",
+                    )
+                    most = max(most, runner.pending)
+                await wait_until(lambda: not runner.pending, what="an empty queue")
             finally:
                 release.set()
+            assert most <= sensors
+            # The first call holds the thread; every other never started.
+            assert runner.expired_unstarted == 3 * sensors - 1
+
+    async def test_cancelled_events_leave_no_hook_queued_and_persist_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        release = threading.Event()
+        started = threading.Event()
+        ran: list[int] = []
+        async with _site(tmp_path) as site:
+            bus, (skill,) = _register(site, ["energy-anomaly-detector"])
+            _hold_without_timeout(site)
+            runner = site.coordinator._elevator._hooks
+
+            def hook(context: HookContext) -> None:
+                ran.append(1)
+                context.state.set("cancelled_probe", str(len(ran)))
+                started.set()
+                release.wait(HOLD_S)
+
+            skill.hooks.pre_trigger_eval = hook
+            try:
+                for n in range(12):
+                    await bus.publish(_reading("current_clamp", 5.0))
+                    if n:
+                        await wait_until(lambda: runner.pending == 1, what="queued")
+                    else:
+                        await wait_until(started.is_set, what="a running hook")
+                    for task in list(site.coordinator._tasks):
+                        task.cancel()
+                    await site.coordinator.drain()
+                    assert runner.pending == 0
+            finally:
+                release.set()
+            await wait_until(lambda: runner.discarded == 1, what="the first's end")
+            assert ran == [1]
+            assert (
+                site.store.hooks_get_skill_state(skill.name, "cancelled_probe") is None
+            )
+
+    async def test_a_caller_cancelled_after_acceptance_keeps_the_writes(self) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        committing, release = threading.Event(), threading.Event()
+        kept: list[str] = []
+
+        def commit() -> None:
+            committing.set()
+            release.wait(HOLD_S)
+            kept.append("written")
+
+        call = asyncio.ensure_future(runner.run(lambda: None, commit=commit))
+        try:
+            await wait_until(committing.is_set, what="an accepted result")
+            call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await call
+            release.set()
+            await wait_until(lambda: kept == ["written"], what="the whole commit")
+            assert await runner.run(lambda: "next") == "next"
+        finally:
+            release.set()
+            await runner.close()
 
     async def test_a_hook_past_its_timeout_is_skipped_for_its_reading(
         self, tmp_path: Path
@@ -893,9 +992,167 @@ class TestAStalledHookRunsOffTheLoop:
         asyncio.run(scenario())
 
 
+class TestABurstSkipsNoHook:
+    """Every configured sensor may report at once, whatever skills are loaded."""
+
+    async def test_every_bundled_skill_over_two_days_of_history(
+        self, tmp_path: Path
+    ) -> None:
+        """One reading per declared sensor type, all at once, at retention.
+
+        The rows are 10 s apart for a type whose hook averages them and 60 s
+        apart for the rest. The calls get HOLD_S here, so a slow machine fails
+        nothing but the bound on each call's own time, held to the shipped
+        deadline.
+        """
+        names = sorted(
+            path.parent.name
+            for path in _SKILLS.glob("*/skill.yaml")
+            if path.parent.name != "template"
+        )
+        averaged = ("current", "voltage", "usb_", "net_", "terminal", "power")
+        async with _site(tmp_path) as site:
+            bus, skills = _register(site, names)
+            declared = {
+                skill.name: {str(s["type"]) for s in skill.sensors_required}
+                for skill in skills
+            }
+            types = sorted(set().union(*declared.values()))
+            now = int(time.time() * 1000)
+            rows = [
+                (f"{kind}-1", kind, 20.0 + at % 7, at, at)
+                for kind in types
+                for at in range(
+                    now - 48 * 3_600_000 + 60_000,
+                    now,
+                    10_000 if any(part in kind for part in averaged) else 60_000,
+                )
+            ]
+            conn = site.store._conn
+            assert conn is not None
+            conn.executemany(
+                "INSERT INTO sensor_history (sensor_id, sensor_type, value, unit, "
+                "timestamp, quality, received_at_ms) VALUES (?, ?, ?, 'x', ?, 1.0, ?)",
+                rows,
+            )
+            conn.commit()
+
+            _hold_without_timeout(site)
+            runner = site.coordinator._elevator._hooks
+            taken: list[float] = []
+            run = runner.run
+
+            async def timed(
+                fn: Callable[..., object],
+                *args: object,
+                commit: Callable[[], None] | None = None,
+            ) -> object:
+                asked = time.monotonic()
+                result = await run(fn, *args, commit=commit)
+                taken.append(time.monotonic() - asked)
+                return result
+
+            runner.run = timed
+            ran: list[tuple[str, str]] = []
+            hooked = [s for s in skills if hasattr(s.hooks, "pre_trigger_eval")]
+            for skill in hooked:
+                real = skill.hooks.pre_trigger_eval
+
+                def counted(
+                    context: HookContext,
+                    real: Callable[[HookContext], object] = real,
+                    name: str = skill.name,
+                ) -> object:
+                    ran.append((name, context.reading.sensor_type))
+                    return real(context)
+
+                skill.hooks.pre_trigger_eval = counted
+
+            for kind in types:
+                await bus.publish(_reading(kind, 21.0, f"{kind}-1"))
+            critical = _reading("current_clamp", 30.0, "critical-1")
+            latency = await _first_act(site, bus, "dangerous_overcurrent", critical)
+            await site.coordinator.drain(DEADLINE_S)
+
+        expected = [
+            (skill.name, kind)
+            for kind in [*types, "current_clamp"]
+            for skill in hooked
+            if kind in declared[skill.name]
+        ]
+        assert sorted(ran) == sorted(expected)
+        assert len(types) > 30 and len(ran) > 40
+        assert (runner.timed_out, runner.expired_unstarted, runner.discarded) == (
+            0,
+            0,
+            0,
+        )
+        print(f"burst: {len(taken)} calls, slowest {max(taken) * 1000:.0f} ms")
+        if latency_bounds_apply():
+            assert max(taken) < HOOK_TIMEOUT_S
+            assert latency < _TRIP_BOUND_S
+
+    def test_no_shipped_tier_d_notice_can_queue_a_hook_per_reading(self) -> None:
+        """A Tier D plan's notices run outside its sensor's lane.
+
+        Their ``post_reasoning`` calls are bounded by the trigger's cooldown,
+        which holds a second plan while one is in flight, so each needs one.
+        """
+        tier_d = [
+            (skill.name, trigger.name, trigger.cooldown_seconds)
+            for skill in SkillLoader().load_all(str(_SKILLS))
+            for trigger in skill.triggers
+            if trigger.action_tier == "D"
+        ]
+        assert len(tier_d) >= 4
+        assert [t for t in tier_d if not t[2] > 0] == []
+
+
 class TestASkippedHookLeavesNothingBehind:
+    async def test_queued_hooks_run_in_the_order_they_were_asked(self) -> None:
+        # First in, first out: a call behind newer ones could starve.
+        runner = HookRunner(timeout_s=HOLD_S)
+        release = threading.Event()
+        ran: list[int] = []
+        try:
+            calls = [asyncio.ensure_future(runner.run(release.wait))]
+            calls += [
+                asyncio.ensure_future(runner.run(ran.append, n)) for n in range(9)
+            ]
+            await wait_until(lambda: runner.pending == 9, what="nine calls queued")
+            release.set()
+            await asyncio.gather(*calls)
+        finally:
+            release.set()
+            await runner.close(0.5)
+        assert ran == list(range(9))
+
+    async def test_an_idle_runner_stops_at_once_and_loses_nothing(self) -> None:
+        runner = HookRunner()
+        assert await runner.run(lambda: 5) == 5
+        thread = runner._thread
+        left = await runner.close(timeout_s=HOLD_S)
+        assert left == 0
+        assert thread is not None and not thread.is_alive()
+        with pytest.raises(HookSkippedError):
+            await runner.run(lambda: 5)
+
+    async def test_a_call_queued_at_stop_fails_and_never_runs(self) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        release = threading.Event()
+        ran: list[int] = []
+        held = asyncio.ensure_future(runner.run(release.wait))
+        queued = asyncio.ensure_future(runner.run(ran.append, 1))
+        await wait_until(lambda: runner.pending == 1, what="one call queued")
+        closing = asyncio.ensure_future(runner.close(timeout_s=HOLD_S))
+        with pytest.raises(HookSkippedError, match="stopped"):
+            await queued
+        release.set()
+        assert await closing == 1
+        assert await held is True
+        assert ran == []
+
     async def test_a_queued_hook_past_its_deadline_never_starts(self) -> None:
-        from ori.skills.hook_runner import HookRunner, HookSkippedError
 
         # The first must be picked up within the deadline and hold the thread
         # until the second has timed out; the margins keep both true under load.
@@ -932,7 +1189,6 @@ class TestASkippedHookLeavesNothingBehind:
     async def test_a_hook_that_runs_past_its_deadline_persists_nothing(
         self, tmp_path: Path
     ) -> None:
-        from ori.skills.hook_runner import HookRunner, HookSkippedError
         from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
         from ori.state.store import StateStore
 
@@ -981,7 +1237,6 @@ class TestASkippedHookLeavesNothingBehind:
     async def test_a_hook_abandoned_at_stop_persists_nothing(
         self, tmp_path: Path
     ) -> None:
-        from ori.skills.hook_runner import HookRunner
         from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
         from ori.state.store import StateStore
 
@@ -1015,6 +1270,175 @@ class TestASkippedHookLeavesNothingBehind:
             release.set()
             pending.cancel()
             await store.close()
+
+    async def test_a_hook_taken_but_not_begun_at_stop_persists_nothing(self) -> None:
+        # The worker is held between taking the call and beginning it: stop must
+        # find the call there, neither queued nor visibly running.
+        taken = threading.Event()
+        begin = threading.Event()
+
+        class _Held(HookRunner):
+            def _next(self) -> _Item | None:
+                item = super()._next()
+                if item is not None:
+                    taken.set()
+                    begin.wait(HOLD_S)
+                return item
+
+        runner = _Held(timeout_s=HOLD_S)
+        kept: list[str] = []
+        call = asyncio.ensure_future(
+            runner.run(lambda: None, commit=lambda: kept.append("written"))
+        )
+        try:
+            assert await asyncio.to_thread(taken.wait, HOLD_S)
+            assert runner.pending == 0
+            left = await runner.close(timeout_s=0.1)
+            assert left == 1
+            begin.set()
+            with pytest.raises(HookSkippedError):
+                await call
+            thread = runner._thread
+            assert thread is not None
+            await asyncio.to_thread(thread.join, HOLD_S)
+            assert not thread.is_alive()
+            assert kept == []
+        finally:
+            begin.set()
+
+    async def test_a_commit_in_progress_at_stop_is_not_reported_discarded(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        committing = threading.Event()
+        release = threading.Event()
+        kept: list[str] = []
+
+        def commit() -> None:
+            committing.set()
+            release.wait(HOLD_S)
+            kept.append("written")
+
+        call = asyncio.ensure_future(runner.run(lambda: 5, commit=commit))
+        try:
+            assert await asyncio.to_thread(committing.wait, HOLD_S)
+            with caplog.at_level("WARNING"):
+                left = await runner.close(timeout_s=0.1)
+                assert left == 1
+            assert "already being kept" in caplog.text
+            assert "discarded" not in caplog.text
+            release.set()
+            assert await call == 5
+            assert kept == ["written"]
+        finally:
+            release.set()
+
+    async def test_a_hook_s_writes_are_kept_all_or_none(self, tmp_path: Path) -> None:
+        from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
+        from ori.state.store import StateStore
+
+        store = StateStore(db_path=str(tmp_path / "state.db"))
+        await store.open()
+        with sqlite3.connect(tmp_path / "state.db") as other:
+            other.execute(
+                "CREATE TRIGGER refuse BEFORE INSERT ON skill_state "
+                "WHEN NEW.key = 'refused' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+            )
+        other.close()
+        runner = HookRunner(timeout_s=HOLD_S)
+        adapter = HookStateAdapter(store, "prosumer-energy-advisor")
+        try:
+            for keys in (("total", "refused"), ("total", "at")):
+                state = BufferedHookState(adapter)
+
+                def hook(
+                    keys: tuple[str, ...] = keys, state: BufferedHookState = state
+                ) -> None:
+                    for key in keys:
+                        state.set(key, "1")
+
+                if "refused" in keys:
+                    with pytest.raises(sqlite3.Error, match="refused"):
+                        await runner.run(hook, commit=state.commit)
+                    assert adapter.get("total") is None
+                else:
+                    await runner.run(hook, commit=state.commit)
+                    assert [adapter.get(key) for key in keys] == ["1", "1"]
+        finally:
+            await runner.close(0.5)
+            await store.close()
+
+    def test_a_buffer_over_a_buffer_writes_to_the_store(self) -> None:
+        from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
+
+        kept: dict[str, str] = {}
+
+        class _Store:
+            def hooks_get_skill_state(self, _skill: str, key: str) -> str | None:
+                return kept.get(key)
+
+            def hooks_set_skill_states(
+                self, _skill: str, values: dict[str, str]
+            ) -> None:
+                kept.update(values)
+
+        first = BufferedHookState(HookStateAdapter(_Store(), "s"))
+        first.set("skipped", "1")
+        second = BufferedHookState(first)
+        assert second.get("skipped") is None
+        second.set("k", "2")
+        second.commit()
+        assert kept == {"k": "2"}
+
+    @pytest.mark.parametrize(
+        "raised", [SystemExit(3), KeyboardInterrupt(), asyncio.CancelledError()]
+    )
+    async def test_an_exit_raised_by_a_hook_is_the_hook_s_failure(
+        self, raised: BaseException
+    ) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+
+        def hook() -> None:
+            raise raised
+
+        try:
+            with pytest.raises(RuntimeError, match=type(raised).__name__):
+                await runner.run(hook)
+            assert await runner.run(lambda: 5) == 5
+        finally:
+            await runner.close(0.5)
+
+    async def test_a_hook_s_own_timeout_error_is_not_a_missed_deadline(self) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+
+        def hook() -> None:
+            raise TimeoutError("the hook's own")
+
+        try:
+            with pytest.raises(TimeoutError, match="the hook's own"):
+                await runner.run(hook)
+            assert runner.timed_out == 0
+        finally:
+            await runner.close(0.5)
+
+    async def test_a_call_whose_thread_cannot_start_never_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        ran: list[int] = []
+
+        def refuse(_thread: threading.Thread) -> None:
+            raise RuntimeError("can't start new thread")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(threading.Thread, "start", refuse)
+            with pytest.raises(RuntimeError, match="can't start"):
+                await runner.run(ran.append, 1)
+        try:
+            await runner.run(ran.append, 2)
+        finally:
+            await runner.close(0.5)
+        assert ran == [2]
 
 
 class TestAnAsynchronousHookNeverRunsOnTheLoop:

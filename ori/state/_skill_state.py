@@ -61,17 +61,21 @@ class SkillStateStore(StoreCore):
 
     def hooks_set_skill_state(self, skill_name: str, key: str, value: str) -> None:
         """Stable sync facade for hook skill-state writes, on the hooks' connection."""
-        self._run_hook(self._set_skill_state_on, skill_name, key, value)
+        self._run_hook(self._set_skill_states_on, skill_name, {key: value})
+
+    def hooks_set_skill_states(self, skill_name: str, values: dict[str, str]) -> None:
+        """Write one hook's values in one transaction: all are kept, or none."""
+        self._run_hook(self._set_skill_states_on, skill_name, values)
 
     def _set_skill_state_sync(self, skill_name: str, key: str, value: str) -> None:
         assert self._conn is not None
-        self._set_skill_state_on(self._conn, skill_name, key, value)
+        self._set_skill_states_on(self._conn, skill_name, {key: value})
 
     @staticmethod
-    def _set_skill_state_on(
-        conn: sqlite3.Connection, skill_name: str, key: str, value: str
+    def _set_skill_states_on(
+        conn: sqlite3.Connection, skill_name: str, values: dict[str, str]
     ) -> None:
-        conn.execute(
+        conn.executemany(
             """
             INSERT INTO skill_state (skill_name, key, value, updated_at)
             VALUES (?, ?, ?, ?)
@@ -79,6 +83,6 @@ class SkillStateStore(StoreCore):
                 value      = excluded.value,
                 updated_at = excluded.updated_at
             """,
-            (skill_name, key, value, now_ms()),
+            [(skill_name, key, value, now_ms()) for key, value in values.items()],
         )
         conn.commit()

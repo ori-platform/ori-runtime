@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3067,
+  "total": 3066,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -635,7 +635,7 @@
     },
     "ori/skills/hook_runner.py": {
       "ANN401": 3,
-      "SIM105": 2
+      "SIM105": 1
     },
     "ori/skills/hooks_api.py": {
       "ANN401": 12

@@ -124,7 +124,6 @@ async def test_a_refused_hook_write_is_not_committed_by_the_next(
     store._hook_local.conn = _RefusesOneCommit(conn)
     with pytest.raises(sqlite3.OperationalError):
         store.hooks_set_skill_state("skill", "refused", "1")
-    store._hook_busy_until = 0.0
     store.hooks_set_skill_state("skill", "later", "2")
     assert await store.get_skill_state("skill", "refused") is None
     assert await store.get_skill_state("skill", "later") == "2"
