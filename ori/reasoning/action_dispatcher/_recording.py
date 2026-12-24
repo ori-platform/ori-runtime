@@ -23,6 +23,7 @@ from ori.reasoning.elevator import SkillContext
 from ori.security.evidence.first_party import (
     AUTHORITY_UNAVAILABLE_REASON,
     AuthorityUnavailableError,
+    ForeignIdentityError,
 )
 
 logger = logging.getLogger(__name__)
@@ -138,6 +139,8 @@ class ActionRecording(DispatcherCore):
         attest = bool(self._evidence_attestor is not None and attestable(action_result))
         action_row_id: int | None = None
         sensor_id = ""
+        # The identity the row names is the one that may attest it.
+        device_id = str(context.event.device_id or "") if context.event else ""
         input_attestation_grade, input_posture = _input_attestation_evidence(context)
         (
             input_firmware_device_id,
@@ -191,20 +194,7 @@ class ActionRecording(DispatcherCore):
             if record_kind == "dispatch"
             else None
         )
-        binding_seq: int | None = None
-        capability = ACTION_REGISTRY.get(action_result.action_name)
-        if (
-            capability is not None
-            and capability.physical
-            and self._binding_seq_in_force is not None
-        ):
-            try:
-                binding_seq = self._binding_seq_in_force()
-            except Exception:
-                logger.exception(
-                    "ActionDispatcher: binding lookup failed while logging action=%r",
-                    action_result.action_name,
-                )
+        binding_seq = self._binding_seq_for(action_result.action_name)
         try:
             if hasattr(store, "log_action_for_event"):
                 reading = context.event.reading if context.event else None
@@ -212,7 +202,7 @@ class ActionRecording(DispatcherCore):
                 action_row_id = await store.log_action_for_event(
                     action_result,
                     trigger_name=trigger_name,
-                    device_id=context.event.device_id if context.event else "",
+                    device_id=device_id,
                     sensor_id=sensor_id,
                     sensor_type=reading.sensor_type if reading is not None else "",
                     input_attestation_grade=input_attestation_grade,
@@ -264,8 +254,27 @@ class ActionRecording(DispatcherCore):
                 input_firmware_boot_id,
                 input_firmware_seq,
                 firmware_registration,
+                device_id=device_id,
                 authority_json=authority_json,
             )
+
+    def _binding_seq_for(self, action_name: str) -> int | None:
+        """The binding in force for a physical action; None for any other."""
+        capability = ACTION_REGISTRY.get(action_name)
+        if (
+            capability is None
+            or not capability.physical
+            or self._binding_seq_in_force is None
+        ):
+            return None
+        try:
+            return self._binding_seq_in_force()
+        except Exception:
+            logger.exception(
+                "ActionDispatcher: binding lookup failed while logging action=%r",
+                action_name,
+            )
+            return None
 
     async def _build_firmware_registration_snapshot(
         self, store: Any, device_id: str
@@ -305,6 +314,7 @@ class ActionRecording(DispatcherCore):
         input_firmware_seq: int,
         firmware_registration: dict | None = None,
         *,
+        device_id: str,
         authority_json: str | None,
     ) -> None:
         """Sign a Tier C/D action into the evidence chain (append-after-log).
@@ -316,6 +326,7 @@ class ActionRecording(DispatcherCore):
         """
         row = {
             "id": action_row_id,
+            "device_id": device_id,
             "action_name": action_result.action_name,
             "tier": action_result.tier,
             "executed": action_result.executed,
@@ -372,6 +383,14 @@ class ActionRecording(DispatcherCore):
                     "answer within %.0fs; the row stays pending for reconciliation",
                     action_row_id,
                     _ATTESTATION_BOUND_S,
+                )
+                return
+            except ForeignIdentityError as exc:
+                # Left pending, so it stays in the gap count.
+                logger.error(
+                    "ActionDispatcher: action_log id=%s is not attested: %s",
+                    action_row_id,
+                    exc,
                 )
                 return
             except AuthorityUnavailableError as exc:

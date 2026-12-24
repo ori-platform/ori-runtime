@@ -29,6 +29,7 @@ from ori.reasoning.tier_c_declined import (
     attest_declined_snapshot,
     read_declined_left_unattested,
 )
+from ori.runtime import OriRuntime
 from ori.security.evidence.canonical import canonical_json
 from ori.security.evidence.chain import SCHEMA_VERSION, declined_event_id
 from ori.security.evidence.declined import (
@@ -57,12 +58,14 @@ SNAPSHOT = json.dumps(
 )
 
 
-async def _attestor(tmp_path: Path) -> FirstPartyEvidenceAttestor:
+async def _attestor(
+    tmp_path: Path, device_id: str = DEVICE
+) -> FirstPartyEvidenceAttestor:
     attestor = FirstPartyEvidenceAttestor(
         db_path=str(tmp_path / "evidence.db"),
         key_path=str(tmp_path / "evidence.key"),
         device_secret="install-secret-for-declined-tests",
-        device_id=DEVICE,
+        device_id=device_id,
     )
     assert await attestor.start()
     return attestor
@@ -89,7 +92,9 @@ def _conforming(row: dict[str, Any]) -> dict[str, Any]:
 
 async def _scan(attestor: FirstPartyEvidenceAttestor, store: StateStore) -> None:
     """What a start does: read what earlier processes left, then sign it."""
-    await attest_declined_snapshot(attestor, await read_declined_left_unattested(store))
+    await attest_declined_snapshot(
+        attestor, await read_declined_left_unattested(store, attestor.device_id)
+    )
 
 
 async def _dispatcher(
@@ -173,7 +178,7 @@ class TestEachDecisionIsAttested:
             await _settle(dispatcher)
             (proposal,) = await store.get_tier_c_proposals()
             decided = await store.get_settled_declined_tier_c_proposals(
-                outcome.proposal_id
+                outcome.proposal_id, device_id=DEVICE
             )
         finally:
             await store.close()
@@ -401,6 +406,75 @@ class TestEachDecisionIsAttested:
         assert _conforming(row)["attestation"] == "reconciled_late"
 
 
+class TestAReplacementIdentitySignsNoRetiredProposal:
+    """The state store outlives `device.id`; a proposal names who opened it."""
+
+    async def test_neither_a_settled_nor_an_aborted_one_is_attested(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        path = str(tmp_path / "s.db")
+        await _left_open(path, "P1AB2CD3")
+        await _left_open(path, "P2AB2CD3")
+        store = StateStore(path)
+        await store.open()
+        attestor = await _attestor(tmp_path, "replacement-device")
+        journal: list[str] = []
+        try:
+            await store.advance_tier_c_proposal(
+                "P1AB2CD3",
+                adm.PROPOSAL_EXPIRED,
+                from_states=(adm.PROPOSED,),
+                safe_default_action="log_to_dashboard",
+            )
+            await store.mark_tier_c_safe_default_intent("P1AB2CD3", "executed")
+            await _scan(attestor, store)
+            dispatcher = await _dispatcher(store, _Operator(), journal, attestor)
+            await dispatcher.recover_tier_c_at_start(store)
+            await _settle(dispatcher)
+            runtime = OriRuntime(config_path=str(tmp_path / "ori.yaml"))
+            runtime._state_store, runtime._evidence_attestor = store, attestor
+            with caplog.at_level(logging.WARNING):
+                await runtime._reconcile_pending_attestations()
+            aborted = await store.get_tier_c_proposal("P2AB2CD3")
+            theirs = await store.get_settled_declined_tier_c_proposals(device_id=DEVICE)
+            assert await store.count_foreign_declined_tier_c_proposals(DEVICE) == 0
+            for other in ("replacement-device", ""):
+                assert (
+                    await store.get_settled_declined_tier_c_proposals(device_id=other)
+                    == []
+                )
+            # The signer refuses alone what the query leaves out.
+            await attest_declined_snapshot(attestor, theirs)
+        finally:
+            await store.close()
+            attestor.close()
+        # The safety outcome is unchanged: closed, and its safe default ran.
+        assert aborted is not None
+        assert aborted["decision_state"] == adm.PROPOSAL_ABORTED_RESTART
+        assert journal == ["act:log_to_dashboard"]
+        assert len(theirs) == 2
+        assert "2 declined proposal(s) of another device identity" in caplog.text
+        assert "2 declined proposal(s) cannot be attested" in caplog.text
+        assert _declined_rows(tmp_path) == []
+
+        # The identity that opened them attests both from the same store.
+        (tmp_path / "evidence.db").unlink()
+        store = StateStore(path)
+        await store.open()
+        attestor = await _attestor(tmp_path)
+        try:
+            await _scan(attestor, store)
+        finally:
+            await store.close()
+            attestor.close()
+        assert {
+            _conforming(row)["proposal_id"] for row in _declined_rows(tmp_path)
+        } == {
+            "P1AB2CD3",
+            "P2AB2CD3",
+        }
+
+
 class TestAttestationNeverReachesTheDecision:
     async def test_a_signing_failure_changes_nothing_and_is_attested_later(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -506,6 +580,7 @@ def _store_row(payload: dict[str, Any]) -> dict[str, object]:
     token = replied.get("kind") == "offline_token"
     return {
         "proposal_id": payload["proposal_id"],
+        "device_id": DEVICE,
         "decision_state": payload["decision"],
         "authority_json": json.dumps({**payload["proposed"], "kind": "ignored"}),
         "safe_default_intent_action": payload["safe_default"]["action"],
@@ -634,7 +709,7 @@ class TestTheEvidenceStage:
     ) -> tuple[Any, StateStore, FirstPartyEvidenceAttestor]:
         from types import SimpleNamespace
 
-        from ori.runtime import OriRuntime, _evidence_wiring, _startup_foundation
+        from ori.runtime import _evidence_wiring, _startup_foundation
         from ori.startup_stages import StartupContext
 
         path = str(tmp_path / "s.db")
@@ -838,7 +913,9 @@ async def test_a_snapshot_read_that_never_answers_is_bounded(
     monkeypatch.setattr(tier_c_declined, "SNAPSHOT_BOUND_S", 0.05)
     try:
         with caplog.at_level(logging.WARNING):
-            rows = await asyncio.wait_for(read_declined_left_unattested(store), 5)
+            rows = await asyncio.wait_for(
+                read_declined_left_unattested(store, DEVICE), 5
+            )
     finally:
         await store.close()
     assert rows == []

@@ -739,6 +739,7 @@ async def _seal(site: _Site, count: int) -> None:
         assert await site.attestor.attest_action(
             {
                 "id": 10_000 + n,
+                "device_id": DEVICE,
                 "action_name": "trip_relay",
                 "tier": "D",
                 "executed": True,
