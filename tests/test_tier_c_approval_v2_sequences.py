@@ -411,9 +411,9 @@ async def _settle(
             resolved,
         )
         await replay.at_rest("settle")
-        if state != adm.APPROVED_PENDING_DISPATCH:
-            # The runtime settles only before its executor is invoked, so on a
-            # settled row this call's own report is no event of the runtime's.
+        if state == adm.EXECUTED:
+            # The runtime settles only before its executor is invoked, so on an
+            # executed row this call's own report is no event of the runtime's.
             caplog.clear()
     return await _check(replay, step, main, caplog)
 
