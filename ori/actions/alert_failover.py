@@ -15,7 +15,7 @@ import asyncio
 import inspect
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any, cast
 
 from ori.actions.alert_delivery import (
@@ -34,7 +34,12 @@ CAP_SPENT = "cap_spent"
 
 
 class AlertFailoverSender:
-    """Wraps SMS and WhatsApp senders with primary/secondary failover."""
+    """Wraps SMS and WhatsApp senders with primary/secondary failover.
+
+    *enabled_channels* are the channels the deployment turned on. One it leaves
+    out carries nothing, whatever the capability posture says or whether there
+    is one yet.
+    """
 
     def __init__(
         self,
@@ -42,10 +47,12 @@ class AlertFailoverSender:
         primary_channel: str,
         sms_sender: Any,
         whatsapp_sender: Any,
+        enabled_channels: Collection[str] = ("sms", "whatsapp"),
     ) -> None:
         self._primary_channel = str(primary_channel or "sms").strip().lower()
         self._sms_sender = sms_sender
         self._whatsapp_sender = whatsapp_sender
+        self._enabled_channels = frozenset(enabled_channels)
         self._capability_posture: CapabilityPosture | None = None
 
         if self._primary_channel not in {"sms", "whatsapp"}:
@@ -59,6 +66,8 @@ class AlertFailoverSender:
         self._capability_posture = posture
 
     def _channel_available(self, channel: str) -> bool:
+        if channel not in self._enabled_channels:
+            return False
         posture = self._capability_posture
         if posture is None:
             return True
