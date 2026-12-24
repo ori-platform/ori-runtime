@@ -1,7 +1,7 @@
 {
   "contract": "commissioned-safety-binding/v3",
   "version": "v3",
-  "comment": "The circuit-leg response rule of commissioned-safety-binding/v3. Every case is a binding-vectors-v2.json case, named by derived_from, with only its proof changed, but for other_direction_judged_by_size_accepted, which changes only its sensor's direction, and other_direction_reading_against_the_sign_accepted, which changes its sensor's direction and its circuit-leg readings. The three range_min_signed_zero cases derive from v2's range_min revision cases and change only the sign of range_min's zero and, in the accepted one, the circuit leg's time. The unchanged_zone, renamed_zone and name_taken cases change the times of a zone's legs, and unchanged_zone_control_leg_with_none_retained_accepted its mapping and control leg besides. It is driven through the stages after authority, from the parsed document, under the declared verifier_context, as that corpus is; the documents are unsigned, and signature_valid records that each refusal is decided after the signature. Each reject case has one defect.",
+  "comment": "The circuit-leg response rule of commissioned-safety-binding/v3. Every case is a binding-vectors-v2.json case, named by derived_from, with only its proof changed, but for other_direction_judged_by_size_accepted, which changes only its sensor's direction, and other_direction_reading_against_the_sign_accepted, which changes its sensor's direction and its circuit-leg readings. The three range_min_signed_zero cases derive from v2's range_min revision cases and change only the sign of range_min's zero and, in the accepted one, the circuit leg's time. The unchanged_zone, renamed_zone and name_taken cases change the times of a zone's legs, and unchanged_zone_control_leg_with_none_retained_accepted takes the mapping, both legs' observations and the control leg of proof_only_revision_carries_its_control_leg besides. It is driven through the stages after authority, from the parsed document, under the declared verifier_context, as that corpus is; the documents are unsigned, and signature_valid records that each refusal is decided after the signature. Each reject case has one defect.",
   "acceptance_order": [
     "freshness",
     "mapping_self_consistency",
@@ -1056,8 +1056,8 @@
               "observations": [
                 {
                   "commanded": "open_protected_circuit",
-                  "coil_state": "energised",
-                  "gpio_level": "low",
+                  "coil_state": "de_energised",
+                  "gpio_level": "high",
                   "load_present_before": true,
                   "load_present_after": false,
                   "sensor_before": 6.4,
@@ -1066,8 +1066,8 @@
                 },
                 {
                   "commanded": "close_protected_circuit",
-                  "coil_state": "de_energised",
-                  "gpio_level": "high",
+                  "coil_state": "energised",
+                  "gpio_level": "low",
                   "load_present_before": false,
                   "load_present_after": true,
                   "sensor_before": 0.02,
