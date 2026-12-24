@@ -14,12 +14,6 @@ from typing import Any
 from ori.actions.alert_failover import AlertFailoverSender
 from ori.actions.coap import CoAPAction
 from ori.actions.commissioned_actuator import CommissionedActuator
-from ori.actions.executor_targets import (
-    kernel_subsystem_from_context as _kernel_subsystem_from_context,
-)
-from ori.actions.executor_targets import (
-    process_target_from_context as _process_target_from_context,
-)
 from ori.actions.logger import LoggerAction
 from ori.actions.process_manager import ProcessManagerAction
 from ori.actions.relay import RelayAction, gpio_backend_importable
@@ -59,7 +53,6 @@ from ori.runtime._alert_text import (
 from ori.runtime._capabilities import validate_required_runtime_capabilities
 from ori.runtime._commissioning import Commissioning
 from ori.runtime._config_set_wiring import accept_configuration
-from ori.runtime._device_io import coap_command_from_context
 from ori.runtime._evidence_wiring import (
     build_evidence_attestor,
     evidence_posture_problems,
@@ -76,6 +69,7 @@ from ori.runtime._remote_command_wiring import (
 )
 from ori.runtime._remote_commands import RemoteCommands
 from ori.runtime._safety_wiring import SafetyAlertAdapter, refuse_unbound_active_zones
+from ori.runtime._targeted_actions import register_targeted_actions
 from ori.safety.commander import ActuatorOutcomeCommander
 from ori.safety.registry import SafetyRegistry
 from ori.security.commissioning.anchors import (
@@ -738,125 +732,12 @@ class StartupFoundation(Commissioning, RemoteCommands):
                 f"alert_{channel}", self._alert_executor(context, channel)
             )
 
-        async def _exec_terminate_process(action: str, ctx: SkillContext) -> bool:
-            pid, name = _process_target_from_context(ctx)
-            if pid is None or not name:
-                logger.warning(
-                    "[runtime] terminate_process requested but no unambiguous process target is available"
-                )
-                return False
-            ok = await context.process_manager_action.terminate_process(
-                pid=pid, name=name
-            )
-            if not ok:
-                logger.warning(
-                    "[runtime] terminate_process failed for pid=%s name=%r",
-                    pid,
-                    name,
-                )
-            return ok
-
-        context.dispatcher.register_executor(
-            "terminate_process", _exec_terminate_process
+        register_targeted_actions(
+            context.dispatcher,
+            processes=context.process_manager_action,
+            system=context.system_control_action,
+            coap=context.coap_action,
         )
-
-        def _process_resource(ctx: SkillContext) -> dict[str, Any]:
-            """The process this dispatch will terminate, not the sensor that reported."""
-            pid, name = _process_target_from_context(ctx)
-            if pid is None or not name:
-                return {}
-            return {"target": f"{pid}:{name}"}
-
-        context.dispatcher.register_resource_resolver(
-            "terminate_process", _process_resource
-        )
-
-        async def _exec_reset_kernel_subsystem(action: str, ctx: SkillContext) -> bool:
-            subsystem = _kernel_subsystem_from_context(ctx)
-            if not subsystem:
-                logger.warning(
-                    "[runtime] reset_kernel_subsystem requested but no target subsystem was provided"
-                )
-                return False
-            ok = await context.system_control_action.reset_kernel_subsystem(
-                subsystem=subsystem
-            )
-            if not ok:
-                logger.warning(
-                    "[runtime] reset_kernel_subsystem failed for subsystem=%r",
-                    subsystem,
-                )
-            return ok
-
-        context.dispatcher.register_executor(
-            "reset_kernel_subsystem", _exec_reset_kernel_subsystem
-        )
-
-        def _subsystem_resource(ctx: SkillContext) -> dict[str, Any]:
-            """The subsystem this dispatch will reset."""
-            subsystem = _kernel_subsystem_from_context(ctx)
-            return {"target": subsystem} if subsystem else {}
-
-        context.dispatcher.register_resource_resolver(
-            "reset_kernel_subsystem", _subsystem_resource
-        )
-
-        async def _exec_coap_command(action: str, ctx: SkillContext) -> bool | str:
-            command_name, payload_override = coap_command_from_context(ctx)
-            if not command_name:
-                logger.warning(
-                    "[runtime] coap_command requested but no command was resolved from trigger=%r "
-                    "(expected skill.config.coap.trigger_commands or event metadata coap_command)",
-                    getattr(ctx, "trigger_name", ""),
-                )
-                return False
-            ok = await context.coap_action.execute_command(
-                command_name=command_name,
-                payload_override=payload_override,
-            )
-            if not ok:
-                logger.warning(
-                    "[runtime] coap_command execution failed for command=%r",
-                    command_name,
-                )
-            return ok
-
-        context.dispatcher.register_executor("coap_command", _exec_coap_command)
-
-        def _coap_resource(ctx: SkillContext) -> dict[str, Any]:
-            """The URI and payload this dispatch will actually command.
-
-            Resolved through the same function the executor uses, so the act
-            that is admitted is the act that runs. A resolver reading a static
-            configuration key instead made every configured command one act on
-            one resource, and the second of two different commands coalesced
-            into the first.
-            """
-            command_name, payload_override = coap_command_from_context(ctx)
-            if not command_name:
-                return {}
-            command = (context.config.actions.coap.get("commands") or {}).get(
-                command_name
-            )
-            if not isinstance(command, dict):
-                return {}
-            uri = str(command.get("uri", "") or "")
-            if not uri:
-                return {}
-            payload = (
-                payload_override
-                if payload_override is not None
-                else str(command.get("payload", "") or "")
-            )
-            return {
-                "coap_uri": uri,
-                "coap_parameters": (
-                    ("method", str(command.get("method", "POST"))),
-                    ("payload", str(payload)),
-                ),
-            }
-
-        context.dispatcher.register_resource_resolver("coap_command", _coap_resource)
 
         # log_to_dashboard — override built-in with device_id from config
         async def _exec_log_to_dashboard(action: str, *_: Any) -> None:

@@ -1,77 +1,150 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
-from unittest.mock import Mock, patch
+"""One process is resolved, and only that process is ever signalled.
+
+The processes here are children this module starts, and `terminate` is
+replaced except in the one test that ends its own child.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from unittest.mock import patch
 
 import psutil
 import pytest
 
-from ori.actions.process_manager import _SYSTEM_PROCESS_BLOCKLIST, ProcessManagerAction
+from ori.actions.process_manager import (
+    _SYSTEM_PROCESS_BLOCKLIST,
+    ProcessManagerAction,
+    ProcessTarget,
+)
+from tests.supervised_process import Supervised
+from tests.targets import running_child
 
 
-@pytest.mark.asyncio
-async def test_system_process_blocked():
-    action = ProcessManagerAction()
-    ok = await action.terminate_process(pid=1, name="systemd")
-    assert ok is False
+@pytest.fixture
+def child() -> Iterator[Supervised]:
+    process = running_child()
+    try:
+        yield process
+    finally:
+        process.stop()
 
 
-@pytest.mark.asyncio
-async def test_pid_reuse_check():
-    action = ProcessManagerAction()
-    with patch("ori.actions.process_manager.psutil.Process") as process_cls:
-        proc = Mock()
-        proc.name.return_value = "DifferentProcess"
-        process_cls.return_value = proc
-        ok = await action.terminate_process(pid=1234, name="ExpectedProcess")
-    assert ok is False
+@pytest.fixture
+def signalled(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    pids: list[int] = []
+    monkeypatch.setattr(psutil.Process, "terminate", lambda self: pids.append(self.pid))
+    return pids
 
 
-@pytest.mark.asyncio
-async def test_successful_terminate():
-    action = ProcessManagerAction()
-    with patch("ori.actions.process_manager.psutil.Process") as process_cls:
-        proc = Mock()
-        proc.name.return_value = "Zoom"
-        process_cls.return_value = proc
-        ok = await action.terminate_process(pid=4321, name="Zoom")
-    assert ok is True
-    proc.terminate.assert_called_once()
+def _resolved(child: Supervised) -> ProcessTarget:
+    target = ProcessManagerAction().resolve(child.pid, psutil.Process(child.pid).name())
+    assert target is not None
+    return target
 
 
-@pytest.mark.asyncio
-async def test_already_exited_returns_true():
-    action = ProcessManagerAction()
-    with patch(
-        "ori.actions.process_manager.psutil.Process",
-        side_effect=psutil.NoSuchProcess(pid=55),
-    ):
-        ok = await action.terminate_process(pid=55, name="Zoom")
-    assert ok is True
+def _restart_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every process now reports having started one second later, as a new
+    process at a reused pid would."""
+    platform = psutil._psplatform.Process  # type: ignore[attr-defined]
+    real = platform.create_time
+    monkeypatch.setattr(
+        platform, "create_time", lambda self, *a, **k: real(self, *a, **k) + 1.0
+    )
 
 
-@pytest.mark.asyncio
-async def test_access_denied_returns_false():
-    action = ProcessManagerAction()
-    with patch(
-        "ori.actions.process_manager.psutil.Process",
-        side_effect=psutil.AccessDenied(pid=77),
-    ):
-        ok = await action.terminate_process(pid=77, name="Zoom")
-    assert ok is False
+async def test_the_resolved_process_is_ended(child: Supervised) -> None:
+    assert await ProcessManagerAction().terminate_process(_resolved(child)) is True
+    assert child.wait(timeout=10) != 0
 
 
-@pytest.mark.asyncio
-async def test_missing_psutil_disables_process_control():
-    action = ProcessManagerAction()
+async def test_the_same_pid_and_name_started_at_another_time_gets_no_signal(
+    child: Supervised,
+    signalled: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    action, target = ProcessManagerAction(), _resolved(child)
+    _restart_clock(monkeypatch)
+    assert psutil.Process(child.pid).name() == target.name
+    assert await action.terminate_process(target) is False
+    assert signalled == []
+
+
+async def test_the_same_process_under_another_name_gets_no_signal(
+    child: Supervised,
+    signalled: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = _resolved(child)
+    monkeypatch.setattr(psutil.Process, "name", lambda _self: "something-else")
+    assert await ProcessManagerAction().terminate_process(target) is False
+    assert signalled == []
+
+
+async def test_a_process_that_ended_is_not_reported_as_terminated(
+    child: Supervised, signalled: list[int]
+) -> None:
+    target = _resolved(child)
+    child.stop()
+    assert await ProcessManagerAction().terminate_process(target) is False
+    assert signalled == []
+
+
+async def test_a_refused_signal_is_a_failure(
+    child: Supervised, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = _resolved(child)
+
+    def denied(self: psutil.Process) -> None:
+        raise psutil.AccessDenied(self.pid)
+
+    monkeypatch.setattr(psutil.Process, "terminate", denied)
+    assert await ProcessManagerAction().terminate_process(target) is False
+
+
+def test_a_process_whose_start_time_cannot_be_read_is_not_resolved(
+    child: Supervised, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _resolved(child).name
+
+    def denied(self: psutil.Process) -> float:
+        raise psutil.AccessDenied(self.pid)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(psutil.Process, "create_time", denied)
+        assert ProcessManagerAction().resolve(child.pid, name) is None
+
+
+@pytest.mark.parametrize("name", ["", "   ", "not-its-name"])
+def test_a_name_that_is_not_the_process_s_resolves_nothing(
+    child: Supervised, name: str
+) -> None:
+    assert ProcessManagerAction().resolve(child.pid, name) is None
+
+
+@pytest.mark.parametrize("pid", [-1, 2**40, 2**80])
+def test_a_pid_that_cannot_exist_resolves_nothing(pid: int) -> None:
+    assert ProcessManagerAction().resolve(pid, "Zoom") is None
+
+
+@pytest.mark.parametrize("name", ["systemd", "SystemD", " launchd "])
+def test_a_system_process_is_never_resolved(
+    child: Supervised, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setattr(psutil.Process, "name", lambda _self: name)
+    assert ProcessManagerAction().resolve(child.pid, name) is None
+
+
+def test_missing_psutil_disables_process_control() -> None:
     with (
         patch("ori.actions.process_manager._PSUTIL_AVAILABLE", False),
         patch("ori.actions.process_manager.psutil", None),
     ):
-        ok = await action.terminate_process(pid=4321, name="Zoom")
-
-    assert ok is False
+        assert ProcessManagerAction().resolve(4321, "Zoom") is None
 
 
-def test_blocklist_is_frozen():
+def test_blocklist_is_frozen() -> None:
     assert isinstance(_SYSTEM_PROCESS_BLOCKLIST, frozenset)

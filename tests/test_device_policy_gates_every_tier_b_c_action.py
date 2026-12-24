@@ -18,10 +18,10 @@ import pytest
 import ori.reasoning.tier_c_admission as adm
 from ori.network.events import ActionTier, ReasoningResult
 from ori.policy.device_policy import DevicePolicy
-from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.test_late_refused_approval_record import TARGET, _event, _harness
 from tests.test_tier_c_governed_approval import (
     _dispatcher,

@@ -143,7 +143,7 @@ async def test_the_coap_action_refuses_a_malformed_uri_rather_than_raising(
         patch("ori.actions.coap._AIOCOAP_AVAILABLE", True),
         patch("ori.actions.coap._aiocoap", object()),
     ):
-        assert await action.execute_command("open_valve") is False
+        assert action.resolve("open_valve") is None
     assert "uri is not a valid URL" in caplog.text
     assert "hunter2" not in caplog.text
 

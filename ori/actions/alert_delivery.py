@@ -81,12 +81,15 @@ class OutboundAlert:
     ``template_variables`` is the ordered, bounded data used by WhatsApp.
     ``tier_c_ask`` marks the ask of a Tier C proposal, whose SMS reply the
     runtime reads (runtime-config/v2, ``actions.sms.gsm.receive``).
+    ``sms_only`` marks an ask whose action, target included, does not fit the
+    template whole: WhatsApp refuses it rather than showing part of it.
     """
 
     intent: AlertIntent
     sms_body: str
     template_variables: tuple[str, ...]
     tier_c_ask: bool = False
+    sms_only: bool = False
 
     def __post_init__(self) -> None:
         if self.tier_c_ask and self.intent != AlertIntent.TIER_C_APPROVAL:
@@ -130,6 +133,8 @@ def build_outbound_alert(
         sms_body=str(sms_body or "").strip(),
         template_variables=bounded,
         tier_c_ask=tier_c_ask,
+        sms_only=intent == AlertIntent.TIER_C_APPROVAL
+        and bounded[0] != str(template_variables[0]),
     )
 
 

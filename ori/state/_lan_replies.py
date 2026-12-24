@@ -62,6 +62,7 @@ class ProjectedProposal:
 
     proposal_id: str
     action: str
+    zone_id: str
     authority_snapshot_digest: str
     created_at_ms: int
     expires_at_ms: int
@@ -299,7 +300,7 @@ class LanReplyStore(StoreCore):
     ) -> list[ProjectedProposal]:
         epoch = registry.current_epoch(conn)
         rows = conn.execute(
-            "SELECT proposal_id, action, authority_json, created_at_ms,"
+            "SELECT proposal_id, action, zone_id, authority_json, created_at_ms,"
             " expires_at_ms FROM tier_c_proposals"
             " WHERE decision_state = 'proposed' AND cutoff_identity_epoch = ?"
             " AND expires_at_ms > ? ORDER BY created_at_ms, proposal_id",
@@ -309,11 +310,12 @@ class LanReplyStore(StoreCore):
             ProjectedProposal(
                 str(pid),
                 str(action),
+                str(zone or ""),
                 _snapshot_digest(authority),
                 int(created),
                 int(expires),
             )
-            for pid, action, authority, created, expires in rows
+            for pid, action, zone, authority, created, expires in rows
         ]
 
     async def lan_disclosure(

@@ -23,6 +23,7 @@ from ori.reasoning import tier_c_admission as adm
 from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
 from ori.reasoning.approval_ask import ApprovalAsk
 from ori.state.store import StateStore
+from tests.targets import FixedTarget
 from tests.test_tier_c_governed_approval import (
     _dispatcher,
     _facts,
@@ -429,7 +430,8 @@ async def _run_legacy(
 
         dispatcher.register_executor("terminate_process", terminate)
         dispatcher.register_resource_resolver(
-            "terminate_process", lambda _context: {"target": "pid:4242"}
+            "terminate_process",
+            lambda _context: FixedTarget(resource={"target": "pid:4242"}),
         )
         outcome = await dispatcher.dispatch(
             action="terminate_process",

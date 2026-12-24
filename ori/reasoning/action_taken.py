@@ -18,7 +18,7 @@ and the test suite holds every row the store writes to this vocabulary
 
 from typing import Final
 
-from ori.reasoning.tier_c_admission import DECISION_STATES
+from ori.reasoning.tier_c_admission import DECISION_STATES, DISPATCH_OUTCOME_UNKNOWN
 
 #: A request that joined an act another request holds, instead of acting.
 COALESCED: Final = "coalesced"
@@ -42,6 +42,21 @@ NOT_PERFORMED: Final = "not_performed"
 PROPOSAL_NOT_COMMITTED: Final = "proposal_not_committed"
 
 REFUSED_PREFIX: Final = "refused_"
+#: The process, subsystem or command the act was resolved to, and any ask
+#: named, is missing or no longer the same. Nothing ran on another.
+REFUSED_TARGET_CHANGED: Final = "refused_target_changed"
+#: What the action would act on could not be established, so nothing was asked.
+REFUSED_UNRESOLVED: Final = "refused_unresolved_resource"
+#: The target cannot be shown to an operator whole and safely, so nothing was
+#: asked and nothing ran.
+REFUSED_TARGET_NOT_SHOWN: Final = "refused_target_not_shown"
+#: What an executor's answer is recorded as, word for word, as not executed.
+REPORTED_BY_EXECUTOR: Final = (
+    NOT_PERFORMED,
+    DISPATCH_OUTCOME_UNKNOWN,
+    REFUSED_TARGET_CHANGED,
+)
+
 UNRECORDED_SUFFIX: Final = "_unrecorded"
 
 _MARKERS: Final = frozenset(

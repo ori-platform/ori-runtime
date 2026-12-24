@@ -9,6 +9,7 @@ kernel-level bus lockups that cannot be fixed by restarting the process.
 
 import asyncio
 import logging
+from dataclasses import dataclass
 
 from ori.utils.path_utils import shown
 
@@ -20,11 +21,31 @@ _STEP_TIMEOUT_S = 10.0
 _REBOUND_DELAY_S = 1.0
 
 
+@dataclass(frozen=True)
+class KernelSubsystemTarget:
+    """The allowlisted driver one reset acts on."""
+
+    subsystem: str
+
+    @property
+    def shown(self) -> str:
+        return self.subsystem
+
+    @property
+    def resource(self) -> dict[str, str]:
+        return {"target": self.subsystem}
+
+
 class SystemControlAction:
     """Perform guarded kernel subsystem resets.
 
     All methods are fail-safe and never raise exceptions to callers.
     """
+
+    def resolve(self, subsystem: str) -> KernelSubsystemTarget | None:
+        """The target *subsystem* names, or None when it may not be reset."""
+        name = str(subsystem or "").strip()
+        return KernelSubsystemTarget(name) if name in _ALLOWED_SUBSYSTEMS else None
 
     async def reset_kernel_subsystem(self, subsystem: str) -> bool:
         """Unbind and rebind a kernel subsystem driver.

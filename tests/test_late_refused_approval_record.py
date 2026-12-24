@@ -28,6 +28,7 @@ from ori.reasoning.resource_gate import Contributor, ResourceGate
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
+from tests.targets import FixedTarget
 from tests.waiting import drained
 
 
@@ -94,7 +95,8 @@ class _Harness:
         self.dispatcher.register_executor("terminate_process", terminate)
         self.dispatcher.register_executor("log_to_dashboard", log_default)
         self.dispatcher.register_resource_resolver(
-            "terminate_process", lambda _context: {"target": TARGET}
+            "terminate_process",
+            lambda _context: FixedTarget(resource={"target": TARGET}),
         )
 
     async def displace(self) -> None:
