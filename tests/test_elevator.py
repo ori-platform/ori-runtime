@@ -8,6 +8,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1559,6 +1560,48 @@ class TestReasonAndDispatch:
         assert logged.reasoning_source == "rule"
         assert logged.model == "rule_engine"
 
+    @pytest.mark.parametrize(
+        ("outcome", "told"),
+        [
+            (
+                "coalesced",
+                "Action already requested; its outcome is not known here. "
+                "Explanation unavailable.",
+            ),
+            (
+                RuntimeError("dispatch"),
+                "Action outcome unknown: it may have run. Explanation skipped.",
+            ),
+            ("coap_command", "Action executed. Explanation unavailable."),
+            (None, "No Tier B action executed. Explanation unavailable."),
+        ],
+    )
+    async def test_a_post_action_tells_only_what_it_knows(self, outcome, told):
+        skill = _tier_b_post_action_skill()
+        if outcome is None:
+            skill.actions["defaults"]["soft_switch"] = ["alert_whatsapp"]
+        texts: list[str] = []
+
+        async def dispatch(*, action, result, context, **_kwargs):
+            texts.append(result.text)
+            texts.append(context.event.context["operator_message"])
+            if action == "coap_command" and isinstance(outcome, Exception):
+                raise outcome
+            return SimpleNamespace(
+                executed=outcome != "coalesced", action_taken=outcome, approved=None
+            )
+
+        local_llm = AsyncMock()
+        local_llm.reason.side_effect = RuntimeError("model failed")
+        await IntelligenceElevator(local_llm=local_llm).reason_and_dispatch(
+            _event(value=5.0),
+            skill,
+            _mock_state_store(avg=4.0, history=[4.0]),
+            SimpleNamespace(dispatch=dispatch),
+        )
+        assert texts[-2:] == [told, told]
+        assert all("executed" not in text for text in texts[:-2])
+
     async def test_a_coalesced_tier_b_post_action_is_not_reported_as_failed(
         self, tmp_path
     ):
@@ -1618,11 +1661,21 @@ class TestReasonAndDispatch:
         finally:
             await store.close()
 
+    @pytest.mark.parametrize(
+        ("answer", "told"),
+        [
+            (False, "Action failed. Explanation skipped."),
+            (
+                "dispatch_outcome_unknown",
+                "Action outcome unknown: it may have run. Explanation skipped.",
+            ),
+        ],
+    )
     async def test_tier_b_post_action_failure_records_action_and_skips_reasoning(
-        self, tmp_path
+        self, tmp_path, answer, told
     ):
         async def fail_executor(_action, _context):
-            return False
+            return answer
 
         store = StateStore(db_path=str(tmp_path / "tier-b-failure.db"))
         await store.open()
@@ -1671,7 +1724,7 @@ class TestReasonAndDispatch:
                 ).fetchone()
             )
             assert row["reasoning_status"] == "skipped"
-            assert row["response"] == "Action failed. Explanation skipped."
+            assert row["response"] == told
             assert row["model"] == "post_action_skipped"
             assert action_correlation_ids == {row["correlation_id"]}
             assert row["correlation_id"].startswith("corr-")

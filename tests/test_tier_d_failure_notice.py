@@ -104,6 +104,7 @@ async def test_an_accepted_notice_is_recorded_accepted(store: StateStore) -> Non
     )
     await _notify(runtime, transport, sms)
     assert len(transport.sent) == 1 and sms.sent == []
+    assert transport.sent[0].template_variables[0] == "trip_relay may not have run"
     assert await _rows(store) == []
 
 

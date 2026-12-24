@@ -17,7 +17,7 @@ FAILURE_NOTICE_TRIGGER = "tier_d_failure:"
 
 def failure_notice_text(action: str, device_id: str) -> str:
     return (
-        f"CRITICAL: Ori safety action '{action}' FAILED to execute "
+        f"CRITICAL: Ori safety action '{action}' is not confirmed to have executed "
         f"on device {device_id}. Manual intervention required immediately."
     )
 
@@ -32,7 +32,7 @@ async def direct_failure_notice(
     if not contact:
         logger.critical(
             "no operator_contact configured: cannot send the notice that Tier D "
-            "action=%r failed",
+            "action=%r is not confirmed",
             action,
         )
         return False
@@ -46,6 +46,7 @@ async def direct_failure_notice(
         )
     except Exception:
         logger.exception(
-            "the direct notice that Tier D action=%r failed was not sent", action
+            "the direct notice that Tier D action=%r is not confirmed was not sent",
+            action,
         )
         return False

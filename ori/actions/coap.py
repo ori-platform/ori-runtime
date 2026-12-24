@@ -10,7 +10,8 @@ import json
 import logging
 from urllib.parse import urlparse
 
-from ori.utils.coap_codes import response_code_error
+from ori.reasoning.tier_c_admission import DISPATCH_OUTCOME_UNKNOWN
+from ori.utils.coap_codes import is_client_error, response_code_error
 from ori.utils.path_utils import shown
 
 logger = logging.getLogger(__name__)
@@ -24,11 +25,29 @@ except ImportError:
     _AIOCOAP_AVAILABLE = False
 
 _ALLOWED_METHODS = frozenset({"GET", "POST", "PUT", "DELETE"})
+# RFC 7252 section 5.8: only these may be sent again after a lost answer.
+_IDEMPOTENT_METHODS = frozenset({"GET", "PUT", "DELETE"})
+
+_FIRST_RETRY_DELAY_S = 0.2
+_MAX_RETRY_DELAY_S = 1.0
+
+# A longer payload is sent in blocks (RFC 7959), as one exchange of several
+# requests.
+_SINGLE_REQUEST_BYTES = 1024
+
+# aiocoap's errors that arise only while it looks for the remote, before a send.
+_BEFORE_SENDING_ERRORS = ("ResolutionError", "NoRequestInterface")
 
 
 def coap_backend_available() -> bool:
     """Return whether the configured CoAP implementation can execute requests."""
     return bool(_AIOCOAP_AVAILABLE and _aiocoap is not None)
+
+
+def _failed_before_sending(exc: Exception) -> bool:
+    errors = getattr(_aiocoap, "error", None)
+    known = (getattr(errors, name, None) for name in _BEFORE_SENDING_ERRORS)
+    return isinstance(exc, tuple(t for t in known if isinstance(t, type)))
 
 
 def _as_bool(value: object, default: bool = False) -> bool:
@@ -68,8 +87,16 @@ class CoAPAction:
         self,
         command_name: str,
         payload_override: str | None = None,
-    ) -> bool:
-        """Execute a named command from ``actions.coap.commands``."""
+    ) -> bool | str:
+        """Execute a named command from ``actions.coap.commands``.
+
+        True when the device reported success, and False only when it is known
+        not to have acted. Otherwise ``dispatch_outcome_unknown``, which a later
+        refusal does not settle. A POST is sent again only when it was never sent.
+        A cancellation while sending is answered as unknown, and one between
+        attempts with the result so far, for the dispatcher to record before it
+        re-raises.
+        """
         if not self._enabled:
             logger.debug("CoAPAction: disabled, skipping command=%r", command_name)
             return False
@@ -105,14 +132,29 @@ class CoAPAction:
         if not self._validate_target(uri=uri, method=method):
             return False
 
+        result: bool | str = False
+        delay_s = _FIRST_RETRY_DELAY_S
         for attempt in range(self._retries + 1):
-            ok = await self._send_once(uri=uri, method=method, payload=payload_bytes)
-            if ok:
+            if_cancelled = result
+            try:
+                if attempt:
+                    await asyncio.sleep(delay_s)
+                    delay_s = min(_MAX_RETRY_DELAY_S, delay_s * 2)
+                if_cancelled = DISPATCH_OUTCOME_UNKNOWN
+                sent = await self._send_once(
+                    uri=uri, method=method, payload=payload_bytes
+                )
+            except asyncio.CancelledError:
+                return if_cancelled
+            if sent is None:  # never sent
+                continue
+            if sent is True:
                 return True
-            if attempt < self._retries:
-                await asyncio.sleep(min(1.0, 0.2 * (2**attempt)))
+            result = sent
+            if method not in _IDEMPOTENT_METHODS:
+                break
 
-        return False
+        return result
 
     def _validate_target(self, *, uri: str, method: str) -> bool:
         if method not in _ALLOWED_METHODS:
@@ -156,23 +198,33 @@ class CoAPAction:
 
         return True
 
-    async def _send_once(self, *, uri: str, method: str, payload: bytes) -> bool:
+    async def _send_once(
+        self, *, uri: str, method: str, payload: bytes
+    ) -> bool | str | None:
+        """Send one request: True on a 2.xx, None when it was never sent, False
+        when a POST was refused, otherwise ``dispatch_outcome_unknown``."""
         assert _aiocoap is not None
         context = None
+        in_blocks = len(payload) > _SINGLE_REQUEST_BYTES
         try:
-            context = await _aiocoap.Context.create_client_context()
-            code = getattr(_aiocoap, method, None)
-            if code is None:
-                logger.error("CoAPAction: method constant missing for %r", method)
-                return False
+            try:
+                context = await _aiocoap.Context.create_client_context()
+                request = _aiocoap.Message(
+                    code=getattr(_aiocoap, method), uri=uri, payload=payload
+                )
+            except Exception:
+                logger.exception(
+                    "CoAPAction: CoAP command to %s failed before sending", shown(uri)
+                )
+                return None
 
-            request = _aiocoap.Message(code=code, uri=uri, payload=payload)
             response = await asyncio.wait_for(
-                context.request(request).response,
+                context.request(request, handle_blockwise=in_blocks).response,
                 timeout=self._timeout_s,
             )
             # Decided as the sensor adapter decides it: only a 2.xx succeeds.
-            error = response_code_error(getattr(response, "code", None))
+            code = getattr(response, "code", None)
+            error = response_code_error(code)
             if error is None:
                 return True
             logger.warning(
@@ -180,21 +232,33 @@ class CoAPAction:
                 shown(uri),
                 error,
             )
-            return False
+            # A 4.xx to a POST refuses it. In a block-wise exchange it may refuse
+            # only a later block, after the command ran; and a device may process
+            # a retransmitted idempotent request again (RFC 7252 section 4.5), so
+            # its refusal can follow an act whose answer was lost.
+            if (
+                is_client_error(code)
+                and not in_blocks
+                and method not in _IDEMPOTENT_METHODS
+            ):
+                return False
         except asyncio.TimeoutError:
-            logger.warning("CoAPAction: timeout sending CoAP command to %s", shown(uri))
-            return False
-        except Exception:
-            logger.exception(
-                "CoAPAction: failed sending CoAP command to %s", shown(uri)
+            logger.warning(
+                "CoAPAction: no answer to the CoAP command to %s in time; "
+                "whether it ran is unknown",
+                shown(uri),
             )
-            return False
+        except Exception as exc:
+            logger.exception("CoAPAction: CoAP command to %s failed", shown(uri))
+            if _failed_before_sending(exc):
+                return None
         finally:
             if context is not None:
                 try:
                     await context.shutdown()
                 except Exception:
                     logger.debug("CoAPAction: context shutdown failed", exc_info=True)
+        return DISPATCH_OUTCOME_UNKNOWN
 
     @staticmethod
     def _encode_payload(payload: object) -> bytes:

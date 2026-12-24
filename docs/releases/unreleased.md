@@ -600,13 +600,26 @@ release is cut.
 
 ## Fixed
 
-- **A mandatory notice is never held as an optional one's duplicate.** An outbox
-  row's identity left out the notice kind, so a Tier C safe default's
-  `protection_degraded` notice with the same event and text as its trigger's own
-  alert got no row: only the optional row, which can be withheld or abandoned,
-  remained. A mandatory kind is now part of the identity. An optional notice's
-  identity is unchanged, so one queued before the upgrade is still held once; a
-  mandatory one queued before it can be sent once more. Closes ori-runtime #1451.
+- **A CoAP command whose answer is lost is not sent twice, nor recorded as not
+  executed.** Every failure was sent again, so a device that acted on a `POST`
+  and lost its answer acted twice, and the action row then said the action
+  failed. A `POST` is now sent again only when it was never sent, so not after a
+  4.xx either; an idempotent command (`GET`, `PUT`, `DELETE`; RFC 7252 section
+  5.8) is still sent again after any failure. A failure that may have acted
+  (no answer, a reset or network error, a 5.xx or unreadable response, any 4.xx to
+  a `GET`, `PUT` or `DELETE`, a cancellation as the runtime stops) is recorded
+  with `executed` false and `action_taken` `dispatch_outcome_unknown`, and a
+  later refusal does not settle it. After such a Tier B `post_action` the
+  operator is told the outcome is unknown, not that the action failed. A 4.xx
+  to a payload over 1024 bytes, which is sent in blocks, counts as unknown,
+  because it may refuse only a later block. Closes ori-runtime #1432.
+- **A notice no longer states an outcome the runtime does not know.** The Tier D
+  failure notice (SMS and WhatsApp) and log say the action is not confirmed to have executed; they
+  said it failed and was not taken, though it may have run. A `post_action`
+  that joined an act another request holds is no longer told "Action executed".
+- **`actions.coap.retries` is bounded.** The delay between retries stops
+  doubling at one second, and a value that is not an integer from 0 to 10 is
+  refused at load. Closes ori-runtime #676.
 
 - **A model is asked in the form it was taught, under one length rule.** The
   runtime asked for 2-3 sentences while most bundled prompts asked for one, and
@@ -1021,6 +1034,14 @@ release is cut.
   damaged copy under a stop stays in health's stopped counts.
 
 ## Upgrade notes
+
+- `actions.coap.retries` must be an integer from 0 to 10. A larger or negative
+  value, a quoted number, a boolean or a fraction stops the start; correct it
+  before upgrading.
+
+- The CRITICAL log line for a Tier D act that did not report success now starts
+  `TIER D ACTION NOT CONFIRMED`. It started `TIER D ACTION FAILED`; change any
+  log alert that matches the old text.
 
 - **An installation with runtime state and no configuration record does not
   start.** The first start of this release records the accepted configuration

@@ -5,8 +5,21 @@
 
 from __future__ import annotations
 
+from typing import TypeGuard
+
 # The response class that is a success (2.xx); every other class is not.
 COAP_SUCCESS_CLASS = 2
+# The response class in which the server refuses the request (4.xx).
+COAP_CLIENT_ERROR_CLASS = 4
+
+
+def _is_code(code: object) -> TypeGuard[int]:
+    return isinstance(code, int) and not isinstance(code, bool) and 0 <= code <= 0xFF
+
+
+def is_client_error(code: object) -> bool:
+    """Whether a response code is a 4.xx. One that cannot be read is not."""
+    return _is_code(code) and code >> 5 == COAP_CLIENT_ERROR_CLASS
 
 
 def response_code_error(code: object) -> str | None:
@@ -16,7 +29,7 @@ def response_code_error(code: object) -> str | None:
     low five (RFC 7252 section 3), which aiocoap's `Code` carries as an int. A
     code that cannot be read is not taken as a success.
     """
-    if isinstance(code, bool) or not isinstance(code, int) or not 0 <= code <= 0xFF:
+    if not _is_code(code):
         return f"a response code that cannot be read ({code!r})"
     if code >> 5 == COAP_SUCCESS_CLASS:
         return None

@@ -1344,8 +1344,8 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             :class:`~ori.network.events.ActionResult`. ``executed`` is true only
             when an executor ran and returned something other than ``False``;
             ``action_taken`` names the action when it did, and otherwise says
-            which kind of non-execution occurred — a deliberate suppression, a
-            missing executor, or an executor that ran and failed.
+            which kind of non-execution occurred, or, as
+            ``dispatch_outcome_unknown``, that the act may have run.
         """
         # Tier D provenance, enforced independently of dispatch. This method is
         # the one that actually invokes executors, and it is reachable directly,
@@ -1409,7 +1409,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         executed = False
         suppressed = False
         missing_executor = False
-        not_performed = False
+        reported = ""
         try:
             executor = self._executors.get(action)
             if executor is not None:
@@ -1422,8 +1422,8 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
                     # Deliberate non-action: nothing was attempted and nothing
                     # went wrong, which is not what a bare False records.
                     suppressed = True
-                elif maybe_ok == NOT_PERFORMED:
-                    not_performed = True
+                elif maybe_ok in (NOT_PERFORMED, DISPATCH_OUTCOME_UNKNOWN):
+                    reported = maybe_ok
                 elif maybe_ok is not False:
                     executed = True
             else:
@@ -1456,8 +1456,8 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
 
         if not executed and not suppressed and tier == ActionTier.SAFETY_CRITICAL:
             logger.critical(
-                "TIER D ACTION FAILED: action=%r could not execute. "
-                "Physical safety action was not taken. "
+                "TIER D ACTION NOT CONFIRMED: the physical safety action %r "
+                "is not confirmed to have executed. "
                 "Manual intervention required immediately.",
                 action,
             )
@@ -1482,8 +1482,8 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             executed=executed,
             approved=None,  # no approval step for A/B/D
             action_taken=(
-                NOT_PERFORMED
-                if not_performed
+                reported
+                if reported
                 else _action_taken(
                     action,
                     executed=executed,
@@ -4058,6 +4058,6 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             await direct_failure_notice(None, contact, action, device_id)
         except Exception:
             logger.exception(
-                "ActionDispatcher: the notice that action=%r failed was not sent",
+                "ActionDispatcher: the notice that action=%r is not confirmed was not sent",
                 action,
             )

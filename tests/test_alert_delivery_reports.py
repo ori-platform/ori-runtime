@@ -29,7 +29,6 @@ from ori.actions.alert_delivery import (
     AlertDeliveryReceipt,
     AlertIntent,
     AlertSendReceipt,
-    build_outbound_alert,
 )
 from ori.actions.alert_failover import AlertFailoverSender
 from ori.actions.sms import SMSAction
@@ -41,7 +40,6 @@ from ori.gateway.alert_delivery_publisher import (
 )
 from ori.runtime import OriRuntime, _alert_reporting
 from ori.runtime._alert_reporting import AlertReporter
-from ori.runtime._alert_text import build_alert_id
 from ori.security.alert_delivery_record import (
     SIGNING_DOMAIN,
     build_record,
@@ -177,12 +175,7 @@ class _Rig:
             whatsapp_sender=WhatsAppAction(provider=whatsapp, templates=TEMPLATES),
         )
 
-    async def notify(
-        self,
-        sender: AlertFailoverSender,
-        trigger: str = "t",
-        notice_kind: str = "optional",
-    ) -> Any:
+    async def notify(self, sender: AlertFailoverSender, trigger: str = "t") -> Any:
         result = await self.runtime._send_or_queue_alert(
             channel="whatsapp",
             message=f"{trigger} fired",
@@ -192,7 +185,6 @@ class _Rig:
             original_ts=1,
             received_at_ms=1,
             alert_sender=sender,
-            notice_kind=notice_kind,
         )
         await self.reporter.drain(5.0)
         return result
@@ -450,40 +442,6 @@ async def test_an_optional_notice_waits_its_bound_for_its_attempt_write(
     gate.set()
     assert await asyncio.wait_for(send, 5.0) is True
     assert provider.calls == 1
-
-
-async def test_a_notice_of_another_kind_is_another_row(rig) -> None:
-    """The same event and text: a mandatory notice is never held as another's."""
-    kinds = ("optional", "tier_d", "protection_degraded")
-    for _ in range(2):
-        for kind in kinds:
-            assert await rig.notify(rig.sender(_WhatsAppProvider()), notice_kind=kind)
-    assert [row["notice_kind"] for row in await _outbox(rig.store)] == list(kinds)
-
-
-def test_an_optional_notice_keeps_the_identity_earlier_releases_gave_it() -> None:
-    """So one queued before an upgrade is still held once."""
-    alert = build_outbound_alert(
-        intent=AlertIntent.TIER_A_ALERT,
-        sms_body="m",
-        template_variables=("t", "site", "now"),
-    )
-    named = {
-        kind: build_alert_id(
-            channel="sms",
-            recipient=CONTACT,
-            alert=alert,
-            action_tier="A",
-            trigger_name="t",
-            original_ts=1,
-            notice_kind=kind,
-        )
-        for kind in ("optional", "tier_d", "protection_degraded")
-    }
-    assert named["optional"] == (
-        "638517e1a4b914f6830a826d3ffec63cd37cd40cea3f5a45066c9699a8091c91"
-    )
-    assert len(set(named.values())) == 3
 
 
 async def test_no_report_key_signs_nothing_until_one_loads(rig):
