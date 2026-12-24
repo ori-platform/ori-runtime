@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3064,
+  "total": 3063,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
