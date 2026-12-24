@@ -171,17 +171,30 @@ class HookStateAdapter:
         if callable(fn):
             fn(self._skill_name, key, value)
 
+    def set_all(self, values: dict[str, str]) -> None:
+        """Write every value, or none when the store refuses."""
+        if not self._store or not self._skill_name:
+            return
+        fn = getattr(self._store, "hooks_set_skill_states", None)
+        if callable(fn):
+            fn(self._skill_name, values)
+
 
 class BufferedHookState:
     """A hook's skill-state writes, held until the hook's result is accepted.
 
     Reads see the hook's own pending writes first. ``commit`` writes them to
-    the store; a hook that is skipped, times out or is abandoned has its writes
-    discarded, so a reading the runtime declared skipped leaves no state.
+    the store, all or none; a hook that is skipped, times out or is abandoned
+    has its writes discarded, so a reading the runtime declared skipped leaves
+    no state.
     """
 
     def __init__(self, inner: "HookStateAdapter | BufferedHookState") -> None:
-        self._inner = inner
+        # Never on another hook's buffer: its pending writes are not this hook's,
+        # and nothing would commit it again.
+        self._inner: HookStateAdapter = (
+            inner._inner if isinstance(inner, BufferedHookState) else inner
+        )
         self._pending: dict[str, str] = {}
 
     def get(self, key: str) -> Optional[str]:
@@ -194,8 +207,8 @@ class BufferedHookState:
 
     def commit(self) -> None:
         pending, self._pending = self._pending, {}
-        for key, value in pending.items():
-            self._inner.set(key, value)
+        if pending:
+            self._inner.set_all(pending)
 
 
 @dataclass

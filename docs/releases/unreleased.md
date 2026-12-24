@@ -640,7 +640,9 @@ release is cut.
   a call still queued at its two-second deadline is withdrawn and counted.
   A hook that finds the store locked waits up to 250 ms, was 50 ms, and one
   that still finds it locked fails alone: the store no longer refuses every
-  hook call for the next second.
+  hook call for the next second. A hook's skill-state
+  writes are now kept all or none: a lock part way through no longer keeps
+  some of them.
   `avg_last_hours`, behind a hook's `avg_hours` and a condition's `avg_24h`,
   summed every row in its window on every reading. The store now keeps exact
   sums per five-minute slot in memory and reads only the rows it has not
@@ -648,7 +650,7 @@ release is cut.
   average can differ from the earlier one in the last places of the number.
   The first average of a sensor after a start still reads its whole window,
   and one asked over more than the raw retention also reads its rolled-up
-  rows. Refs ori-runtime #1374.
+  rows. Closes ori-runtime #1374.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

@@ -26,7 +26,12 @@ import pytest
 from ori.network.event_bus import EventBus
 from ori.network.events import OriEvent, SensorReading
 from ori.reasoning.rule_engine import RULES_ALL, RuleEngine, evaluate_condition_safely
-from ori.skills.hook_runner import HOOK_TIMEOUT_S, HookRunner, HookSkippedError
+from ori.skills.hook_runner import (
+    HOOK_TIMEOUT_S,
+    HookRunner,
+    HookSkippedError,
+    _Item,
+)
 from ori.skills.hooks_api import HookContext
 from ori.skills.loader import (
     SkillLoader,
@@ -1272,7 +1277,7 @@ class TestASkippedHookLeavesNothingBehind:
         begin = threading.Event()
 
         class _Held(HookRunner):
-            def _next(self) -> Any:
+            def _next(self) -> _Item | None:
                 item = super()._next()
                 if item is not None:
                     taken.set()
@@ -1324,6 +1329,113 @@ class TestASkippedHookLeavesNothingBehind:
             assert kept == ["written"]
         finally:
             release.set()
+
+    async def test_a_hook_s_writes_are_kept_all_or_none(self, tmp_path: Path) -> None:
+        from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
+        from ori.state.store import StateStore
+
+        store = StateStore(db_path=str(tmp_path / "state.db"))
+        await store.open()
+        with sqlite3.connect(tmp_path / "state.db") as other:
+            other.execute(
+                "CREATE TRIGGER refuse BEFORE INSERT ON skill_state "
+                "WHEN NEW.key = 'refused' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+            )
+        other.close()
+        runner = HookRunner(timeout_s=HOLD_S)
+        adapter = HookStateAdapter(store, "prosumer-energy-advisor")
+        try:
+            for keys in (("total", "refused"), ("total", "at")):
+                state = BufferedHookState(adapter)
+
+                def hook(
+                    keys: tuple[str, ...] = keys, state: BufferedHookState = state
+                ) -> None:
+                    for key in keys:
+                        state.set(key, "1")
+
+                if "refused" in keys:
+                    with pytest.raises(sqlite3.Error, match="refused"):
+                        await runner.run(hook, commit=state.commit)
+                    assert adapter.get("total") is None
+                else:
+                    await runner.run(hook, commit=state.commit)
+                    assert [adapter.get(key) for key in keys] == ["1", "1"]
+        finally:
+            await runner.close(0.5)
+            await store.close()
+
+    def test_a_buffer_over_a_buffer_writes_to_the_store(self) -> None:
+        from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
+
+        kept: dict[str, str] = {}
+
+        class _Store:
+            def hooks_get_skill_state(self, _skill: str, key: str) -> str | None:
+                return kept.get(key)
+
+            def hooks_set_skill_states(
+                self, _skill: str, values: dict[str, str]
+            ) -> None:
+                kept.update(values)
+
+        first = BufferedHookState(HookStateAdapter(_Store(), "s"))
+        first.set("skipped", "1")
+        second = BufferedHookState(first)
+        assert second.get("skipped") is None
+        second.set("k", "2")
+        second.commit()
+        assert kept == {"k": "2"}
+
+    @pytest.mark.parametrize(
+        "raised", [SystemExit(3), KeyboardInterrupt(), asyncio.CancelledError()]
+    )
+    async def test_an_exit_raised_by_a_hook_is_the_hook_s_failure(
+        self, raised: BaseException
+    ) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+
+        def hook() -> None:
+            raise raised
+
+        try:
+            with pytest.raises(RuntimeError, match=type(raised).__name__):
+                await runner.run(hook)
+            assert await runner.run(lambda: 5) == 5
+        finally:
+            await runner.close(0.5)
+
+    async def test_a_hook_s_own_timeout_error_is_not_a_missed_deadline(self) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+
+        def hook() -> None:
+            raise TimeoutError("the hook's own")
+
+        try:
+            with pytest.raises(TimeoutError, match="the hook's own"):
+                await runner.run(hook)
+            assert runner.timed_out == 0
+        finally:
+            await runner.close(0.5)
+
+    async def test_a_call_whose_thread_cannot_start_never_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        ran: list[int] = []
+
+        def refuse(_thread: threading.Thread) -> None:
+            raise RuntimeError("can't start new thread")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(threading.Thread, "start", refuse)
+            with pytest.raises(RuntimeError, match="can't start"):
+                await runner.run(ran.append, 1)
+        try:
+            await runner.run(ran.append, 2)
+        finally:
+            await runner.close(0.5)
+        assert ran == [2]
 
 
 class TestAnAsynchronousHookNeverRunsOnTheLoop:

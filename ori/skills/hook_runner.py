@@ -144,19 +144,22 @@ class HookRunner:
         with self._changed:
             if self._closed:
                 raise HookSkippedError("the hook runner has stopped")
-            self._queue.append(item)
-            self._changed.notify()
+            # Started first: a thread that cannot start leaves no call queued.
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(
                     target=self._work, name="ori-skill-hooks", daemon=True
                 )
                 self._thread.start()
+            self._queue.append(item)
+            self._changed.notify()
         try:
             return await asyncio.wait_for(asyncio.shield(done), self._timeout_s)
         except asyncio.TimeoutError:
+            if done.done():
+                return done.result()  # the hook's own TimeoutError, or just in time
             if not item.cancel():
                 # Accepted before its deadline and committing its writes: the
-                # commit is a handful of bounded store calls, so it is awaited.
+                # commit is one bounded store call, so it is awaited.
                 return await done
             self.timed_out += 1
             self._withdraw(item)
@@ -209,6 +212,10 @@ class HookRunner:
                 if item.commit is not None:
                     item.commit()
             except BaseException as exc:  # noqa: BLE001 - handed to the awaiting loop
+                if isinstance(exc, StopIteration) or not isinstance(exc, Exception):
+                    # An exit or cancellation raised by a hook is its failure,
+                    # never the runtime's; a future cannot carry StopIteration.
+                    exc = RuntimeError(f"the hook raised {type(exc).__name__}")
                 _settle(item, error=exc)
             else:
                 _settle(item, result=result)
