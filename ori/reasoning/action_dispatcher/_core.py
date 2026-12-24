@@ -5,15 +5,18 @@
 
 ``ActionDispatcher`` is composed over this class, as ``OriRuntime`` is over
 ``RuntimeCore``; every seam reads and writes the one instance's attributes.
-The methods ``__init__`` calls live here with it.
+The methods ``__init__`` calls live here with it, and so do the module-level
+helpers more than one seam module reads.
 """
 
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any, Final
 
 from ori.actions.logger import LoggerAction
+from ori.network.events import ActionResult
 from ori.policy.device_policy import DevicePolicy
 from ori.reasoning.approval_ask import ApprovalAsk
 from ori.reasoning.capability_posture import CapabilityPosture
@@ -33,6 +36,25 @@ _PENDING_OUTCOME_CEILING: Final = 64
 # without limit; past it, a record is counted lost and reported, never waited
 # for by an act.
 _RECORD_QUEUE_CEILING = 1024
+
+
+def _stamp_correlation_id(action_result: ActionResult, context: Any) -> None:
+    """Carry the event's correlation id onto a result that has none."""
+    event = getattr(context, "event", None)
+    if action_result.correlation_id or event is None:
+        return
+    raw = getattr(event, "context", None)
+    event_context = raw if isinstance(raw, dict) else {}
+    action_result.correlation_id = str(event_context.get("correlation_id") or "")
+
+
+@dataclass
+class _RecordMeta:
+    """What one dispatch's action-log row records, fixed before it acts."""
+
+    key: str
+    kind: str = "dispatch"
+    contributed_to: str | None = None
 
 
 class DispatcherCore:

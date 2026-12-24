@@ -25,6 +25,14 @@ this document lands on (4,990 lines; the class runs 488–4990).
   package's re-exports as it holds `ori.runtime`'s.
 - **Step 2, the missing pins,** has landed. Every ordering below names the test
   that pins it.
+- **Step 3, the leaves,** has landed. Policy and capability is
+  `PolicyAndCapability` in `_policy.py` and action recording is
+  `ActionRecording` in `_recording.py`, each a base of `ActionDispatcher`.
+  `_sync_policy_led_state` stays in the core, because `__init__` calls it.
+  `_stamp_correlation_id` and `_RecordMeta` moved to the core, because
+  recording and the record writer both read them. The attestation and action-log
+  failure messages are logged under
+  `ori.reasoning.action_dispatcher._recording`.
 
 ## The shape of the split
 
@@ -48,7 +56,7 @@ methods' own lines; module-level helpers are listed where they go.
 
 | # | Seam | Responsibility | Methods (lines) | Lines | Module |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Policy and capability | The device policy, relay enablement and comms posture the other seams consult | `update_policy` 688–694, `update_capability_posture` 696–697, `current_policy_version` 699–702, `get_policy_state_snapshot` 704–732, `permits_tier_b_c_action` 734–743, `permits_external_alert` 745–759, `permits_alert_class` 761–770, `_sync_policy_led_state` 4596–4615, `_tier_c_comms_available` 4617–4625 | 106 | `_policy.py` |
+| 1 | Policy and capability | The device policy, relay enablement and comms posture the other seams consult | `update_policy` 688–694, `_active_policy`, `update_capability_posture` 696–697, `current_policy_version` 699–702, `get_policy_state_snapshot` 704–732, `permits_tier_b_c_action` 734–743, `permits_external_alert` 745–759, `permits_alert_class` 761–770, `_sync_policy_led_state` 4596–4615, `_tier_c_comms_available` 4617–4625 | 106 | `_policy.py` |
 | 2 | Tier routing | Normalise and validate the tier, apply provenance, escalation and the registry floor, vet the safe default, apply the device policy, open the records, hand to admission | `dispatch` 977–1226; `_tier_rank` 466–467, `_TIER_RANK` 159–164, `_record_label` 278–285 | 250 | `_routing.py` |
 | 3 | Resource admission | Resolve the resource, ask the gate, route by tier to execution or an approval workflow, retire or mark the resource uncertain, hand the row over | `bind_resource_gate` 612–615, `register_resource_resolver` 617–627, `_resource_for` 629–653, `_admit_and_run` 1228–1492, `_record_when_executor_reports` 1494–1518, `_retire_when_settled` 1587–1600, `_tier_b_requires_approval` 1603–1624; `_proposed_act_executed` 288–298, `_interrupted_result` 334–358 | 366 | `_admission.py` |
 | 4 | Execution | The one place executors run; Tier D task tracking and the emergency notice | `register_executor` 655–686, `get_inflight_tier_d_tasks` 772–774, `_track_tier_d_task` 776–778, `_report_missing_executor` 1520–1543, `_log_to_dashboard_executor` 1628–1642, `_execute_immediately` 1646–1819, `_emergency_sms` 4560–4594; `_action_taken` 169–191, `UngovernedActionError` 470–471 | 286 | `_execution.py` |
@@ -57,22 +65,25 @@ methods' own lines; module-level helpers are listed where they go.
 | 7 | Host-state approval workflow | Tier C host actions and Tier B with approval: ask, decide, act or run the safe default, resolve on any failure | `_approval_workflow` 1821–1901, `_record_decision_after_failure` 1903–1936, `_resolve_failed_approval` 1990–2023, `_run_approval_workflow` 3517–4035; `_ApprovalProgress` 370–381 | 668 | `_host_approval.py` |
 | 8 | Governed Tier C workflow | A physical Tier C action on a commissioned zone under `tier-c-approval/v1`: proposal row, admission transaction, live dispatch, outcome append | `tier_c_outcome_held_live` 2075–2082, `_governed_facts` 2084–2096, `_authority_now` 2098–2129, `_policy_inputs` 2131–2140, `_governed_notify` 2142–2169, `_close_now` 2171–2246, `_governed_approval_workflow` 2317–2509, `_run_governed_workflow` 2511–2975, `_governed_listen` 2977–3037, `_dispatch_admitted` 3039–3192, `_record_outcome` 3194–3263; `_PENDING_OUTCOME_CEILING` 137, `_MAX_REPLIES_PER_PROPOSAL` 141; the pre-act refusals, the dispatch marker and the live settlement are already in `tier_c_settlement.py` | 1,110 | `_governed.py` |
 | 9 | Tier C recovery and reconciliation | Settle a previous process's proposals at start, close open ones at stop, reconcile uncertain dispatches, report `action_records` | `action_records` 2027–2053, `action_records_degrade_health` 2055–2063, `mark_tier_c_recovery_failed` 2065–2073, `recover_tier_c_at_start` 3265–3363, `_recovery_context` 3365–3381, `_abort_open_proposal` 3383–3418, `close_open_proposals` 3420–3427, `reconcile_tier_c` 3429–3479, `reconcile_from_commissioned_feedback` 3481–3515 | 291 | `_recovery.py` |
-| 10 | Record writer | The ordered, bounded writer the records of acts go through, and the awaited writes the host-state workflow's decision and override records take before it reports; shutdown drain and loss accounting; the override, decision and rejection records | `pending_record_count` 780–782, `record_backlog` 784–793, `decision_records_lost` 795–797, `_note_decision_lost` 799–800, `drain_records` 802–810, `abandon_records` 812–835, `_defer_record` 837–881, `_record` 883–895, `_record_after_holder` 897–930, `_log_tier_d_override_for` 932–941, `_log_tier_d_override` 943–955, `_defer_tier_c_decision`, `_log_tier_c_decision` (a delegate to `tier_c_decision_record.log_tier_c_decision`), `_begin_override`, `_await_writes`, `_store_rejection_pattern` 4264–4340; `_receipt_audit_fields` 213–222, `_stamp_correlation_id` 301–308, `_RecordMeta` 361–367, `_RECORD_QUEUE_CEILING` 157 | 426 | `_records.py` |
+| 10 | Record writer | The ordered, bounded writer the records of acts go through, and the awaited writes the host-state workflow's decision and override records take before it reports; shutdown drain and loss accounting; the override, decision and rejection records | `pending_record_count` 780–782, `record_backlog` 784–793, `decision_records_lost` 795–797, `_note_decision_lost` 799–800, `drain_records` 802–810, `abandon_records` 812–835, `_defer_record` 837–881, `_record` 883–895, `_record_after_holder` 897–930, `_log_tier_d_override_for` 932–941, `_log_tier_d_override` 943–955, `_defer_tier_c_decision`, `_log_tier_c_decision` (a delegate to `tier_c_decision_record.log_tier_c_decision`), `_begin_override`, `_await_writes`, `_store_rejection_pattern` 4264–4340; `_receipt_audit_fields` 213–222, `_RECORD_QUEUE_CEILING` 157 | 426 | `_records.py` |
 | 11 | Action recording and attestation | What one action-log row holds, and signing it into the evidence chain | `_log_action` 4627–4804, `_build_firmware_registration_snapshot` 4806–4828, `_attest_action` 4830–4950, `_firmware_source_confirmed` 4952–4985, `_resolve_state_store` 4987–4990; `_input_attestation_evidence` 225–250, `_input_firmware_freshness` 253–275, `_ATTESTATION_BOUND_S` 153, `_INPUT_*` 165–166 | 360 | `_recording.py` |
 
 The core keeps `__init__` and the helpers more than one seam calls:
 `_generate_proposal_id` 194–196 (both workflows), `_cancelled_here` 324–331
-(host workflow, governed workflow, the governed listener), and
-`_holds_tier_d_authority` 474–485 (routing and execution).
+(host workflow, governed workflow, the governed listener),
+`_holds_tier_d_authority` 474–485 (routing and execution),
+`_stamp_correlation_id` 301–308 (writer, admission and recording), and
+`_RecordMeta` 361–367 (routing, admission, writer and recording).
 
 Calls that cross seams, which the split turns into calls between base classes
 on one instance: routing → admission (`_admit_and_run`), safe defaults, policy
 (`permits_tier_b_c_action`), writer; admission → execution, both workflows,
 writer; both workflows → conversation, execution, writer, policy
-(`_tier_c_comms_available`); governed and recovery → safe defaults
+(`_tier_c_comms_available`; the governed workflow also `_active_policy`); governed and recovery → safe defaults
 (`_safe_default_intent`); recovery → governed (`_close_now`,
 `_governed_notify`); execution and routing → recording (`_log_action`, inline);
-writer → recording.
+writer and both workflows → recording (`_resolve_state_store`; the writer also
+`_log_action`).
 
 ## Shared state
 
@@ -87,7 +98,7 @@ stay with that seam's code but still live on the core.
 | --- | --- | --- |
 | `_resource_gate` | admission: `bind_resource_gate` 614 | admission 631, 1253; conversation 1581–1584; host 3845–3846; governed 3098–3100 |
 | `_held_by_executor` | admission: 1506, 1509; writer: 923, 926 | routing 1224 |
-| `_policy` | policy: `update_policy` 693 | policy; governed `_policy_inputs` 2132–2133 |
+| `_policy` | policy: `update_policy` 693 | policy; governed `_policy_inputs` 2132–2133, through `_active_policy` |
 | `_relay_b_c_enabled` | none (tests assign it) | policy 743; governed 2139 |
 | `_status_indicator` | none | policy 4597–4615; admission 1374–1384, 1463–1466; host 3570–3571, 4026–4028; governed 2485–2505 |
 | `_tier_c_recovery_failed` | recovery: `mark_tier_c_recovery_failed` 2067 | governed 2377; recovery 2062 |
@@ -211,7 +222,7 @@ it pins as not representable are listed in `EXPECTED_NOT_REPRESENTED` there.
 | --- | --- | --- | --- | --- |
 | W1 | One writer takes records in the order they become writable and retries a busy store; a contributor's row follows its holder's | A record that cannot land holds the ones behind it rather than being overtaken | 837–930 | `test_tier_d_never_waits_on_evidence.py::test_rows_land_in_the_order_the_acts_settled`; `test_contributor_records.py::test_a_holder_still_running_is_not_reported_missing` |
 | W2 | The Tier D override entry is decided when written, after the act, and only for an autonomous dispatch, never a contributor | A request that joined another dispatch's act dispatched nothing autonomously | 932–941 | `test_dispatcher_ordering_pins_routing.py::test_a_tier_d_joiner_writes_no_override_entry_and_the_acting_dispatch_writes_one` |
-| W3 | The registration snapshot and the licence are built before the insert and land in the row's own insert | A follow-up write would leave a row with no provenance that can never be reconciled | 4683–4766 | `test_action_dispatcher.py::TestFirmwareProvenanceAtomicity::test_snapshot_is_in_the_initial_action_row_insert`; `test_tier_d_never_waits_on_evidence.py::test_the_firmware_snapshot_is_retried_with_its_row` |
+| W3 | The registration snapshot and the licence are built before the insert and land in the row's own insert | A follow-up write would leave a row with no provenance that can never be reconciled | 4683–4766 | snapshot: `test_tier_d_never_waits_on_evidence.py::test_the_firmware_snapshot_is_retried_with_its_row`; licence: `evidence/test_authority_snapshot.py::TestADispatchedActionIsAttested::test_a_licensed_action_is_signed_into_the_chain` |
 | W4 | Signing follows the committed row, and only for a dispatch row inserted with its licence | Option B atomicity (`DECISIONS.md`); a contributor holds no licence | 4718–4722, 4767–4771, 4790 | `test_action_dispatcher.py::TestTierDIsIndependentOfEvidence::test_attestation_runs_after_the_action_not_before`; `test_contributor_records.py::test_a_request_joining_a_held_trip_is_a_contributor` |
 | W5 | The source's confirmation is read before signing, fails closed, and both are bounded | Firmware evidence is signed only under a confirmed epoch; a signer that never answers must not hold the writer | 4893–4912, 4952–4985 | bound: `test_tier_d_never_waits_on_evidence.py::test_a_signer_that_never_answers_leaves_its_row_pending`; the confirmation gate on this path: `test_dispatcher_ordering_pins_routing.py::test_a_firmware_action_is_signed_only_after_its_source_is_confirmed` (`evidence/test_reconciliation.py::TestFirmwareConfirmationGate` pins `OriRuntime._firmware_source_confirmed`, a different function) |
 | W6 | A durable write raises to the writer rather than being swallowed | A swallowed failure would read to the writer as a record written | 4160–4164, 4332–4336, 4696–4699, 4779–4783 | `test_durable_record_failures.py::test_a_locked_decision_write_is_retried_and_lands`; `test_tier_d_never_waits_on_evidence.py::TestEveryRecordSurvivesALockedStore`, `::test_a_permanent_store_error_is_counted_lost_not_retried` |

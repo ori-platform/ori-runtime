@@ -313,13 +313,18 @@
       "ANN401": 1
     },
     "ori/reasoning/action_dispatcher/_core.py": {
-      "ANN401": 4
+      "ANN401": 5
     },
     "ori/reasoning/action_dispatcher/_dispatcher.py": {
-      "ANN401": 58,
-      "PLR0911": 3,
-      "PLR0912": 6,
+      "ANN401": 51,
+      "PLR0911": 2,
+      "PLR0912": 5,
       "SIM102": 3
+    },
+    "ori/reasoning/action_dispatcher/_recording.py": {
+      "ANN401": 6,
+      "PLR0911": 1,
+      "PLR0912": 1
     },
     "ori/reasoning/approval_ask.py": {
       "ANN401": 2

@@ -47,7 +47,7 @@ OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._governed_approval_workflow": 187,
     "ori/config/_posture.py::validate_production_security_posture": 186,
     "ori/state/_history.py::HistoryStore._compact_sync": 184,
-    "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._log_action": 175,
+    "ori/reasoning/action_dispatcher/_recording.py::ActionRecording._log_action": 175,
     "ori/runtime/_shutdown.py::Shutdown.stop": 170,
     "ori/config/_hal.py::parse_hal": 168,
     "ori/state/_firmware.py::FirmwareStore._approve_firmware_device_sync": 168,

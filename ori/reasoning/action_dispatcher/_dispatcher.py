@@ -26,12 +26,10 @@ import json
 import logging
 import math
 import secrets
-import sqlite3
 import string
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from functools import partial
 from typing import Any, Final
 
@@ -51,14 +49,14 @@ from ori.network.events import (
     event_received_at_ms,
 )
 from ori.network.producer_time import NOT_REPORTED, UNKNOWN, read_producer_time
-from ori.policy.device_policy import DevicePolicy
-from ori.reasoning.action_authority import attestable, authority_snapshot_json
 from ori.reasoning.action_dispatcher._core import (
     _PENDING_OUTCOME_CEILING,
-    DispatcherCore,
+    _RecordMeta,
+    _stamp_correlation_id,
 )
+from ori.reasoning.action_dispatcher._policy import PolicyAndCapability
+from ori.reasoning.action_dispatcher._recording import ActionRecording
 from ori.reasoning.action_registry import (
-    ACTION_REGISTRY,
     capability,
     enforce_minimum_tier,
     is_physical,
@@ -82,14 +80,13 @@ from ori.reasoning.approval_replies import (
     storable_reply,
 )
 from ori.reasoning.approval_sms import compose_approval_sms, expiry_window
-from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
 )
 from ori.reasoning.dispatch_plan import note_ask_sent, resource_identity
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.phone_replies import is_phone_reply
-from ori.reasoning.policy_gate import late_refusal, permits_tier_b_c
+from ori.reasoning.policy_gate import late_refusal
 from ori.reasoning.reasoning_authority import (
     effective_approval_timeout,
     plan_defaults,
@@ -145,10 +142,6 @@ from ori.reasoning.tier_c_settlement import (
     retry_notice,
 )
 from ori.reasoning.tier_d_failure_notice import direct_failure_notice
-from ori.security.evidence.first_party import (
-    AUTHORITY_UNAVAILABLE_REASON,
-    AuthorityUnavailableError,
-)
 from ori.security.offline_tokens import (
     ProposalClaims,
     TokenVerificationResult,
@@ -183,10 +176,6 @@ logger = logging.getLogger(__name__)
 _DEFAULT_SAFE_DEFAULT_ACTION = "log_to_dashboard"
 # Recovery at start queues its notices; the outbox loop makes each first attempt.
 _QUEUE: Final = NoticeDelivery.QUEUE_ONLY
-# How long the record writer waits on one signature. A signer that does not
-# answer leaves its row pending for reconciliation rather than holding every
-# record behind it.
-_ATTESTATION_BOUND_S = 10.0
 _PROPOSAL_ID_ALPHABET = string.ascii_uppercase + string.digits
 _TIER_RANK: dict[str, int] = {
     ActionTier.INFORMATIONAL: 1,
@@ -194,8 +183,6 @@ _TIER_RANK: dict[str, int] = {
     ActionTier.HARD_PHYSICAL: 3,
     ActionTier.SAFETY_CRITICAL: 4,
 }
-_INPUT_ATTESTATION_GRADES = frozenset({"attested", "attested_dev", "unattested"})
-_INPUT_POSTURES = frozenset({"development", "sealed_flash", "hardware_key"})
 
 
 def _action_taken(
@@ -228,59 +215,6 @@ def _generate_proposal_id(length: int = 8) -> str:
     return "".join(secrets.choice(_PROPOSAL_ID_ALPHABET) for _ in range(length))
 
 
-def _input_attestation_evidence(context: Any) -> tuple[str, str]:
-    """Receiver-derived trust grade and posture of the triggering reading.
-
-    Firmware telemetry accepted by :class:`FirmwareTelemetryGate` carries
-    ``metadata["attestation"]`` and ``metadata["posture"]``. All legacy/local
-    HAL readings are explicit ``unattested`` inputs for evidence purposes
-    rather than silently blank.
-    """
-    event = getattr(context, "event", None)
-    reading = getattr(event, "reading", None)
-    metadata = getattr(reading, "metadata", None)
-    if not isinstance(metadata, dict):
-        return "unattested", ""
-    grade = str(metadata.get("attestation") or "").strip().lower()
-    posture = str(metadata.get("posture") or "").strip().lower()
-    if grade not in _INPUT_ATTESTATION_GRADES or posture not in _INPUT_POSTURES:
-        return "unattested", ""
-    if grade == "unattested":
-        return "unattested", ""
-    if grade == "attested_dev":
-        if posture == "development":
-            return "attested_dev", "development"
-        return "unattested", ""
-    if posture in {"sealed_flash", "hardware_key"}:
-        return "attested", posture
-    return "unattested", ""
-
-
-def _input_firmware_freshness(context: Any) -> tuple[str, int, int]:
-    """Layer 1 source freshness identity for atomic evidence attestation.
-
-    These fields are receiver-derived from an already-accepted firmware
-    reading. Missing or malformed values become the empty tuple, which
-    forces the evidence path to use the normal runtime-only append.
-    """
-    event = getattr(context, "event", None)
-    reading = getattr(event, "reading", None)
-    metadata = getattr(reading, "metadata", None)
-    if not isinstance(metadata, dict):
-        return "", 0, 0
-    if str(metadata.get("source") or "").strip().lower() != "firmware":
-        return "", 0, 0
-    firmware_device_id = str(metadata.get("firmware_device_id") or "").strip()
-    try:
-        boot_id = int(metadata.get("boot_id", 0))
-        seq = int(metadata.get("seq", 0))
-    except (TypeError, ValueError):
-        return "", 0, 0
-    if not firmware_device_id or boot_id <= 0 or seq <= 0:
-        return "", 0, 0
-    return firmware_device_id, boot_id, seq
-
-
 def _record_label(action_result: ActionResult) -> str:
     """Identify an action row well enough to be named if it is lost."""
     return (
@@ -302,16 +236,6 @@ def _proposed_act_executed(result: Any) -> bool:
     return bool(getattr(result, "executed", False)) and not bool(
         getattr(result, "safe_default_used", False)
     )
-
-
-def _stamp_correlation_id(action_result: ActionResult, context: Any) -> None:
-    """Carry the event's correlation id onto a result that has none."""
-    event = getattr(context, "event", None)
-    if action_result.correlation_id or event is None:
-        return
-    raw = getattr(event, "context", None)
-    event_context = raw if isinstance(raw, dict) else {}
-    action_result.correlation_id = str(event_context.get("correlation_id") or "")
 
 
 def _safe_int_or_none(value: Any) -> int | None:
@@ -377,15 +301,6 @@ def _interrupted_result(
     )
 
 
-@dataclass
-class _RecordMeta:
-    """What one dispatch's action-log row records, fixed before it acts."""
-
-    key: str
-    kind: str = "dispatch"
-    contributed_to: str | None = None
-
-
 class _ApprovalProgress:
     """What an approval workflow has done so far, for its failure path."""
 
@@ -444,7 +359,7 @@ def _holds_tier_d_authority(context: Any) -> bool:
     return getattr(skill, "first_party", False) is True
 
 
-class ActionDispatcher(DispatcherCore):
+class ActionDispatcher(PolicyAndCapability, ActionRecording):
     """Routes reasoning results to execution paths based on action tier.
 
     Action executors (WhatsApp, SMS, relay, etc.) are registered via
@@ -539,85 +454,6 @@ class ActionDispatcher(DispatcherCore):
                 "governed before it can run."
             )
         self._executors[action_name] = executor
-
-    def update_policy(self, policy: DevicePolicy | None) -> None:
-        """Update the active DevicePolicy; ``None`` holds none (`_no_policy`)."""
-        self._policy = policy if policy is not None else self._no_policy()
-        self._sync_policy_led_state()
-
-    def _active_policy(self) -> DevicePolicy:
-        """What decides: the held policy, or an expired lease with none held."""
-        return self._policy if self._policy is not None else DevicePolicy.none_held()
-
-    def update_capability_posture(self, posture: CapabilityPosture | None) -> None:
-        self._capability_posture = posture
-
-    def current_policy_version(self) -> int | None:
-        if self._policy is None:
-            return None
-        return int(self._policy.policy_version)
-
-    def get_policy_state_snapshot(self) -> dict[str, Any]:
-        """Return current in-memory DevicePolicy state for diagnostics."""
-        if self._policy is None:
-            return {
-                "available": False,
-                "policy_version": None,
-                "tier": None,
-                "relay_b_enabled": None,
-                "relay_c_enabled": None,
-                "cloud_llm_enabled": None,
-                "alert_sms_monthly_cap": None,
-                "alert_whatsapp_monthly_cap": None,
-                "valid_until": None,
-                "issued_at": None,
-                "is_expired": None,
-            }
-        return {
-            "available": True,
-            "policy_version": int(self._policy.policy_version),
-            "tier": str(self._policy.tier),
-            "relay_b_enabled": bool(self._policy.relay_b_enabled),
-            "relay_c_enabled": bool(self._policy.relay_c_enabled),
-            "cloud_llm_enabled": bool(self._policy.cloud_llm_enabled),
-            "alert_sms_monthly_cap": self._policy.alert_sms_monthly_cap,
-            "alert_whatsapp_monthly_cap": self._policy.alert_whatsapp_monthly_cap,
-            "valid_until": int(self._policy.valid_until),
-            "issued_at": int(self._policy.issued_at),
-            "is_expired": bool(self._policy.is_expired),
-        }
-
-    def permits_tier_b_c_action(self, action: str, action_tier: str) -> bool:
-        """device-policy/v3's decision for any action (`policy_gate`)."""
-        return permits_tier_b_c(
-            action,
-            action_tier,
-            self._active_policy(),
-            relay_enabled=self._relay_b_c_enabled,
-        )
-
-    def permits_external_alert(
-        self,
-        *,
-        channel: str,
-        action_tier: str,
-        current_month_count: int,
-    ) -> bool:
-        active_policy = self._active_policy()
-        return active_policy.permits_external_alert(
-            channel=channel,
-            action_tier=str(action_tier).upper(),
-            current_month_count=current_month_count,
-        )
-
-    def permits_alert_class(
-        self, alert_class: str | None, *, action_tier: str = "A"
-    ) -> bool:
-        """Whether a customer preference leaves this alert class switched on."""
-        active_policy = self._active_policy()
-        return active_policy.permits_alert_class(
-            alert_class, action_tier=str(action_tier).upper()
-        )
 
     def get_inflight_tier_d_tasks(self) -> set[asyncio.Task[Any]]:
         """Return currently running Tier D execution tasks."""
@@ -4225,375 +4061,3 @@ class ActionDispatcher(DispatcherCore):
                 "ActionDispatcher: the notice that action=%r failed was not sent",
                 action,
             )
-
-    def _tier_c_comms_available(self) -> bool:
-        if self._capability_posture is not None:
-            return bool(
-                self._capability_posture.sms_available
-                or self._capability_posture.whatsapp_available
-            )
-        return bool(
-            self._alert_sender is not None and self._config.get("operator_contact")
-        )
-
-    async def _log_action(
-        self,
-        action_result: ActionResult,
-        context: SkillContext,
-        *,
-        durable: bool = False,
-        meta: _RecordMeta | None = None,
-    ) -> None:
-        """Persist *action_result* to the ``action_log`` table.
-
-        Uses ``context.state_store`` first; falls back to the dispatcher's own
-        ``_state_store``.  Silently skips logging if no store is available.
-
-        Args:
-            action_result: The result to persist.
-            context: Skill execution context (carries state_store).
-            durable: Raise a store that is busy or failing to the caller, which
-                retries, rather than dropping the row.
-        """
-        store = None
-        if hasattr(context, "state_store") and context.state_store is not None:
-            store = context.state_store
-        elif self._state_store is not None:
-            store = self._state_store
-
-        if store is None:
-            return
-
-        _stamp_correlation_id(action_result, context)
-        if meta is None:
-            # Every row is named: a refusal or a suppression is a record a
-            # contributor, a resolver or an export must be able to point at.
-            meta = _RecordMeta(key=uuid.uuid4().hex)
-
-        # The trigger that matched, kept apart from the sensor that reported.
-        # `matched_trigger` is empty when no trigger name reached this dispatch,
-        # and authority construction takes only that: a licence naming a sensor
-        # id as its trigger would invent provenance from a different field,
-        # which is the defect this path had. The legacy row/display value keeps
-        # its historical fallback so nothing else changes shape.
-        matched_trigger = str(getattr(context, "trigger_name", "") or "")
-        trigger_name = matched_trigger or (
-            str(context.event.sensor_id or "") if context.event is not None else ""
-        )
-        attest = bool(self._evidence_attestor is not None and attestable(action_result))
-        action_row_id: int | None = None
-        sensor_id = ""
-        input_attestation_grade, input_posture = _input_attestation_evidence(context)
-        (
-            input_firmware_device_id,
-            input_firmware_boot_id,
-            input_firmware_seq,
-        ) = _input_firmware_freshness(context)
-        # Build the registration snapshot with approval provenance BEFORE
-        # logging, so it lands in the same insert as the action row. A
-        # follow-up write would leave a crash window in which a pending
-        # action has no provenance and can never be reconciled.
-        #
-        # A store read failure here must not stop the action being logged:
-        # the evidence gap should fail visibly (an unsigned or
-        # provenance-less row a verifier can see) rather than silently
-        # losing the action record itself.
-        try:
-            firmware_registration = await self._build_firmware_registration_snapshot(
-                store, input_firmware_device_id
-            )
-        except sqlite3.OperationalError:
-            if durable:
-                # Retried whole, so the row still lands with its provenance.
-                raise
-            logger.exception(
-                "ActionDispatcher: failed to build firmware registration "
-                "snapshot for device=%r; logging action without it",
-                input_firmware_device_id,
-            )
-            firmware_registration = None
-        except Exception:
-            logger.exception(
-                "ActionDispatcher: failed to build firmware registration "
-                "snapshot for device=%r; logging action without it",
-                input_firmware_device_id,
-            )
-            firmware_registration = None
-        firmware_registration_json = (
-            json.dumps(firmware_registration, sort_keys=True)
-            if firmware_registration is not None
-            else ""
-        )
-        record_kind = meta.kind
-        if record_kind != "dispatch":
-            # A contributor performed nothing and holds no licence: it is not a
-            # runtime_action and is never a candidate for attestation.
-            attest = False
-        authority_json = (
-            authority_snapshot_json(
-                action_result, context, trigger_name=matched_trigger
-            )
-            if record_kind == "dispatch"
-            else None
-        )
-        binding_seq: int | None = None
-        capability = ACTION_REGISTRY.get(action_result.action_name)
-        if (
-            capability is not None
-            and capability.physical
-            and self._binding_seq_in_force is not None
-        ):
-            try:
-                binding_seq = self._binding_seq_in_force()
-            except Exception:
-                logger.exception(
-                    "ActionDispatcher: binding lookup failed while logging action=%r",
-                    action_result.action_name,
-                )
-        try:
-            if hasattr(store, "log_action_for_event"):
-                reading = context.event.reading if context.event else None
-                sensor_id = reading.sensor_id if reading is not None else ""
-                action_row_id = await store.log_action_for_event(
-                    action_result,
-                    trigger_name=trigger_name,
-                    device_id=context.event.device_id if context.event else "",
-                    sensor_id=sensor_id,
-                    sensor_type=reading.sensor_type if reading is not None else "",
-                    input_attestation_grade=input_attestation_grade,
-                    input_posture=input_posture,
-                    input_firmware_device_id=input_firmware_device_id,
-                    input_firmware_boot_id=input_firmware_boot_id,
-                    input_firmware_seq=input_firmware_seq,
-                    input_firmware_registration=firmware_registration_json,
-                    attestation_pending=attest,
-                    binding_seq=binding_seq,
-                    authority_json=authority_json,
-                    record_kind=record_kind,
-                    record_key=meta.key,
-                    contributed_to=meta.contributed_to,
-                )
-            else:
-                # This insert cannot store the licence with the row, so the row
-                # is never marked for attestation: signing a licence the log
-                # does not hold would leave reconciliation nothing to replay.
-                attest = False
-                action_row_id = await store.log_action(
-                    action_result,
-                    trigger_name,
-                    record_kind=record_kind,
-                    record_key=meta.key,
-                    contributed_to=meta.contributed_to,
-                )
-        except Exception:
-            # A durable record is the writer's to retry or count lost; any
-            # failure swallowed here would read to it as a record written.
-            if durable:
-                raise
-            logger.exception(
-                "ActionDispatcher: failed to log action=%r to action_log",
-                action_result.action_name,
-            )
-            return
-
-        if attest and action_row_id:
-            await self._attest_action(
-                store,
-                action_row_id,
-                action_result,
-                trigger_name,
-                sensor_id,
-                input_attestation_grade,
-                input_posture,
-                input_firmware_device_id,
-                input_firmware_boot_id,
-                input_firmware_seq,
-                firmware_registration,
-                authority_json=authority_json,
-            )
-
-    async def _build_firmware_registration_snapshot(
-        self, store: Any, device_id: str
-    ) -> dict | None:
-        """The provisioning registration plus the approval provenance.
-
-        Returns ``None`` when there is no firmware source or the store
-        cannot supply one. The approval provenance is the actor and reason
-        of the promotion that made the device's current anchor active --
-        the SAME operator decision, resolved by the store, never invented
-        here.
-        """
-        if not device_id or not hasattr(store, "get_firmware_device"):
-            return None
-        registration = await store.get_firmware_device(device_id)
-        if registration is None:
-            return None
-        registration = dict(registration)
-        if hasattr(store, "firmware_active_promotion_attribution"):
-            attribution = await store.firmware_active_promotion_attribution(device_id)
-            if attribution is not None:
-                registration["approval_actor"] = attribution["actor"]
-                registration["approval_reason"] = attribution["reason"]
-        return registration
-
-    async def _attest_action(
-        self,
-        store: Any,
-        action_row_id: int,
-        action_result: ActionResult,
-        trigger_name: str,
-        sensor_id: str,
-        input_attestation_grade: str,
-        input_posture: str,
-        input_firmware_device_id: str,
-        input_firmware_boot_id: int,
-        input_firmware_seq: int,
-        firmware_registration: dict | None = None,
-        *,
-        authority_json: str | None,
-    ) -> None:
-        """Sign a Tier C/D action into the evidence chain (append-after-log).
-
-        Option B atomicity (DECISIONS.md 2026-07-10): the action_log row is
-        committed first with ``attestation_status='pending'``; signing then
-        moves it to ``signed`` or ``failed``. Failures never affect the
-        action outcome and are repaired by startup reconciliation.
-        """
-        row = {
-            "id": action_row_id,
-            "action_name": action_result.action_name,
-            "tier": action_result.tier,
-            "executed": action_result.executed,
-            "approved": action_result.approved,
-            "action_taken": action_result.action_taken,
-            "trigger_name": trigger_name,
-            "proposal_id": action_result.proposal_id,
-            "correlation_id": action_result.correlation_id,
-            "sensor_id": sensor_id,
-            "input_attestation_grade": input_attestation_grade,
-            "input_posture": input_posture,
-            "input_firmware_device_id": input_firmware_device_id,
-            "input_firmware_boot_id": input_firmware_boot_id,
-            "input_firmware_seq": input_firmware_seq,
-            "timestamp": action_result.timestamp,
-        }
-        # The snapshot was built and stored in the action row's own insert
-        # (see _log_action), so it is already durable. Reuse it here rather
-        # than re-querying, so what is attested is exactly what was logged.
-        row["input_firmware_registration"] = firmware_registration
-        # The licence stored in the same insert, never rebuilt here: the
-        # attestor replays it, and a row without it is refused terminally.
-        row["authority_json"] = authority_json
-
-        try:
-            # Cross-store confirmation gate on the immediate signing path.
-            # Firmware-sourced evidence is signed at emission only once the
-            # source device's active epoch is confirmed in the evidence
-            # store. A confirmation_pending or quarantined epoch -- or any
-            # error reading that status -- leaves the row pending (already
-            # logged as such) for later reconciliation, which runs the
-            # coordinator; it is never signed here under unconfirmed
-            # authority. The lookup lives inside this boundary so a transient
-            # store failure cannot escape and disturb action processing.
-            # Bounded, because this runs in the record writer: a signer or a
-            # status read that never answers would otherwise hold every record
-            # behind it. The row stays pending and reconciliation signs it,
-            # idempotently on its event id should the late signature land.
-            try:
-                confirmed = await asyncio.wait_for(
-                    self._firmware_source_confirmed(
-                        store, input_firmware_device_id, firmware_registration
-                    ),
-                    _ATTESTATION_BOUND_S,
-                )
-                if not confirmed:
-                    return
-                seq = await asyncio.wait_for(
-                    self._evidence_attestor.attest_action(row), _ATTESTATION_BOUND_S
-                )
-            except TimeoutError:
-                logger.warning(
-                    "ActionDispatcher: attestation of action_log id=%s did not "
-                    "answer within %.0fs; the row stays pending for reconciliation",
-                    action_row_id,
-                    _ATTESTATION_BOUND_S,
-                )
-                return
-            except AuthorityUnavailableError as exc:
-                # Terminal, not transient. Retrying cannot recover a licence
-                # that was never recorded, and re-selecting the row would log
-                # once per reconciliation pass for the life of the device.
-                logger.error(
-                    "ActionDispatcher: refusing to attest action_log id=%s tier=%s: %s",
-                    action_row_id,
-                    row.get("tier"),
-                    exc,
-                )
-                if hasattr(store, "set_action_attestation"):
-                    await store.set_action_attestation(
-                        action_row_id,
-                        status="refused",
-                        attestation_seq=None,
-                        reason=AUTHORITY_UNAVAILABLE_REASON,
-                    )
-                return
-            status = "signed" if seq is not None else "failed"
-            if hasattr(store, "set_action_attestation"):
-                await store.set_action_attestation(
-                    action_row_id, status=status, attestation_seq=seq
-                )
-        except Exception:
-            logger.exception(
-                "ActionDispatcher: evidence attestation errored for action_log id=%s",
-                action_row_id,
-            )
-            try:
-                if hasattr(store, "set_action_attestation"):
-                    await store.set_action_attestation(
-                        action_row_id, status="failed", attestation_seq=None
-                    )
-            except Exception:
-                logger.exception(
-                    "ActionDispatcher: failed to mark attestation failure for id=%s",
-                    action_row_id,
-                )
-
-    async def _firmware_source_confirmed(
-        self, store: Any, device_id: str, registration: dict | None
-    ) -> bool:
-        """Whether a firmware-sourced action's epoch is cross-store confirmed.
-
-        A non-firmware action has no anchor to confirm and always passes.
-        For a firmware-sourced action, only a stored ``confirmed`` status
-        permits immediate signing; anything else (pending, quarantined, a
-        store that cannot answer, or an error reading the status) fails
-        closed and leaves the row for reconciliation. This never raises, so
-        a transient store failure cannot disturb action processing.
-        """
-        source_device_id = str(device_id or "").strip()
-        if not source_device_id:
-            return True
-        if not hasattr(store, "get_firmware_confirmation_status"):
-            return False
-        epoch = ""
-        if isinstance(registration, dict):
-            epoch = str(registration.get("anchor_epoch_id", "") or "")
-        if not epoch:
-            return False
-        try:
-            status = await store.get_firmware_confirmation_status(
-                source_device_id, epoch
-            )
-        except Exception:
-            logger.exception(
-                "ActionDispatcher: confirmation status lookup errored for "
-                "device=%r; leaving firmware evidence pending",
-                source_device_id,
-            )
-            return False
-        return bool(status == "confirmed")
-
-    def _resolve_state_store(self, context: SkillContext) -> Any:
-        if hasattr(context, "state_store") and context.state_store is not None:
-            return context.state_store
-        return self._state_store

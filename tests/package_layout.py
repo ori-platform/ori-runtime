@@ -370,8 +370,26 @@ def runtime_methods() -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     """
     from ori.runtime import OriRuntime
 
+    found = _composed_methods(OriRuntime)
+    assert len(found) > 100, "found too few OriRuntime methods"
+    return found
+
+
+def dispatcher_methods() -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Each method ``ActionDispatcher`` has, wherever its seams put it."""
+    from ori.reasoning.action_dispatcher import ActionDispatcher
+
+    found = _composed_methods(ActionDispatcher)
+    assert len(found) > 60, "found too few ActionDispatcher methods"
+    return found
+
+
+def _composed_methods(
+    composed: type,
+) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Every method in *composed*'s resolution order; a name defined twice is refused."""
     found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
-    for cls in OriRuntime.__mro__[:-1]:
+    for cls in composed.__mro__[:-1]:
         source = inspect.getsourcefile(cls)
         assert source is not None, cls
         tree = ast.parse(Path(source).read_text(encoding="utf-8"))
@@ -384,7 +402,6 @@ def runtime_methods() -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
             if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
                 assert item.name not in found, f"{item.name} is defined twice"
                 found[item.name] = item
-    assert len(found) > 100, "found too few OriRuntime methods"
     return found
 
 
