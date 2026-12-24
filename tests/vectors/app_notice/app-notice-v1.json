@@ -1675,6 +1675,99 @@
       "recorded": []
     },
     {
+      "name": "switch_off_then_on",
+      "switch": "on",
+      "observed": [
+        "switch_off",
+        "accepted",
+        "no_acknowledgement",
+        "switch_on",
+        "accepted"
+      ],
+      "recorded": [
+        "unconfirmed",
+        "accepted"
+      ]
+    },
+    {
+      "name": "switch_off_then_on_within_wait",
+      "switch": "on",
+      "observed": [
+        "switch_off",
+        "refused",
+        "switch_on",
+        "accepted"
+      ],
+      "recorded": [
+        "accepted"
+      ]
+    },
+    {
+      "name": "switch_off_past_bound",
+      "switch": "on",
+      "observed": [
+        "switch_off",
+        "accepted",
+        "no_acknowledgement",
+        "past_24_hours",
+        "switch_on",
+        "accepted"
+      ],
+      "recorded": [
+        "unconfirmed"
+      ]
+    },
+    {
+      "name": "unpublished_silence_then_accepted",
+      "switch": "on",
+      "observed": [
+        "publication_did_not_leave",
+        "no_acknowledgement",
+        "publication_left",
+        "accepted"
+      ],
+      "recorded": [
+        "unconfirmed",
+        "accepted"
+      ]
+    },
+    {
+      "name": "past_bound_with_nothing_recorded",
+      "switch": "on",
+      "observed": [
+        "past_24_hours",
+        "no_acknowledgement"
+      ],
+      "recorded": [
+        "unconfirmed"
+      ]
+    },
+    {
+      "name": "unpublished_silence_then_refused",
+      "switch": "on",
+      "observed": [
+        "publication_did_not_leave",
+        "no_acknowledgement",
+        "publication_left",
+        "refused"
+      ],
+      "recorded": [
+        "unconfirmed"
+      ]
+    },
+    {
+      "name": "unpublished_past_bound",
+      "switch": "on",
+      "observed": [
+        "publication_did_not_leave",
+        "no_acknowledgement",
+        "past_24_hours"
+      ],
+      "recorded": [
+        "unconfirmed"
+      ]
+    },
+    {
       "name": "duplicate_accepted",
       "switch": "on",
       "observed": [
