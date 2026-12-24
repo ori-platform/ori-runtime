@@ -1028,8 +1028,8 @@ else: start completes, Tier D runs, health degrades. An uncertain dispatch
 blocks only its outcome on its zone until an authenticated operator observation
 (`evidence reconcile-tier-c`) or commissioned feedback reconciles it. Tier D
 consults none of this. Health carries `evidence.action_records`. A v1 offline token approves no physical action and no
-Tier C action; a v2 token binds one proposal. Neither is read from an `sms` or
-`whatsapp` store, where only `YES-<reply_code>` or `NO-<reply_code>` decides.
+Tier C action; a v2 token binds one proposal. Neither approves anything from an
+`sms` or `whatsapp` store, where only `YES-<reply_code>` or `NO-<reply_code>` decides.
 
 **Fire-and-track.** The dispatcher never blocks the loop while waiting, uses
 `asyncio.wait_for` for replies, always returns an `ActionResult`, and never lets

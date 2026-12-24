@@ -289,14 +289,14 @@ async def test_the_local_console_leaves_another_proposals_token(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("console_store", "resets"),
-    [("local_console", ["i2c-bcm2835"]), ("sms", []), ("whatsapp", [])],
+    ("console_store", "token_decides"),
+    [("local_console", True), ("sms", False), ("whatsapp", False)],
 )
 async def test_a_token_read_from_a_phone_store_decides_no_tier_b_ask(
-    tmp_path: Path, console_store: str, resets: list[str]
+    tmp_path: Path, console_store: str, token_decides: bool
 ) -> None:
     """The token is valid, so only the store it was read from refuses it; the
-    ask stays open, and the operator's own `NO-<code>` then decides it."""
+    ask stays open, and the operator's own `YES-<code>` then decides it."""
     key = Ed25519PrivateKey.generate()
     now_s = int(time.time())
     token: dict[str, Any] = {
@@ -329,13 +329,27 @@ async def test_a_token_read_from_a_phone_store_decides_no_tier_b_ask(
         )
         (code,) = dispatcher._reply_codes._codes.values()
         await asyncio.sleep(0.05)
-        for reply in (f"TOKEN:{json.dumps(token)}", f"NO-{code}"):
+        await store.store_incoming_message(
+            console_store,
+            CONTACT,
+            f"TOKEN:{json.dumps(token)}",
+            ingress=PhoneIngress.MODEM,
+        )
+        if not token_decides:
+            # Had the token ended the ask either way, this YES would run nothing.
+            for _ in range(500):
+                if not await _unread(store):
+                    break
+                await asyncio.sleep(0.01)
+            assert await _unread(store) == []
+            assert host.resets == []
             await store.store_incoming_message(
-                console_store, CONTACT, reply, ingress=PhoneIngress.MODEM
+                console_store, CONTACT, f"YES-{code}", ingress=PhoneIngress.MODEM
             )
         result = await asyncio.wait_for(asking, 10)
-        assert host.resets == resets
-        assert result.approved is bool(resets)
+        assert host.resets == ["i2c-bcm2835"]
+        assert result.approved is True
+        assert ("TOKEN" in str(result.operator_response)) is token_decides
     finally:
         await store.close()
 
