@@ -17,10 +17,6 @@ release is cut.
   candidate, and no commissioned binding can name a node's channel. A store that
   is locked before an envelope is accepted still delays its readings, and refuses
   the envelope once SQLite's busy timeout passes (ori-runtime#697).
-- **Signed node messages are accepted in arrival order.** Envelopes and faults
-  were verified at the same time, so a later one could advance the freshness
-  mark first and an earlier one, sent and received in order, was refused as
-  `sequence_replay`.
 - **A system install records the operator identity.** `--operator-uid <user id>`
   on `ori install` and `ori-install-linux install` writes `operator-uid` at the
   install root, so the runtime admits that user, besides root, to its operator
@@ -655,6 +651,18 @@ release is cut.
   channel, read as measured until the loss bound passed. Its notice is still
   sent once the bound passes. Every shipped profile is a candidate, so no
   device has an active pair today.
+- **Signed node messages are accepted in arrival order.** Envelopes and faults
+  were verified at the same time, so a later one could advance the freshness
+  mark first and an earlier one, sent and received in order, was refused as
+  `sequence_replay`.
+- **One error no longer ends the safety registry's retry loop.** A retry pass
+  that ran as a trip's own attempt was about to command it, or an alert route
+  that raised, ended the loop until a restart: no refused trip command was sent
+  again, no unwritten trip record was recovered and no measurement loss was
+  noticed. A trip's attempt now holds its command from the start, an attempt
+  that is cut short gives it back for the loop to retry, and an error in one
+  pair or step is logged and stops no other. Every shipped profile is a
+  candidate, so no device has an active pair today.
 - **A stepped wall clock no longer hides or invents measurement loss.** The
   safety registry timed a pair's silence, and the repeat of its notices, on the
   wall clock: a correction backwards delayed the loss notice by as much, and one
