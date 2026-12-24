@@ -953,7 +953,8 @@ release is cut.
   which was counted as another identity's and never recorded. The courier's
   answer to a registration no longer fails on a copy that is not UTF-8, and a
   disposition for one is decided on the obligation's bytes, so damage to the
-  copy no longer refuses it or leaves it undecided.
+  copy's stored bytes or digest no longer refuses it or leaves it undecided. A
+  damaged copy under a stop stays in health's stopped counts.
 
 ## Upgrade notes
 

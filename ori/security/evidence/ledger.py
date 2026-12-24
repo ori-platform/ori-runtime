@@ -1323,15 +1323,17 @@ class EvidenceDeliveryLedger:
         checkpoints in the outbox, envelopes in the delivery ledger. The device
         is the one the artifact names, which is not necessarily this ledger's:
         the same files can outlive a change of device identity. A registration
-        is read from its obligation, so a damaged courier copy decides nothing.
+        is found and read by its obligation, whatever its copy's digest or bytes hold.
         """
         row = self._connection.execute(
-            "SELECT b.artifact_type, o.id AS obligation_id,"
+            "SELECT COALESCE(b.artifact_type, ?2) AS artifact_type, o.id AS obligation_id,"
             " COALESCE(o.artifact_json, b.artifact_json) AS artifact_json"
-            " FROM evidence_outbox AS b"
+            " FROM (SELECT ?1 AS digest) AS d LEFT JOIN evidence_outbox AS b"
+            " ON b.artifact_digest = d.digest"
             " LEFT JOIN evidence_registration_obligation AS o"
-            " ON o.artifact_digest = b.artifact_digest WHERE b.artifact_digest = ?",
-            (str(digest),),
+            " ON o.artifact_digest = d.digest"
+            " WHERE b.id IS NOT NULL OR o.id IS NOT NULL",
+            (str(digest), OUTBOX_ANCHOR_REGISTRATION),
         ).fetchone()
         if row is not None:
             # A sealed copy that cannot be read is the store failing, and an
@@ -1360,9 +1362,7 @@ class EvidenceDeliveryLedger:
             # Every artifact this device seals names its device and epoch, so
             # one that does not is damaged, never another identity's.
             return (
-                _stored_state(
-                    row["artifact_type"], OUTBOX_ARTIFACT_TYPES, "artifact type"
-                ),
+                artifact_type,
                 _stored_named(artifact.get("anchor_epoch_id"), "artifact epoch"),
                 _stored_named(artifact.get("device_id"), "artifact device"),
             )

@@ -88,8 +88,20 @@ ENVELOPE_CARRIABLE = """
 # (runtime-health/v3 `stopped_local_*`): its retained artifacts a durable stop
 # covers. An outbox copy leaves only on a queued retirement, which needs a
 # handoff recorded before the stop; withdrawn and refused copies keep counting.
+# A registration's copy is counted under its obligation's identity and epoch, so
+# damage to the copy's bytes does not hide it.
 STOPPED_LOCAL = """
-WITH stopped (size, since) AS (
+WITH copies (size, created_at_ms, device_id, anchor_epoch_id) AS (
+    SELECT length(CAST(b.artifact_json AS BLOB)), b.created_at_ms,
+           COALESCE(o.device_id, CASE WHEN json_valid(b.artifact_json)
+               THEN json_extract(b.artifact_json, '$.device_id') END),
+           COALESCE(o.anchor_epoch_id, CASE WHEN json_valid(b.artifact_json)
+               THEN json_extract(b.artifact_json, '$.anchor_epoch_id') END)
+      FROM evidence_outbox AS b
+      LEFT JOIN evidence_registration_obligation AS o
+        ON o.artifact_digest = b.artifact_digest
+     WHERE b.retired_at_ms IS NULL OR b.retire_outcome IS NOT 'queued'
+), stopped (size, since) AS (
     SELECT length(CAST(l.envelope_json AS BLOB)),
            MAX(l.sealed_at_ms, (
                SELECT MIN(s.stopped_at_ms) FROM evidence_offer_stop AS s
@@ -106,30 +118,19 @@ WITH stopped (size, since) AS (
                    OR s.anchor_epoch_id = l.anchor_epoch_id)
        )
     UNION ALL
-    SELECT length(CAST(b.artifact_json AS BLOB)),
-           MAX(b.created_at_ms, (
+    SELECT c.size,
+           MAX(c.created_at_ms, (
                SELECT MIN(s.stopped_at_ms) FROM evidence_offer_stop AS s
-                WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-                      THEN json_extract(b.artifact_json, '$.device_id') END
+                WHERE s.device_id = c.device_id
                   AND (s.scope = 'identity'
-                       OR s.anchor_epoch_id = CASE
-                          WHEN json_valid(b.artifact_json)
-                          THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                          END)))
-      FROM evidence_outbox AS b
-     WHERE (b.retired_at_ms IS NULL OR b.retire_outcome IS NOT 'queued')
-       AND CASE WHEN json_valid(b.artifact_json)
-                THEN json_extract(b.artifact_json, '$.device_id') END
-           = :device
+                       OR s.anchor_epoch_id = c.anchor_epoch_id)))
+      FROM copies AS c
+     WHERE c.device_id = :device
        AND EXISTS (
            SELECT 1 FROM evidence_offer_stop AS s
-            WHERE s.device_id = CASE WHEN json_valid(b.artifact_json)
-                  THEN json_extract(b.artifact_json, '$.device_id') END
+            WHERE s.device_id = c.device_id
               AND (s.scope = 'identity'
-                   OR s.anchor_epoch_id = CASE
-                      WHEN json_valid(b.artifact_json)
-                      THEN json_extract(b.artifact_json, '$.anchor_epoch_id')
-                      END)
+                   OR s.anchor_epoch_id = c.anchor_epoch_id)
        )
 )
 SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS size, MIN(since) AS since

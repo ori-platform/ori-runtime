@@ -231,11 +231,10 @@ async def test_a_replacement_is_carried_past_a_damaged_superseded_copy(
     assert _copies(site)[0] == (damaged, row["artifact_digest"], None)
 
 
-async def test_a_stop_ends_the_offers_and_counts_the_damaged_copy(
-    site,
-):
+@pytest.mark.parametrize("kind", DAMAGE)
+async def test_a_stop_ends_the_offers_and_counts_the_damaged_copy(site, kind):
     row = await _sealed(site)
-    damaged = _damage(site, row["artifact_digest"], "signature")
+    damaged = _damage(site, row["artifact_digest"], kind)
     at = int(row["sealed_at_ms"]) + 1
     assert len(await _offered_at(site, at)) == 1
     before = (await _health(site))["stopped_local_artifact_count"]
@@ -269,6 +268,30 @@ async def test_retained_pending_suspends_the_offers_beside_a_damaged_copy(site, 
     )
     assert outcome.accepted, outcome
     assert await _offered_at(site, at + CEILING_MS) == []
+
+
+async def test_a_copy_filed_under_a_damaged_digest_does_not_refuse_a_disposition(site):
+    """The obligation still holds the digest, so the artifact was sealed here."""
+    digest = (await _sealed(site))["artifact_digest"]
+    wrong = digest[:-1] + ("0" if digest[-1] != "0" else "1")
+    conn = sqlite3.connect(str(site.root / "evidence.db"))
+    try:
+        [(trigger,)] = conn.execute(
+            "SELECT sql FROM sqlite_master"
+            " WHERE name = 'evidence_outbox_no_artifact_update'"
+        )
+        conn.execute("DROP TRIGGER evidence_outbox_no_artifact_update")
+        conn.execute("UPDATE evidence_outbox SET artifact_digest = ?", (wrong,))
+        conn.execute(trigger)
+        conn.commit()
+    finally:
+        conn.close()
+    await _restart(site)
+    outcome = await _apply(
+        site, _disposition(digest, _epoch(site), DispositionValue.RETAINED_PENDING)
+    )
+    assert outcome.accepted, outcome
+    assert site.obligations()[0]["suspended_at_ms"] is not None
 
 
 async def test_a_checkpoint_is_still_carried_past_a_damaged_registration_copy(

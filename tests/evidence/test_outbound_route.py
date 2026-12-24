@@ -1410,7 +1410,8 @@ async def test_an_acknowledgement_for_nothing_sent_adds_no_replay_state(rig, tmp
         assert routed.outcome == ROUTED_IGNORED, routed
     never_sent = rig.queue_checkpoint()
     routed = await router.handle_ack(_ack("checkpoint", never_sent["artifact_digest"]))
-    assert routed.outcome == ROUTED_REFUSED and routed.reason == "never handed off"
+    assert routed.outcome == ROUTED_REFUSED
+    assert routed.reason == "copy never handed off"
     assert rows() == 0
     sealed = rig.seal(1)
     before = rig.envelope(int(sealed["local_seq"]))
