@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-import ori.safety.registry as registry_module
+from ori.safety import registry as registry_module
 from ori.safety.registry import SafetyRegistry
 from ori.safety.trip_state import CommandSequenceError
 from ori.state.store import StateStore, TripJournal

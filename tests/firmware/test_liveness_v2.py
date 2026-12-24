@@ -29,6 +29,7 @@ from ori.security.firmware.liveness import (
     build_liveness_bytes,
 )
 from ori.security.firmware.reading_age import LivenessTable, ReadingAgeTracker
+from ori.utils import time_utils
 
 VECTOR_PATH = (
     Path(__file__).parent.parent
@@ -458,18 +459,18 @@ def test_the_signing_clock_counts_suspended_time(
     monkeypatch: pytest.MonkeyPatch, platform: str, expected: str | None
 ) -> None:
     """CLOCK_BOOTTIME and macOS CLOCK_MONOTONIC count suspend; nothing else is used."""
-    monkeypatch.setattr(reading_age, "runtime_platform", lambda: platform)
+    monkeypatch.setattr(time_utils, "runtime_platform", lambda: platform)
     import time
 
     monkeypatch.setattr(time, "CLOCK_BOOTTIME", 7, raising=False)
-    clock_id = reading_age.signing_clock_id()
+    clock_id = time_utils.signing_clock_id()
     assert clock_id == (None if expected is None else getattr(time, expected))
     if expected is None:
-        assert reading_age.signing_clock_ns() is None
+        assert time_utils.signing_clock_ns() is None
 
 
 def test_the_host_clock_reads() -> None:
-    assert isinstance(reading_age.signing_clock_ns(), int)
+    assert isinstance(time_utils.signing_clock_ns(), int)
 
 
 def test_a_v1_envelope_never_takes_a_bound_even_naming_a_held_nonce() -> None:

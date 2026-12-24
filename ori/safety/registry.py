@@ -41,9 +41,8 @@ from ori.safety.trip_state import (
     ZoneTripState,
 )
 from ori.security.commissioning.profiles import ProfileSet
-from ori.security.firmware.reading_age import signing_clock_ns
 from ori.state.store import TripJournal
-from ori.utils.time_utils import now_ms
+from ori.utils.time_utils import now_ms, signing_clock_ns
 
 logger = logging.getLogger(__name__)
 
