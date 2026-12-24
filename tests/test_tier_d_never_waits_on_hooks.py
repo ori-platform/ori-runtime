@@ -1131,7 +1131,8 @@ class TestASkippedHookLeavesNothingBehind:
         runner = HookRunner()
         assert await runner.run(lambda: 5) == 5
         thread = runner._thread
-        assert await runner.close(timeout_s=HOLD_S) == 0
+        left = await runner.close(timeout_s=HOLD_S)
+        assert left == 0
         assert thread is not None and not thread.is_alive()
         with pytest.raises(HookSkippedError):
             await runner.run(lambda: 5)
@@ -1292,7 +1293,8 @@ class TestASkippedHookLeavesNothingBehind:
         try:
             assert await asyncio.to_thread(taken.wait, HOLD_S)
             assert runner.pending == 0
-            assert await runner.close(timeout_s=0.1) == 1
+            left = await runner.close(timeout_s=0.1)
+            assert left == 1
             begin.set()
             with pytest.raises(HookSkippedError):
                 await call
@@ -1321,7 +1323,8 @@ class TestASkippedHookLeavesNothingBehind:
         try:
             assert await asyncio.to_thread(committing.wait, HOLD_S)
             with caplog.at_level("WARNING"):
-                assert await runner.close(timeout_s=0.1) == 1
+                left = await runner.close(timeout_s=0.1)
+                assert left == 1
             assert "already being kept" in caplog.text
             assert "discarded" not in caplog.text
             release.set()
