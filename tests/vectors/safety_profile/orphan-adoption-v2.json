@@ -1,7 +1,7 @@
 {
   "contract": "safety-profile/v2",
   "section": "Orphans and adoption",
-  "comment": "Each case is one tripped pair. `trip` is what its durable trip or intent records; `bindings` are the retained, verified binding records, each zone with the activation result the fixture profile gets there (its refusal, or its trip point); `in_force_at_startup` is the one in force when the case starts, and `binding_replaced` puts another in force. A provisional binding is never in force. The events run in order. `declined_by` names the one adoption condition a declined attempt breaks: it is corpus metadata for the checker, not an output a consumer must produce. `commit` is `crash_before_commit` when the process dies before the adoption record commits. An `expect_intent.attempt_id` value is illustrative: what holds is that each differs from the trip's and from every earlier attempt id of the pair, across restarts. Firmware command-sequence freshness is a separate obligation this corpus does not exercise.",
+  "comment": "Each case is one tripped pair. `trip` is what its durable trip or intent records; `bindings` are the retained, verified binding records, each zone with the activation result the fixture profile gets there (its refusal, or its trip point); `in_force_at_startup` is the one in force when the case starts, and `binding_replaced` puts another in force. `restart_inventory_advanced` is a start that decides an advanced provisioning document, so the binding in force is withheld as behind the inventory until another is put in force. A provisional binding is never in force. The events run in order. `declined_by` names the one adoption condition a declined attempt breaks: it is corpus metadata for the checker, not an output a consumer must produce. `commit` is `crash_before_commit` when the process dies before the adoption record commits. An `expect_intent.attempt_id` value is illustrative: what holds is that each differs from the trip's and from every earlier attempt id of the pair, across restarts. Firmware command-sequence freshness is a separate obligation this corpus does not exercise.",
   "profile": {
     "v": 1,
     "id": "fixture.overcurrent.v1",
@@ -2741,6 +2741,186 @@
           "expect_orphaned": true,
           "expect_command_status": "driver_refused",
           "expect_retired": true
+        }
+      ]
+    },
+    {
+      "name": "inventory_advance_withholds_and_orphans",
+      "note": "The trip's binding 3 is in force and its open is retried. A restart decides an advanced provisioning document, so binding 3 is withheld as behind the inventory: the pair is orphaned, its open is not retried, a reading moves nothing, reset is refused with orphaned, and binding 3 is not adopted. Binding 5, at the new generation with an unchanged path, is then put in force and adopted, and the open resumes under it.",
+      "trip": {
+        "zone_id": "protected-zone",
+        "profile_id": "fixture.overcurrent.v1",
+        "binding_seq": 3,
+        "attempt_id": "a-1",
+        "command_status": "driver_refused"
+      },
+      "bindings": [
+        {
+          "binding_seq": 3,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        },
+        {
+          "binding_seq": 5,
+          "provisional": false,
+          "zones": {
+            "protected-zone": {
+              "actuator": {
+                "kind": "local_gpio",
+                "identity": {
+                  "gpio_pin": 26,
+                  "active_high": false
+                },
+                "commissioned_mapping": {
+                  "open_protected_circuit": "de_energised",
+                  "close_protected_circuit": "energised",
+                  "de_energised_terminal_state": "open"
+                }
+              },
+              "sensor": {
+                "quantity": "current",
+                "unit": "ampere",
+                "direction": "positive_is_load_draw",
+                "range_min": 0.0,
+                "range_max": 30.0
+              },
+              "rated_capacity": {
+                "parameter": "rated_capacity_amps",
+                "value": 10.0
+              },
+              "activation": {
+                "trip_point": 20.0
+              }
+            }
+          }
+        }
+      ],
+      "in_force_at_startup": 3,
+      "events": [
+        {
+          "event": "startup",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": false,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "refused",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "restart_inventory_advanced",
+          "expect_health": {
+            "latched": true,
+            "binding_mismatch": true,
+            "accepted_open_under_binding_in_force": false
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "skipped",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "reading",
+          "value": 5.0,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "reset_attempt",
+          "expect_refusal": "orphaned",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 3,
+          "commit": "committed",
+          "expect_adopted": false,
+          "declined_by": "not_in_force",
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "binding_replaced",
+          "binding_seq": 5,
+          "expect_state": "tripped",
+          "expect_orphaned": true,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "adoption_attempt",
+          "binding_seq": 5,
+          "commit": "committed",
+          "expect_adopted": true,
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "driver_refused"
+        },
+        {
+          "event": "retry_tick",
+          "driver_result": "accepted",
+          "expect_retry": "attempted",
+          "expect_outcome": "open_protected_circuit",
+          "expect_intent": {
+            "attempt_id": "a-2",
+            "binding_seq": 5,
+            "adopted_from": {
+              "binding_seq": 3,
+              "attempt_id": "a-1"
+            }
+          },
+          "expect_state": "tripped",
+          "expect_orphaned": false,
+          "expect_command_status": "command_issued"
         }
       ]
     }

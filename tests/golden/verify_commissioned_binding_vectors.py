@@ -67,9 +67,19 @@ V2_NOT_CARRIED = frozenset(
     }
 )
 
+#: v2's case v3 carries with another verdict: its legs are fresh against the
+#: zone whose name it takes and predate its own hardware's retained proof.
+V2_REFUSED_HERE = {
+    "name_taken_by_unchanged_hardware_fresh_against_that_zone": (
+        "proof_consistency",
+        "stale_proof",
+    ),
+}
+
 __all__ = [
     "AFTER_AUTHORITY",
     "V2_NOT_CARRIED",
+    "V2_REFUSED_HERE",
     "PROFILE_AFTER_AUTHORITY",
     "PROFILE_ORDER",
     "RefusedError",

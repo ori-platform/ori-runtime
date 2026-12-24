@@ -972,6 +972,7 @@ def st_proof_consistency(b: dict[str, Any], ctx: VerifierContext) -> None:
                 or _differs(was.sensor, zone["sensor"])
             )
             if not changed:
+                _not_before_retained(zone["proof"], was)
                 continue
             # Freshness applies to a leg the revision claims: an undemonstrated
             # leg carries no proof, so it inherits nothing and the zone is
@@ -991,6 +992,26 @@ def st_proof_consistency(b: dict[str, Any], ctx: VerifierContext) -> None:
                 and leg["performed_at_ms"] <= was.control_proof_at_ms
             ):
                 raise BindingRefusedError("proof_consistency", "stale_proof")
+
+
+def _not_before_retained(proof: dict[str, Any], was: ZoneState) -> None:
+    """An unchanged zone's claimed legs may equal, never precede, the retained ones.
+
+    A leg with nothing retained for it is held to no time.
+    """
+    if (
+        proof["method"] != "undemonstrated"
+        and proof["performed_at_ms"] < was.proof_at_ms
+    ):
+        raise BindingRefusedError("proof_consistency", "stale_proof")
+    leg = proof.get("control_path")
+    if (
+        isinstance(leg, dict)
+        and leg["method"] == "commanded_and_observed"
+        and was.control_proof_at_ms is not None
+        and leg["performed_at_ms"] < was.control_proof_at_ms
+    ):
+        raise BindingRefusedError("proof_consistency", "stale_proof")
 
 
 def _differs(retained: object, presented: object) -> bool:

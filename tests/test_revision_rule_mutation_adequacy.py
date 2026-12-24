@@ -328,6 +328,28 @@ def _stale(
     return (at < retained) if rule["control_strict"] else (at <= retained)
 
 
+def _predates(zone: dict, was: binding.ZoneState) -> bool:
+    """v3: a claimed leg of an unchanged zone dated before its retained leg."""
+    proof = zone["proof"]
+    if (
+        proof["method"] != "undemonstrated"
+        and proof["performed_at_ms"] < was.proof_at_ms
+    ):
+        return True
+    leg = proof.get("control_path")
+    return (
+        isinstance(leg, dict)
+        and leg["method"] == "commanded_and_observed"
+        and was.control_proof_at_ms is not None
+        and leg["performed_at_ms"] < was.control_proof_at_ms
+    )
+
+
+#: v2's reference with v3's tightening: an unchanged zone's claimed legs are
+#: held to the retained times (commissioned-safety-binding/v3 *Change Lifecycle*).
+REFERENCE_V3: dict[str, Any] = {**REFERENCE, "unchanged_held_to_retained": True}
+
+
 def _rule(rule: dict):
     def st_proof_consistency(b: dict[str, Any], ctx: Any) -> None:
         for zone in b["zones"]:
@@ -347,6 +369,10 @@ def _rule(rule: dict):
             ]
             if rule["one_to_one"]:
                 consumed |= {zone_id for zone_id, _was, _ways_found in held}
+            if rule.get("unchanged_held_to_retained"):
+                for zone_id, was, _ in held:
+                    if not _changes(zone_id, was, zone, rule) and _predates(zone, was):
+                        raise BindingRefusedError("proof_consistency", "stale_proof")
             if rule["fresh_against_every_match_once_changed"] and any(
                 _changes(zone_id, was, zone, rule) for zone_id, was, _ in held
             ):
@@ -510,7 +536,7 @@ def test_the_reference_is_the_runtime_rule_beyond_the_corpus(monkeypatch) -> Non
     compares the revision rule, not the proof's internal consistency.
     """
     monkeypatch.setattr(binding, "_check_observations", lambda *_a, **_k: None)
-    reference = _rule(REFERENCE)
+    reference = _rule(REFERENCE_V3)
     rng = random.Random(20260923)
     for _ in range(20_000):
         b, ctx = _random_case(rng)

@@ -301,6 +301,18 @@ release is cut.
 
 ## Changed
 
+- **An unchanged zone's proof legs are held to the retained times.** Under
+  commissioned-safety-binding/v3 *Change Lifecycle* (ori-specs #886), a
+  revision whose zone changes nothing against a retained zone it matches, or
+  only renames itself, is refused as `stale_proof` when it claims a leg dated
+  before that zone's retained leg; a leg at the retained time is accepted, and
+  a leg with nothing retained is held to no time. A binding v2 accepted can be
+  refused here: v2's `name_taken_by_unchanged_hardware_fresh_against_that_zone`
+  is. The added-zone corpus (`added-zone-vectors-v3.json`) and safety-profile/v2's
+  orphan-adoption corpus, now with a trip held under a binding withheld as
+  behind the inventory, are vendored at ori-specs 9f2acb7e and run here. A
+  firmware manifest declaring `device_key_domains` (firmware-telemetry/v3) is
+  still refused as an unknown member (#1427).
 - **A Tier C safe default's notice is mandatory unless the proposal was
   rejected.** Under alert-delivery/v3 *Notices* (ori-specs #889), the notice a
   Tier C proposal's safe default sends is stored `protection_degraded`, so no

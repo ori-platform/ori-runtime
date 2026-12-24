@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -21,6 +22,8 @@ import pytest
 
 from ori.security.commissioning.anchors import CommissioningAnchors
 from ori.security.commissioning.binding import (
+    AcceptedBinding,
+    AcceptedZone,
     BindingRefusedError,
     actuator_identity,
 )
@@ -37,6 +40,7 @@ from tests.commissioning.signing import (
     EPHEMERAL_SEED_OTHER,
     anchor_slot,
     fixture_sensor_sources,
+    fixture_source_sha256,
     restated_in_v3,
     retained_as_v2,
 )
@@ -64,12 +68,61 @@ async def store(tmp_path: Path):
         await s.close()
 
 
+_SENSOR_FIELDS = (
+    "sensor_id",
+    "quantity",
+    "unit",
+    "direction",
+    "range_min",
+    "range_max",
+    "noise_floor",
+    "calibration_ref",
+)
+
+
+def _declared_zones(retained: AcceptedBinding, ctx: dict[str, Any]) -> AcceptedBinding:
+    """The retained binding holding the zones `accepted_zone_state` declares.
+
+    A derived case may declare a retained state other than that of the binding
+    its hash names; the corpus is decided under the declared context, so the
+    loader is too. A zone the binding lacks takes its other fields from the first.
+    """
+    template = asdict(retained.zones[0])
+    zones = []
+    for zone_id, was in ctx["accepted_zone_state"].items():
+        own = next(
+            (asdict(z) for z in retained.zones if z.zone_id == zone_id), template
+        )
+        control_at = was.get("control_proof_at_ms")
+        zones.append(
+            AcceptedZone(
+                **{
+                    **own,
+                    **{k: was["sensor"][k] for k in _SENSOR_FIELDS},
+                    "zone_id": zone_id,
+                    "identity": was["identity"],
+                    "mapping": was["mapping"],
+                    "proof_performed_at_ms": was["proof_at_ms"],
+                    "control_proof_method": None
+                    if control_at is None
+                    else "commanded_and_observed",
+                    "control_proof_performed_at_ms": control_at,
+                    "source_sha256": fixture_source_sha256(was["sensor"]["sensor_id"]),
+                }
+            )
+        )
+    return replace(retained, zones=tuple(zones))
+
+
 async def _retain_v2_in_force(store: StateStore, ctx: dict[str, Any]) -> None:
-    """The v2 binding a revision case supersedes, retained as a v2 runtime kept it."""
+    """The v2 binding a revision case supersedes, retained as a v2 runtime kept it,
+    with the zone state the case declares."""
     base = next(
         c for c in V2["cases"] if c["canonical_sha256"] == ctx["accepted_binding_hash"]
     )
-    retained = retained_as_v2(base["binding"], base["signature_b64"])
+    retained = _declared_zones(
+        retained_as_v2(base["binding"], base["signature_b64"]), ctx
+    )
     assert retained.binding_seq == ctx["accepted_binding_seq"]
     await store.retain_commissioned_binding(
         binding_seq=retained.binding_seq,
