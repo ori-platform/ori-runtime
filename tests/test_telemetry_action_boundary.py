@@ -60,7 +60,7 @@ CLASSIFIED_EXPORTER_USES: dict[tuple[str, str], str] = {
     ),
     ("device_policy_accepted", "_offer_accepted_policy_to_export"): (
         "an applied policy's version flows into the exporter, which may end its "
-        "own suspension (runtime-telemetry/v3); the call returns nothing"
+        "own suspension (runtime-telemetry/v4); the call returns nothing"
     ),
 }
 
