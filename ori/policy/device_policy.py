@@ -21,6 +21,7 @@ class DevicePolicy:
     alert_sms_monthly_cap: Optional[int] = None
     alert_whatsapp_monthly_cap: Optional[int] = None
     alerts: dict[str, bool] = field(default_factory=dict)
+    app_notices: bool = False  # device-policy/v3 App Notice Switch
 
     def __post_init__(self) -> None:
         for field_name, cap in (
@@ -62,6 +63,14 @@ class DevicePolicy:
         if self.is_expired:
             return True
         return self.alerts.get(alert_class, True) is not False
+
+    def permits_app_notices(self) -> bool:
+        """Whether the runtime makes `app` attempts.
+
+        Only a boolean `true` turns the channel on, and a lapsed policy keeps
+        its value: expiry is not consulted.
+        """
+        return self.app_notices is True
 
     def permits_action(self, action_tier: str) -> bool:
         if action_tier in ("D", "A"):  # Tier D: Invariant 10. Tier A: always.
