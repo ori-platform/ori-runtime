@@ -170,10 +170,39 @@ submit a template such as `ORI ALERT — {{1}}`: carrying arbitrary model output
 in one variable recreates the free-form path inside a nominal template. The
 detailed reasoning remains in SMS and the audit/dashboard surfaces.
 
-Free-form WhatsApp is restricted to a reply directly caused by an inbound
-message that the runtime has recorded, addressed back to that sender, and still
-inside the 24-hour window. Such a reply is never placed in the durable outbox;
-if the recorded window expires, the runtime refuses it rather than guessing.
+The runtime sends no free-form WhatsApp text, a reply inside the 24-hour window
+included. A remote command received on WhatsApp runs and is recorded, and its
+result is not sent back there.
+
+#### The enrolment possession template
+
+Enrolling a `whatsapp` approver needs one more template,
+`enrolment_possession`: an Authentication-category template with a copy-code
+button, whose one variable is the 15-character code. Its text is the
+provider's. Without it a `whatsapp` candidate is refused
+`channel_unauthenticated` when the enrolment is requested; every other use of
+WhatsApp is unaffected. The candidate answers with the code alone, within 10
+minutes.
+
+```yaml
+      enrolment_possession: "${TWILIO_CONTENT_SID_ENROLMENT_POSSESSION}"
+```
+
+### What the runtime reads from WhatsApp
+
+The runtime polls its own Twilio account for messages sent to
+`TWILIO_WHATSAPP_FROM`; it needs no public address. That poll is the
+authenticated `whatsapp` ingress for Tier C replies and possession codes
+(tier-c-approvers/v2), and it runs while WhatsApp is enabled and the Twilio
+client is ready.
+
+- A record counts only if it is inbound, addressed to that number, sent from
+  one international number and carries a text.
+- A Tier C ask goes to each enrolled approver on their own channel. A
+  `whatsapp` approver answers `YES-<code>` or `NO-<code>` on WhatsApp, and an
+  SMS does not answer for them.
+- Requests to Twilio are spaced, and wait out a rate limit. A reply read after
+  its ask expired approves nothing.
 
 ### Production WhatsApp (long lead time)
 
@@ -242,7 +271,7 @@ arrived. The proof is a handset.
 2. Each of the four approved WhatsApp templates lands on a joined handset from
    the real sender; sandbox free-form acceptance does not prove this path.
 3. A live SMS lands from the approved sender ID.
-4. A Tier C approval message lands, the operator replies `YES-<proposal_id>`,
+4. A Tier C approval message lands, the operator replies `YES-<reply_code>`,
    and the runtime executes the approved action.
 5. The failover path is exercised deliberately: break the primary channel's
    credentials and confirm the secondary carries the alert.
@@ -251,12 +280,11 @@ arrived. The proof is a handset.
 7. For each SMS send, retain the Africa's Talking `messageId` and initial
    `Success` acceptance, then the authenticated delivery report for that same
    ID with final `Success`, `Failed`, or `Rejected` status.
-8. Send a real inbound WhatsApp reply and retain the provider inbound message
-   ID, sender, receipt time, and the runtime response bound to that recorded
-   session. A reply accepted only because a mock or stale 24-hour assumption
-   was used does not count.
+8. Send a real inbound WhatsApp reply to a live ask and retain the provider
+   inbound message ID, sender, receipt time and the decision it reached. A reply
+   accepted only by a mock does not count.
 9. Send a real inbound SMS through the signing bridge, confirm its HMAC and
-   replay controls accept it once, and use `YES-<proposal_id>` to approve a
+   replay controls accept it once, and use `YES-<reply_code>` to approve a
    deliberately scoped Tier C test action. Use a non-energising test executor
    unless the physical channel has separately completed commissioning.
 

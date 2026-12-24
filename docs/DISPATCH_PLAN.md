@@ -884,18 +884,26 @@ refused still ends `undelivered`; one accepted by a resend and unanswered ends
 as an unanswered ask. There are no reminders: an accepted ask is never sent
 again.
 
-**While `actions.sms.gsm.receive` is true**, a Tier C ask on either workflow
-goes by SMS from the modem only, so the reply returns to the modem
+**A Tier C ask goes to each active phone approver on their own credential's
+channel**, `sms` or `whatsapp`, and is never failed over to the other. The
+WhatsApp ask is the `tier_c_approval` template.
+
+**While `actions.sms.gsm.receive` is true**, a Tier C ask to an `sms` approver
+goes from the modem only, so the reply returns to the modem
 (runtime-config/v2); an ask the modem cannot send is refused, not sent over
 IP, and is resent as above. A Tier B ask keeps `actions.sms.transport`.
 
 **A phone reply counts only from an authenticated ingress, and only with its
-code** (tier-c-approvers/v2, tier-c-approval/v2). Each stored SMS reply
+code** (tier-c-approvers/v2, tier-c-approval/v2). Each stored reply
 records the ingress that received it, fixed when it is written. The
-authenticated ingresses are the modem (`actions.sms.gsm.receive: true`) and an
-SMS webhook that signs every request with a mandatory nonce; a token-only
-webhook stores no approval reply, so it answers no phone ask, Tier B
-included. Each phone ask, Tier B or C, draws an 8-character reply code, and a
+authenticated `sms` ingresses are the modem (`actions.sms.gsm.receive: true`)
+and an SMS webhook that signs every request with a mandatory nonce; a
+token-only webhook stores no approval reply, so it answers no phone ask, Tier B
+included. The authenticated `whatsapp` ingress is the runtime's poll of its own
+Twilio account, which judges each record's direction, recipient and sender. A
+reply counts only for the channel its ingress receives, and its proposal's live
+monotonic deadline is judged after it is read, never by a time the provider
+states. Each phone ask, Tier B or C, draws an 8-character reply code, and a
 phone reply decides only as `YES-<reply_code>` or `NO-<reply_code>`: a bare
 reply, or one naming the proposal ID, is refused before admission, whatever
 `actions.approval_require_scoped_replies` says. The code is matched without
