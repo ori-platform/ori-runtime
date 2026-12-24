@@ -12,7 +12,8 @@ output are then not evaluated for that reading. Tier D, decided before any hook
 runs, never waits for one.
 
 The queue takes every call and is bounded by who may call: each queued call is
-one dispatch task's, awaited until it ends or its deadline withdraws it. Below
+one dispatch task's, and leaves the queue when that task stops awaiting it, by
+its deadline or its own cancellation. Below
 Tier D the dispatch coordinator runs one event per sensor lane and that event's
 skills in turn, so there is at most one ``pre_trigger_eval`` per lane, and one
 ``post_reasoning`` per plan in flight.
@@ -130,6 +131,9 @@ class HookRunner:
         *commit*, when given, runs on the hook thread after ``fn`` returns and
         only if the result is still wanted: it is how a hook's buffered
         skill-state writes are kept or discarded with its result.
+
+        Cancelling the caller withdraws the call as its deadline does. A result
+        already accepted by then keeps its writes, whole, though nobody reads it.
         """
         loop = asyncio.get_running_loop()
         done: asyncio.Future[Any] = loop.create_future()
@@ -158,9 +162,13 @@ class HookRunner:
             raise HookSkippedError(
                 f"the hook did not finish within {self._timeout_s:.1f}s"
             ) from None
+        except asyncio.CancelledError:
+            if item.cancel():
+                self._withdraw(item)
+            raise
 
     def _withdraw(self, item: _Item) -> None:
-        """Take a timed-out call out of the queue, unless the thread has it."""
+        """Take a call nobody awaits out of the queue, unless the thread has it."""
         with self._changed:
             if item in self._queue:
                 self._queue.remove(item)

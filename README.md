@@ -123,7 +123,7 @@ Tier 3  GATEWAY LLM    1-3 seconds  · LAN only          · cross-device or clou
 ```
 
 - Tier 1 (Rule Engine) and Tier 2 (Local SLM) are fully implemented and available offline.
-- Tier 1's microseconds are the rule check alone. From a reading to the start of its Tier D act, the tested bound is 250 ms.
+- Tier 1's microseconds are the rule check alone. From a reading to the start of its Tier D act, host tests with hooks stuck and the store locked hold a 250 ms bound; it is not a hardware measurement.
 - Tier 3 (Gateway LLM) is implemented over MQTT request/response and remains optional.
 - Cloud reasoning, when used, is a gateway backend, not a runtime dependency.
 - Production runtime-gateway MQTT deployments should follow
@@ -232,7 +232,7 @@ The model file (Qwen2.5-0.5B Q4) is 500MB. The SQLite state store stays bounded 
 
 Ori is designed for [physical actuation trust](PRINCIPLES.md). The safety architecture enforces invariants at every layer:
 
-- **Tier D rules fire before any LLM** — deterministic cutoffs that cannot be disabled or overridden. The rule check takes microseconds; the whole path from a reading to the start of the act is tested to a 250 ms bound
+- **Tier D rules fire before any LLM** — deterministic cutoffs that cannot be disabled or overridden. The rule check takes microseconds; host tests hold the whole path from a reading to the start of the act to 250 ms with hooks stuck and the store locked
 - **AST whitelist validation** — skill condition expressions are parsed into abstract syntax trees and only safe constructs are permitted (comparisons, arithmetic, `history.method()` calls). No string-pattern blacklist that can be bypassed
 - **Runtime-owned action floors** — the minimum tier an action may be dispatched at comes from the runtime's own action registry, not from the skill file. A skill may raise an action's tier, never lower it, and only non-actuating actions may be a Tier C safe default
 - **Tier D is never package-granted** — Tier D is the one tier that removes the operator. A signature proves who wrote a skill, not that it holds autonomous safety authority, so today Tier D is accepted only from skills shipped with the runtime. That is containment of the legacy path, not the final model: under the release-owned safety profile that replaces it, packages do not participate in the decision at all

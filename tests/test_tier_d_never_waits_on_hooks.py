@@ -813,6 +813,66 @@ class TestAStalledHookRunsOffTheLoop:
             # The first call holds the thread; every other never started.
             assert runner.expired_unstarted == 3 * sensors - 1
 
+    async def test_cancelled_events_leave_no_hook_queued_and_persist_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        release = threading.Event()
+        started = threading.Event()
+        ran: list[int] = []
+        async with _site(tmp_path) as site:
+            bus, (skill,) = _register(site, ["energy-anomaly-detector"])
+            _hold_without_timeout(site)
+            runner = site.coordinator._elevator._hooks
+
+            def hook(context: HookContext) -> None:
+                ran.append(1)
+                context.state.set("cancelled_probe", str(len(ran)))
+                started.set()
+                release.wait(HOLD_S)
+
+            skill.hooks.pre_trigger_eval = hook
+            try:
+                for n in range(12):
+                    await bus.publish(_reading("current_clamp", 5.0))
+                    if n:
+                        await wait_until(lambda: runner.pending == 1, what="queued")
+                    else:
+                        await wait_until(started.is_set, what="a running hook")
+                    for task in list(site.coordinator._tasks):
+                        task.cancel()
+                    await site.coordinator.drain()
+                    assert runner.pending == 0
+            finally:
+                release.set()
+            await wait_until(lambda: runner.discarded == 1, what="the first's end")
+            assert ran == [1]
+            assert (
+                site.store.hooks_get_skill_state(skill.name, "cancelled_probe") is None
+            )
+
+    async def test_a_caller_cancelled_after_acceptance_keeps_the_writes(self) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        committing, release = threading.Event(), threading.Event()
+        kept: list[str] = []
+
+        def commit() -> None:
+            committing.set()
+            release.wait(HOLD_S)
+            kept.append("written")
+
+        call = asyncio.ensure_future(runner.run(lambda: None, commit=commit))
+        try:
+            await wait_until(committing.is_set, what="an accepted result")
+            call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await call
+            release.set()
+            await wait_until(lambda: kept == ["written"], what="the whole commit")
+            assert await runner.run(lambda: "next") == "next"
+        finally:
+            release.set()
+            await runner.close()
+
     async def test_a_hook_past_its_timeout_is_skipped_for_its_reading(
         self, tmp_path: Path
     ) -> None:

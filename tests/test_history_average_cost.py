@@ -469,6 +469,24 @@ async def test_only_sensors_with_rows_are_kept(
     assert store._raw_windows == {}
 
 
+async def test_a_departed_sensor_s_sums_go_with_its_last_raw_row(
+    store: StateStore, clock: _Clock
+) -> None:
+    """Sensors that come, are averaged and leave are never averaged again."""
+    for generation in range(3):
+        names = [f"gone-{generation}-{n}" for n in range(30)]
+        await _insert(store, [_reading(n, 1.0, clock.ms, "reported") for n in names])
+        for name in names:
+            assert store.hooks_avg_last_hours(name, 24) == 1.0
+        assert set(names) <= set(store._raw_windows)
+        clock.ms += 49 * _HOUR
+        await _insert(store, [_reading("stays", 2.0, clock.ms, "reported")])
+        assert store.hooks_avg_last_hours("stays", 24) == 2.0
+        await store.compact_history()
+        assert set(store._raw_windows) == {"stays"}
+    assert store.hooks_avg_last_hours("stays", 24) == 2.0
+
+
 def test_parts_sum_to_exactly_what_the_values_do() -> None:
     rng = random.Random(7)
     for _ in range(300):

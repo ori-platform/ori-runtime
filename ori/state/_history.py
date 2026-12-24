@@ -169,6 +169,20 @@ class HistoryStore(StoreCore):
             current_ms,
             max_backward_skew_ms,
         )
+        await self._run_read(self._drop_departed_windows)
+
+    def _drop_departed_windows(self, conn: sqlite3.Connection) -> None:
+        """Forget the sums of sensors with no raw row left.
+
+        A sensor still averaged drops its own deleted slots as it is read; one
+        that left never is again. Sums dropped under a read are counted afresh.
+        """
+        for sensor_id in list(self._raw_windows):
+            if not conn.execute(
+                "SELECT 1 FROM sensor_history WHERE sensor_id = ? LIMIT 1",
+                (sensor_id,),
+            ).fetchone():
+                self._raw_windows.pop(sensor_id, None)
 
     def _compact_sync(
         self,
