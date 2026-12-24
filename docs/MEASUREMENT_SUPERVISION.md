@@ -232,7 +232,8 @@ section says what is there before saying what is not.
 `SafetyRegistry.watch_measurement_loss` runs per pair from the retry loop. A
 pair with no credible reading for longer than its bound — five poll intervals,
 never sooner than the floor — is degraded, alerted under suppression, and holds
-its trip state, because v1 never opens a circuit on loss. The pair-scoped health
+its trip state, because v1 never opens a circuit on loss. The time is counted on
+a clock no wall-clock correction moves. The pair-scoped health
 view exists too: `measurement_degraded` and `last_credible_at_ms` per pair in
 the registry's snapshot, and `measurement_degraded` on each entry of
 `safety_zones` in `runtime-health/v3`.

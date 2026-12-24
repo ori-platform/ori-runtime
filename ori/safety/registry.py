@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Protocol
 from uuid import uuid4
@@ -38,6 +39,7 @@ from ori.safety.trip_state import (
     ZoneTripState,
 )
 from ori.security.commissioning.profiles import ProfileSet
+from ori.security.firmware.reading_age import signing_clock_ns
 from ori.state.store import TripJournal
 from ori.utils.time_utils import now_ms
 
@@ -70,6 +72,14 @@ RETRY_BACKOFF_CAP_S = 60.0
 # How long the record write waits behind its own intent before deferring to
 # recovery. Release-owned like the deadline; injectable only for tests.
 RECORD_ORDER_GRACE_S = 5.0
+
+
+def elapsed_ms() -> int:
+    """Milliseconds on a clock that is never stepped and, where the platform
+    has one, keeps counting through a suspend: a corrected wall clock neither
+    hides a silent sensor nor invents one."""
+    now = signing_clock_ns()
+    return (time.monotonic_ns() if now is None else now) // 1_000_000
 
 
 class SafetyAlertSink(Protocol):
@@ -193,7 +203,7 @@ class SafetyRegistry:
         record_order_grace_s: float = RECORD_ORDER_GRACE_S,
         alert_sink: SafetyAlertSink | None = None,
         poll_intervals_ms: Mapping[str, int] | None = None,
-        clock: Any = now_ms,
+        clock: Callable[[], int] = elapsed_ms,
         retained_zone: RetainedZoneLookup | None = None,
     ) -> None:
         self._journal = journal
@@ -205,8 +215,10 @@ class SafetyRegistry:
         self._alert_sink = alert_sink
         self._poll_intervals_ms = dict(poll_intervals_ms or {})
         self._clock = clock
-        self._started_ms = int(clock())
+        self._started_ms = clock()
         self._last_credible_ms: dict[tuple[str, str], int] = {}
+        # The same instants on the wall clock, for health's timestamp only.
+        self._last_credible_at_ms: dict[tuple[str, str], int] = {}
         self._measurement_degraded: set[tuple[str, str]] = set()
         self._rejected_active: set[tuple[str, str]] = set()
         self._last_rejected_reason: dict[tuple[str, str], str] = {}
@@ -438,7 +450,8 @@ class SafetyRegistry:
                     f"profile {pair[1]}; the profile cannot evaluate it",
                 )
             else:
-                self._last_credible_ms[pair] = int(self._clock())
+                self._last_credible_ms[pair] = self._clock()
+                self._last_credible_at_ms[pair] = now_ms()
                 self._rejected_active.discard(pair)
                 self._last_rejected_reason.pop(pair, None)
                 if pair in self._measurement_degraded:
@@ -660,7 +673,7 @@ class SafetyRegistry:
         """Whether the notice reached the sink, so a caller can tell whether
         anything was actually said about this pair."""
         key = (pair, kind)
-        now = int(self._clock())
+        now = self._clock()
         last = self._last_alert_ms.get(key)
         if last is not None and now - last < SAFETY_ALERT_SUPPRESSION_S * 1000:
             self._suppressed_alerts += 1
@@ -726,7 +739,7 @@ class SafetyRegistry:
         configured intervals, so a sensor whose adapter never connected is
         watched from the start rather than absent. Degradation is recorded
         synchronously; the notice is awaited, not fired and forgotten."""
-        now = int(self._clock())
+        now = self._clock()
         newly_lost: list[tuple[tuple[str, str], int, int]] = []
         for pair, entry in self._active.items():
             interval = self._poll_intervals_ms.get(entry.sensor_id, 0)
@@ -952,7 +965,7 @@ class SafetyRegistry:
                     "measurement_degraded": self._unmeasured((zone_id, profile_id)),
                     "rejected_input_active": (zone_id, profile_id)
                     in self._rejected_active,
-                    "last_credible_at_ms": self._last_credible_ms.get(
+                    "last_credible_at_ms": self._last_credible_at_ms.get(
                         (zone_id, profile_id)
                     ),
                 }

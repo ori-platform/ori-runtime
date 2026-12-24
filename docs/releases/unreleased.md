@@ -649,6 +649,12 @@ release is cut.
   channel, read as measured until the loss bound passed. Its notice is still
   sent once the bound passes. Every shipped profile is a candidate, so no
   device has an active pair today.
+- **A stepped wall clock no longer hides or invents measurement loss.** The
+  safety registry timed a pair's silence, and the repeat of its notices, on the
+  wall clock: a correction backwards delayed the loss notice by as much, and one
+  forwards raised a false one. It now counts on the clock that keeps running
+  through a suspend. Trips never depended on it. Every shipped profile is a
+  candidate, so no device has an active pair today.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

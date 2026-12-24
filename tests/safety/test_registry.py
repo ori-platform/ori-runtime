@@ -4,6 +4,7 @@
 
 import asyncio
 import logging
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -688,6 +689,30 @@ async def test_loss_watch_covers_a_sensor_that_never_connected(
     clock.now += 60_001
     await registry.watch_measurement_loss()
     assert ("measurement_loss", "main-distribution") in sink.notices
+
+
+@pytest.mark.parametrize("step_s", [-3600, 3600])
+async def test_a_stepped_wall_clock_neither_hides_nor_invents_measurement_loss(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch, step_s: int
+) -> None:
+    """Both of the registry's clocks are the real ones here, moved apart."""
+    registry, commander = build(store)
+    await registry.start()
+    await registry.observe_reading("main-distribution-current", 5.0, "ampere", 1.0)
+    wall, elapsed = time.time, time.clock_gettime_ns
+
+    def degraded() -> bool:
+        [entry] = registry.safety_zones(undeclared_device_ids=frozenset())
+        return bool(entry["measurement_degraded"])
+
+    monkeypatch.setattr(time, "time", lambda: wall() + step_s)
+    await registry.watch_measurement_loss()
+    assert degraded() is False
+    monkeypatch.setattr(
+        time, "clock_gettime_ns", lambda clock: elapsed(clock) + 61_000_000_000
+    )
+    await registry.watch_measurement_loss()
+    assert degraded() is True
 
 
 async def test_retry_loop_runs_the_loss_watch(store: StateStore) -> None:
