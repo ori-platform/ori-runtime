@@ -16,6 +16,7 @@ import asyncio
 import shutil
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,8 @@ import pytest
 from ori.network.event_bus import EventBus
 from ori.network.events import OriEvent, SensorReading
 from ori.reasoning.rule_engine import RULES_ALL, RuleEngine, evaluate_condition_safely
+from ori.skills.hook_runner import HOOK_TIMEOUT_S, HookRunner, HookSkippedError
+from ori.skills.hooks_api import HookContext
 from ori.skills.loader import (
     SkillLoader,
     SkillValidationError,
@@ -36,7 +39,7 @@ from tests.test_dispatch_never_waits_on_delivery import (
     _Site,
     _site,
 )
-from tests.waiting import HOLD_S, latency_bounds_apply, wait_until
+from tests.waiting import DEADLINE_S, HOLD_S, latency_bounds_apply, wait_until
 
 _SKILLS = Path(__file__).resolve().parent.parent / "skills"
 _READING_NAMES = {"value", "sensor_id", "sensor_type", "unit", "quality"}
@@ -755,29 +758,35 @@ class TestAStalledHookRunsOffTheLoop:
             finally:
                 release.set()
 
-    async def test_readings_past_a_stuck_hook_are_skipped_not_queued(
+    async def test_readings_behind_a_stuck_hook_leave_the_queue_at_their_deadline(
         self, tmp_path: Path
     ) -> None:
-        from ori.skills.hook_runner import HOOK_QUEUE_CAPACITY
-
         release = threading.Event()
+        sensors = 40
         async with _site(tmp_path) as site:
             bus, (skill,) = _register(site, ["energy-anomaly-detector"])
             skill.hooks.pre_trigger_eval = _stall("event", release)
             runner = site.coordinator._elevator._hooks
+            runner._timeout_s = 0.3
+            most = 0
             try:
-                # One sensor each: a sensor's own readings reach its hook one
-                # at a time, and this is the runner's bound across sensors.
-                for n in range(HOOK_QUEUE_CAPACITY + 6):
-                    await bus.publish(_reading("current_clamp", 5.0, f"ct-{n}"))
-                await wait_until(
-                    lambda: runner.skipped_saturated >= 5,
-                    what="runner.skipped_saturated >= 5",
-                )
-                assert runner.pending <= HOOK_QUEUE_CAPACITY
-                assert runner.skipped_saturated >= 5
+                for round_ in range(1, 4):
+                    # One sensor each: a sensor's own readings reach its hook
+                    # one at a time, so the sensors bound what can wait.
+                    for n in range(sensors):
+                        await bus.publish(_reading("current_clamp", 5.0, f"ct-{n}"))
+                    most = max(most, runner.pending)
+                    await wait_until(
+                        lambda: runner.timed_out >= round_ * sensors,
+                        what="every call to reach its deadline",
+                    )
+                    most = max(most, runner.pending)
+                await wait_until(lambda: not runner.pending, what="an empty queue")
             finally:
                 release.set()
+            assert most <= sensors
+            # The first call holds the thread; every other never started.
+            assert runner.expired_unstarted == 3 * sensors - 1
 
     async def test_a_hook_past_its_timeout_is_skipped_for_its_reading(
         self, tmp_path: Path
@@ -893,9 +902,166 @@ class TestAStalledHookRunsOffTheLoop:
         asyncio.run(scenario())
 
 
+class TestABurstSkipsNoHook:
+    """Every configured sensor may report at once, whatever skills are loaded."""
+
+    async def test_every_bundled_skill_over_two_days_of_history(
+        self, tmp_path: Path
+    ) -> None:
+        """One reading per declared sensor type, all at once, at retention.
+
+        The rows are 10 s apart for a type whose hook averages them and 60 s
+        apart for the rest. The calls get HOLD_S here, so a slow machine fails
+        nothing but the bound on each call's own time, held to the shipped
+        deadline.
+        """
+        names = sorted(
+            path.parent.name
+            for path in _SKILLS.glob("*/skill.yaml")
+            if path.parent.name != "template"
+        )
+        averaged = ("current", "voltage", "usb_", "net_", "terminal", "power")
+        async with _site(tmp_path) as site:
+            bus, skills = _register(site, names)
+            declared = {
+                skill.name: {str(s["type"]) for s in skill.sensors_required}
+                for skill in skills
+            }
+            types = sorted(set().union(*declared.values()))
+            now = int(time.time() * 1000)
+            rows = [
+                (f"{kind}-1", kind, 20.0 + at % 7, at, at)
+                for kind in types
+                for at in range(
+                    now - 48 * 3_600_000 + 60_000,
+                    now,
+                    10_000 if any(part in kind for part in averaged) else 60_000,
+                )
+            ]
+            conn = site.store._conn
+            assert conn is not None
+            conn.executemany(
+                "INSERT INTO sensor_history (sensor_id, sensor_type, value, unit, "
+                "timestamp, quality, received_at_ms) VALUES (?, ?, ?, 'x', ?, 1.0, ?)",
+                rows,
+            )
+            conn.commit()
+
+            _hold_without_timeout(site)
+            runner = site.coordinator._elevator._hooks
+            taken: list[float] = []
+            run = runner.run
+
+            async def timed(
+                fn: Callable[..., object],
+                *args: object,
+                commit: Callable[[], None] | None = None,
+            ) -> object:
+                asked = time.monotonic()
+                result = await run(fn, *args, commit=commit)
+                taken.append(time.monotonic() - asked)
+                return result
+
+            runner.run = timed
+            ran: list[tuple[str, str]] = []
+            hooked = [s for s in skills if hasattr(s.hooks, "pre_trigger_eval")]
+            for skill in hooked:
+                real = skill.hooks.pre_trigger_eval
+
+                def counted(
+                    context: HookContext,
+                    real: Callable[[HookContext], object] = real,
+                    name: str = skill.name,
+                ) -> object:
+                    ran.append((name, context.reading.sensor_type))
+                    return real(context)
+
+                skill.hooks.pre_trigger_eval = counted
+
+            for kind in types:
+                await bus.publish(_reading(kind, 21.0, f"{kind}-1"))
+            critical = _reading("current_clamp", 30.0, "critical-1")
+            latency = await _first_act(site, bus, "dangerous_overcurrent", critical)
+            await site.coordinator.drain(DEADLINE_S)
+
+        expected = [
+            (skill.name, kind)
+            for kind in [*types, "current_clamp"]
+            for skill in hooked
+            if kind in declared[skill.name]
+        ]
+        assert sorted(ran) == sorted(expected)
+        assert len(types) > 30 and len(ran) > 40
+        assert (runner.timed_out, runner.expired_unstarted, runner.discarded) == (
+            0,
+            0,
+            0,
+        )
+        print(f"burst: {len(taken)} calls, slowest {max(taken) * 1000:.0f} ms")
+        if latency_bounds_apply():
+            assert max(taken) < HOOK_TIMEOUT_S
+            assert latency < _TRIP_BOUND_S
+
+    def test_no_shipped_tier_d_notice_can_queue_a_hook_per_reading(self) -> None:
+        """A Tier D plan's notices run outside its sensor's lane.
+
+        Their ``post_reasoning`` calls are bounded by the trigger's cooldown,
+        which holds a second plan while one is in flight, so each needs one.
+        """
+        tier_d = [
+            (skill.name, trigger.name, trigger.cooldown_seconds)
+            for skill in SkillLoader().load_all(str(_SKILLS))
+            for trigger in skill.triggers
+            if trigger.action_tier == "D"
+        ]
+        assert len(tier_d) >= 4
+        assert [t for t in tier_d if not t[2] > 0] == []
+
+
 class TestASkippedHookLeavesNothingBehind:
+    async def test_queued_hooks_run_in_the_order_they_were_asked(self) -> None:
+        # First in, first out: a call behind newer ones could starve.
+        runner = HookRunner(timeout_s=HOLD_S)
+        release = threading.Event()
+        ran: list[int] = []
+        try:
+            calls = [asyncio.ensure_future(runner.run(release.wait))]
+            calls += [
+                asyncio.ensure_future(runner.run(ran.append, n)) for n in range(9)
+            ]
+            await wait_until(lambda: runner.pending == 9, what="nine calls queued")
+            release.set()
+            await asyncio.gather(*calls)
+        finally:
+            release.set()
+            await runner.close(0.5)
+        assert ran == list(range(9))
+
+    async def test_an_idle_runner_stops_at_once_and_loses_nothing(self) -> None:
+        runner = HookRunner()
+        assert await runner.run(lambda: 5) == 5
+        thread = runner._thread
+        assert await runner.close(timeout_s=HOLD_S) == 0
+        assert thread is not None and not thread.is_alive()
+        with pytest.raises(HookSkippedError):
+            await runner.run(lambda: 5)
+
+    async def test_a_call_queued_at_stop_fails_and_never_runs(self) -> None:
+        runner = HookRunner(timeout_s=HOLD_S)
+        release = threading.Event()
+        ran: list[int] = []
+        held = asyncio.ensure_future(runner.run(release.wait))
+        queued = asyncio.ensure_future(runner.run(ran.append, 1))
+        await wait_until(lambda: runner.pending == 1, what="one call queued")
+        closing = asyncio.ensure_future(runner.close(timeout_s=HOLD_S))
+        with pytest.raises(HookSkippedError, match="stopped"):
+            await queued
+        release.set()
+        assert await closing == 1
+        assert await held is True
+        assert ran == []
+
     async def test_a_queued_hook_past_its_deadline_never_starts(self) -> None:
-        from ori.skills.hook_runner import HookRunner, HookSkippedError
 
         # The first must be picked up within the deadline and hold the thread
         # until the second has timed out; the margins keep both true under load.
@@ -932,7 +1098,6 @@ class TestASkippedHookLeavesNothingBehind:
     async def test_a_hook_that_runs_past_its_deadline_persists_nothing(
         self, tmp_path: Path
     ) -> None:
-        from ori.skills.hook_runner import HookRunner, HookSkippedError
         from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
         from ori.state.store import StateStore
 
@@ -981,7 +1146,6 @@ class TestASkippedHookLeavesNothingBehind:
     async def test_a_hook_abandoned_at_stop_persists_nothing(
         self, tmp_path: Path
     ) -> None:
-        from ori.skills.hook_runner import HookRunner
         from ori.skills.hooks_api import BufferedHookState, HookStateAdapter
         from ori.state.store import StateStore
 

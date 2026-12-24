@@ -635,7 +635,7 @@
     },
     "ori/skills/hook_runner.py": {
       "ANN401": 3,
-      "SIM105": 2
+      "SIM105": 1
     },
     "ori/skills/hooks_api.py": {
       "ANN401": 12
