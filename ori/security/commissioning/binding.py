@@ -215,7 +215,9 @@ class ZoneState:
     # The whole sensor block: a proof records that this sensor observes this
     # circuit, so any change to it needs a fresh proof, not only the calibration.
     sensor: dict[str, Any]
-    proof_at_ms: int
+    # None where nothing is retained for the leg (an undemonstrated or absent
+    # one): a revision's leg then has nothing to be compared with.
+    proof_at_ms: int | None
     control_proof_at_ms: int | None = None
 
 
@@ -979,6 +981,7 @@ def st_proof_consistency(b: dict[str, Any], ctx: VerifierContext) -> None:
             # provisional rather than stale.
             if (
                 zone["proof"]["method"] != "undemonstrated"
+                and was.proof_at_ms is not None
                 and zone["proof"]["performed_at_ms"] <= was.proof_at_ms
             ):
                 raise BindingRefusedError("proof_consistency", "stale_proof")
@@ -1001,6 +1004,7 @@ def _not_before_retained(proof: dict[str, Any], was: ZoneState) -> None:
     """
     if (
         proof["method"] != "undemonstrated"
+        and was.proof_at_ms is not None
         and proof["performed_at_ms"] < was.proof_at_ms
     ):
         raise BindingRefusedError("proof_consistency", "stale_proof")

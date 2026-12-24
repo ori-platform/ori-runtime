@@ -306,7 +306,8 @@ release is cut.
   revision whose zone changes nothing against a retained zone it matches, or
   only renames itself, is refused as `stale_proof` when it claims a leg dated
   before that zone's retained leg; a leg at the retained time is accepted, and
-  a leg with nothing retained is held to no time. A binding v2 accepted can be
+  a leg with nothing retained, absent or recorded `undemonstrated`, is held to no
+  time. A binding v2 accepted can be
   refused here: v2's `name_taken_by_unchanged_hardware_fresh_against_that_zone`
   is. The added-zone corpus (`added-zone-vectors-v3.json`) and safety-profile/v2's
   orphan-adoption corpus, now with a trip held under a binding withheld as
