@@ -280,7 +280,11 @@ class VerifierContext:
                     identity=dict(was["identity"]),
                     mapping=dict(was["mapping"]),
                     sensor=dict(was["sensor"]),
-                    proof_at_ms=int(was["proof_at_ms"]),
+                    proof_at_ms=(
+                        None
+                        if was.get("proof_at_ms") is None
+                        else int(was["proof_at_ms"])
+                    ),
                     control_proof_at_ms=(
                         None
                         if was.get("control_proof_at_ms") is None
