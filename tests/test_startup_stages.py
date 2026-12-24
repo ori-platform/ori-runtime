@@ -218,6 +218,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_add_enrolled_channel",
             "_background_tasks",
             "_deduplicator",
+            "_evaluate_node_reading",
             "_firmware_alarm_tracker",
             "_firmware_profile_library",
             "_firmware_reading_age",

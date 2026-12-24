@@ -29,6 +29,7 @@ from ori.gateway.export import MqttGatewayExportServer
 from ori.gateway.firmware_telemetry import MqttFirmwareTelemetrySubscriber
 from ori.network.event_bus import EventBus
 from ori.security.firmware.liveness import FirmwareLivenessSupervisor
+from tests.firmware.unevaluated import unevaluated
 
 
 class _Held:
@@ -40,7 +41,7 @@ class _Held:
         self.released = False
         self.after_release: list[str] = []
 
-    async def __call__(self, *_args: Any) -> Any:
+    async def __call__(self, *_args: object, **_kwargs: object) -> Any:
         self.entered.set()
         await self.release.wait()
         if self.released:
@@ -98,6 +99,7 @@ def _telemetry(held: _Held, monkeypatch: pytest.MonkeyPatch) -> Route:
         runtime_device_id="runtime-01",
         liveness_supervisor=FirmwareLivenessSupervisor(),
         client_factory=lambda **_: None,
+        evaluate_safety=unevaluated,
     )
     payload = json.dumps({"envelope": {}, "signature": "s"}).encode()
     message = SimpleNamespace(payload=payload)
@@ -192,7 +194,7 @@ class _Stubborn(_Held):
         super().__init__()
         self.cancelled = asyncio.Event()
 
-    async def __call__(self, *_args: Any) -> Any:
+    async def __call__(self, *_args: object, **_kwargs: object) -> Any:
         self.entered.set()
         try:
             await self.release.wait()

@@ -41,6 +41,7 @@ from ori.security.firmware.telemetry import canonical_json_bytes
 from ori.state.store import StateStore
 from ori.utils.strict_json import unique_members
 from tests.firmware.test_liveness_composition import _cfg, _fakebus
+from tests.firmware.unevaluated import unevaluated
 from tests.waiting import wait_until
 
 FIXTURE_PATH = (
@@ -112,7 +113,12 @@ class Site:
         config.gateway.firmware_telemetry["controller_profiles_dir"] = str(profiles_dir)
         self.bus = _fakebus()
         subscriber = _build_firmware_telemetry_subscriber(
-            config, self.bus, store, None, FirmwareLivenessSupervisor()
+            config,
+            self.bus,
+            store,
+            None,
+            FirmwareLivenessSupervisor(),
+            evaluate_safety=unevaluated,
         )
         assert subscriber is not None
         self.subscriber: MqttFirmwareTelemetrySubscriber = subscriber

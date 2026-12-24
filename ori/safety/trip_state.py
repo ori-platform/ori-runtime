@@ -22,6 +22,7 @@ else.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
@@ -285,7 +286,7 @@ class ZoneTripState:
         self.accepted_binding_seq: int | None = None
         self.binding_seq_in_force = 1
         self._safety_path_confirmed = False
-        self._credible_reading_seen = False
+        self._closes_until_ns: float | None = None
         self._condition_active = False
         self._retry_cancelled = False
         self._driver_attempt_in_flight = False
@@ -305,7 +306,7 @@ class ZoneTripState:
                 f"durable trip state {durable_state!r} is outside the vocabulary"
             )
         self._safety_path_confirmed = False
-        self._credible_reading_seen = False
+        self._closes_until_ns = None
         self._condition_active = False
         self._retry_cancelled = False
         self._driver_attempt_in_flight = False
@@ -365,13 +366,19 @@ class ZoneTripState:
         self._safety_path_confirmed = True
         return Transition(self.state)
 
-    def observe(self, verdict: EvaluationVerdict) -> Transition:
+    def observe(
+        self, verdict: EvaluationVerdict, *, closes_until_ns: float | None = math.inf
+    ) -> Transition:
         """A reading's evaluation verdict, applied to the state. A trip
         moves the pair to tripped with command_pending — the evidence status
         before any driver call — and the caller commands the outcome, then
         reports what the driver said through record_driver_result(). An
         orphan is tripped, so its readings command nothing; adoption forgets
-        them, since a reading taken while orphaned licenses no close."""
+        them, since a reading taken while orphaned licenses no close.
+
+        `closes_until_ns` is the last instant the reading may license a close,
+        and None when it never may: such a reading only adds a refusal. It
+        satisfies no close's requirement and lifts no active condition."""
         if verdict.verdict == REJECTED_INPUT:
             if verdict.reason not in REASON_ORDER:
                 raise VerdictError(
@@ -384,8 +391,11 @@ class ZoneTripState:
                 f"verdict {verdict.verdict!r} with reason {verdict.reason!r} "
                 "is outside the closed vocabulary"
             )
-        self._credible_reading_seen = True
-        self._condition_active = verdict.verdict == TRIP
+        if closes_until_ns is not None:
+            self._closes_until_ns = closes_until_ns
+            self._condition_active = verdict.verdict == TRIP
+        elif verdict.verdict == TRIP:
+            self._condition_active = True
         if verdict.verdict == TRIP and self.state != TRIPPED:
             self.state = TRIPPED
             self._retry_cancelled = False
@@ -486,26 +496,37 @@ class ZoneTripState:
         self.effect = result
         return Transition(self.state)
 
-    def arm(self) -> Transition:
+    def _licensing_reading(self, now_ns: int | None) -> bool:
+        """The latest reading that could license a close still does at `now_ns`.
+        One whose licence ends needs a clock to be judged by."""
+        until = self._closes_until_ns
+        if until is None or until == math.inf:
+            return until is not None
+        return now_ns is not None and now_ns <= until
+
+    def arm(self, *, now_ns: int | None = None) -> Transition:
+        """The close out of inactive. `now_ns` is the signing clock when the
+        close is decided."""
         if self.state == TRIPPED:
             return Transition(self.state, refusal=TRIPPED)
         if not self._safety_path_confirmed:
             return Transition(self.state, refusal="safety_path_unconfirmed")
-        if not self._credible_reading_seen:
+        if not self._licensing_reading(now_ns):
             return Transition(self.state, refusal="no_credible_reading")
         self.state = ARMED
         return Transition(self.state, outcome=CLOSE_PROTECTED_CIRCUIT)
 
-    def reset(self) -> Transition:
-        """The local, manual, conditional exit from tripped. Serialised with
-        the retry loop: no retry scheduled before this may fire after it."""
+    def reset(self, *, now_ns: int | None = None) -> Transition:
+        """The local, manual, conditional exit from tripped, with `now_ns` as
+        arming takes it. Serialised with the retry loop: no retry scheduled
+        before this may fire after it."""
         if self.state != TRIPPED:
             return Transition(self.state, refusal="not_tripped")
         if self.orphaned:
             # A close through a binding the pair is not held under is an
             # actuation no binding licensed.
             return Transition(self.state, refusal="orphaned")
-        if not self._credible_reading_seen:
+        if not self._licensing_reading(now_ns):
             return Transition(self.state, refusal="no_credible_reading")
         if self._condition_active:
             return Transition(self.state, refusal="condition_active")
@@ -549,7 +570,7 @@ class ZoneTripState:
         self.held_binding_seq = binding_seq
         self.orphaned = False
         self.adopted = True
-        self._credible_reading_seen = False
+        self._closes_until_ns = None
         self._condition_active = False
         return Transition(self.state)
 

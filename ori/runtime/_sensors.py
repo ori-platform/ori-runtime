@@ -5,6 +5,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from ori.actions.alert_failover import AlertFailoverSender
@@ -18,7 +19,7 @@ from ori.hal.base import (
 )
 from ori.network.deduplicator import EventDeduplicator
 from ori.network.event_bus import EventBus
-from ori.network.events import OriEvent
+from ori.network.events import OriEvent, SensorReading
 from ori.runtime._constants import (
     READ_FAILURE_LOG_INTERVAL_S,
     STALE_SENSOR_MIN_CHECK_INTERVAL_S,
@@ -26,6 +27,7 @@ from ori.runtime._constants import (
 from ori.runtime._device_io import sync_power_state_from_reading
 from ori.runtime._measurement import MeasurementSupervision
 from ori.runtime._near_floor import next_run, noise_floor
+from ori.safety.registry import SignedOrigin
 from ori.sensor_connection import SendNotice, announce_late_connection, connected_late
 from ori.utils.time_utils import monotonic_ms, now_ms
 
@@ -66,20 +68,7 @@ class SensorPolling(MeasurementSupervision):
                 # before deduplication, history, the EventBus, or any skill:
                 # a duplicate is irrelevant to skills and still matters to
                 # credible-reading freshness and a latched trip.
-                if self._safety_registry is not None:
-                    for decision in await self._safety_registry.observe_reading(
-                        reading.sensor_id,
-                        reading.value,
-                        reading.unit,
-                        reading.quality,
-                    ):
-                        if decision.tripped:
-                            logger.critical(
-                                "[safety] TRIP zone=%s profile=%s driver_accepted=%s",
-                                decision.pair[0],
-                                decision.pair[1],
-                                decision.driver_accepted,
-                            )
+                await self._evaluate_safety(reading)
                 # After the registry, which judges the value itself, and before
                 # anything counts the sensor as seen: a reading that cannot be
                 # stored or compared would otherwise mark the sensor live and
@@ -171,6 +160,45 @@ class SensorPolling(MeasurementSupervision):
             except Exception:
                 logger.exception("[sensor] unexpected error polling %s", sensor_cfg.id)
             await asyncio.sleep(sensor_cfg.poll_interval_ms / 1000)
+
+    async def _evaluate_safety(
+        self,
+        reading: SensorReading,
+        *,
+        signed: SignedOrigin | None = None,
+        commanded: Callable[[], None] | None = None,
+    ) -> None:
+        """The safety registry's evaluation of one reading."""
+        if self._safety_registry is None:
+            return
+        for decision in await self._safety_registry.observe_reading(
+            reading.sensor_id,
+            reading.value,
+            reading.unit,
+            reading.quality,
+            signed=signed,
+            commanded=commanded,
+        ):
+            if decision.tripped:
+                logger.critical(
+                    "[safety] TRIP zone=%s profile=%s driver_accepted=%s",
+                    decision.pair[0],
+                    decision.pair[1],
+                    decision.driver_accepted,
+                )
+
+    async def _evaluate_node_reading(
+        self,
+        reading: SensorReading,
+        signing_start_ns: int | None,
+        commanded: Callable[[], None],
+    ) -> None:
+        """Evaluate a reading a firmware node measured, with the signing start
+        that bounds its age, or None when nothing does. `commanded` is called
+        once the driver has answered every trip it caused."""
+        await self._evaluate_safety(
+            reading, signed=SignedOrigin(signing_start_ns), commanded=commanded
+        )
 
     def _note_near_floor(
         self, sensor_cfg: Any, value: int | float, heard_at: int

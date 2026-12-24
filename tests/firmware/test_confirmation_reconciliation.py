@@ -24,6 +24,7 @@ from typing import Any, cast
 import pytest
 
 from ori.security.firmware.reconciliation import FirmwareConfirmationReconciler
+from tests.firmware.unevaluated import unevaluated
 from tests.waiting import DEADLINE_S, wait_until
 
 
@@ -386,7 +387,12 @@ def test_liveness_stack_forwards_the_callback_to_the_subscriber():
     try:
         sentinel = object()
         runtime_module.build_firmware_liveness_stack(
-            _stubconfig(), cast(Any, None), cast(Any, None), None, cast(Any, sentinel)
+            _stubconfig(),
+            cast(Any, None),
+            cast(Any, None),
+            None,
+            cast(Any, sentinel),
+            evaluate_safety=unevaluated,
         )
     finally:
         runtime_module._build_firmware_telemetry_subscriber = original

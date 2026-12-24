@@ -5,6 +5,18 @@ release is cut.
 
 ## Added
 
+- **Readings from a firmware node reach the safety registry.** An accepted
+  reading from a channel the node measures itself is evaluated by the
+  release-owned Tier D registry before it is published to the event bus and
+  before any skill, as a locally polled reading is (safety-profile/v2, *Source
+  classes*). A bridged channel's reading, and every reading of a refused
+  envelope, never reaches it. A node reading may trip a zone whatever its age. It
+  licenses closing one only while its runtime liveness bound is within the
+  zone's measurement-loss bound, and one older than that does not end
+  measurement loss. No device behaves differently yet: every shipped profile is a
+  candidate, and no commissioned binding can name a node's channel. A store that
+  is locked before an envelope is accepted still delays its readings, and refuses
+  the envelope once SQLite's busy timeout passes (ori-runtime#697).
 - **A system install records the operator identity.** `--operator-uid <user id>`
   on `ori install` and `ori-install-linux install` writes `operator-uid` at the
   install root, so the runtime admits that user, besides root, to its operator
@@ -632,7 +644,32 @@ release is cut.
   the model is not told whether an action ran. A model that writes its reasoning
   into its answer is not supported. With causal memory enabled (it is off by
   default), an answer cached before the upgrade can still be replayed. Closes ori-runtime #1447.
-
+- **A safety pair that was never measured is reported so from the start.** An
+  active pair's `measurement_degraded` in health is `true` until the safety
+  registry evaluates its first credible reading since the start. Before, a pair
+  whose sensor nothing delivers to the registry, such as a firmware node's
+  channel, read as measured until the loss bound passed. Its notice is still
+  sent once the bound passes. Every shipped profile is a candidate, so no
+  device has an active pair today.
+- **Signed node messages are accepted in arrival order.** Envelopes and faults
+  were verified at the same time, so a later one could advance the freshness
+  mark first and an earlier one, sent and received in order, was refused as
+  `sequence_replay`.
+- **One error no longer ends the safety registry's retry loop.** A retry pass
+  that ran as a trip's own attempt was about to command it, or an alert route
+  that raised, ended the loop until a restart: no refused trip command was sent
+  again, no unwritten trip record was recovered and no measurement loss was
+  noticed. A trip's attempt now holds its command from the start, an attempt
+  that is cut short gives it back for the loop to retry, and an error in one
+  pair or step is logged and stops no other. A driver call that never returns
+  still holds the loop; the local GPIO driver cannot wait. Every shipped profile is a
+  candidate, so no device has an active pair today.
+- **A stepped wall clock no longer hides or invents measurement loss.** The
+  safety registry timed a pair's silence, and the repeat of its notices, on the
+  wall clock: a correction backwards delayed the loss notice by as much, and one
+  forwards raised a false one. It now counts on the clock that keeps running
+  through a suspend. Trips never depended on it. Every shipped profile is a
+  candidate, so no device has an active pair today.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

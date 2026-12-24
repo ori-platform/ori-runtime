@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from ori.utils.platform import runtime_platform
+from ori.utils.time_utils import signing_clock_ns
 
 __all__ = [
     "RETENTION_NS",
@@ -37,8 +37,6 @@ __all__ = [
     "anchor_bound",
     "default_per_device_bound",
     "measured_statement",
-    "signing_clock_id",
-    "signing_clock_ns",
 ]
 
 #: One hour, inclusive: an entry is usable while its age is at most this.
@@ -55,32 +53,6 @@ DEFAULT_MESSAGE_CAPACITY = 8192
 #: Entries across every device. Fixed rather than scaled by the interval, so
 #: memory stays bounded however short the interval is configured.
 DEFAULT_TOTAL_BOUND = 65_536
-
-
-def signing_clock_id() -> int | None:
-    """The clock the contract names for this host, or None where it names none.
-
-    CLOCK_BOOTTIME on Linux and Android and CLOCK_MONOTONIC on macOS, each of
-    which keeps counting while the host is suspended. Never a wall clock, and
-    never a clock that stops during suspend.
-    """
-    platform = runtime_platform()
-    if platform.startswith("linux") or platform == "android":
-        return getattr(time, "CLOCK_BOOTTIME", None)
-    if platform == "darwin":
-        return getattr(time, "CLOCK_MONOTONIC", None)
-    return None
-
-
-def signing_clock_ns() -> int | None:
-    """Nanoseconds on the signing clock, or None when it cannot be read."""
-    clock_id = signing_clock_id()
-    if clock_id is None:
-        return None
-    try:
-        return time.clock_gettime_ns(clock_id)
-    except OSError:
-        return None
 
 
 def default_per_device_bound(publish_interval_s: float) -> int:

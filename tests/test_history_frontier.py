@@ -35,6 +35,7 @@ from ori.runtime import OriRuntime
 from ori.skills.hooks_api import HookContext
 from ori.skills.loader import SkillLoader
 from ori.state.store import StateStore
+from tests.firmware.unevaluated import unevaluated
 from tests.waiting import DEADLINE_S, latency_bounds_apply
 
 SENSOR = "load-current-01"
@@ -204,7 +205,9 @@ async def test_the_registry_observes_a_reading_before_its_history_is_admitted(
     order: list[tuple[int, int]] = []
 
     class _Registry:
-        async def observe_reading(self, *_: Any) -> list[Any]:
+        async def observe_reading(
+            self, *_: Any, signed: object = None, commanded: object = None
+        ) -> list[Any]:
             rows = len(await store.get_history(SENSOR, 10))
             order.append((rows, store.history_admission.pending))
             return []
@@ -659,7 +662,12 @@ async def test_firmware_freshness_admission_stays_ahead_of_publication(
 
     bus.subscribe("*", handler)
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), bus, store, None, FirmwareLivenessSupervisor()
+        _cfg(),
+        bus,
+        store,
+        None,
+        FirmwareLivenessSupervisor(),
+        evaluate_safety=unevaluated,
     )
     assert subscriber is not None
     await _provision(store)

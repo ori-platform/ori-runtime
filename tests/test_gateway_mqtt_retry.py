@@ -21,6 +21,7 @@ import ori.gateway.node_heartbeat as node_module
 from ori.network.event_bus import EventBus
 from ori.reasoning.capability_posture import CapabilityPostureTracker
 from ori.security.firmware.liveness import FirmwareLivenessSupervisor
+from tests.firmware.unevaluated import unevaluated
 from tests.waiting import settle, wait_until
 
 SURFACES = ("node", "export", "gateway_heartbeat", "firmware_telemetry")
@@ -104,7 +105,9 @@ class _Gate:
     def __init__(self) -> None:
         self.received: list[dict[str, Any]] = []
 
-    async def ingest(self, payload: dict[str, Any]) -> tuple[Any, list[Any]]:
+    async def ingest(
+        self, payload: dict[str, Any], *, received_at_ms: int
+    ) -> tuple[Any, list[Any]]:
         self.received.append(payload)
         return SimpleNamespace(accepted=False), []
 
@@ -149,6 +152,7 @@ def _service(surface: str, clients: list[_Client]) -> Any:
         runtime_device_id="runtime-01",
         liveness_supervisor=FirmwareLivenessSupervisor(),
         client_factory=factory,
+        evaluate_safety=unevaluated,
     )
 
 

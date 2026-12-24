@@ -730,6 +730,7 @@ class StartupStages(
             alarms=self._firmware_alarm_tracker,
             reading_age=self._firmware_reading_age,
             on_enrolled_channel=self._add_enrolled_channel,
+            evaluate_safety=self._evaluate_node_reading,
         )
         if firmware_telemetry_subscriber is not None:
             self._background_tasks.append(

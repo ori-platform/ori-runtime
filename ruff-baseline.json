@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3067,
+  "total": 3064,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -456,7 +456,7 @@
       "PLR0911": 1
     },
     "ori/safety/registry.py": {
-      "ANN401": 4,
+      "ANN401": 3,
       "PLR0911": 1
     },
     "ori/safety/trip_state.py": {
@@ -1152,7 +1152,7 @@
       "PLR0912": 1
     },
     "tests/test_gateway_route_jobs_shutdown.py": {
-      "ANN401": 8
+      "ANN401": 6
     },
     "tests/test_growatt_adapter.py": {
       "SIM117": 1

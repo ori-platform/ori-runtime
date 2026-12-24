@@ -29,6 +29,8 @@ Trust boundary rules enforced here:
   its usable document's range is a producer defect and is not used. An alarm
   word never becomes a ``SensorReading``: it is a bitmask, not a quantity, and
   goes to the alarm tracker as a snapshot of its poll.
+* A bridged channel is never named evaluable, so its readings are withheld from
+  safety evaluation whatever a zone binds and whatever its profile attests.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ from ori.security.firmware.reading_age import ReadingAgeTracker
 from ori.security.firmware.signing_domains import declares_signing_domains
 from ori.security.firmware.telemetry import (
     ALARM_WORD_SENSOR_TYPE,
+    BRIDGED_SOURCE,
     ERR_BOOT_ROLLBACK,
     ERR_DEVICE_NOT_APPROVED,
     ERR_DEVICE_REVOKED,
@@ -530,7 +533,7 @@ class FirmwareTelemetryGate:
             return verification, []
 
         # Matched at acceptance, after every check (firmware-telemetry/v2).
-        self.reading_age.note_accepted(
+        verification.signing_start_ns = self.reading_age.note_accepted(
             version=verification.version,
             device_id=verification.device_id,
             boot_id=verification.boot_id,
@@ -550,8 +553,12 @@ class FirmwareTelemetryGate:
         if isinstance(envelope, dict):
             emitted_at = envelope.get("emitted_at_ms")
         readings: list[SensorReading] = []
+        evaluable: set[str] = set()
         for reading in verification.readings:
+            sensor_id = f"{verification.device_id}:{reading['channel']}"
             channel = row["channel_map"].get(reading["channel"], {})
+            if channel.get("source") not in (None, BRIDGED_SOURCE):
+                evaluable.add(sensor_id)
             binding = channel.get("controller_profile")
             metadata: dict[str, Any] = {
                 "source": "firmware",
@@ -596,7 +603,7 @@ class FirmwareTelemetryGate:
             readings.append(
                 SensorReading(
                     producer_time=producer_time_for("firmware", ARRIVAL_CLOCK),
-                    sensor_id=f"{verification.device_id}:{reading['channel']}",
+                    sensor_id=sensor_id,
                     sensor_type=reading["sensor_type"],
                     value=reading["value"],
                     unit=reading["unit"],
@@ -605,6 +612,7 @@ class FirmwareTelemetryGate:
                     metadata=metadata,
                 )
             )
+        verification.evaluable_sensor_ids = frozenset(evaluable)
         return verification, readings
 
     def _note_alarm_word(

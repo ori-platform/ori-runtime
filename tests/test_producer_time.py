@@ -24,6 +24,7 @@ from ori.network.producer_time import (
 )
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
+from tests.firmware.unevaluated import unevaluated
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = json.loads(
@@ -281,7 +282,12 @@ async def test_a_firmware_reading_presents_no_measurement_time_anywhere(
 
     bus.subscribe("*", handler)
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), bus, store, None, FirmwareLivenessSupervisor()
+        _cfg(),
+        bus,
+        store,
+        None,
+        FirmwareLivenessSupervisor(),
+        evaluate_safety=unevaluated,
     )
     assert subscriber is not None
     await _provision(store)

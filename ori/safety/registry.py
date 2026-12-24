@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Protocol
 from uuid import uuid4
@@ -30,16 +32,17 @@ from ori.safety.activation import (
     activate,
 )
 from ori.safety.adoption import ActuatorRecord, adoption_decline
-from ori.safety.evaluation import evaluate_reading
+from ori.safety.evaluation import EvaluationVerdict, evaluate_reading
 from ori.safety.trip_state import (
     OPEN_PROTECTED_CIRCUIT,
     TRIPPED,
+    CommandSequenceError,
     DeferredStartupGate,
     ZoneTripState,
 )
 from ori.security.commissioning.profiles import ProfileSet
 from ori.state.store import TripJournal
-from ori.utils.time_utils import now_ms
+from ori.utils.time_utils import now_ms, signing_clock_ns
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +73,14 @@ RETRY_BACKOFF_CAP_S = 60.0
 # How long the record write waits behind its own intent before deferring to
 # recovery. Release-owned like the deadline; injectable only for tests.
 RECORD_ORDER_GRACE_S = 5.0
+
+
+def elapsed_ms() -> int:
+    """Milliseconds on a clock that is never stepped and, where the platform
+    has one, keeps counting through a suspend: a corrected wall clock neither
+    hides a silent sensor nor invents one."""
+    now = signing_clock_ns()
+    return (time.monotonic_ns() if now is None else now) // 1_000_000
 
 
 class SafetyAlertSink(Protocol):
@@ -179,6 +190,15 @@ class ReadingDecision:
     driver_accepted: bool | None = None
 
 
+@dataclass(frozen=True)
+class SignedOrigin:
+    """That a reading came in signed device telemetry, and what bounds its age:
+    the signing start of the liveness message it names, on the signing clock, or
+    None when the reading has no bound (safety-profile/v2 *Reading age*)."""
+
+    signing_start_ns: int | None
+
+
 class SafetyRegistry:
     """Owns activation, the per-pair machines, and the actuation seam."""
 
@@ -193,7 +213,8 @@ class SafetyRegistry:
         record_order_grace_s: float = RECORD_ORDER_GRACE_S,
         alert_sink: SafetyAlertSink | None = None,
         poll_intervals_ms: Mapping[str, int] | None = None,
-        clock: Any = now_ms,
+        clock: Callable[[], int] = elapsed_ms,
+        signing_clock: Callable[[], int | None] = signing_clock_ns,
         retained_zone: RetainedZoneLookup | None = None,
     ) -> None:
         self._journal = journal
@@ -205,8 +226,15 @@ class SafetyRegistry:
         self._alert_sink = alert_sink
         self._poll_intervals_ms = dict(poll_intervals_ms or {})
         self._clock = clock
-        self._started_ms = int(clock())
+        self._started_ms = clock()
+        self._signing_clock = signing_clock
+        # When each pair came to be held under its binding, on the signing
+        # clock. The binding in force is fixed before the registry exists.
+        self._in_force_since_ns = signing_clock()
+        self._adopted_since_ns: dict[tuple[str, str], int | None] = {}
         self._last_credible_ms: dict[tuple[str, str], int] = {}
+        # The same instants on the wall clock, for health's timestamp only.
+        self._last_credible_at_ms: dict[tuple[str, str], int] = {}
         self._measurement_degraded: set[tuple[str, str]] = set()
         self._rejected_active: set[tuple[str, str]] = set()
         self._last_rejected_reason: dict[tuple[str, str], str] = {}
@@ -369,6 +397,7 @@ class SafetyRegistry:
                 decisions[pair] = "not_committed"
                 continue
             machine.adopt(self._binding_seq)
+            self._adopted_since_ns[pair] = self._signing_clock()
             decisions[pair] = None
             logger.warning(
                 "[safety] orphaned trip zone=%s profile=%s adopted binding %d",
@@ -397,69 +426,186 @@ class SafetyRegistry:
         )
 
     async def observe_reading(
-        self, sensor_id: str, value: Any, unit: Any, quality: Any
+        self,
+        sensor_id: str,
+        value: Any,
+        unit: Any,
+        quality: Any,
+        *,
+        signed: SignedOrigin | None = None,
+        commanded: Callable[[], None] | None = None,
     ) -> list[ReadingDecision]:
-        """The synchronous consumption of one reading, before deduplication,
-        history, the EventBus, or any skill sees it."""
-        decisions: list[ReadingDecision] = []
-        tripped_now = False
+        """The consumption of one reading, before deduplication, history, the
+        EventBus, or any skill sees it. Every pair is judged before anything is
+        awaited, so a later reading is judged against this one's state.
+
+        `signed` is given for a reading from signed device telemetry. Its age
+        never stops a trip: it only decides whether the reading ends measurement
+        loss and whether it may license a close. `commanded` is called once the
+        driver has answered every trip this reading caused, ahead of any notice
+        and without waiting for a record."""
+        verdicts: dict[tuple[str, str], EvaluationVerdict] = {}
+        intents: dict[tuple[str, str], asyncio.Future[None]] = {}
+        failures: list[BaseException] = []
         for pair in self._by_sensor.get(sensor_id, ()):
-            entry = self._active[pair]
-            machine = self._machines[pair]
-            verdict = evaluate_reading(
-                value,
-                unit,
-                quality,
-                expected_unit=entry.unit,
-                trip_point=entry.trip_point,
-                range_min=entry.range_min,
-                range_max=entry.range_max,
-            )
-            transition = machine.observe(verdict)
+            try:
+                verdict, tripped = self._judge(pair, value, unit, quality, signed)
+                verdicts[pair] = verdict
+                if tripped:
+                    # Before any await, so the retry loop finds the lease taken.
+                    intents[pair] = self._append_intent(pair, self._active[pair])
+            except Exception as exc:
+                logger.exception(
+                    "[safety] judging a reading failed zone=%s profile=%s", *pair
+                )
+                failures.append(exc)
+        accepted = await self._command_trips(intents, commanded, failures)
+        for pair, verdict in verdicts.items():
             if verdict.verdict == "rejected_input":
-                # A rejected reading never trips and never silently vanishes:
-                # an immediate Tier A notice under bounded suppression, and a
-                # health flag until a credible reading clears it.
-                self._rejected_active.add(pair)
-                # The contract carries this as a string, empty when none.
-                self._last_rejected_reason[pair] = verdict.reason or ""
                 await self._safety_alert(
                     pair,
                     "rejected_input",
                     f"reading rejected ({verdict.reason}) on zone {pair[0]} "
                     f"profile {pair[1]}; the profile cannot evaluate it",
                 )
-            else:
-                self._last_credible_ms[pair] = int(self._clock())
-                self._rejected_active.discard(pair)
-                self._last_rejected_reason.pop(pair, None)
-                if pair in self._measurement_degraded:
-                    self._measurement_degraded.discard(pair)
-                    logger.info(
-                        "[safety] measurement recovered zone=%s profile=%s",
-                        pair[0],
-                        pair[1],
-                    )
-            if transition.outcome == OPEN_PROTECTED_CIRCUIT:
-                tripped_now = True
-                accepted = await self._attempt_command(pair, entry, machine)
-                decisions.append(
-                    ReadingDecision(
-                        pair, verdict.verdict, tripped=True, driver_accepted=accepted
-                    )
-                )
-            else:
-                decisions.append(
-                    ReadingDecision(pair, verdict.verdict, reason=verdict.reason)
-                )
+        if failures:
+            raise failures[0]
+        decisions = [
+            ReadingDecision(
+                pair,
+                verdict.verdict,
+                reason=verdict.reason,
+                tripped=pair in intents,
+                driver_accepted=accepted.get(pair),
+            )
+            for pair, verdict in verdicts.items()
+        ]
         if decisions:
-            await self._settle_deferred_gate(sensor_id, decisions, tripped_now)
+            await self._settle_deferred_gate(sensor_id, decisions, signed)
         return decisions
 
+    def _judge(
+        self,
+        pair: tuple[str, str],
+        value: object,
+        unit: object,
+        quality: object,
+        signed: SignedOrigin | None,
+    ) -> tuple[EvaluationVerdict, bool]:
+        """One pair's verdict, applied to its state, and whether it tripped."""
+        entry = self._active[pair]
+        verdict = evaluate_reading(
+            value,
+            unit,
+            quality,
+            expected_unit=entry.unit,
+            trip_point=entry.trip_point,
+            range_min=entry.range_min,
+            range_max=entry.range_max,
+        )
+        old, closes_until_ns = self._judge_age(pair, signed)
+        transition = self._machines[pair].observe(
+            verdict, closes_until_ns=closes_until_ns
+        )
+        if verdict.verdict == "rejected_input":
+            # A rejected reading never trips and never silently vanishes: a
+            # Tier A notice under bounded suppression, and a health flag until
+            # a credible reading clears it.
+            self._rejected_active.add(pair)
+            # The contract carries this as a string, empty when none.
+            self._last_rejected_reason[pair] = verdict.reason or ""
+        elif not old:
+            self._last_credible_ms[pair] = self._clock()
+            self._last_credible_at_ms[pair] = now_ms()
+            self._rejected_active.discard(pair)
+            self._last_rejected_reason.pop(pair, None)
+            if pair in self._measurement_degraded:
+                self._measurement_degraded.discard(pair)
+                logger.info("[safety] measurement recovered zone=%s profile=%s", *pair)
+        return verdict, transition.outcome == OPEN_PROTECTED_CIRCUIT
+
+    async def _command_trips(
+        self,
+        intents: Mapping[tuple[str, str], asyncio.Future[None]],
+        commanded: Callable[[], None] | None,
+        failures: list[BaseException],
+    ) -> dict[tuple[str, str], bool | None]:
+        """Command every pair one reading tripped, together, so none waits on
+        another; an attempt that raises joins `failures`."""
+        unanswered = len(intents)
+
+        def answered() -> None:
+            nonlocal unanswered
+            unanswered -= 1
+            if unanswered == 0 and commanded is not None:
+                commanded()
+
+        if not intents:
+            if commanded is not None:
+                commanded()
+            return {}
+        not_begun = set(intents)
+
+        async def attempt(
+            pair: tuple[str, str], intent: asyncio.Future[None]
+        ) -> bool | None:
+            not_begun.discard(pair)
+            return await self._attempt_command(
+                pair, self._active[pair], self._machines[pair], intent, answered
+            )
+
+        try:
+            results = await asyncio.gather(
+                *(attempt(pair, intent) for pair, intent in intents.items()),
+                return_exceptions=True,
+            )
+        finally:
+            # A task cancelled before its first step never ran to release its own.
+            for pair in not_begun:
+                self._machines[pair].release_driver_attempt()
+        accepted: dict[tuple[str, str], bool | None] = {}
+        for pair, result in zip(intents, results, strict=True):
+            if isinstance(result, BaseException):
+                logger.error(
+                    "[safety] trip attempt failed zone=%s", pair[0], exc_info=result
+                )
+                failures.append(result)
+            else:
+                accepted[pair] = result
+        return accepted
+
+    def _loss_bound_ms(self, sensor_id: str) -> int:
+        """How long a sensor's pairs may go without a credible reading."""
+        interval = self._poll_intervals_ms.get(sensor_id, 0)
+        return max(interval * MEASUREMENT_LOSS_INTERVALS, MEASUREMENT_LOSS_FLOOR_MS)
+
+    def _judge_age(
+        self, pair: tuple[str, str], signed: SignedOrigin | None
+    ) -> tuple[bool, float | None]:
+        """Whether a reading is old for the pair now, and the last instant on the
+        signing clock at which it may license a close, None when it may not.
+
+        A reading with no bound is not old and licenses nothing; neither does
+        one signed before the pair was held under its binding."""
+        if signed is None:
+            return False, math.inf
+        start, now = signed.signing_start_ns, self._signing_clock()
+        if start is None or now is None:
+            return False, None
+        until = start + self._loss_bound_ms(self._active[pair].sensor_id) * 1_000_000
+        held_since = self._adopted_since_ns.get(pair, self._in_force_since_ns)
+        if now > until:
+            return True, None
+        if held_since is None or start < held_since:
+            return False, None
+        return False, until
+
     async def _settle_deferred_gate(
-        self, sensor_id: str, decisions: list[ReadingDecision], tripped_now: bool
+        self,
+        sensor_id: str,
+        decisions: list[ReadingDecision],
+        signed: SignedOrigin | None,
     ) -> None:
-        del tripped_now
         zone_ids = {pair[0] for pair in self._by_sensor.get(sensor_id, ())}
         for zone_id in zone_ids:
             gate = self._gates.get(zone_id)
@@ -472,6 +618,9 @@ class SafetyRegistry:
             ):
                 if zone_tripped_now:
                     gate.note_trip()
+                continue
+            # Judged again: evaluating the pairs may have waited on a trip.
+            if any(self._judge_age(d.pair, signed)[1] is None for d in zone_decisions):
                 continue
             any_tripped = any(
                 m.state == "tripped"
@@ -487,34 +636,92 @@ class SafetyRegistry:
                         zone_id,
                     )
 
+    def _append_intent(
+        self, pair: tuple[str, str], entry: ActivePair
+    ) -> asyncio.Future[None]:
+        """Take one attempt's driver lease and start its intent append. The
+        lease is `_command`'s to answer or release from here.
+
+        The append is never cancelled: a cancelled coroutine's SQLite work keeps
+        running in its thread and could commit after the record, which a restart
+        would read as a newer unresolved intent. It runs to completion on its
+        own, and the record write queues behind it."""
+        machine = self._machines[pair]
+        machine.begin_driver_attempt()
+        try:
+            intent_task = asyncio.ensure_future(
+                self._journal.append_intent(
+                    *pair,
+                    attempt_id=str(uuid4()),
+                    binding_seq=entry.binding_seq,
+                    outcome=entry.outcome,
+                    created_at_ms=now_ms(),
+                )
+            )
+        except BaseException:
+            machine.release_driver_attempt()
+            raise
+        self._unsettled_intents[pair] = intent_task
+        return intent_task
+
     async def _attempt_command(
         self,
         pair: tuple[str, str],
         entry: ActivePair,
         machine: ZoneTripState,
+        intent_task: asyncio.Future[None],
+        answered: Callable[[], None] | None = None,
     ) -> bool | None:
         """One physical attempt under the contract's sequence — bounded
         intent, one leased command, durable record, resolution mark — used
         by the first trip and by every retry alike, because a retry is a new
-        physical attempt and carries its own intent evidence."""
-        attempt_id = str(uuid4())
-        accepted: bool | None
-        # The append is never cancelled: a cancelled coroutine's SQLite work
-        # keeps running in its thread and could commit after the record,
-        # which a restart would read as a newer unresolved intent. The task
-        # runs to completion on its own, the command proceeds at the
-        # deadline regardless, and the record write later queues behind it
-        # on the store's write lock so the journal order cannot invert.
-        intent_task = asyncio.ensure_future(
-            self._journal.append_intent(
-                *pair,
-                attempt_id=attempt_id,
+        physical attempt and carries its own intent evidence. `answered` is
+        called when the command is over, before its record is written."""
+        try:
+            accepted = await self._command(pair, entry, machine, intent_task)
+        finally:
+            if answered is not None:
+                answered()
+        await self._persist_record(pair, machine, after=intent_task)
+        return accepted
+
+    async def _command(
+        self,
+        pair: tuple[str, str],
+        entry: ActivePair,
+        machine: ZoneTripState,
+        intent_task: asyncio.Future[None],
+    ) -> bool | None:
+        """Command the outcome once the intent settles or its deadline passes;
+        None when the driver gave no answer. Every way out but the driver's
+        answer releases the lease, or no retry could ever follow. An answer the
+        pair can no longer take, as after a reset, raises: it has no record."""
+        try:
+            await self._await_intent(pair, intent_task)
+            accepted = await self._executor.execute(
+                self._authority,
+                pair,
+                entry.outcome,
                 binding_seq=entry.binding_seq,
-                outcome=entry.outcome,
-                created_at_ms=now_ms(),
+                actuator_identity=entry.actuator_identity,
             )
-        )
-        self._unsettled_intents[pair] = intent_task
+        except BaseException as exc:
+            machine.release_driver_attempt()
+            if not isinstance(exc, Exception):
+                raise
+            logger.exception("[safety] trip command raised zone=%s", pair[0])
+            return None
+        try:
+            machine.record_driver_result(accepted=accepted)
+        except CommandSequenceError:
+            machine.release_driver_attempt()
+            raise
+        return accepted
+
+    async def _await_intent(
+        self, pair: tuple[str, str], intent_task: asyncio.Future[None]
+    ) -> None:
+        """Wait for the intent to settle, for its deadline at most."""
         done, _ = await asyncio.wait(
             {intent_task}, timeout=TRIP_INTENT_APPEND_DEADLINE_MS / 1000
         )
@@ -533,23 +740,6 @@ class SafetyRegistry:
                 "[safety] trip intent append missed the deadline zone=%s", pair[0]
             )
             intent_task.add_done_callback(lambda t: t.cancelled() or t.exception())
-        machine.begin_driver_attempt()
-        try:
-            accepted = await self._executor.execute(
-                self._authority,
-                pair,
-                entry.outcome,
-                binding_seq=entry.binding_seq,
-                actuator_identity=entry.actuator_identity,
-            )
-        except Exception:
-            logger.exception("[safety] trip command raised zone=%s", pair[0])
-            machine.release_driver_attempt()
-            accepted = None
-        else:
-            machine.record_driver_result(accepted=accepted)
-        await self._persist_record(pair, machine, after=intent_task)
-        return accepted
 
     async def _persist_record(
         self,
@@ -570,7 +760,9 @@ class SafetyRegistry:
                 )
                 machine.record_write_failed()
                 return
-        self._unsettled_intents.pop(pair, None)
+        # A retry may have begun its own intent since; that marker stays.
+        if self._unsettled_intents.get(pair) is after:
+            self._unsettled_intents.pop(pair, None)
         try:
             await self._journal.append_record(
                 *pair,
@@ -595,8 +787,12 @@ class SafetyRegistry:
             entry = self._active.get(pair)
             if entry is None:
                 continue
-            await self._attempt_command(pair, entry, machine)
             attempted += 1
+            try:
+                intent = self._append_intent(pair, entry)
+                await self._attempt_command(pair, entry, machine, intent)
+            except Exception:
+                logger.exception("[safety] trip retry failed zone=%s", pair[0])
         return attempted
 
     def _record_binding_seq(self, machine: ZoneTripState) -> int:
@@ -646,7 +842,7 @@ class SafetyRegistry:
         """Whether the notice reached the sink, so a caller can tell whether
         anything was actually said about this pair."""
         key = (pair, kind)
-        now = int(self._clock())
+        now = self._clock()
         last = self._last_alert_ms.get(key)
         if last is not None and now - last < SAFETY_ALERT_SUPPRESSION_S * 1000:
             self._suppressed_alerts += 1
@@ -655,9 +851,13 @@ class SafetyRegistry:
         if self._alert_sink is None:
             logger.error("[safety] %s (no alert sink wired): %s", kind, message)
             return False
-        delivered = await self._alert_sink.send(
-            kind=kind, zone_id=pair[0], profile_id=pair[1], message=message
-        )
+        try:
+            delivered = await self._alert_sink.send(
+                kind=kind, zone_id=pair[0], profile_id=pair[1], message=message
+            )
+        except Exception:
+            logger.exception("[safety] the alert sink raised zone=%s", pair[0])
+            delivered = False
         if not delivered:
             logger.error(
                 "[safety] %s notice not delivered or queued: %s", kind, message
@@ -712,13 +912,10 @@ class SafetyRegistry:
         configured intervals, so a sensor whose adapter never connected is
         watched from the start rather than absent. Degradation is recorded
         synchronously; the notice is awaited, not fired and forgotten."""
-        now = int(self._clock())
+        now = self._clock()
         newly_lost: list[tuple[tuple[str, str], int, int]] = []
         for pair, entry in self._active.items():
-            interval = self._poll_intervals_ms.get(entry.sensor_id, 0)
-            bound = max(
-                interval * MEASUREMENT_LOSS_INTERVALS, MEASUREMENT_LOSS_FLOOR_MS
-            )
+            bound = self._loss_bound_ms(entry.sensor_id)
             last = self._last_credible_ms.get(pair, self._started_ms)
             if now - last <= bound or pair in self._measurement_degraded:
                 continue
@@ -735,12 +932,20 @@ class SafetyRegistry:
     async def run_retry_loop(self, shutdown: asyncio.Event) -> None:
         """Bounded backoff, no terminal limit, stops only on shutdown; each
         pass also runs the measurement-loss watch, so its cadence is bounded
-        by the backoff cap."""
+        by the backoff cap. A step that fails ends neither the pass nor the
+        loop: nothing else retries a trip."""
         delay = RETRY_BACKOFF_BASE_S
         while not shutdown.is_set():
-            await self.watch_measurement_loss()
-            attempted = await self.retry_pending_once()
-            attempted += await self.retry_records_once()
+            attempted = 0
+            for step in (
+                self.watch_measurement_loss,
+                self.retry_pending_once,
+                self.retry_records_once,
+            ):
+                try:
+                    attempted += await step() or 0
+                except Exception:
+                    logger.exception("[safety] %s failed", step.__name__)
             delay = (
                 RETRY_BACKOFF_BASE_S
                 if attempted
@@ -767,6 +972,13 @@ class SafetyRegistry:
         ):
             return "not_drivable"
         return "unestablished"
+
+    def _unmeasured(self, pair: tuple[str, str]) -> bool:
+        """Health's `measurement_degraded`: true too until an active pair's first
+        credible reading, since a sensor no path delivers never sends one."""
+        return pair in self._measurement_degraded or (
+            pair in self._active and pair not in self._last_credible_ms
+        )
 
     def _protection_claim(
         self, pair: tuple[str, str], activation: str, drivability: str
@@ -795,7 +1007,7 @@ class SafetyRegistry:
             return "unprotected"
         if drivability != "drivable":
             return "unprotected"
-        if pair in self._measurement_degraded or pair in self._rejected_active:
+        if self._unmeasured(pair) or pair in self._rejected_active:
             return "unprotected"
         machine = self._machines.get(pair)
         if machine is None or machine.orphaned:
@@ -853,7 +1065,7 @@ class SafetyRegistry:
             "trip_state": machine.state if machine is not None else "inactive",
             "command_status": machine.command_status if machine is not None else "none",
             "effect_verified": machine.effect if machine is not None else "unknown",
-            "measurement_degraded": pair in self._measurement_degraded,
+            "measurement_degraded": self._unmeasured(pair),
             "rejected_input_active": pair in self._rejected_active,
             "last_rejected_reason": self._last_rejected_reason.get(pair, ""),
             "binding_seq": binding_seq,
@@ -928,11 +1140,10 @@ class SafetyRegistry:
                     "accepted_open_under_binding_in_force": (
                         m.accepted_open_under_binding_in_force
                     ),
-                    "measurement_degraded": (zone_id, profile_id)
-                    in self._measurement_degraded,
+                    "measurement_degraded": self._unmeasured((zone_id, profile_id)),
                     "rejected_input_active": (zone_id, profile_id)
                     in self._rejected_active,
-                    "last_credible_at_ms": self._last_credible_ms.get(
+                    "last_credible_at_ms": self._last_credible_at_ms.get(
                         (zone_id, profile_id)
                     ),
                 }

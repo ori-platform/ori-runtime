@@ -28,6 +28,7 @@ from tests.firmware.test_telemetry import (
     provision_and_approve,
     signed_fault_message,
 )
+from tests.firmware.unevaluated import unevaluated
 
 KEY = Ed25519PrivateKey.from_private_bytes(GOLDEN_SEED)
 
@@ -774,7 +775,12 @@ async def test_an_anchor_moved_during_the_advance_is_honoured_by_the_subscriber(
 
     bus.subscribe("*", handler)
     subscriber = _build_firmware_telemetry_subscriber(
-        _cfg(), bus, store, None, FirmwareLivenessSupervisor()
+        _cfg(),
+        bus,
+        store,
+        None,
+        FirmwareLivenessSupervisor(),
+        evaluate_safety=unevaluated,
     )
     assert subscriber is not None
     assert await _telemetry_code(gate, boot_id=41, seq=10, uptime=1000) is None

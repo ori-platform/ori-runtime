@@ -41,7 +41,6 @@ from typing import Any, Callable, cast
 from ori.security.firmware.reading_age import (
     LivenessEntry,
     LivenessTable,
-    signing_clock_ns,
 )
 from ori.security.firmware.signature_sets import (
     SignatureSetSizeError,
@@ -54,6 +53,7 @@ from ori.security.firmware.signing_domains import (
     liveness_preimage,
 )
 from ori.security.firmware.telemetry import is_firmware_device_id
+from ori.utils.time_utils import signing_clock_ns
 
 __all__ = [
     "FirmwareLivenessError",

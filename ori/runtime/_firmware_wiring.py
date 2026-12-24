@@ -18,7 +18,10 @@ from ori.gateway.firmware_liveness_publisher import (
     MIN_LIVENESS_PUBLISH_INTERVAL_S,
     FirmwareLivenessScheduler,
 )
-from ori.gateway.firmware_telemetry import MqttFirmwareTelemetrySubscriber
+from ori.gateway.firmware_telemetry import (
+    EvaluateSafety,
+    MqttFirmwareTelemetrySubscriber,
+)
 from ori.network.deduplicator import EventDeduplicator
 from ori.network.event_bus import EventBus
 from ori.security.commissioning.anchors import provisioning_anchor
@@ -77,6 +80,8 @@ def _build_firmware_telemetry_subscriber(
     alarms: ControllerAlarmTracker | None = None,
     reading_age: ReadingAgeTracker | None = None,
     on_enrolled_channel: Callable[[str], None] | None = None,
+    *,
+    evaluate_safety: EvaluateSafety,
 ) -> MqttFirmwareTelemetrySubscriber | None:
     """Instantiate the signed firmware telemetry subscriber when configured."""
     firmware_cfg = firmware_telemetry_config(config)
@@ -100,6 +105,7 @@ def _build_firmware_telemetry_subscriber(
             liveness_supervisor=liveness_supervisor,
             on_connected=on_connected,
             on_enrolled_channel=on_enrolled_channel,
+            evaluate_safety=evaluate_safety,
         )
     except Exception:
         logger.exception("[runtime] invalid firmware telemetry MQTT configuration")
@@ -213,6 +219,8 @@ def build_firmware_liveness_stack(
     alarms: ControllerAlarmTracker | None = None,
     reading_age: ReadingAgeTracker | None = None,
     on_enrolled_channel: Callable[[str], None] | None = None,
+    *,
+    evaluate_safety: EvaluateSafety,
 ) -> tuple[
     FirmwareLivenessSupervisor,
     MqttFirmwareTelemetrySubscriber | None,
@@ -246,6 +254,7 @@ def build_firmware_liveness_stack(
         alarms=alarms,
         reading_age=reading_age,
         on_enrolled_channel=on_enrolled_channel,
+        evaluate_safety=evaluate_safety,
     )
     # The same table the gate matches nonces against, for the same reason as
     # the shared supervisor: a second one would bound nothing.

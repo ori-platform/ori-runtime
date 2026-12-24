@@ -42,6 +42,7 @@ from ori.reasoning.resource_gate import (
 )
 from ori.skills.hooks_api import HookContext
 from ori.utils.time_utils import now_ms
+from tests.firmware.unevaluated import unevaluated
 from tests.waiting import HOLD_S, latency_bounds_apply, quiesce, wait_until
 
 ZONE = ("local_gpio", "pin:26")
@@ -636,6 +637,7 @@ class TestEnrolledFirmwareChannels:
                 None,
                 FirmwareLivenessSupervisor(),
                 on_enrolled_channel=coordinator.add_enrolled_channel,
+                evaluate_safety=unevaluated,
             )
             assert subscriber is not None
             message = _telemetry_message("telemetry_single_reading")

@@ -218,7 +218,8 @@ _GATEWAY = Path(__file__).resolve().parents[1] / "ori" / "gateway"
 #: Every place gateway code names a scheduling API, reviewed: (path, enclosing
 #: function, the name, the callback a call_soon_threadsafe call passes). Outside
 #: RouteJobs, a call_soon_threadsafe only sets an event, settles a future or
-#: wakes a waiter; the created tasks are event waiters their creator cancels.
+#: wakes a waiter; the created tasks are event waiters their creator cancels, or
+#: children of a job's own TaskGroup, which ends them with the job.
 #: No run_coroutine_threadsafe site remains: every job a route starts is
 #: RouteJobs'.
 _REVIEWED = Counter(
@@ -245,6 +246,7 @@ _REVIEWED = Counter(
             "call_soon_threadsafe",
             "callback",
         ): 1,
+        ("firmware_telemetry.py", "_ingest_telemetry", "create_task", ""): 2,
         (
             "heartbeat.py",
             "_on_message",
