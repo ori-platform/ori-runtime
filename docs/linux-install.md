@@ -828,9 +828,9 @@ reports `"changed": false`.
 
 Rollback is automatic. There is no manual rollback command because there is no
 window in which you need one: if the new release fails to start or fails its
-health check, the installer restores the previous release, its config, its
-unit, and the operator identity if the run replaced it, restarts the service, and confirms the previous release is healthy before
-reporting failure.
+health check, the installer restores the previous release, its config, its unit,
+and the operator identity if the run replaced it, restarts the service, and
+confirms the previous release is healthy before reporting failure.
 
 The failure is reported as `post_install_health_failed`. Rollback goes only to
 a release whose declared policies meet the kept ones; when it is refused, the
