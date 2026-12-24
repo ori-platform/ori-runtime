@@ -557,6 +557,14 @@ release is cut.
 
 ## Fixed
 
+- **A mandatory notice is never held as an optional one's duplicate.** An outbox
+  row's identity left out the notice kind, so a Tier C safe default's
+  `protection_degraded` notice with the same event and text as its trigger's own
+  alert got no row: only the optional row, which can be withheld or abandoned,
+  remained. A mandatory kind is now part of the identity. An optional notice's
+  identity is unchanged, so one queued before the upgrade is still held once; a
+  mandatory one queued before it can be sent once more. Closes ori-runtime #1451.
+
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

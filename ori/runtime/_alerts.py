@@ -224,6 +224,7 @@ class AlertDelivery(RuntimeCore):
             action_tier=action_tier,
             trigger_name=trigger_name,
             original_ts=original_ts,
+            notice_kind=notice_kind,
         )
         alert_class = (
             None
@@ -418,6 +419,7 @@ class AlertDelivery(RuntimeCore):
             action_tier="A",
             trigger_name=trigger_name,
             original_ts=alert_ts,
+            notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
         )
         with self._first_attempt(alert_id) as attempt:
             return await self._first_safety_send(
