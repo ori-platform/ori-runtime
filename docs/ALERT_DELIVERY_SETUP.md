@@ -87,8 +87,9 @@ The runtime's WhatsApp backend is Twilio. It reads:
 | `TWILIO_AUTH_TOKEN` | Auth token |
 | `TWILIO_WHATSAPP_FROM` | Sending address, in the form `whatsapp:+14155238886` |
 
-`TWILIO_WHATSAPP_FROM` **must** start with `whatsapp:+`. The provider logs an
-error and disables delivery otherwise, rather than sending to a bare number.
+`TWILIO_WHATSAPP_FROM` **must** be `whatsapp:` in lower case, `+` and one
+international number, with no space before, in or after it. Configuration is
+refused otherwise.
 
 ### Sandbox first (same day)
 
@@ -118,7 +119,7 @@ restart, a missed inbound poll, or a second device.
 | --- | --- |
 | `startup` | site (80), connected sensor count (4), active rule count (4) |
 | `tier_a_alert` | configured-risk category (64), site (80), timestamp (32) |
-| `tier_c_approval` | proposed action (64), site (80), timestamp (32), proposal ID (16), expiry (24) |
+| `tier_c_approval` | proposed action (64), site (80), timestamp (32), reply code (16), expiry (24) |
 | `tier_c_escalation` | proposal ID (16), site (80), timestamp (32), safe-default outcome (16) |
 
 Submit these four exact English (`en`) utility templates. The names are
@@ -171,8 +172,10 @@ in one variable recreates the free-form path inside a nominal template. The
 detailed reasoning remains in SMS and the audit/dashboard surfaces.
 
 The runtime sends no free-form WhatsApp text, a reply inside the 24-hour window
-included. A remote command received on WhatsApp runs and is recorded, and its
-result is not sent back there.
+included. A remote command sent on WhatsApp is verified, run and recorded only
+while a Tier B approval request is waiting for that number's reply on WhatsApp;
+at any other time it is passed over, with nothing run or recorded. Its result
+is never sent back there. Send remote commands by SMS.
 
 #### The enrolment possession template
 
@@ -203,6 +206,13 @@ client is ready.
   SMS does not answer for them.
 - Requests to Twilio are spaced, and wait out a rate limit. A reply read after
   its ask expired approves nothing.
+- Each approver may leave 10 messages a minute (a burst of 5), and all of them
+  together 30 (a burst of 10). One past that waits and is read again, so a
+  backlog that arrives at once loses none, up to an approver's newest 100.
+- Twilio's clock and the device's may differ by up to five minutes. A device
+  clock further ahead than that when the runtime starts leaves the poll reading
+  nothing until real time passes the start time it showed, less the five
+  minutes, or the clock is corrected.
 
 ### Production WhatsApp (long lead time)
 
