@@ -65,6 +65,20 @@ class AppNoticeStore(AlertReportStore):
             key_identity,
         )
 
+    async def enrolled_phone_numbers(self) -> tuple[str, ...]:
+        """Every number an approver is, was or is being enrolled under."""
+        return await self._run_read(self._enrolled_phone_numbers_sync)
+
+    @staticmethod
+    def _enrolled_phone_numbers_sync(conn: sqlite3.Connection) -> tuple[str, ...]:
+        rows = conn.execute(
+            "SELECT value FROM approver_credentials WHERE channel IN ('sms', 'whatsapp')"
+            " UNION SELECT value FROM approver_pending_phone"
+            " UNION SELECT value FROM approver_tombstones"
+            " WHERE value LIKE '+%' OR value LIKE 'whatsapp:+%'"
+        ).fetchall()
+        return tuple(str(row[0]) for row in rows)
+
     def _open_app_notice_sync(
         self,
         members: Mapping[str, object],

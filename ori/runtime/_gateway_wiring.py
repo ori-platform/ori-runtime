@@ -507,6 +507,7 @@ def build_app_notices(
     *,
     switch_on: Callable[[], bool],
     contacts: Callable[[], Iterable[str]],
+    secrets_held: Iterable[str],
 ) -> tuple[AppNotices, AppNoticePublisher] | None:
     """app-notice/v1's attempts and their publisher, or None where notices are
     not reported or the route cannot be built.
@@ -539,6 +540,7 @@ def build_app_notices(
         seal=signer.sign_app_notice_record,
         switch_on=switch_on,
         contacts=contacts,
+        secrets_held=secrets_held,
     )
     return notices, publisher
 

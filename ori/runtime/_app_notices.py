@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 REMEMBERED_NOTICES = 1024
 _PHONE_NUMBER = re.compile(r"\+\d{7,15}(?!\d)")
 _WITHHELD_NUMBER = "[number withheld]"
+_WITHHELD_SECRET = "[secret withheld]"
 
 
 def _written_as(contact: str) -> re.Pattern[str]:
@@ -48,16 +49,23 @@ def _written_as(contact: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\d)(?:(?:\+|00)?{spaced(digits)}{national})(?!\d)")
 
 
-def display_text(message: str, contacts: Iterable[str] = ()) -> str:
-    """*message* as the record's `text`: no phone number, at most 512 bytes.
+def display_text(
+    message: str, contacts: Iterable[str] = (), secrets_held: Iterable[str] = ()
+) -> str:
+    """*message* as the record's `text`: nothing held, at most 512 bytes.
 
-    An international number, and each of *contacts* as `_written_as` finds it, is
-    replaced, and the end is cut on a character boundary.
+    Each of *secrets_held* is replaced wherever it stands exactly; so is each of
+    *contacts*, and as `_written_as` finds it; and any international number. The
+    end is cut last, on a character boundary, so no cut hides part of one.
     """
     text = str(message)
-    for contact in contacts:
-        if contact:
-            text = _written_as(contact).sub(_WITHHELD_NUMBER, text)
+    for secret in secrets_held:
+        text = text.replace(secret, _WITHHELD_SECRET)
+    held = sorted({contact for contact in contacts if contact}, key=len, reverse=True)
+    for contact in held:
+        text = _written_as(contact).sub(_WITHHELD_NUMBER, text)
+    for contact in held:
+        text = text.replace(contact, _WITHHELD_NUMBER)
     text = _PHONE_NUMBER.sub(_WITHHELD_NUMBER, text)
     # An unpaired surrogate has no UTF-8 form, so it is shown as `?`.
     return (
@@ -79,6 +87,7 @@ class AppNotices:
         seal: SealRecord,
         switch_on: Callable[[], bool],
         contacts: Callable[[], Iterable[str]] = tuple,
+        secrets_held: Iterable[str] = (),
     ) -> None:
         self._store = store
         self._device_id = device_id
@@ -86,6 +95,7 @@ class AppNotices:
         self._seal = seal
         self._switch_on = switch_on
         self._contacts = contacts
+        self._secrets_held = tuple(secrets_held)
         self._log = CoalescedWarning(logger)
         self._raised: OrderedDict[str, None] = OrderedDict()
 
@@ -163,13 +173,17 @@ class AppNotices:
         key_identity: str,
     ) -> None:
         try:
+            contacts = (
+                *self._contacts(),
+                *await self._store.enrolled_phone_numbers(),
+            )
             if await self._store.open_app_notice(
                 delivery_attempt_id=secrets.token_hex(16),
                 device_id=self._device_id,
                 alert_id=alert_id,
                 notice=notice,
                 alert_class=alert_class,
-                text=display_text(text, self._contacts()),
+                text=display_text(text, contacts, self._secrets_held),
                 created_at_ms=created_at_ms,
                 seal=self._seal,
                 attempted_at_ms=attempted_at_ms,
