@@ -273,7 +273,7 @@ Not on the strength of any argument available today. Each of the following is a
 separate prerequisite, and all of them are necessary:
 
 1. **Platform qualification of what a reset does to the actuator.**
-   `docs/evidence/2026-09-01-pi4-gpio-controller-loss.md` covers power loss, a
+   `docs/evidence/2026-09-01-pi4-gpio-controller-loss.md` covers removal of the Pi's power, a
    process killed outright, a controlled stop, and a `sysrq-b` reset. A genuine
    watchdog expiry was not induced, and is not implied by the `sysrq-b` result.
    Required evidence: the measured pad and coil state through a real watchdog

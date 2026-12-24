@@ -294,7 +294,7 @@ where it was commanded.
 
 This is why a binding's `de_energised_terminal_state` describes what the circuit
 does when the **coil loses power**, and not what it does when the controller
-dies. The two were discussed together before they were measured apart.
+dies.
 
 Releasing the pin leaves the line undriven. That stands in for none of the
 controller-loss conditions: the operation does not read back the
