@@ -7,6 +7,7 @@ import logging
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,24 +21,23 @@ from ori.security.commissioning.profiles import (
     load_shipped_profile_set,
 )
 from ori.state.store import StateStore, TripJournal
-from tests.waiting import latency_bounds_apply, wait_until
+from tests.waiting import DEADLINE_S, latency_bounds_apply, wait_until
 
-RATIFIED = load_profile_set(
-    [
-        {
-            "v": 1,
-            "id": "fixture.overcurrent.v1",
-            "status": "ratified",
-            "observes": {"quantity": "current", "unit": "ampere"},
-            "condition": {
-                "kind": "upper_capacity_multiplier",
-                "capacity_parameter": "rated_capacity_amps",
-                "multiplier": 2.0,
-            },
-            "outcome": "open_protected_circuit",
-        }
-    ]
-)
+RATIFIED_RECORDS = [
+    {
+        "v": 1,
+        "id": "fixture.overcurrent.v1",
+        "status": "ratified",
+        "observes": {"quantity": "current", "unit": "ampere"},
+        "condition": {
+            "kind": "upper_capacity_multiplier",
+            "capacity_parameter": "rated_capacity_amps",
+            "multiplier": 2.0,
+        },
+        "outcome": "open_protected_circuit",
+    }
+]
+RATIFIED = load_profile_set(RATIFIED_RECORDS)
 
 
 def zone(zone_id: str = "main-distribution", *, terminal: str = "open") -> AcceptedZone:
@@ -486,6 +486,179 @@ async def test_deferred_gate_is_zonal_across_a_shared_sensor(store: StateStore) 
     await registry.observe_reading(hungry.sensor_id, 25.0, "ampere", 1.0)
     assert commander.outcome_calls == [("hungry-zone", "open_protected_circuit")]
     assert commander.startup_calls == ["calm-zone"]
+
+
+HIGHER = {
+    "v": 1,
+    "id": "fixture.overcurrent.v2",
+    "status": "ratified",
+    "observes": {"quantity": "current", "unit": "ampere"},
+    "condition": {
+        "kind": "upper_capacity_multiplier",
+        "capacity_parameter": "rated_capacity_amps",
+        "multiplier": 2.4,
+    },
+    "outcome": "open_protected_circuit",
+}
+FIRST = ("main-distribution", "fixture.overcurrent.v1")
+SECOND = ("main-distribution", "fixture.overcurrent.v2")
+SENSOR = "main-distribution-current"
+
+
+class SlowCommander(FakeCommander):
+    """Holds the first command until the test answers it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.answer = asyncio.Event()
+
+    async def command_outcome(self, zone_id: str, outcome: str) -> bool:
+        accepted = await super().command_outcome(zone_id, outcome)
+        if len(self.outcome_calls) == 1:
+            await self.answer.wait()
+        return accepted
+
+
+class Notices:
+    def __init__(self, commander: FakeCommander) -> None:
+        self._commander = commander
+        self.commands_before: list[int] = []
+
+    async def send(
+        self, *, kind: str, zone_id: str, profile_id: str, message: str
+    ) -> bool:
+        self.commands_before.append(len(self._commander.outcome_calls))
+        return True
+
+
+async def two_profiles(
+    store: StateStore, commander: FakeCommander, *zones: AcceptedZone
+) -> SafetyRegistry:
+    """Two pairs on one sensor, tripping above 20 A and above 24 A."""
+    registry = SafetyRegistry(
+        load_profile_set([*RATIFIED_RECORDS, HIGHER]),
+        zones or (zone(),),
+        TripJournal(store),
+        commander,
+        binding_seq=4,
+        alert_sink=Notices(commander),
+    )
+    await registry.start()
+    return registry
+
+
+async def test_a_slow_command_never_lets_an_older_reading_judge_last(
+    store: StateStore,
+) -> None:
+    commander = SlowCommander()
+    registry = await two_profiles(store, commander)
+    older = asyncio.create_task(registry.observe_reading(SENSOR, 22.0, "ampere", 1.0))
+    await wait_until(lambda: commander.outcome_calls, what="the first command")
+    [_, newer] = await registry.observe_reading(SENSOR, 25.0, "ampere", 1.0)
+    assert (newer.pair, newer.tripped) == (SECOND, True)
+    commander.answer.set()
+    assert [d.tripped for d in await older] == [True, False]
+    assert registry._machines[SECOND]._condition_active is True
+    assert len(commander.outcome_calls) == 2
+
+
+async def test_one_pairs_slow_command_delays_no_other_and_repeats_none(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every trip a reading causes is commanded together, and the retry loop
+    commands none of them while its intent or its command is outstanding."""
+    commander = SlowCommander()
+    registry = await two_profiles(store, commander)
+    append, appended = registry._journal.append_intent, asyncio.Event()
+
+    async def held(*pair: str, **intent: Any) -> None:  # noqa: ANN401
+        await appended.wait()
+        await append(*pair, **intent)
+
+    monkeypatch.setattr(registry._journal, "append_intent", held)
+    commanded: list[int] = []
+    observing = asyncio.create_task(
+        registry.observe_reading(
+            SENSOR,
+            25.0,
+            "ampere",
+            1.0,
+            commanded=lambda: commanded.append(len(commander.outcome_calls)),
+        )
+    )
+    for _ in range(5):
+        await asyncio.sleep(0)
+        retried = registry.retry_pending_once()
+        assert await asyncio.wait_for(retried, timeout=DEADLINE_S) == 0
+    assert commander.outcome_calls == []
+    appended.set()
+    await wait_until(
+        lambda: registry._machines[SECOND].command_status == "command_issued",
+        what="the second pair's answer",
+    )
+    assert await registry.retry_pending_once() == 0
+    assert commanded == []
+    commander.answer.set()
+    assert [d.driver_accepted for d in await observing] == [True, True]
+    assert commanded == [2]
+    assert len(commander.outcome_calls) == 2
+
+
+async def test_a_pair_that_cannot_be_judged_stops_no_other_trip_and_no_close(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commander = FakeCommander()
+    calm = replace(
+        zone("calm-zone", terminal="closed"),
+        sensor_id=SENSOR,
+        rated_capacity_value=14.0,
+    )
+    registry = await two_profiles(store, commander, zone(), calm)
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("machine defect")
+
+    monkeypatch.setattr(registry._machines[FIRST], "observe", broken)
+    with pytest.raises(RuntimeError, match="machine defect"):
+        await registry.observe_reading(SENSOR, 25.0, "ampere", 1.0)
+    assert commander.outcome_calls == [("main-distribution", "open_protected_circuit")]
+    assert registry._machines[SECOND].command_status == "command_issued"
+    assert "calm-zone" not in commander.startup_calls
+
+
+async def test_a_command_that_raises_stops_no_other_pairs_command(
+    store: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commander = FakeCommander()
+    registry = await two_profiles(store, commander)
+
+    def broken() -> None:
+        raise RuntimeError("lease defect")
+
+    monkeypatch.setattr(registry._machines[FIRST], "begin_driver_attempt", broken)
+    commanded: list[int] = []
+    with pytest.raises(RuntimeError, match="lease defect"):
+        await registry.observe_reading(
+            SENSOR, 25.0, "ampere", 1.0, commanded=lambda: commanded.append(1)
+        )
+    assert registry._machines[SECOND].command_status == "command_issued"
+    assert commanded == [1]
+
+
+async def test_a_trip_is_commanded_before_another_pairs_notice(
+    store: StateStore,
+) -> None:
+    """The first zone rejects the reading in its own unit; the second trips."""
+    commander = FakeCommander()
+    odd = replace(zone("a-zone"), sensor_id=SENSOR)
+    registry = await two_profiles(store, commander, odd, zone())
+    pair = ("a-zone", "fixture.overcurrent.v1")
+    registry._active[pair] = replace(registry._active[pair], unit="milliampere")
+    sink = registry._alert_sink
+    assert isinstance(sink, Notices)
+    await registry.observe_reading(SENSOR, 25.0, "ampere", 1.0)
+    assert sink.commands_before
+    assert min(sink.commands_before) == len(commander.outcome_calls) > 0
 
 
 class HeldIntentJournal(TripJournal):
