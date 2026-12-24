@@ -633,6 +633,19 @@ release is cut.
   into its answer is not supported. With causal memory enabled (it is off by
   default), an answer cached before the upgrade can still be replayed. Closes ori-runtime #1447.
 
+- **A burst of readings no longer skips skill hooks, and an average no longer
+  costs more as history grows.** The hook queue held four calls and skipped
+  the fifth at once, so readings that arrived together lost the notices that
+  need a hook. It now takes every call: a sensor has at most one waiting, and
+  a call still queued at its two-second deadline is withdrawn and counted.
+  `avg_last_hours`, behind a hook's `avg_hours` and a condition's `avg_24h`,
+  summed every row in its window on every reading. The store now keeps exact
+  sums per five-minute slot in memory and reads only the rows it has not
+  counted. The rows averaged are the same, and the sum is rounded once, so an
+  average can differ from the earlier one in the last places of the number.
+  The first average of a sensor after a start still reads its whole window,
+  and one asked over more than the raw retention also reads its rolled-up
+  rows. Refs ori-runtime #1374.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof
