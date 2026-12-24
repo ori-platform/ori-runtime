@@ -20,7 +20,6 @@ import pytest
 from ori.actions.alert_delivery import AlertSendReceipt, InboundApprovalResponse
 from ori.gateway.export import GatewayExportResponder
 from ori.network.events import ActionTier, OriEvent, ReasoningResult, SensorReading
-from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.security.approvers.forms import PhoneIngress
 from ori.state._tier_c import (
@@ -30,6 +29,7 @@ from ori.state._tier_c import (
 )
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import APPROVER, install
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.waiting import drained
 
 

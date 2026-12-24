@@ -2514,8 +2514,8 @@ class TestATriggerInFlightDoesNotMatchAgain:
     ):
         """Through the real dispatcher: a NO or an unanswered window is
         `proposal_opened`, which consumes, so the next reading proposes nothing."""
-        from ori.reasoning.action_dispatcher import ActionDispatcher
         from tests import host_tier_c_approver
+        from tests.targets import TargetedDispatcher as ActionDispatcher
 
         host_tier_c_approver.install(monkeypatch)
 

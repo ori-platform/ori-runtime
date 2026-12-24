@@ -403,7 +403,7 @@ async def test_coap_action_refuses_userinfo_before_sending(
         patch("ori.actions.coap._AIOCOAP_AVAILABLE", True),
         patch("ori.actions.coap._aiocoap", object()),
     ):
-        assert await action.execute_command("open_valve") is False
+        assert action.resolve("open_valve") is None
     assert "must not carry a username or password" in caplog.text
     assert _secret_free(caplog.text)
 

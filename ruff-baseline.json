@@ -8,23 +8,20 @@
     "C4",
     "PIE"
   ],
-  "total": 3067,
+  "total": 3064,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
       "PLR0912": 1
     },
     "ori/actions/coap.py": {
-      "PLR0911": 2
+      "PLR0911": 1
     },
     "ori/actions/executor_targets.py": {
       "PLR0911": 1
     },
     "ori/actions/logger.py": {
       "SIM105": 2
-    },
-    "ori/actions/process_manager.py": {
-      "PLR0911": 1
     },
     "ori/actions/sms.py": {
       "ANN401": 3,
@@ -316,7 +313,7 @@
       "ANN401": 5
     },
     "ori/reasoning/action_dispatcher/_dispatcher.py": {
-      "ANN401": 51,
+      "ANN401": 50,
       "PLR0911": 2,
       "PLR0912": 5,
       "SIM102": 3

@@ -315,8 +315,8 @@ async def test_the_dispatcher_asks_the_enrolled_approver_through_its_registry(
     """Host-state Tier C through the real dispatcher and registry, no stand-ins:
     the ask goes to the enrolled approver, and to nobody without a registry."""
     from ori.network.events import ReasoningResult
-    from ori.reasoning.action_dispatcher import ActionDispatcher
     from ori.reasoning.elevator import SkillContext
+    from tests.targets import TargetedDispatcher as ActionDispatcher
     from tests.test_tier_c_governed_approval import _event, _HostSkill
 
     monkeypatch.delenv("AT_API_KEY", raising=False)

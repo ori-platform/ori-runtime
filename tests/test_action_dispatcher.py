@@ -25,9 +25,10 @@ from ori.network.events import (
     SensorReading,
 )
 from ori.policy.device_policy import DevicePolicy
-from ori.reasoning.action_dispatcher import ActionDispatcher
+from ori.reasoning.action_dispatcher._core import DispatcherCore
 from ori.reasoning.action_dispatcher._dispatcher import _PROPOSAL_ID_ALPHABET
 from ori.reasoning.action_taken import NO_EXECUTOR
+from ori.reasoning.action_targets import on_target
 from ori.reasoning.approval_replies import classify_approval_response
 from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.elevator import SkillContext
@@ -35,6 +36,8 @@ from ori.security.approvers.forms import PhoneIngress
 from ori.security.offline_tokens import TokenVerificationResult
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import APPROVER, install
+from tests.targets import FixedTarget
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.waiting import drained, settle, wait_until
 
 
@@ -47,7 +50,7 @@ def _enrolled_host_approver(monkeypatch: pytest.MonkeyPatch) -> None:
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 
-def _phone_reply(d: ActionDispatcher, reply: object) -> AsyncMock:
+def _phone_reply(d: DispatcherCore, reply: object) -> AsyncMock:
     """A listener answering *reply* for the ask it is asked about.
 
     A phone reply decides only when it names the ask's reply code
@@ -2809,7 +2812,7 @@ class TestOfflineTokenApproval:
             result = await d._approval_workflow(
                 "terminate_process",
                 ActionTier.HARD_PHYSICAL,
-                _context(),
+                on_target(_context(), FixedTarget()),
                 _result(),
                 "log_to_dashboard",
                 1,

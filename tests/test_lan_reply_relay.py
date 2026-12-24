@@ -340,7 +340,9 @@ async def test_a_message_on_the_wire_is_recorded_then_acknowledged(
 # -- the proposal projection ------------------------------------------------
 
 
-async def _open_now(site: Site, proposal_id: str = PROPOSAL) -> None:
+async def _open_now(
+    site: Site, proposal_id: str = PROPOSAL, zone_id: str = "zone-1"
+) -> None:
     created = now_ms()
     assert (
         await site.store.create_tier_c_proposal(
@@ -348,7 +350,7 @@ async def _open_now(site: Site, proposal_id: str = PROPOSAL) -> None:
             proposal_id=proposal_id,
             device_id=DEVICE,
             action="open_protected_circuit",
-            zone_id="zone-1",
+            zone_id=zone_id,
             outcome="open",
             safe_default_action="notify_operator",
             binding_digest="sha256:" + "0" * 64,
@@ -404,7 +406,7 @@ async def test_an_open_proposal_is_shown_once_and_withdrawn_when_closed(
         expected_request_id=PROPOSAL,
     )
     assert verified.payload["site_id"] == "site-1"
-    assert verified.payload["summary"] == "Open protected circuit"
+    assert verified.payload["summary"] == "Open protected circuit on zone zone-1"
     assert verified.payload["authority_snapshot_digest"].startswith("sha256:")
     await store.record_lan_reply(await _reply(site), _spki(), site.registry)
     surfaced = await store.consume_lan_reply(PROPOSAL, site.registry)
@@ -470,10 +472,35 @@ async def test_nothing_is_shown_while_down_or_without_a_verified_site(
     assert wire.sent == []
 
 
-def test_a_summary_names_the_action_and_nothing_longer_than_its_bound() -> None:
-    assert summary_for("open_protected_circuit") == "Open protected circuit"
-    assert summary_for("") == "Tier C approval"
-    assert summary_for("x" * 300) == "Tier C approval"
+def test_a_summary_names_the_action_and_its_zone_whole_or_not_at_all() -> None:
+    assert summary_for("open_protected_circuit", "main") == (
+        "Open protected circuit on zone main"
+    )
+    assert summary_for("trip_relay", "a\nb") == "Trip relay on zone a\\nb"
+    fits = "z" * (256 - len("Trip relay on zone "))
+    assert summary_for("trip_relay", fits) == f"Trip relay on zone {fits}"
+    # Bytes, not characters; and nothing that names only half of it.
+    for action, zone in (
+        ("trip_relay", fits + "z"),
+        ("trip_relay", "\u00e9" * 120),
+        ("", "main"),
+        ("trip_relay", " "),
+    ):
+        assert summary_for(action, zone) is None
+
+
+async def test_a_proposal_whose_zone_does_not_fit_is_not_shown(
+    store: StateStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    site = Site(store)
+    await site.seeded()
+    await _open_now(site, zone_id="z" * 300)
+    wire = _Wire()
+    projector = _projector(store, site, wire)
+    await projector.project_once()
+    await projector.project_once()
+    assert wire.sent == []
+    assert caplog.text.count("is not shown") == 1
 
 
 # -- wiring ---------------------------------------------------------------

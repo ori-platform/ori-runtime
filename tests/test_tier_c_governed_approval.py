@@ -36,6 +36,7 @@ from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.approvers_seed import admitting, answering_approver, seed_sms_approver
 from tests.host_tier_c_approver import install
+from tests.targets import FixedTarget
 from tests.waiting import HOLD_S, drained, settle, wait_until
 
 DEVICE = "energy-monitor-ikeja-01"
@@ -2190,7 +2191,8 @@ async def test_a_joiner_on_the_host_state_workflow_is_not_executed_after_a_no(
 
         dispatcher.register_executor("terminate_process", terminate)
         dispatcher.register_resource_resolver(
-            "terminate_process", lambda _context: {"target": "pid:4242"}
+            "terminate_process",
+            lambda _context: FixedTarget(resource={"target": "pid:4242"}),
         )
 
         async def propose() -> Any:

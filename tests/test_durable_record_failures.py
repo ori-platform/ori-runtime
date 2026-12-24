@@ -19,9 +19,10 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from ori.reasoning.action_dispatcher import ActionDispatcher, ActionTier
+from ori.reasoning.action_dispatcher import ActionTier
 from ori.runtime import OriRuntime
 from ori.state.store import StateStore
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.test_action_dispatcher import _context, _result
 from tests.waiting import drained
 

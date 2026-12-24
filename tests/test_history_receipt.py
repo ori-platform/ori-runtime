@@ -31,12 +31,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from ori.network.events import OriEvent, SensorReading, StoredReading
-from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.skills.loader import SkillLoader, SkillValidationError
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
 from tests.store_layout import freeze_store_clock, state_store_modules
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.test_action_dispatcher import FakeSkill, _result
 from tests.waiting import drained
 

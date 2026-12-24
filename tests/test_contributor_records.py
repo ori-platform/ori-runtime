@@ -22,6 +22,7 @@ import pytest
 from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.resource_gate import ResourceGate
 from ori.state.store import StateStore, _check_action_record_shape
+from tests.targets import FixedTarget
 from tests.test_tier_d_never_waits_on_evidence import (
     BOUND,
     _context,
@@ -163,7 +164,8 @@ async def test_an_approval_gated_tier_b_joiner_asks_no_operator(tmp_path: Path) 
 
         dispatcher.register_executor("terminate_process", terminate)
         dispatcher.register_resource_resolver(
-            "terminate_process", lambda _context: {"target": "pid:4242"}
+            "terminate_process",
+            lambda _context: FixedTarget(resource={"target": "pid:4242"}),
         )
 
         async def no_operator(*_args: Any, **_kwargs: Any) -> Any:
