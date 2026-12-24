@@ -2352,8 +2352,8 @@ class EvidenceDeliveryLedger:
         the courier has not queued. A withdrawn or refused copy still counts,
         since its bytes are kept; a queued one left only through a handoff
         recorded before the stop (`note_artifact_attempt`). A retired
-        identity's artifacts never count, nor does a copy naming no text
-        device id. An artifact entered stopped
+        identity's artifacts never count, nor does a checkpoint naming
+        no text device id. An artifact entered stopped
         custody when the first stop covering it was recorded, or when it was
         sealed if that was later. Diagnostics only.
         """
