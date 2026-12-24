@@ -96,65 +96,6 @@ and no `whatsapp` approver can enrol.
 
 ### Sandbox first (same day)
 
-1. Create the account on the role address and verify it.
-2. Use the **sandbox** application. Its username is literally `sandbox`.
-3. Generate an API key for the sandbox app.
-4. Add the destination handset to the sandbox's allowed test numbers. Sandbox
-   will only deliver to numbers you have registered.
-5. Set `AT_USERNAME=sandbox`, `AT_API_KEY=<key>`, and leave `AT_SENDER_ID`
-   unset — sandbox delivers from a shared shortcode and ignores custom senders.
-
-Sandbox proves the wiring: credentials, SDK initialisation, the send path, and
-the runtime's own failover logic. It does **not** prove sender identity or
-production deliverability.
-
-### Live (start now — this is the long pole)
-
-1. Create a **live application** in the same account and generate its own API
-   key. The live key is not the sandbox key.
-2. Top up credit. Nigerian routes are billed per message part; a long reasoned
-   alert is several parts.
-3. **Register the alphanumeric sender ID.** This is the step with real lead
-   time. Nigerian networks require sender IDs to be registered and approved
-   before alphanumeric senders are delivered, and unregistered senders are
-   commonly dropped or rewritten. Submit `ORI` (or the chosen sender) as early
-   as possible and expect the approval to take days to weeks, not hours.
-4. Once approved, set `AT_USERNAME` to the live application username and
-   `AT_SENDER_ID` to the approved sender.
-
-Configure both the **Incoming Messages** and **Delivery Reports** callback URLs
-in the live application. They may target the same signing bridge and runtime
-path: inbound messages contain `from` and `text`, while delivery reports contain
-`id` and `status`, and the runtime dispatches them by shape. The bridge must
-apply the production controls in `SMS_WEBHOOK_SECURITY.md`; a raw provider
-callback cannot generate Ori's HMAC headers itself.
-
-**Plan the freeze around step 3.** If the sender ID is not approved in time, the
-demo can still run on sandbox or on a numeric sender, but the message will not
-carry the brand identity. Decide which of those is acceptable rather than
-discovering it on the day.
-
----
-
-## 2. Twilio — WhatsApp
-
-The runtime's WhatsApp backend is Twilio. It reads:
-
-| Variable | Meaning |
-| --- | --- |
-| `TWILIO_ACCOUNT_SID` | Account SID |
-| `TWILIO_AUTH_TOKEN` | Auth token |
-| `TWILIO_WHATSAPP_FROM` | Sending address, in the form `whatsapp:+14155238886` |
-
-`TWILIO_WHATSAPP_FROM` **must** be `whatsapp:` in lower case, `+` and one
-international number, with no space before, in or after it. An address that does not start
-with `whatsapp:+`, in capitals or not, is refused at start. One that does, but is not
-that exact form, still sends alerts as the provider reads it, and receives
-nothing: the runtime logs a CRITICAL line, no WhatsApp reply counts and no
-`whatsapp` approver can enrol.
-
-### Sandbox first (same day)
-
 1. Create the Twilio account on the role address and verify it.
 2. Open the WhatsApp sandbox. It gives a shared sending number and a join
    phrase.

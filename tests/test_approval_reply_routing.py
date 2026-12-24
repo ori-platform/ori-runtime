@@ -293,6 +293,13 @@ async def test_the_whatsapp_listener_passes_over_another_proposals_reply() -> No
         )
 
     class Provider:
+        can_read = True
+
+        async def read_inbound(
+            self, since_ms: int, from_number: str | None = None
+        ) -> None:
+            return None
+
         async def send_template(self, to: str, template_id: str, variables: Any):
             return AlertSendReceipt.accepted_without_provider_receipt(
                 channel="whatsapp"

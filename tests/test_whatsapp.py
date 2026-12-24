@@ -189,6 +189,13 @@ async def test_submit_never_raises_even_on_exception():
     """submit() returns a refusal rather than propagating provider failure."""
 
     class _ExplodingProvider:
+        can_read = True
+
+        async def read_inbound(
+            self, since_ms: int, from_number: str | None = None
+        ) -> None:
+            return None
+
         async def send_template(self, to, template_id, variables):
             raise RuntimeError("network down")
 
@@ -267,6 +274,13 @@ async def test_listen_polls_until_reply_arrives():
     call_count = 0
 
     class _DelayedProvider:
+        can_read = True
+
+        async def read_inbound(
+            self, since_ms: int, from_number: str | None = None
+        ) -> None:
+            return None
+
         async def send_template(self, to, template_id, variables):
             return AlertSendReceipt.accepted_without_provider_receipt(
                 channel="whatsapp"
@@ -467,6 +481,13 @@ async def test_custom_provider_is_used_exclusively():
     class _RecordingProvider:
         called_with: tuple | None = None
 
+        can_read = True
+
+        async def read_inbound(
+            self, since_ms: int, from_number: str | None = None
+        ) -> None:
+            return None
+
         async def send_template(self, to, template_id, variables):
             _RecordingProvider.called_with = (to, template_id, variables)
             return AlertSendReceipt.accepted_without_provider_receipt(
@@ -514,6 +535,13 @@ async def test_since_ms_catches_reply_sent_before_listen_starts():
 
     class _TimestampAwareProvider:
         """Returns REPLY only for queries with since_ms earlier than REPLY_MS."""
+
+        can_read = True
+
+        async def read_inbound(
+            self, since_ms: int, from_number: str | None = None
+        ) -> None:
+            return None
 
         async def send_template(self, to, template_id, variables):
             return AlertSendReceipt.accepted_without_provider_receipt(

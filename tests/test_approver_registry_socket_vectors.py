@@ -91,6 +91,9 @@ def test_the_corpus_is_the_contracts() -> None:
 
 
 class _Minter:
+    def whatsapp_possession_code(self) -> str:
+        raise AssertionError("no WhatsApp code is minted here")
+
     def __init__(self, minted: dict[str, str] | None) -> None:
         self._minted = minted or {}
 

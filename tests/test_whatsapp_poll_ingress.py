@@ -1585,6 +1585,18 @@ async def test_the_tier_b_listener_takes_no_registry_text(
     assert heard == "NO"
 
 
+@pytest.mark.parametrize("sender", [" " + BUSINESS, "+14155238886", "whatsapp:1"])
+async def test_an_address_without_the_whatsapp_prefix_submits_nothing(
+    monkeypatch: pytest.MonkeyPatch, twilio: _Twilio, sender: str
+) -> None:
+    monkeypatch.setenv("TWILIO_WHATSAPP_FROM", sender)
+    provider = _provider()
+    receipt = await provider.send_template("whatsapp:" + OPERATOR, "HX" + "1" * 32, ())
+    assert receipt.error == "credentials_not_configured"
+    assert await provider.read_inbound(0) is None
+    assert twilio.sent == [] and twilio.requests == []
+
+
 @pytest.mark.parametrize("sender", [BUSINESS + " ", "WhatsApp:+14155238886"])
 async def test_an_address_no_record_can_carry_still_sends_but_reads_nothing(
     monkeypatch: pytest.MonkeyPatch, twilio: _Twilio, sender: str

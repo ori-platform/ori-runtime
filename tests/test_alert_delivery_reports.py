@@ -96,6 +96,11 @@ class _Clock:
 
 
 class _WhatsAppProvider:
+    can_read = True
+
+    async def read_inbound(self, since_ms: int, from_number: str | None = None) -> None:
+        return None
+
     def __init__(self, answer: Any = "accept", delay_s: float = 0.0) -> None:
         self.answer = answer
         self.delay_s = delay_s

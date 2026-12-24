@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from ori.actions.alert_delivery import (
+    AlertSendReceipt,
     InboundWhatsAppMessage,
 )
 from ori.actions.sms import SMSAction
@@ -137,12 +138,18 @@ async def _seed_security_incident(
 
 
 class _InboxWhatsAppProvider:
+    can_read = True
+
+    async def read_inbound(self, since_ms: int, from_number: str | None = None) -> None:
+        return None
+
     def __init__(self, inbox: list[str]) -> None:
         self.inbox = inbox
         self.sent: list[tuple[str, str]] = []
 
     async def send_template(self, to, template_id, variables):
         self.sent.append((to, template_id))
+        return AlertSendReceipt.accepted_without_provider_receipt(channel="whatsapp")
 
     async def get_incoming(self, from_number: str, since_ms: int):
         messages, self.inbox = self.inbox[:], []
@@ -161,6 +168,11 @@ class _InboxWhatsAppProvider:
 
 
 class _RepeatingWhatsAppProvider:
+    can_read = True
+
+    async def read_inbound(self, since_ms: int, from_number: str | None = None) -> None:
+        return None
+
     def __init__(self, repeated: str, final: str) -> None:
         self.repeated = repeated
         self.final = final
@@ -169,6 +181,7 @@ class _RepeatingWhatsAppProvider:
 
     async def send_template(self, to, template_id, variables):
         self.sent.append((to, template_id))
+        return AlertSendReceipt.accepted_without_provider_receipt(channel="whatsapp")
 
     async def get_incoming(self, from_number: str, since_ms: int):
         self.calls += 1

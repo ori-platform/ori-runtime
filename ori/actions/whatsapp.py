@@ -198,7 +198,9 @@ class TwilioProvider:
         self._next_read_monotonic = 0.0
         self._backoff_until_monotonic = 0.0
         self._logged_at: dict[str, float] = {}
-        self._ready = bool(self._sid and self._token and self._from)
+        self._ready = bool(
+            self._sid and self._token and self._from.lower().startswith("whatsapp:+")
+        )
         # Sending keeps the provider's own reading of the address.
         self._can_read = self._ready and whatsapp_number(self._from) is not None
         if self._ready and not self._can_read:
@@ -210,7 +212,8 @@ class TwilioProvider:
         if not self._ready:
             logger.warning(
                 "TwilioProvider: TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / "
-                "TWILIO_WHATSAPP_FROM are not set — WhatsApp delivery disabled."
+                "TWILIO_WHATSAPP_FROM (whatsapp:+...) are not set — WhatsApp "
+                "delivery disabled."
             )
 
     # ------------------------------------------------------------------

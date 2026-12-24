@@ -175,6 +175,9 @@ def _value(channel: str, symbolic: str) -> str:
 
 
 class _Minter:
+    def whatsapp_possession_code(self) -> str:
+        raise AssertionError("no WhatsApp code is minted here")
+
     def __init__(self) -> None:
         self.next: dict[str, str] = {}
 
