@@ -34,8 +34,9 @@ def recovery_context(
     """A context for the proposal *row* names.
 
     Its event time is the proposal's creation time, so a safe-default notice
-    attempted again after a restart, whichever path first attempted it, has
-    the same outbox identity and is held once.
+    first attempted under this context and attempted again after a restart has
+    the same outbox identity and is held once. One first attempted under the
+    live event's own context has another.
     """
     at, received = now_ms(), 0
     created = row.get("created_at_ms")

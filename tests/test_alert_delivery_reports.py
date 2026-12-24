@@ -450,9 +450,9 @@ async def test_an_optional_notice_waits_its_bound_for_its_attempt_write(
     assert provider.calls == 1
 
 
-@pytest.mark.parametrize("kinds", [("optional", "tier_d", "protection_degraded")])
-async def test_a_notice_of_another_kind_is_another_row(rig, kinds) -> None:
+async def test_a_notice_of_another_kind_is_another_row(rig) -> None:
     """The same event and text: a mandatory notice is never held as another's."""
+    kinds = ("optional", "tier_d", "protection_degraded")
     for _ in range(2):
         for kind in kinds:
             assert await rig.notify(rig.sender(_WhatsAppProvider()), notice_kind=kind)
