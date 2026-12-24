@@ -1508,10 +1508,10 @@ class IntelligenceElevator:
     ) -> str:
         """Build a plain-text prompt from the event and skill metadata.
 
-        *fixed* builds the gateway's: the runtime's own question, never the
-        package's template, which reaches the local tier only.
+        *fixed* builds the gateway's: the runtime's own rules and question, never
+        the package's template, which reaches the local tier only.
         """
-        lines: list[str] = []
+        lines: list[str] = [llm_helpers.OUTPUT_CONTRACT, ""] if fixed else []
         if event.reading:
             r = event.reading
             sensor_id = self._sanitize_prompt_input(

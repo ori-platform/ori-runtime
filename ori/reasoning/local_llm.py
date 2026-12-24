@@ -77,14 +77,14 @@ def mark_stub_incomplete(result: ReasoningResult, incomplete: bool) -> Reasoning
     return result
 
 
-#: The most sentences an answer keeps. The runtime owns length and format; a
-#: skill's prompt says only what to explain.
+#: The most sentences a local answer keeps. The runtime owns length and format;
+#: a skill's prompt says only what to explain.
 MAX_SENTENCES = 2
 
-_OUTPUT_CONTRACT = (
+OUTPUT_CONTRACT = (
     "You are Ori, an offline device reasoning agent.\n"
     "Answer the operator in plain English, in one or two short sentences.\n"
-    "Write only the answer: no questions, options, lists, headings or notes.\n"
+    "Do not ask questions or write a list.\n"
     "Say only what the context supports. Never say that Ori has acted."
 )
 
@@ -301,7 +301,7 @@ class LocalLLM:
         }
         if self._has_chat_template(llm):
             # One user message: some models' templates refuse a system one.
-            content = f"{_OUTPUT_CONTRACT}\n\n{prompt}"
+            content = f"{OUTPUT_CONTRACT}\n\n{prompt}"
             messages = [{"role": "user", "content": content}]
             return cast(dict, llm.create_chat_completion(messages=messages, **options))
         return cast(
@@ -314,7 +314,9 @@ class LocalLLM:
         in. Without that form an instruction-tuned model continues the
         instructions as text instead of following them."""
         metadata = getattr(llm, "metadata", None)
-        return isinstance(metadata, dict) and "tokenizer.chat_template" in metadata
+        return isinstance(metadata, dict) and bool(
+            metadata.get("tokenizer.chat_template")
+        )
 
     @staticmethod
     def _reply_text(output: dict) -> str:
@@ -325,7 +327,7 @@ class LocalLLM:
     @staticmethod
     def _build_inference_prompt(prompt: str) -> str:
         """The completion form, for a model file with no chat template."""
-        return f"{_OUTPUT_CONTRACT}\n\nOperator context:\n{prompt}\n\nResponse:"
+        return f"{OUTPUT_CONTRACT}\n\nOperator context:\n{prompt}\n\nResponse:"
 
     @staticmethod
     def _normalize_output(text: str) -> str:

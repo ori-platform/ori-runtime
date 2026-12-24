@@ -43,7 +43,7 @@ prompts:
     building appears empty while power use remains unusually high, and why
     switching HVAC or lighting to eco mode may save money.
     Do not include timestamps, percentages, sensor names, or technical jargon.
-    Example: "The shop appears empty but major equipment is still running, which can waste money during business hours."
+    Example: "The shop appears empty but power use is still high, which can waste money during business hours."
 
   empty_off_hours_load_shed: |
     Your job is diagnosis only.

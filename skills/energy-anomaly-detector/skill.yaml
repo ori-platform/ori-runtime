@@ -129,9 +129,9 @@ prompts:
   grid_phcn_restored: |
     Your job is diagnosis only.
     Explain to a non-technical building owner that
-    grid voltage has returned to a normal level.
+    grid voltage is present again.
     Do not include timestamps, currency, percentages, units, or action statements.
-    Example: "PHCN voltage is back at a normal level, so grid supply can be used again."
+    Example: "PHCN supply has come back."
 
   grid_sag_switch_to_inverter: |
     Your job is diagnosis only.

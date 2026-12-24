@@ -112,7 +112,7 @@ prompts:
   disk_almost_full: |
     Disk usage: {disk_percent}% full.
     What should the user do to free space?
-    Name 2-3 specific locations to check first.
+    Say where to check first.
 
   abnormal_disk_writes: |
     Disk write rate: {write_rate_mb_per_min:.1f} MB per minute.

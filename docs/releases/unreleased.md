@@ -585,15 +585,17 @@ release is cut.
   remained. A mandatory kind is now part of the identity. An optional notice's
   identity is unchanged, so one queued before the upgrade is still held once; a
   mandatory one queued before it can be sent once more. Closes ori-runtime #1451.
-- **A local model is asked in the form it was taught, once, for one length.** The
+
+- **A model is asked in the form it was taught, under one length rule.** The
   runtime asked for 2-3 sentences while most bundled prompts asked for one, and
-  a model with a chat template was given the instructions as text to continue,
-  so it explained its own answer until the token limit. A model file with a chat
-  template is now asked through it, in one user message; one without keeps the
-  completion form. The runtime alone sets the length, one or two short
-  sentences, and keeps at most two. Bundled prompts no longer set a length or
-  say that Ori acted: the model writes before any action runs. Closes
-  ori-runtime #1447.
+  a local model with a chat template was given its instructions as text to
+  continue, so it explained its own answer until the token limit. A model file
+  with a chat template is now asked through it, in one user message; one without
+  keeps the completion form. The runtime alone sets the length, one or two short
+  sentences, to the local model and to the gateway's, and keeps at most two of a
+  local answer. Bundled prompts no longer set a length or say that Ori acted:
+  the model is not told whether an action ran. A model that writes its reasoning
+  into its answer is not supported. Closes ori-runtime #1447.
 
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator

@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ori.reasoning.local_llm import (
-    _OUTPUT_CONTRACT,
+    OUTPUT_CONTRACT,
     LocalInferenceQueueFullError,
     LocalInferenceTimeoutError,
     LocalLLM,
@@ -145,7 +145,7 @@ class TestReasonInference:
         call_kwargs = mock_llama.call_args
         sent_prompt = call_kwargs[0][0]
         assert "my prompt text" in sent_prompt
-        assert "no questions, options, lists, headings or notes" in sent_prompt
+        assert OUTPUT_CONTRACT in sent_prompt
 
     async def test_a_model_with_a_chat_template_is_asked_in_one_user_message(
         self, tmp_path
@@ -166,16 +166,22 @@ class TestReasonInference:
         sent = model.create_chat_completion.call_args.kwargs
         (message,) = sent["messages"]
         assert message["role"] == "user"
-        assert message["content"] == f"{_OUTPUT_CONTRACT}\n\nLoad is high."
+        assert message["content"] == f"{OUTPUT_CONTRACT}\n\nLoad is high."
         assert sent["max_tokens"] == 55
         assert sent["temperature"] == 0.0
         assert "\n\n" in sent["stop"]
 
-    async def test_a_model_without_a_chat_template_is_asked_to_complete(self, tmp_path):
+    @pytest.mark.parametrize(
+        "metadata",
+        [{"general.architecture": "llama"}, {"tokenizer.chat_template": ""}, None],
+    )
+    async def test_a_model_without_a_chat_template_is_asked_to_complete(
+        self, tmp_path, metadata
+    ):
         model_file = tmp_path / "model.gguf"
         model_file.write_bytes(b"fake")
         llm, model = _llm_with_mock(str(model_file))
-        model.metadata = {"general.architecture": "llama"}
+        model.metadata = metadata
         with patch("ori.reasoning.local_llm._LLAMA_AVAILABLE", True):
             await llm.reason("Load is high.")
         model.create_chat_completion.assert_not_called()
