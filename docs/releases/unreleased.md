@@ -1089,7 +1089,7 @@ release is cut.
   remove `ori_state.db` and `ori_evidence.key` beside `ori.yaml`. There the
   record is per account under `${XDG_STATE_HOME:-~/.local/state}/ori/config-set/`;
   set `XDG_STATE_HOME` per configuration to run two devices on one account.
-  To replace the device identity on the same installation, stop the service
+  To replace the device identity on the same installation, stop the service,
   run `ori config-set retire-identity` (root on a system installation), and
   move the retired identity's evidence key and evidence store aside, kept,
   before starting under the new `device.id`; the retired identity is refused
