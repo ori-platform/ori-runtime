@@ -17,7 +17,7 @@ MAX_MODULE_LINES = 1500
 OVERSIZE_CEILINGS: dict[str, int] = {
     "ori/reasoning/action_dispatcher/_dispatcher.py": 4599,
     "ori/installer/linux.py": 3325,
-    "ori/security/evidence/ledger.py": 2458,
+    "ori/security/evidence/ledger.py": 2456,
     "ori/reasoning/elevator.py": 1842,
     "ori/state/_migrations.py": 1770,
     "ori/state/_firmware.py": 2088,

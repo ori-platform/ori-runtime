@@ -43,6 +43,7 @@ from typing import Any
 from ori.security.evidence._eligibility import (
     COPY_CARRIABLE,
     ENVELOPE_CARRIABLE,
+    FOREIGN_COPY,
     OBLIGATION_OFFERABLE,
     STOPPED_LOCAL,
 )
@@ -386,17 +387,19 @@ def _reoffer_due_row(row: sqlite3.Row, at_ms: int) -> bool:
 
     The delay runs from the previous attempted offer of these bytes: the last
     re-offer when there has been one, otherwise the courier copy's last
-    handoff attempt. Sealing time is never the anchor. A row with no attempt
-    recorded, or whose schedule cannot be computed, is due rather than an
-    error in the drain.
+    handoff attempt. Sealing time is never the anchor. With no copy ever handed
+    off, the obligation's first offer is the first offer, not a re-offer. A row
+    with no attempt recorded, or whose schedule cannot be computed, is due.
     """
     try:
+        copy_attempt = row["copy_attempt_ms"]
         last = row["last_offer_ms"]
         if last is None:
-            last = row["copy_attempt_ms"]
+            last = copy_attempt
         if last is None:
             return True
-        return reoffer_due(int(row["offers"]), int(last), at_ms=at_ms)
+        reoffers = int(row["offers"]) - (copy_attempt is None)
+        return reoffer_due(reoffers, int(last), at_ms=at_ms)
     except (TypeError, ValueError, OverflowError):
         return True
 
@@ -698,14 +701,19 @@ class EvidenceDeliveryLedger:
             """,
             (artifact_type, wire.decode("utf-8"), digest, int(created_at_ms)),
         )
-        row = self.find_artifact(digest)
+        row: sqlite3.Row | None = self._connection.execute(
+            "SELECT * FROM evidence_outbox WHERE artifact_digest = ?", (digest,)
+        ).fetchone()
         if row is None:  # pragma: no cover - the insert committed
             raise DeliveryLedgerError("the queued artifact could not be read back")
         return row
 
     def find_artifact(self, artifact_digest: str) -> sqlite3.Row | None:
+        """One copy's delivery state, without its bytes: damage cannot fail it."""
         row: sqlite3.Row | None = self._connection.execute(
-            "SELECT * FROM evidence_outbox WHERE artifact_digest = ?",
+            "SELECT id, artifact_type, artifact_digest, created_at_ms, attempts,"
+            " last_attempt_ms, retired_at_ms, retire_outcome, withdrawn_at_ms"
+            " FROM evidence_outbox WHERE artifact_digest = ?",
             (str(artifact_digest),),
         ).fetchone()
         return row
@@ -734,12 +742,9 @@ class EvidenceDeliveryLedger:
         only refuse. The outbox holds only those two types, so a delivery
         envelope's handoff is unaffected by any stop.
 
-        A copy is another identity's only when its bytes are a JSON object
-        naming a text `device_id` other than this one. Anything else -- bytes
-        that are not JSON, a non-object, a missing or non-text `device_id` --
-        is carried, so the courier's refusal can retire it, and bytes that are
-        not JSON are never read as JSON here: one such row must not make this
-        query, and with it the route, fail.
+        `FOREIGN_COPY` says which copies are another identity's. Any other is
+        carried, so the courier's refusal can retire it; bytes that are not
+        JSON are never read as JSON here, so no row can fail the route.
         """
         rows = self._connection.execute(
             f"""
@@ -766,16 +771,9 @@ class EvidenceDeliveryLedger:
     def foreign_identity_pending_count(self) -> int:
         """Unretired copies sealed under another device identity, never carried."""
         row = self._connection.execute(
-            """
-            SELECT COUNT(*) AS n FROM evidence_outbox
-             WHERE retired_at_ms IS NULL AND withdrawn_at_ms IS NULL
-               AND COALESCE(
-                   CASE WHEN json_valid(artifact_json)
-                        THEN json_type(artifact_json, '$.device_id') = 'text'
-                         AND json_extract(artifact_json, '$.device_id') <> ?
-                   END, 0)
-            """,
-            (self._device_id,),
+            "SELECT COUNT(*) AS n FROM evidence_outbox AS b WHERE b.retired_at_ms"
+            f" IS NULL AND b.withdrawn_at_ms IS NULL AND {FOREIGN_COPY}",
+            {"device": self._device_id},
         ).fetchone()
         return int(row["n"])
 
@@ -1115,10 +1113,11 @@ class EvidenceDeliveryLedger:
     def registration_reoffers_due(
         self, *, at_ms: int, limit: int = 100
     ) -> list[dict[str, Any]]:
-        """Open obligations whose courier copy is retired and whose delay has run.
+        """Open obligations no carriable courier copy stands for, once due.
 
-        While the handoff copy is still pending the outbox carries it on its
-        own schedule; offering the obligation as well would carry it twice.
+        While the outbox still carries the handoff copy on its own schedule,
+        offering the obligation as well would carry it twice; a retired or
+        faulted copy is carried no more, and the obligation's bytes stand alone.
         Each epoch's obligation is independent: one left open under an earlier
         epoch is re-offered under the same rules until it resolves, because
         evidence sealed under that epoch is accepted only once it is confirmed.
@@ -1323,11 +1322,15 @@ class EvidenceDeliveryLedger:
         of the identity, none of which permits deletion: registrations and
         checkpoints in the outbox, envelopes in the delivery ledger. The device
         is the one the artifact names, which is not necessarily this ledger's:
-        the same files can outlive a change of device identity.
+        the same files can outlive a change of device identity. A registration
+        is read from its obligation, so a damaged courier copy decides nothing.
         """
         row = self._connection.execute(
-            "SELECT artifact_type, artifact_json FROM evidence_outbox"
-            " WHERE artifact_digest = ?",
+            "SELECT b.artifact_type, o.id AS obligation_id,"
+            " COALESCE(o.artifact_json, b.artifact_json) AS artifact_json"
+            " FROM evidence_outbox AS b"
+            " LEFT JOIN evidence_registration_obligation AS o"
+            " ON o.artifact_digest = b.artifact_digest WHERE b.artifact_digest = ?",
             (str(digest),),
         ).fetchone()
         if row is not None:
@@ -1348,13 +1351,8 @@ class EvidenceDeliveryLedger:
             artifact_type = _stored_state(
                 row["artifact_type"], OUTBOX_ARTIFACT_TYPES, "artifact type"
             )
-            obligation = self._connection.execute(
-                "SELECT 1 FROM evidence_registration_obligation"
-                " WHERE artifact_digest = ?",
-                (str(digest),),
-            ).fetchone()
             if (artifact_type == OUTBOX_ANCHOR_REGISTRATION) != (
-                obligation is not None
+                row["obligation_id"] is not None
             ):
                 raise EvidenceStoreFaultError(
                     "a sealed artifact's type disagrees with its obligation"
