@@ -1549,7 +1549,10 @@ async def test_the_runtime_serves_the_publisher_until_shutdown(
     runtime._state_store = store = object()
     config, envelope, attestor = object(), object(), object()
     context = SimpleNamespace(
-        config=config, gateway_envelope_state=envelope, evidence_attestor=attestor
+        config=config,
+        gateway_envelope_state=envelope,
+        evidence_attestor=attestor,
+        app_notice_publisher=None,
     )
     await runtime._stage_operator_services(context)
     tasks = [t for t in runtime._background_tasks if t.get_name() == "alert-delivery"]
@@ -1578,7 +1581,10 @@ async def test_no_publisher_is_started_while_reports_are_unavailable(
 
     runtime._start_firmware_mqtt_operator_if_enabled = no_operator
     context = SimpleNamespace(
-        config=object(), gateway_envelope_state=None, evidence_attestor=None
+        config=object(),
+        gateway_envelope_state=None,
+        evidence_attestor=None,
+        app_notice_publisher=None,
     )
     await runtime._stage_operator_services(context)
     assert not [

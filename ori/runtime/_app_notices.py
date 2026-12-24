@@ -1,0 +1,151 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""Raise each operator notice on the `app` channel, beside every other channel.
+
+app-notice/v1's side of the notice path. A notice raised while the policy
+switch is on becomes one `app` attempt: its record is sealed and stored in a
+task of its own, and the publisher takes it from there. The caller waits for
+nothing and is told nothing, so no other channel can depend on it.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+from collections import OrderedDict
+from collections.abc import Callable, Iterable
+
+from ori.runtime._alert_reporting import AlertReporter
+from ori.security.app_notice_record import TEXT_MAX_BYTES
+from ori.state._app_notices import SealRecord
+from ori.state.store import StateStore
+from ori.utils.coalesced_log import CoalescedWarning
+from ori.utils.time_utils import now_ms
+
+logger = logging.getLogger(__name__)
+
+#: Notices remembered so that one sent on two channels is raised once here.
+REMEMBERED_NOTICES = 1024
+_PHONE_NUMBER = re.compile(r"\+\d{7,15}(?!\d)")
+_WITHHELD_NUMBER = "[number withheld]"
+
+
+def display_text(message: str, contacts: Iterable[str] = ()) -> str:
+    """*message* as the record's `text`: no phone number, at most 512 bytes.
+
+    An international number and each of *contacts* is replaced, and the end is
+    cut on a character boundary.
+    """
+    text = str(message)
+    for contact in contacts:
+        if contact:
+            text = text.replace(contact, _WITHHELD_NUMBER)
+    text = _PHONE_NUMBER.sub(_WITHHELD_NUMBER, text)
+    # An unpaired surrogate has no UTF-8 form, so it is shown as `?`.
+    return (
+        text.encode("utf-8", "replace")[:TEXT_MAX_BYTES]
+        .decode("utf-8", "ignore")
+        .strip()
+    )
+
+
+class AppNotices:
+    """Opens `app` attempts for one runtime's notices."""
+
+    def __init__(
+        self,
+        store: StateStore,
+        *,
+        device_id: str,
+        reporter: AlertReporter,
+        seal: SealRecord,
+        switch_on: Callable[[], bool],
+        contacts: Callable[[], Iterable[str]] = tuple,
+    ) -> None:
+        self._store = store
+        self._device_id = device_id
+        self._reporter = reporter
+        self._seal = seal
+        self._switch_on = switch_on
+        self._contacts = contacts
+        self._log = CoalescedWarning(logger)
+        self._raised: OrderedDict[str, None] = OrderedDict()
+
+    def raise_notice(
+        self,
+        *,
+        notice: str,
+        alert_class: str | None,
+        text: str,
+        alert_id: str | None = None,
+        notice_key: str = "",
+    ) -> None:
+        """Make the notice's one `app` attempt, if the switch is on.
+
+        *alert_id* is the notice's reported id, or None for one no other
+        channel recorded. *notice_key* names the notice across channels. A
+        record that cannot be sealed now makes no attempt, whenever the key
+        loads. Never waits and never raises.
+        """
+        try:
+            if not self._switch_on() or not self._first(notice_key):
+                return
+            if self._reporter.key_identity() is None:
+                self._not_sealed()
+                return
+            self._reporter.spawn(
+                self._open(
+                    alert_id=alert_id or secrets.token_hex(16),
+                    notice=notice,
+                    alert_class=alert_class if notice == "optional" else None,
+                    text=text,
+                    created_at_ms=now_ms(),
+                )
+            )
+        except Exception:
+            logger.exception("[app-notice] a notice was not raised on app")
+
+    def _first(self, notice_key: str) -> bool:
+        if not notice_key:
+            return True
+        if notice_key in self._raised:
+            return False
+        self._raised[notice_key] = None
+        if len(self._raised) > REMEMBERED_NOTICES:
+            self._raised.popitem(last=False)
+        return True
+
+    async def _open(
+        self,
+        *,
+        alert_id: str,
+        notice: str,
+        alert_class: str | None,
+        text: str,
+        created_at_ms: int,
+    ) -> None:
+        try:
+            if await self._store.open_app_notice(
+                delivery_attempt_id=secrets.token_hex(16),
+                device_id=self._device_id,
+                alert_id=alert_id,
+                notice=notice,
+                alert_class=alert_class,
+                text=display_text(text, self._contacts()),
+                created_at_ms=created_at_ms,
+                seal=self._seal,
+            ):
+                return
+        except Exception:
+            logger.exception("[app-notice] a notice's record was not sealed")
+            return
+        self._not_sealed()
+
+    def _not_sealed(self) -> None:
+        self._log.warn(
+            "seal",
+            "[app-notice] a notice is not raised on app: its record cannot be "
+            "sealed (the report key is not loaded, or the store was reset)",
+        )

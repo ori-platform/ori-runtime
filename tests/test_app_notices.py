@@ -1,0 +1,1413 @@
+# Copyright 2026 Ori Nexus Systems LTD
+# SPDX-License-Identifier: Apache-2.0
+
+"""app-notice/v1's runtime side, from the notice path to the broker client.
+
+Notices are raised through `OriRuntime` and the real channel adapters, the
+publisher runs over a fake client, and the gateway's answers are signed
+envelopes read by the publisher's own handler. What is asserted is what the
+gateway would receive, what the store holds, and what SMS and WhatsApp did.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import hashlib
+import hmac
+import json
+import logging
+import sqlite3
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from ori.actions.alert_delivery import AlertIntent, AlertSendReceipt, NoticeKind
+from ori.actions.alert_failover import AlertFailoverSender
+from ori.actions.whatsapp import WhatsAppAction
+from ori.gateway import app_notice_publisher as publisher_module
+from ori.gateway.alert_delivery_publisher import AlertReportSigning
+from ori.gateway.app_notice_publisher import (
+    ACK_WAIT_S,
+    HANDOVER_BOUND_MS,
+    RETRY_MAX_S,
+    AppNoticePublisher,
+    retry_delay_s,
+)
+from ori.gateway.payload_bounds import APP_NOTICE_ACK, PAYLOAD_MAXIMA
+from ori.policy.device_policy import DevicePolicy
+from ori.policy.device_policy_v4 import (
+    DEVICE_POLICY_POLICY,
+    Recipient,
+    decide_device_policy,
+)
+from ori.reasoning.action_dispatcher import ActionDispatcher
+from ori.runtime import OriRuntime, _app_notices
+from ori.runtime._alert_reporting import AlertReporter
+from ori.runtime._app_notices import AppNotices, display_text
+from ori.runtime._gateway_wiring import build_app_notices
+from ori.security.app_notice_record import build_app_notice_record
+from ori.security.gateway_messages import (
+    GatewayEnvelopeState,
+    GatewayMessageAuthConfig,
+    GatewayMessageAuthenticator,
+)
+from ori.security.remote_commands.throttle import RemoteCommandThrottleDecision
+from ori.security.signing_clock import SigningClockUnavailableError
+from ori.state._alert_report_migrations import create_reset_database
+from ori.state.store import StateStore
+from tests.device_policy_signing import SITE_ID, policy_payload
+from tests.gateway_auth_helpers import cache_for
+from tests.package_layout import patch_runtime
+from tests.test_alert_delivery_reports import (
+    CONTACT,
+    KEY,
+    RAW,
+    TEMPLATES,
+    _Signer,
+    _sms,
+    _WhatsAppProvider,
+)
+from tests.waiting import wait_until
+
+DEVICE = "site-a-edge-01"
+SECRET = "s"
+START_MS = 1_787_000_000_000
+
+
+class Time:
+    """One wall clock and one monotonic clock, moved together or apart."""
+
+    def __init__(self) -> None:
+        self.ms = START_MS
+        self.mono = 1000.0
+
+    def advance(self, seconds: float) -> None:
+        self.ms += int(seconds * 1000)
+        self.mono += seconds
+
+
+class SigningTimes:
+    """A signing clock that never repeats a value and can be refused."""
+
+    def __init__(self, time: Time) -> None:
+        self._time = time
+        self._last = 0
+        self.refuse = False
+        self.fixed: int | None = None
+
+    def issue(self) -> int:
+        if self.refuse:
+            raise SigningClockUnavailableError("test")
+        if self.fixed is not None:
+            return self.fixed
+        self._last = max(self._last + 1, self._time.ms)
+        return self._last
+
+
+class Client:
+    """A broker client: what was published, and a return code to give."""
+
+    def __init__(self) -> None:
+        self.published: list[tuple[str, bytes, int, bool]] = []
+        self.rc = 0
+
+    def publish(self, topic: str, payload: bytes, *, qos: int, retain: bool) -> object:
+        self.published.append((topic, payload, qos, retain))
+        return SimpleNamespace(rc=self.rc)
+
+    def loop_stop(self) -> None:
+        return None
+
+    def disconnect(self) -> None:
+        return None
+
+
+class Rig:
+    def __init__(self, store: StateStore, device_id: str = DEVICE) -> None:
+        self.store = store
+        self.device_id = device_id
+        self.time = Time()
+        self.switch = True
+        self.signer = _Signer()
+        self.clock = SigningTimes(self.time)
+        self.reporter = AlertReporter(
+            store,
+            issue_time=self.clock.issue,
+            key_identity=AlertReportSigning(
+                store,
+                device_id=device_id,
+                signer=self.signer,
+                issue_time=self.clock.issue,
+            ).key_identity,
+        )
+        self.notices = AppNotices(
+            store,
+            device_id=device_id,
+            reporter=self.reporter,
+            seal=self.seal,
+            switch_on=lambda: self.switch,
+            contacts=lambda: (CONTACT,),
+        )
+        self.client = Client()
+        self.auth = self._authenticator()
+        self.gateway = self._authenticator()
+        self.publisher = self.new_publisher()
+        self.runtime: Any = OriRuntime(config_path="ori.yaml")
+        self.runtime._state_store = store
+        self.runtime._operator_contact = CONTACT
+        self.runtime._primary_alert_channel = "whatsapp"
+        self.runtime._alert_reporter = self.reporter
+        self.runtime._app_notices = self.notices
+
+    def _authenticator(self) -> GatewayMessageAuthenticator:
+        config = GatewayMessageAuthConfig(shared_secret=SECRET)
+        return GatewayMessageAuthenticator(
+            config,
+            replay_cache=cache_for(config),
+            signing_clock=self.clock,  # type: ignore[arg-type]
+        )
+
+    def seal(self, members: Mapping[str, object]) -> bytes | None:
+        if not self.signer.loaded:
+            return None
+        return build_app_notice_record(members, public_key=RAW, sign=KEY.sign)
+
+    def new_publisher(self) -> AppNoticePublisher:
+        """A publisher as a new process builds one, its session up."""
+        self.auth = self._authenticator()
+        publisher = AppNoticePublisher(
+            broker_url="mqtt://127.0.0.1:1883",
+            device_id=self.device_id,
+            store=self.store,
+            message_auth=self.auth,
+            client_factory=lambda **_kw: self.client,
+            monotonic=lambda: self.time.mono,
+            now=lambda: self.time.ms,
+            switch_on=lambda: self.switch,
+        )
+        publisher._session = SimpleNamespace(connected=True)  # type: ignore[assignment]
+        return publisher
+
+    def auth_signs_at(self, at_ms: int) -> None:
+        self.clock.fixed = at_ms
+
+    async def raise_notice(self, alert_id: str | None = None, **kwargs: object) -> None:
+        fields: dict[str, Any] = {
+            "notice": "optional",
+            "alert_class": None,
+            "text": "Grid power is back.",
+            **kwargs,
+        }
+        self.notices.raise_notice(alert_id=alert_id, **fields)
+        await self.reporter.drain(5.0)
+
+    async def publish(self) -> int:
+        """One pass, past the start window."""
+        self.time.mono = max(self.time.mono, self.publisher._ready_at)
+        return await self.publisher.publish_due(self.client)
+
+    def payloads(self) -> list[dict[str, Any]]:
+        return [json.loads(body) for _, body, _, _ in self.client.published]
+
+    def ack(
+        self, outcome: str, *, sign_as: str = "app_notice_ack", **changes: object
+    ) -> bytes:
+        """The gateway's answer to the last publication, or as *changes* say."""
+        last = self.payloads()[-1] if self.client.published else {}
+        payload = {
+            "v": 1,
+            "message_type": "app_notice_ack",
+            "device_id": self.device_id,
+            "alert_id": last.get("alert_id", "a" * 16),
+            "outcome": outcome,
+            "reason": "" if outcome == "accepted" else "store_full",
+            "acknowledged_at_ms": self.time.ms,
+            **changes,
+        }
+        return json.dumps(self.gateway.sign(payload, message_type=sign_as)).encode()
+
+    async def replace_record(self, record_id: int, record: bytes) -> None:
+        def write() -> None:
+            conn = self.store._conn
+            assert conn is not None
+            conn.execute(
+                "UPDATE app_notices SET record = ? WHERE record_id = ?",
+                (record, record_id),
+            )
+            conn.commit()
+
+        await self.store._run_write(write)
+
+    def sender(
+        self, whatsapp: _WhatsAppProvider | None = None, sms: str = "accept"
+    ) -> AlertFailoverSender:
+        return AlertFailoverSender(
+            primary_channel="whatsapp",
+            sms_sender=_sms(sms),
+            whatsapp_sender=WhatsAppAction(
+                provider=whatsapp or _WhatsAppProvider(), templates=TEMPLATES
+            ),
+        )
+
+    async def notify(self, **kwargs: object) -> object:
+        fields: dict[str, Any] = {
+            "channel": "whatsapp",
+            "message": "The generator has started.",
+            "recipient": CONTACT,
+            "action_tier": "A",
+            "trigger_name": "generator_started",
+            "original_ts": 1,
+            "received_at_ms": 1,
+            "alert_sender": self.sender(),
+            **kwargs,
+        }
+        result = await self.runtime._send_or_queue_alert(**fields)
+        await self.reporter.drain(5.0)
+        return result
+
+
+@contextlib.asynccontextmanager
+async def open_rig(tmp_path: Path, device_id: str = DEVICE) -> AsyncIterator[Rig]:
+    store = StateStore(str(tmp_path / "ori.db"))
+    await store.open()
+    rig = Rig(store, device_id)
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch_runtime(patch, "now_ms", lambda: rig.time.ms)
+            yield rig
+    finally:
+        await rig.reporter.drain(5.0)
+        await store.close()
+
+
+@pytest.fixture
+async def rig(tmp_path: Path) -> AsyncIterator[Rig]:
+    async with open_rig(tmp_path) as built:
+        yield built
+
+
+async def rows(store: StateStore, sql: str) -> list[dict[str, Any]]:
+    def read(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+        return [dict(row) for row in conn.execute(sql)]
+
+    return await store._run_read(read)
+
+
+async def outcomes(store: StateStore) -> list[str]:
+    """Every outcome recorded on `app`, in order."""
+    found = await rows(
+        store,
+        "SELECT o.outcome FROM alert_observations o JOIN alert_attempts a"
+        " USING (attempt_seq) WHERE a.channel = 'app'"
+        " ORDER BY o.attempt_seq, o.observation_seq",
+    )
+    return [row["outcome"] for row in found]
+
+
+async def attempts(store: StateStore) -> list[dict[str, Any]]:
+    return await rows(store, "SELECT * FROM alert_attempts WHERE channel = 'app'")
+
+
+async def notices(store: StateStore) -> list[dict[str, Any]]:
+    return await rows(store, "SELECT * FROM app_notices ORDER BY record_id")
+
+
+async def counters(store: StateStore) -> dict[str, int]:
+    return await store.alert_report_counters()
+
+
+def record_of(payload: dict[str, Any]) -> dict[str, Any]:
+    return json.loads(base64.b64decode(payload["record_b64"]))
+
+
+# ─── the switch ──────────────────────────────────────────────────────────────
+
+
+def _policy(**overrides: object) -> DevicePolicy:
+    """A verified policy, decided from a signed payload."""
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    fields: dict[str, Any] = dict(overrides)
+    key = Ed25519PrivateKey.generate()
+    return decide_device_policy(
+        policy_payload(key, device_id="dev-1", **fields),
+        anchor={
+            "ed25519": key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        },
+        policy=DEVICE_POLICY_POLICY,
+        recipient=Recipient(site_id=SITE_ID, device_id="dev-1"),
+        floor=None,
+        freshness=None,
+    )
+
+
+def _dispatcher(
+    policy: DevicePolicy | None, *, source: bool = True
+) -> ActionDispatcher:
+    dispatcher = ActionDispatcher(config={"device_policy_enabled": source})
+    if policy is not None:
+        dispatcher.update_policy(policy)
+    return dispatcher
+
+
+def test_only_a_verified_policys_boolean_true_turns_app_on() -> None:
+    assert _dispatcher(_policy(app_notices=True)).permits_app_notices() is True
+    assert _dispatcher(_policy()).permits_app_notices() is False
+    for value in (False, None, 1, "true", [True], {"on": True}):
+        policy = _policy(app_notices=value)
+        assert policy.tier == "cloud", "the member never rejects the policy"
+        assert _dispatcher(policy).permits_app_notices() is False, value
+
+
+def test_a_lapsed_policy_keeps_its_switch() -> None:
+    lapsed = _policy(app_notices=True)
+    lapsed.valid_until = 1
+    assert lapsed.is_expired
+    assert _dispatcher(lapsed).permits_app_notices() is True
+    off = _policy(app_notices=False)
+    off.valid_until = 1
+    assert _dispatcher(off).permits_app_notices() is False
+
+
+def test_no_verified_policy_is_off() -> None:
+    assert _dispatcher(None).permits_app_notices() is False
+    assert _dispatcher(None, source=False).permits_app_notices() is False
+    withdrawn = _dispatcher(_policy(app_notices=True))
+    withdrawn.update_policy(None)
+    assert withdrawn.permits_app_notices() is False
+    truthy: Any = DevicePolicy.unrestricted()
+    truthy.app_notices = 1
+    assert truthy.permits_app_notices() is False
+
+
+async def test_a_switch_that_is_off_or_cannot_be_read_raises_nothing(rig: Rig) -> None:
+    rig.switch = False
+    assert await rig.notify() is True
+    assert await attempts(rig.store) == []
+    assert await rig.publish() == 0
+
+    def broken() -> bool:
+        raise RuntimeError("no policy")
+
+    rig.notices._switch_on = broken
+    assert await rig.notify(original_ts=2) is True
+    assert await attempts(rig.store) == []
+
+
+async def test_the_switch_off_mid_handover_publishes_and_records_nothing(
+    rig: Rig,
+) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    await rig.raise_notice()
+    rig.switch = False
+    rig.time.advance(ACK_WAIT_S)
+    await rig.publisher.record_silence()
+    assert await rig.publish() == 0
+    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "ignored"
+    assert await outcomes(rig.store) == []
+
+    rig.switch = True  # within its 24 hours, the attempt resumes
+    await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == ["unconfirmed"]
+    assert await rig.publish() == 2
+    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "accepted"
+
+
+async def test_a_switch_turned_on_after_24_hours_publishes_nothing(rig: Rig) -> None:
+    await rig.raise_notice()
+    rig.switch = False
+    rig.time.advance(HANDOVER_BOUND_MS / 1000)
+    await rig.publisher.record_silence()
+    seen = await rows(rig.store, "SELECT outcome, detail FROM alert_observations")
+    assert seen == [{"outcome": "unconfirmed", "detail": None}], "even while it is off"
+    rig.switch = True
+    assert await rig.publish() == 0
+    await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == ["unconfirmed"]
+    assert rig.client.published == []
+
+
+async def test_a_refusal_after_a_dropped_connection_is_not_a_failure(
+    rig: Rig,
+) -> None:
+    """The gateway stored the notice and its answer was lost: the store refusing
+    a republication says nothing about the copy it may hold."""
+    await rig.raise_notice()
+
+    def dropped(topic: str, payload: bytes, *, qos: int, retain: bool) -> object:
+        raise ConnectionResetError("dropped with the bytes gone")
+
+    publish = rig.client.publish
+    rig.client.publish = dropped  # type: ignore[method-assign]
+    with pytest.raises(ConnectionResetError):
+        await rig.publish()
+    rig.client.publish = publish  # type: ignore[method-assign]
+    assert await rig.publish() == 0, "not first again: that one may have left"
+    rig.publisher = rig.new_publisher()  # nor for a later process
+    assert await rig.publish() == 0
+    await rig.publisher.record_silence()
+    assert await rig.publish() == 1
+    refusal = rig.ack("refused", reason="store_unavailable")
+    assert await rig.publisher.handle_ack(refusal) == "ignored"
+    (seen,) = await rows(rig.store, "SELECT outcome, detail FROM alert_observations")
+    assert seen == {"outcome": "unconfirmed", "detail": "timeout_after_submit"}
+    rig.time.advance(RETRY_MAX_S)
+    assert await rig.publish() == 1, "and it is still published"
+    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "accepted"
+
+
+async def test_24_hours_with_nothing_recorded_is_unconfirmed(rig: Rig) -> None:
+    """The process was down from the publication until past the bound."""
+    await rig.raise_notice()
+    await rig.publish()
+    await rig.raise_notice()
+    rig.time.advance(HANDOVER_BOUND_MS / 1000)
+    rig.publisher = rig.new_publisher()
+    await rig.publisher.record_silence()
+    seen = await rows(rig.store, "SELECT outcome, detail FROM alert_observations")
+    assert [(o["outcome"], o["detail"]) for o in seen] == [
+        ("unconfirmed", "timeout_after_submit"),
+        ("unconfirmed", None),
+    ]
+    assert await rig.store.open_app_notices() == []
+
+
+async def test_a_switch_turned_off_during_a_pass_stops_it(rig: Rig) -> None:
+    await rig.raise_notice()
+    await rig.raise_notice()
+    publish = rig.client.publish
+
+    def then_off(topic: str, payload: bytes, *, qos: int, retain: bool) -> object:
+        rig.switch = False
+        return publish(topic, payload, qos=qos, retain=retain)
+
+    rig.client.publish = then_off  # type: ignore[method-assign]
+    assert await rig.publish() == 1
+
+
+# ─── what is raised ──────────────────────────────────────────────────────────
+
+
+async def test_a_notice_is_one_sealed_record_naming_its_reports(rig: Rig) -> None:
+    assert await rig.notify() is True
+    (attempt,) = await attempts(rig.store)
+    (outbox,) = await rows(rig.store, "SELECT * FROM alert_outbox")
+    assert attempt["report_alert_id"] == outbox["report_alert_id"]
+    assert (attempt["notice"], attempt["alert_class"]) == ("optional", None)
+    await rig.publish()
+    ((topic, body, qos, retain),) = rig.client.published
+    assert (topic, qos, retain) == (f"ori/{DEVICE}/runtime/app-notice", 1, False)
+    payload = json.loads(body)
+    record = record_of(payload)
+    assert record["body"] == {
+        "alert_id": outbox["report_alert_id"],
+        "notice": "optional",
+        "class": None,
+        "text": "The generator has started.",
+        "created_at_ms": START_MS,
+    }
+    assert record["record_id"] == 1
+    unsigned = {k: v for k, v in record.items() if k != "signatures"}
+    message = b"ori.record_relay.app_notice.v1\x00" + json.dumps(
+        unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    KEY.public_key().verify(
+        base64.b64decode(record["signatures"][0].removeprefix("ed25519:")),
+        b"ori.signature_suite.v1\x00ed25519\x00" + message,
+    )
+
+
+async def test_the_envelope_is_the_contracts_signing_input(rig: Rig) -> None:
+    await rig.raise_notice(text="Ìjọba \x07 é")
+    await rig.publish()
+    (payload,) = rig.payloads()
+    auth = payload.pop("auth")
+    assert auth["signature"] == _hand_signed(payload, "app_notice", auth)
+
+
+async def test_an_acknowledgement_signed_by_the_contracts_input_is_taken(
+    rig: Rig,
+) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    ack = json.loads(rig.ack("accepted"))
+    auth = ack.pop("auth")
+    ack["auth"] = {**auth, "signature": _hand_signed(ack, "app_notice_ack", auth)}
+    assert await rig.publisher.handle_ack(json.dumps(ack)) == "accepted"
+
+
+def _hand_signed(
+    payload: dict[str, Any], message_type: str, auth: dict[str, Any]
+) -> str:
+    """app-notice/v1's signature over *payload*, computed without the runtime."""
+    canonical = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    signed = "\n".join(
+        (message_type, DEVICE, payload["alert_id"], str(auth["signed_at_ms"]))
+    )
+    digest = hmac.new(
+        SECRET.encode(), f"{signed}\n{canonical}".encode(), hashlib.sha256
+    )
+    return f"hmac-sha256:{digest.hexdigest()}"
+
+
+async def test_one_event_on_two_channels_is_one_app_notice(rig: Rig) -> None:
+    key = "event-1\nskill\nTrue\ntrigger\noptional"
+    await rig.notify(channel="whatsapp", notice_key=key)
+    await rig.notify(channel="sms", notice_key=key)
+    assert len(await rows(rig.store, "SELECT * FROM alert_outbox")) == 2
+    assert len(await attempts(rig.store)) == 1
+    await rig.notify(notice_key=key.replace("event-1", "event-2"), original_ts=2)
+    assert len(await attempts(rig.store)) == 2
+
+
+async def test_a_notice_the_outbox_already_holds_is_not_raised_again(rig: Rig) -> None:
+    await rig.notify()
+    await rig.notify()
+    assert len(await attempts(rig.store)) == 1
+
+
+async def test_the_remembered_notices_are_bounded(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_app_notices, "REMEMBERED_NOTICES", 2)
+    for key in ("a", "b", "c", "b"):
+        await rig.raise_notice(notice_key=key)
+    assert len(await attempts(rig.store)) == 3
+    assert list(rig.notices._raised) == ["b", "c"]
+
+
+async def test_a_cap_or_a_missing_recipient_withholds_nothing_on_app(rig: Rig) -> None:
+    async def spent(**_kw: object) -> bool:
+        return False
+
+    rig.runtime._policy_permits_external_alert = spent
+    assert await rig.notify() is False
+    del rig.runtime._policy_permits_external_alert
+    assert await rig.notify(recipient="") is False
+    assert len(await attempts(rig.store)) == 2
+    assert await rows(rig.store, "SELECT * FROM alert_outbox") == []
+    tallies = await rows(rig.store, "SELECT * FROM alert_withheld_tallies")
+    assert [(t["channel"], t["reason"]) for t in tallies] == [("whatsapp", "capped")]
+
+
+async def test_a_withheld_class_makes_no_app_attempt(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ori.runtime import _alerts
+
+    monkeypatch.setattr(
+        _alerts, "alert_class_for_trigger", lambda *_a, **_k: "grid_power_restored"
+    )
+    rig.runtime._dispatcher = _dispatcher(
+        _policy(app_notices=True, alerts={"grid_power_restored": False})
+    )
+    for channel in ("whatsapp", "sms"):
+        assert await rig.notify(channel=channel, notice_key="k") == "suppressed"
+    assert await attempts(rig.store) == []
+    tallies = await rows(rig.store, "SELECT channel FROM alert_withheld_tallies")
+    assert {t["channel"] for t in tallies} == {"whatsapp", "sms"}, "none for app"
+
+
+async def test_startup_and_mandatory_notices(rig: Rig) -> None:
+    from ori.actions.alert_delivery import build_outbound_alert
+
+    await rig.notify(
+        outbound_alert=build_outbound_alert(
+            intent=AlertIntent.STARTUP, sms_body="started", template_variables=(1, 2, 3)
+        )
+    )
+    assert await attempts(rig.store) == [], "the startup notice is not an operator one"
+    await rig.runtime._send_or_queue_safety_alert(
+        message="protection lost", trigger_name="safety_x", alert_sender=rig.sender()
+    )
+    await rig.reporter.drain(5.0)
+    (attempt,) = await attempts(rig.store)
+    assert (attempt["notice"], attempt["alert_class"]) == ("protection_degraded", None)
+    rig.runtime._operator_contact = ""
+    await rig.runtime._send_or_queue_safety_alert(
+        message="protection lost", trigger_name="safety_x", alert_sender=rig.sender()
+    )
+    await rig.reporter.drain(5.0)
+    assert len(await attempts(rig.store)) == 2
+
+
+@pytest.mark.parametrize("route", ["sender", "no_contact", "no_sender"])
+async def test_a_tier_d_failure_notice_is_raised_once(rig: Rig, route: str) -> None:
+    sent: list[str] = []
+
+    class _Direct:
+        async def send(self, message: str, to_number: str) -> bool:
+            sent.append(message)
+            return True
+
+    if route == "no_contact":
+        rig.runtime._operator_contact = ""
+    context = SimpleNamespace(
+        alert_sender=None if route == "no_sender" else rig.sender(),
+        sms_action=_Direct(),
+    )
+    await rig.runtime._tier_d_failure_notice_route(context)("trip_relay", DEVICE)
+    await rig.reporter.drain(5.0)
+    (attempt,) = await attempts(rig.store)
+    assert (attempt["notice"], attempt["alert_class"]) == ("tier_d", None)
+    outbox = await rows(rig.store, "SELECT report_alert_id FROM alert_outbox")
+    if route == "sender":
+        assert [r["report_alert_id"] for r in outbox] == [attempt["report_alert_id"]]
+    else:
+        assert outbox == []
+
+
+def test_the_text_names_no_number_and_keeps_whole_characters() -> None:
+    assert display_text(f"call {CONTACT} now", ()) == "call [number withheld] now"
+    assert display_text("call 0800-ORI", ("0800-ORI",)) == "call [number withheld]"
+    assert display_text("up +12 W", ()) == "up +12 W"
+    long = display_text("é" * 400)
+    assert long == "é" * 256 and len(long.encode()) == 512
+    assert display_text("a" + "é" * 400) == "a" + "é" * 255
+    assert display_text("bad \ud800 end") == "bad ? end"
+
+
+async def test_an_abuse_notice_names_no_sender(rig: Rig) -> None:
+    decision = RemoteCommandThrottleDecision(
+        send_feedback=False, incident_id="i", channel="sms", from_number="ACME-55512"
+    )
+    rig.runtime._alert_sender = rig.sender()
+
+    async def first(_decision: object) -> bool:
+        return True
+
+    rig.runtime._first_remote_command_incident_in_window = first
+    await rig.runtime._handle_remote_command_incident(decision)
+    await rig.reporter.drain(5.0)
+    await rig.publish()
+    (outbox,) = await rows(rig.store, "SELECT message FROM alert_outbox")
+    assert "ACME-55512" in outbox["message"]
+    (payload,) = rig.payloads()
+    text = record_of(payload)["body"]["text"]
+    assert "ACME-55512" not in text and "rejected remote commands" in text
+
+
+# ─── sealed once ─────────────────────────────────────────────────────────────
+
+
+async def test_records_share_one_epoch_and_strictly_rise_across_a_restart(
+    tmp_path: Path,
+) -> None:
+    async with open_rig(tmp_path) as first:
+        await first.raise_notice()
+        await first.raise_notice()
+        one = [json.loads(row["record"]) for row in await notices(first.store)]
+    async with open_rig(tmp_path) as second:
+        await second.raise_notice()
+        both = [json.loads(row["record"]) for row in await notices(second.store)]
+    assert both[:2] == one
+    assert [r["record_id"] for r in both] == [1, 2, 3]
+    assert len({r["store_epoch"] for r in both}) == 1
+    (tmp_path / "other").mkdir()
+    async with open_rig(tmp_path / "other") as other:
+        await other.raise_notice()
+        (row,) = await notices(other.store)
+    assert json.loads(row["record"])["store_epoch"] != both[0]["store_epoch"]
+
+
+async def test_a_notice_that_cannot_be_sealed_makes_no_attempt(rig: Rig) -> None:
+    rig.signer.loaded = False
+    assert await rig.notify() is True
+    rig.signer.loaded = True
+    await rig.raise_notice(text="")  # no form v1 admits
+    assert await notices(rig.store) == [] and await attempts(rig.store) == []
+    assert await counters(rig.store) == {}, "no attempt was made, so none is unreported"
+    await rig.raise_notice()
+    assert [n["alert_id"] for n in await notices(rig.store)] != []
+
+
+async def test_a_reset_store_seals_nothing(tmp_path: Path) -> None:
+    create_reset_database(str(tmp_path / "ori.db"))
+    async with open_rig(tmp_path) as rig:
+        assert await rig.notify() is True
+        assert await notices(rig.store) == []
+        assert await attempts(rig.store) == []
+
+
+async def test_a_key_loaded_after_the_notice_was_raised_makes_no_attempt(
+    rig: Rig,
+) -> None:
+    """Decided at the raise, not when the write runs or another channel sends."""
+    fields: Any = {"notice": "optional", "alert_class": None, "text": "t"}
+    rig.signer.loaded = False
+    rig.notices.raise_notice(**fields, notice_key="event")
+    rig.signer.loaded = True
+    rig.notices.raise_notice(**fields, notice_key="event")
+    await rig.reporter.drain(5.0)
+    assert await attempts(rig.store) == [] and await notices(rig.store) == []
+
+
+async def test_a_key_lost_before_the_seal_writes_nothing(rig: Rig) -> None:
+    rig.notices.raise_notice(notice="optional", alert_class=None, text="t")
+    rig.signer.loaded = False
+    await rig.reporter.drain(5.0)
+    assert await attempts(rig.store) == [] and await notices(rig.store) == []
+
+
+async def test_one_alert_id_has_one_record(rig: Rig) -> None:
+    for _ in range(2):
+        await rig.raise_notice(alert_id="b" * 16)
+    assert len(await notices(rig.store)) == len(await attempts(rig.store)) == 1
+
+
+async def test_an_attempt_needs_no_signing_time(rig: Rig) -> None:
+    rig.clock.refuse = True
+    await rig.raise_notice()
+    assert len(await notices(rig.store)) == 1
+
+
+# ─── the handover ────────────────────────────────────────────────────────────
+
+
+async def test_nothing_is_published_twice_before_unconfirmed(rig: Rig) -> None:
+    await rig.raise_notice()
+    assert await rig.publisher.publish_due(rig.client) == 0, "the start window"
+    assert await rig.publish() == 1
+    rig.time.advance(ACK_WAIT_S * 10)
+    assert await rig.publish() == 0
+    (row,) = await notices(rig.store)
+    assert await rig.store.count_app_notice_publication(row["record_id"]) is False
+    await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == ["unconfirmed"]
+    assert await rig.publish() == 1
+    first, second = rig.payloads()
+    assert first["auth"]["signed_at_ms"] < second["auth"]["signed_at_ms"]
+    del first["auth"], second["auth"]
+    assert first == second
+
+
+async def test_silence_is_recorded_at_the_wait_and_once(rig: Rig) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    rig.time.advance(ACK_WAIT_S - 1)
+    await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == []
+    rig.time.advance(1)
+    for _ in range(3):
+        await rig.publisher.record_silence()
+        rig.time.advance(ACK_WAIT_S)
+    (seen,) = await rows(rig.store, "SELECT outcome, detail FROM alert_observations")
+    assert seen == {"outcome": "unconfirmed", "detail": "timeout_after_submit"}
+
+
+async def test_republications_back_off(rig: Rig) -> None:
+    assert [retry_delay_s(n) for n in (1, 2, 3, 4, 5, 6, 400)] == [
+        60.0,
+        120.0,
+        240.0,
+        480.0,
+        RETRY_MAX_S,
+        RETRY_MAX_S,
+        RETRY_MAX_S,
+    ]
+    await rig.raise_notice()
+    await rig.publish()
+    at: list[float] = []
+    began = rig.time.mono
+    for _ in range(0, 1000, 10):
+        rig.time.advance(10)
+        await rig.publisher.record_silence()
+        if await rig.publish():
+            at.append(rig.time.mono - began)
+    assert at == [60.0, 180.0, 420.0, 900.0]
+
+
+async def test_ten_publications_in_ten_seconds_republications_included(
+    rig: Rig,
+) -> None:
+    for _ in range(12):
+        await rig.raise_notice()
+    assert await rig.publish() == 10
+    rig.time.advance(9.9)
+    assert await rig.publish() == 0
+    rig.time.advance(0.1)
+    assert await rig.publish() == 2
+    rig.time.advance(ACK_WAIT_S)
+    await rig.publisher.record_silence()
+    await rig.raise_notice(alert_id="b" * 16)
+    assert await rig.publish() == 10
+    assert rig.payloads()[12]["alert_id"] == "b" * 16, "a first publication goes first"
+    times = {p["alert_id"] for p in rig.payloads()[13:]}
+    assert len(times) == 9, "no waiting notice holds back another"
+
+
+async def test_past_24_hours_nothing_is_published_or_recorded(rig: Rig) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    rig.time.advance(HANDOVER_BOUND_MS / 1000 - 1)
+    await rig.publisher.record_silence()
+    assert await rig.publish() == 1
+    rig.time.advance(1)
+    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "ignored"
+    assert await rig.publish() == 0
+    await rig.publisher.record_silence()
+    assert await rig.store.open_app_notices() == []
+    assert await outcomes(rig.store) == ["unconfirmed"]
+    (row,) = await notices(rig.store)
+    assert row["record"], "the record outlives its handover"
+
+
+async def test_the_24_hours_hold_before_the_silence_pass_sees_them(rig: Rig) -> None:
+    await rig.raise_notice()
+    rig.time.advance(HANDOVER_BOUND_MS / 1000)
+    assert await rig.publish() == 0
+
+
+async def test_an_ended_handover_is_never_published(rig: Rig) -> None:
+    """The acknowledgement landed between a pass's read and its publication."""
+    await rig.raise_notice()
+    await rig.publish()
+    await rig.publisher.handle_ack(rig.ack("refused"))
+    assert await rig.store.count_app_notice_publication(1) is False
+
+
+async def test_a_clock_moved_back_moves_the_bound_and_keeps_the_pace(rig: Rig) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    rig.time.ms -= 30 * 24 * 3600 * 1000
+    rig.time.mono += ACK_WAIT_S
+    await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == ["unconfirmed"]
+    assert await rig.publish() == 1
+    assert await rig.publish() == 0, "back-off runs on the monotonic clock"
+    first, second = (p["auth"]["signed_at_ms"] for p in rig.payloads())
+    assert first < second, "an envelope time never repeats"
+
+
+@pytest.mark.parametrize("published", [True, False])
+async def test_a_restart_resumes_the_handover(tmp_path: Path, published: bool) -> None:
+    async with open_rig(tmp_path) as before:
+        await before.raise_notice()
+        if published:
+            await before.publish()
+        sent = before.payloads()
+        (sealed,) = await notices(before.store)
+    async with open_rig(tmp_path) as after:
+        after.time.advance(1)
+        await after.store.observe_unobserved_attempts(2**53)
+        assert await outcomes(after.store) == [], "a start does not end a handover"
+        assert await after.publisher.publish_due(after.client) == 0
+        await after.publisher.record_silence()
+        assert await outcomes(after.store) == (["unconfirmed"] if published else [])
+        assert await after.publish() == 1
+        (payload,) = after.payloads()
+        assert base64.b64decode(payload["record_b64"]) == sealed["record"]
+        if published:
+            assert payload["auth"] != sent[0]["auth"]
+        assert await after.publisher.handle_ack(after.ack("accepted")) == "accepted"
+        assert (await outcomes(after.store))[-1] == "accepted"
+
+
+async def test_silence_is_recorded_while_the_broker_is_down(rig: Rig) -> None:
+    rig.publisher._session = None
+    await rig.raise_notice()
+    await rig.publisher.record_silence()
+    rig.time.advance(ACK_WAIT_S)
+    await rig.publisher.record_silence()
+    (seen,) = await rows(rig.store, "SELECT outcome, detail FROM alert_observations")
+    assert seen == {"outcome": "unconfirmed", "detail": None}, "nothing was submitted"
+    rig.publisher._session = SimpleNamespace(connected=True)  # type: ignore[assignment]
+    assert await rig.publish() == 1, "a first publication may follow it"
+    assert await rig.publisher.handle_ack(rig.ack("refused")) == "ignored"
+    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "accepted"
+    assert await outcomes(rig.store) == ["unconfirmed", "accepted"]
+
+
+async def test_a_notice_queued_behind_the_pace_is_not_unanswered(rig: Rig) -> None:
+    await rig.raise_notice()
+    for _ in range(20):
+        rig.time.advance(ACK_WAIT_S / 2)
+        await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == []
+
+
+async def test_a_refused_or_failed_publish_waits_like_any_other(rig: Rig) -> None:
+    await rig.raise_notice()
+    await rig.raise_notice()
+    rig.client.rc = 4
+    assert await rig.publish() == 1, "the pass ends at the client's refusal"
+
+    def fail(*_a: object, **_k: object) -> object:
+        raise OSError("down")
+
+    rig.client.publish = fail  # type: ignore[method-assign]
+    with pytest.raises(OSError):
+        await rig.publish()
+    rig.time.advance(ACK_WAIT_S)
+    await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == ["unconfirmed", "unconfirmed"]
+
+
+async def test_no_signing_time_publishes_and_counts_nothing(rig: Rig) -> None:
+    await rig.raise_notice()
+    rig.clock.refuse = True
+    assert await rig.publish() == 0
+    ((row),) = await rig.store.open_app_notices()
+    assert row["publications"] == 0
+    rig.clock.refuse = False
+    assert await rig.publish() == 1
+
+
+async def test_a_pass_over_an_older_read_forgets_no_newer_attempt(rig: Rig) -> None:
+    """The silence pass's read predates an attempt the other pass published."""
+    await rig.raise_notice()
+    stale = await rig.store.open_app_notices()
+    await rig.raise_notice()
+    assert await rig.publish() == 2
+    fresh = rig.store.open_app_notices
+
+    async def older() -> list[dict[str, Any]]:
+        return stale
+
+    rig.store.open_app_notices = older  # type: ignore[method-assign]
+    await rig.publisher.record_silence()
+    rig.store.open_app_notices = fresh  # type: ignore[method-assign]
+    await rig.publisher.record_silence()
+    assert await outcomes(rig.store) == []
+
+
+# ─── acknowledgements ────────────────────────────────────────────────────────
+
+
+def _forged(rig: Rig) -> bytes:
+    payload = json.loads(rig.ack("accepted"))
+    payload["outcome"], payload["reason"] = "refused", "malformed"
+    return json.dumps(payload).encode()
+
+
+@pytest.mark.parametrize(
+    ("build", "verdict"),
+    [
+        (_forged, "refused: unauthenticated (invalid_signature)"),
+        (
+            lambda rig: rig.ack("accepted", device_id="site-b-edge-01"),
+            "refused: unauthenticated (device_mismatch)",
+        ),
+        (
+            lambda rig: rig.ack("accepted", sign_as="alert_delivery_ack"),
+            "refused: unauthenticated (invalid_signature)",
+        ),
+        (
+            lambda _rig: b'{"outcome":"accepted"}',
+            "refused: unauthenticated (missing_auth)",
+        ),
+        (lambda _rig: b"{", "refused: malformed_json"),
+        (
+            lambda rig: rig.ack("accepted").replace(
+                b'"v": 1', b'"v": 1, "Outcome": "refused"'
+            ),
+            "refused: case_variant_member",
+        ),
+        (lambda rig: rig.ack("accepted", alert_id="z" * 22), "ignored"),
+        (lambda rig: rig.ack("accepted", alert_id="short"), "ignored"),
+        (lambda rig: rig.ack("accepted", alert_id=7), "ignored"),
+        (lambda rig: rig.ack("accepted", reason="store_full"), "ignored"),
+        (lambda rig: rig.ack("refused", reason=None), "ignored"),
+        (lambda rig: rig.ack("queued", reason=""), "ignored"),
+        (lambda rig: rig.ack("accepted", v=2), "ignored"),
+        (lambda rig: rig.ack("accepted", v=True), "ignored"),
+        (lambda rig: rig.ack("accepted", v=1.0), "ignored"),
+        (lambda rig: rig.ack("accepted", message_type="app_notice"), "ignored"),
+    ],
+)
+async def test_an_acknowledgement_not_the_gateways_for_this_notice_records_nothing(
+    rig: Rig, build: Callable[[Rig], bytes], verdict: str
+) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    assert await rig.publisher.handle_ack(build(rig)) == verdict
+    assert await outcomes(rig.store) == []
+    assert await rig.publisher.handle_ack(rig.ack("accepted")) == "accepted"
+
+
+async def test_a_stale_or_replayed_acknowledgement_records_nothing(rig: Rig) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    early = rig.ack("refused")
+    rig.time.advance(ACK_WAIT_S)
+    await rig.publisher.record_silence()
+    assert await rig.publisher.handle_ack(early) == "ignored", "after unconfirmed"
+    replay = await rig.publisher.handle_ack(early)
+    assert replay == "refused: unauthenticated (replay_detected)"
+    accepted = rig.ack("accepted")
+    rig.time.ms += 24 * 3600 * 1000 - 120_000
+    stale = await rig.publisher.handle_ack(accepted)
+    assert stale == "refused: unauthenticated (stale_timestamp)"
+    assert await outcomes(rig.store) == ["unconfirmed"]
+
+
+async def test_a_replay_refused_at_the_commit_records_nothing(rig: Rig) -> None:
+    """Two copies authenticated together: the second fails as it is recorded."""
+    await rig.raise_notice()
+    await rig.publish()
+    ack = rig.ack("accepted")
+    claims = await asyncio.gather(
+        *(
+            rig.auth.authenticate_async(
+                json.loads(ack),
+                message_type="app_notice_ack",
+                expected_device_id=DEVICE,
+                now_ms_value=rig.time.ms,
+            )
+            for _ in range(2)
+        )
+    )
+    await rig.auth.commit_async(claims[0])
+
+    async def authenticated(*_a: object, **_k: object) -> object:
+        return claims[1]
+
+    rig.auth.authenticate_async = authenticated  # type: ignore[method-assign]
+    verdict = await rig.publisher.handle_ack(ack)
+    assert verdict == "refused: unauthenticated (replay_detected)"
+    assert await outcomes(rig.store) == []
+
+
+async def test_a_notice_never_published_has_no_acknowledgement(rig: Rig) -> None:
+    await rig.raise_notice(alert_id="b" * 16)
+    ack = rig.ack("accepted", alert_id="b" * 16)
+    assert await rig.publisher.handle_ack(ack) == "ignored"
+    assert await rig.publisher.handle_ack(ack) == "ignored", "no replay state either"
+    assert await rig.store.settle_app_notice("b" * 16, accepted=True) is None
+    assert await outcomes(rig.store) == []
+
+
+async def test_a_refusal_ends_the_attempt_under_any_reason(rig: Rig) -> None:
+    await rig.raise_notice()
+    await rig.publish()
+    ack = rig.ack("refused", reason="a_later_versions_reason")
+    assert await rig.publisher.handle_ack(ack) == "failed"
+    rig.time.advance(3600)
+    await rig.publisher.record_silence()
+    assert await rig.publish() == 0
+    (seen,) = await rows(rig.store, "SELECT outcome, detail FROM alert_observations")
+    assert seen == {"outcome": "failed", "detail": "provider_refused"}
+
+
+async def test_the_network_thread_bounds_size_and_rate(rig: Rig) -> None:
+    taken: list[bytes] = []
+
+    async def applied(payload: bytes) -> None:
+        taken.append(payload)
+
+    rig.publisher._apply = applied  # type: ignore[method-assign]
+    rig.publisher._loop = asyncio.get_running_loop()
+    rig.publisher._acks.open()
+    maximum = PAYLOAD_MAXIMA[APP_NOTICE_ACK]
+    for size in (maximum + 1, maximum):
+        rig.publisher._on_message(None, None, SimpleNamespace(payload=b"x" * size))
+    await wait_until(lambda: taken, what="the payload at the maximum")
+    assert [len(p) for p in taken] == [maximum]
+    admitted = 0
+    for _ in range(100):
+        admitted += rig.publisher._ack_bucket.take()
+    assert 20 <= admitted + 1 < 100, "at least the contract's burst, and bounded"
+    before = rig.publisher._acks.taken
+    rig.publisher._on_message(None, None, SimpleNamespace(payload=b"x"))
+    assert rig.publisher._acks.taken == before, "past the rate, dropped unparsed"
+    rig.time.mono += 1
+    assert [rig.publisher._ack_bucket.take() for _ in range(3)] == [True, True, False]
+    await rig.publisher._acks.close()
+
+
+# ─── apart from every other channel ──────────────────────────────────────────
+
+
+async def test_a_blocked_or_failing_app_store_changes_no_other_channel(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+) -> None:
+    provider = _WhatsAppProvider()
+    held = asyncio.Event()
+    opened = rig.store.open_app_notice
+
+    async def blocked(**kwargs: object) -> bool:
+        await held.wait()
+        fields: dict[str, Any] = dict(kwargs)
+        return await opened(**fields)
+
+    rig.store.open_app_notice = blocked  # type: ignore[method-assign]
+    runtime = rig.runtime
+    sent = await runtime._send_or_queue_alert(
+        channel="whatsapp",
+        message="m",
+        recipient=CONTACT,
+        action_tier="A",
+        trigger_name="t",
+        original_ts=1,
+        received_at_ms=1,
+        alert_sender=rig.sender(provider),
+    )
+    assert sent is True and provider.calls == 1
+    (row,) = await rows(rig.store, "SELECT status FROM alert_outbox")
+    assert row["status"] == "accepted"
+    assert await attempts(rig.store) == []
+    held.set()
+    await rig.reporter.drain(5.0)
+    assert len(await attempts(rig.store)) == 1
+
+    async def broken(**_kw: object) -> bool:
+        raise RuntimeError("disk full")
+
+    rig.store.open_app_notice = broken  # type: ignore[method-assign]
+    with caplog.at_level(logging.ERROR):
+        assert await rig.notify(original_ts=2, alert_sender=rig.sender(provider))
+    assert provider.calls == 2
+    assert "record was not sealed" in caplog.text
+
+    def refuses(_coroutine: Coroutine[Any, Any, None]) -> object:
+        _coroutine.close()
+        raise RuntimeError("no loop")
+
+    rig.notices._reporter = SimpleNamespace(spawn=refuses)  # type: ignore[assignment]
+    assert await rig.notify(original_ts=3, alert_sender=rig.sender(provider))
+    assert provider.calls == 3
+
+
+@pytest.mark.parametrize("answer", ["accepted", "refused"])
+async def test_no_app_outcome_touches_the_outbox(rig: Rig, answer: str) -> None:
+    refusing = _WhatsAppProvider("template_not_configured")
+    await rig.notify(alert_sender=rig.sender(refusing, sms="provider_status:x"))
+    before = await rows(rig.store, "SELECT * FROM alert_outbox")
+    assert before[0]["status"] != "accepted"
+    await rig.publish()
+    await rig.publisher.handle_ack(rig.ack(answer))
+    assert await rows(rig.store, "SELECT * FROM alert_outbox") == before
+
+
+async def test_app_is_recorded_and_not_reported_while_v1_is_signed(rig: Rig) -> None:
+    """A `v` 1 record cannot name `app`, so none is queued or signed."""
+    await rig.notify()
+    await rig.publish()
+    await rig.publisher.handle_ack(rig.ack("accepted"))
+    signing = AlertReportSigning(
+        rig.store, device_id=DEVICE, signer=rig.signer, issue_time=rig.clock.issue
+    )
+    await signing.sign_pending()
+    signed = [
+        json.loads(bytes(r["record"])) for r in await rig.store.signed_alert_reports(99)
+    ]
+    assert [(r["v"], r["channel"]) for r in signed] == [(1, "whatsapp")]
+    assert await outcomes(rig.store) == ["accepted"]
+    held = await rows(
+        rig.store,
+        "SELECT queued FROM alert_observations JOIN alert_attempts USING (attempt_seq)"
+        " WHERE channel = 'app'",
+    )
+    assert held == [{"queued": 1}]
+
+
+async def test_app_outcomes_take_no_place_in_a_full_report_queue(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ori.state import _alert_reports
+
+    monkeypatch.setattr(_alert_reports, "QUEUE_LIMIT", 1)
+    monkeypatch.setattr(_alert_reports, "TALLY_RESERVE", 0)
+    await rig.notify()
+    queue = "SELECT * FROM alert_report_queue"
+    before = await rows(rig.store, queue)
+    assert len(before) == 1
+    for answer in ("accepted", "refused", None):
+        await rig.raise_notice()
+        rig.time.advance(ACK_WAIT_S)
+        await rig.publish()
+        if answer:
+            await rig.publisher.handle_ack(rig.ack(answer))
+    rig.time.advance(ACK_WAIT_S)
+    await rig.publisher.record_silence()
+    while await rig.store.queue_alert_observations(rig.reporter.key_identity()):
+        pass
+    assert await rows(rig.store, queue) == before
+    assert await counters(rig.store) == {}
+
+
+# ─── the service ─────────────────────────────────────────────────────────────
+
+
+class _Session(Client):
+    """A client that connects, is granted its subscription, and can refuse."""
+
+    def __init__(self, up: bool) -> None:
+        super().__init__()
+        self.up = up
+        self.subscribed: list[str] = []
+        self.on_connect: Any = None
+        self.on_subscribe: Any = None
+        self.on_message: Any = None
+
+    def connect(self, *_a: object) -> int:
+        if not self.up:
+            raise ConnectionRefusedError("broker down")
+        return 0
+
+    def loop_start(self) -> None:
+        self.on_connect(self, None, None, 0)
+
+    def subscribe(self, topic: str, qos: int) -> tuple[int, int]:
+        self.subscribed.append(topic)
+        self.on_subscribe(self, None, 1, [qos])
+        return (0, 1)
+
+
+@pytest.mark.parametrize("up", [True, False])
+async def test_the_tasks_serve_until_shutdown(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, up: bool
+) -> None:
+    session = _Session(up)
+    publisher = rig.new_publisher()
+    publisher._session = None
+    publisher._client_factory = lambda **_kw: session
+    publisher._ready_at = 0.0
+    monkeypatch.setattr(publisher_module, "ACK_WAIT_S", 0.0 if not up else 1e9)
+    monkeypatch.setattr(publisher_module, "POLL_S", 0.01)
+    stop = asyncio.Event()
+    tasks = [
+        asyncio.create_task(publisher.serve_until(stop)),
+        asyncio.create_task(publisher.record_silence_until(stop)),
+    ]
+    await rig.raise_notice()
+    if up:
+        await wait_until(lambda: session.published, what="the publication")
+        assert session.subscribed == [f"ori/{DEVICE}/runtime/app-notice/ack"]
+        rig.client = session
+        session.on_message(session, None, SimpleNamespace(payload=rig.ack("accepted")))
+
+    async def recorded() -> bool:
+        return bool(await outcomes(rig.store))
+
+    await wait_until(recorded, what="the outcome")
+    assert await outcomes(rig.store) == (["accepted"] if up else ["unconfirmed"])
+    stop.set()
+    await asyncio.wait_for(asyncio.gather(*tasks), 5)
+    assert publisher._acks.taken == 0
+
+
+async def test_a_failed_silence_pass_does_not_end_the_task(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(publisher_module, "POLL_S", 0.001)
+    calls = 0
+    stop = asyncio.Event()
+
+    async def broken() -> list[dict[str, Any]]:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            stop.set()
+        raise RuntimeError("store")
+
+    rig.store.open_app_notices = broken  # type: ignore[method-assign]
+    await asyncio.wait_for(rig.publisher.record_silence_until(stop), 5)
+    assert calls == 3
+
+
+def test_the_receipt_type_is_never_built_from_app() -> None:
+    """`app` is no outbound channel of the failover sender."""
+    import inspect
+
+    from ori.actions import alert_failover
+
+    assert "app" not in inspect.signature(AlertSendReceipt).parameters
+    source = inspect.getsource(alert_failover)
+    assert '"app"' not in source and "app_notice" not in source
+    assert NoticeKind.TIER_D.value == "tier_d"
+
+
+# ─── the runtime's wiring ────────────────────────────────────────────────────
+
+
+async def test_the_runtime_starts_both_tasks_it_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    served: list[tuple[str, asyncio.Event]] = []
+
+    class _Built:
+        async def serve_until(self, event: asyncio.Event) -> None:
+            served.append(("publish", event))
+
+        async def record_silence_until(self, event: asyncio.Event) -> None:
+            served.append(("silence", event))
+
+    for builder in (
+        "build_runtime_node_heartbeat_publisher",
+        "build_runtime_posture_publisher",
+        "build_alert_delivery_publisher",
+    ):
+        patch_runtime(monkeypatch, builder, lambda *_a: None)
+    runtime: Any = OriRuntime(config_path="ori.yaml")
+
+    async def no_operator(*_a: object) -> None:
+        return None
+
+    runtime._start_firmware_mqtt_operator_if_enabled = no_operator
+    context = SimpleNamespace(
+        config=object(),
+        gateway_envelope_state=None,
+        evidence_attestor=None,
+        app_notice_publisher=_Built(),
+    )
+    await runtime._stage_operator_services(context)
+    await asyncio.gather(*runtime._background_tasks)
+    stop = runtime._shutdown_event
+    assert served == [("publish", stop), ("silence", stop)]
+
+
+async def test_the_channel_is_built_only_where_notices_are_reported(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ORI_TEST_GATEWAY_AUTH", SECRET)
+    config: Any = SimpleNamespace(
+        device=SimpleNamespace(id=DEVICE, deployment_profile="development"),
+        gateway=SimpleNamespace(
+            enabled=True,
+            broker_url="mqtt://127.0.0.1:1883",
+            auth={"enabled": True, "shared_secret_env": "ORI_TEST_GATEWAY_AUTH"},
+            tls={},
+        ),
+        security={},
+    )
+    auth = GatewayMessageAuthConfig(shared_secret=SECRET)
+    state: Any = SimpleNamespace(
+        replay_cache=cache_for(auth), signing_clock=rig.clock, config=auth
+    )
+    signer: Any = SimpleNamespace(sign_app_notice_record=rig.seal)
+
+    def build(
+        state: GatewayEnvelopeState | None, reporter: AlertReporter | None
+    ) -> tuple[AppNotices, AppNoticePublisher] | None:
+        return build_app_notices(
+            config,
+            rig.store,
+            state,
+            signer,
+            reporter,
+            switch_on=lambda: rig.switch,
+            contacts=lambda: (CONTACT,),
+        )
+
+    assert build(None, rig.reporter) is None
+    assert build(state, None) is None
+    built = build(state, rig.reporter)
+    assert built is not None
+    rig.notices, rig.publisher = built
+    rig.runtime._app_notices = rig.notices
+    await rig.notify(message=f"Reply to {CONTACT}")
+    rows_open = await rig.store.open_app_notices()
+    assert len(rows_open) == 1
+    (row,) = await notices(rig.store)
+    text = json.loads(row["record"])["body"]["text"]
+    assert text == "Reply to [number withheld]"

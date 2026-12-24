@@ -6,7 +6,7 @@
 import logging
 import os
 import stat
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 from urllib.parse import urlparse
 
@@ -15,6 +15,7 @@ from ori.gateway.alert_delivery_publisher import (
     AlertDeliveryPublisher,
     AlertReportSigning,
 )
+from ori.gateway.app_notice_publisher import AppNoticePublisher
 from ori.gateway.envelope_auth import (
     MISSING_SHARED_SECRET,
     gateway_auth_secrets,
@@ -43,6 +44,8 @@ from ori.gateway.reasoning import MqttGatewayReasoner
 from ori.reasoning.capability_posture import CapabilityPostureTracker
 from ori.reasoning.context_enricher import ContextEnricher, ContextEnricherConfig
 from ori.runtime._alert_reporting import AlertReporter
+from ori.runtime._app_notices import AppNotices
+from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from ori.security.gateway_export_encryption import (
     ExportSecretError,
     GatewayExportSealer,
@@ -50,6 +53,7 @@ from ori.security.gateway_export_encryption import (
     export_secret_bytes,
 )
 from ori.security.gateway_messages import GatewayEnvelopeState, checked_auth_secrets
+from ori.state.store import StateStore
 from ori.utils.net_utils import is_loopback_host, strip_white_space
 
 logger = logging.getLogger("ori.runtime")
@@ -488,6 +492,51 @@ def build_alert_delivery_publisher(
     except Exception:
         logger.exception("[runtime] invalid alert-delivery publisher configuration")
         return None
+
+
+def build_app_notices(
+    config: Config,
+    store: StateStore | None,
+    envelope_state: GatewayEnvelopeState | None,
+    signer: FirstPartyEvidenceAttestor | None,
+    reporter: AlertReporter | None,
+    *,
+    switch_on: Callable[[], bool],
+    contacts: Callable[[], Iterable[str]],
+) -> tuple[AppNotices, AppNoticePublisher] | None:
+    """app-notice/v1's attempts and their publisher, or None where notices are
+    not reported or the route cannot be built.
+
+    Built whatever the policy says: *switch_on* is read at each notice, each
+    publication and each acknowledgement.
+    """
+    if reporter is None or envelope_state is None or store is None or signer is None:
+        return None
+    try:
+        auth = _build_gateway_message_auth(config, envelope_state)
+        if auth is None:
+            return None
+        publisher = AppNoticePublisher(
+            broker_url=config.gateway.broker_url,
+            device_id=str(config.device.id),
+            store=store,
+            message_auth=auth,
+            client_factory=_default_client_factory,
+            tls_config=getattr(config.gateway, "tls", {}),
+            switch_on=switch_on,
+        )
+    except Exception:
+        logger.exception("[runtime] invalid app-notice publisher configuration")
+        return None
+    notices = AppNotices(
+        store,
+        device_id=str(config.device.id),
+        reporter=reporter,
+        seal=signer.sign_app_notice_record,
+        switch_on=switch_on,
+        contacts=contacts,
+    )
+    return notices, publisher
 
 
 def build_context_enricher(config: Config) -> ContextEnricher | None:

@@ -86,11 +86,12 @@ A field is unset until its stage runs, and reading it earlier raises.
 | `operator_contact`, `secondary_contact`, `primary_alert_channel`, `rejection_expiry_days` | alerting | dispatcher |
 | `alert_sender` | alerting | dispatcher, event path, loops, announce |
 | `evidence_attestor` | evidence | dispatcher, services |
-| `dispatcher` | dispatcher | event path, skills, tier C recovery, loops |
+| `dispatcher` | dispatcher | reasoning, event path, skills, tier C recovery, loops |
 | `posture_cfg` | reasoning | loops |
 | `posture_tracker` | reasoning | event path, loops, services |
 | `local_llm` | reasoning | event path, loops |
 | `gateway_envelope_state` | reasoning | services, operator services |
+| `app_notice_publisher` | reasoning | operator services |
 | `elevator` | reasoning | event path, skills, loops |
 | `event_bus` | event path | sensors, services |
 
@@ -108,8 +109,8 @@ it after each checkpoint stage.
 | safety envelope | `<self>`, `_commissioning_state`, `_safety_alert_sink`, `_safety_commander`, `_safety_registry`, `_state_store` | `_commissioned_actuator`, `_safety_alert_sink`, `_safety_commander`, `_safety_registry`, `_shipped_profile_digest` | `_load_commissioning` |
 | alerting | `_safety_alert_sink` | `_alert_sender`, `_operator_contact`, `_primary_alert_channel`, `_safety_alert_sink`, `_secondary_contact`, `_tier_c_deployment_inputs` | `_configure_alert_outbox` |
 | evidence | `_background_tasks`, `_evidence_posture_problems`, `_state_store` | `_evidence_attestor`, `_evidence_posture_problems`, `_firmware_confirmation_coordinator`, `_firmware_confirmation_reconciler` | - |
-| dispatcher | `_binding_seq_in_force`, `_commissioned_actuator`, `_firmware_reading_age`, `_state_store`, `_tier_c_authority_facts` | `_dispatcher`, `_firmware_reading_age` | `_load_cached_device_policy`, `_maybe_refresh_remote_device_policy_once`, `_send_or_queue_alert` |
-| reasoning | `_config_path`, `_firmware_reading_age` | `_capability_posture_tracker`, `_gateway_envelope_state` | - |
+| dispatcher | `_binding_seq_in_force`, `_commissioned_actuator`, `_firmware_reading_age`, `_state_store`, `_tier_c_authority_facts` | `_dispatcher`, `_firmware_reading_age` | `_load_cached_device_policy`, `_maybe_refresh_remote_device_policy_once`, `_alert_executor` |
+| reasoning | `_background_tasks`, `_config_path`, `_evidence_attestor`, `_firmware_reading_age`, `_gateway_ingress`, `_operator_contact`, `_secondary_contact`, `_state_store` | `_alert_reporter`, `_app_notices`, `_capability_posture_tracker`, `_gateway_envelope_state` | - |
 | event path | - | `_deduplicator`, `_elevator`, `_event_bus`, `_skill_reload_lock` | - |
 | skills | `_config_path`, `_loaded_skills`, `_state_store` | `_dispatch_coordinator`, `_skill_loader`, `_skill_selection`, `_skills_dir` | `_binding_view`, `reload_skills` |
 | signals | `_request_stop` | - | `reload_skills` |
@@ -136,7 +137,7 @@ runtime surface is the table above.
 | 5 | alerting | Resolves the operator numbers, records the Tier C deployment inputs, configures the outbox, builds the failover sender over the SMS and WhatsApp actions, hands the sender to the safety alert sink, reads the rejection expiry | config, relay_enabled, sms_action, whatsapp_action | |
 | 6 | evidence | Builds and starts the attestor, computes the evidence posture, reads every settled declined Tier C proposal (bounded; a timeout or failure reads nothing and the next start retries) and signs them late as `TIER_C_DECLINED` rows in a tracked background task that stop cancels, so no signer holds the start, builds the firmware confirmation coordinator and reconciler over the store | config | |
 | 7 | dispatcher | Builds the firmware reading-age table, builds the dispatcher, loads the cached device policy (`device-policy/v4`) and refreshes it once, sets every executor and resource resolver, the relay-backed ones only when an actuator is in force | config, status_indicator, sms_action, coap_action, logger_action, process_manager_action, system_control_action, relay_action, relay_enabled, operator_contact, secondary_contact, primary_alert_channel, rejection_expiry_days, alert_sender, evidence_attestor | |
-| 8 | reasoning | Builds the posture tracker, the local model (required under hardened posture when requested), the one gateway envelope state, the gateway reasoner and the elevator; refuses the start when the gateway and its signing are enabled and the signing secrets are unusable | config | |
+| 8 | reasoning | Builds the posture tracker, the local model (required under hardened posture when requested), the one gateway envelope state, the alert reporter, the app notices and their publisher (not started), the gateway reasoner and the elevator; refuses the start when the gateway and its signing are enabled and the signing secrets are unusable | config, dispatcher | |
 | 9 | event path | Builds the event bus, attaches the elevator, pushes the first posture snapshot to the elevator, the dispatcher, the sender and the indicator, creates the reload lock and the deduplicator | config, status_indicator, relay_action, alert_sender, dispatcher, elevator, local_llm, posture_tracker | |
 | 10 | skills | Resolves the skills directory and the skill selection, binds the resource gate and the binding view to the dispatcher, builds the dispatch coordinator and the loader, loads the selected skills refusing any it cannot resolve, logs the tier configuration | config, dispatcher, elevator | |
 | 11 | signals | Installs the SIGTERM, SIGINT and SIGHUP handlers | - | |
@@ -145,7 +146,7 @@ runtime surface is the table above.
 | 14 | sensors | Connects every adapter, records it before any notice is awaited, tells the registry about a sensor that could not connect or whose adapter is still retrying its source, starts a poll task per connected or retrying sensor | config, event_bus | |
 | 15 | loops | Starts the staleness watch, the watchdogs, the heartbeat, compaction, alert delivery, policy refresh, the posture loop and status signalling | config, status_cfg, status_indicator, relay_action, alert_sender, dispatcher, elevator, local_llm, posture_cfg, posture_tracker | yes |
 | 16 | services | Starts the SMS webhook, telemetry export, the gateway export responder and heartbeat subscriber, the evidence subscribers, registration reconciler and checkpoint loop, and the firmware liveness stack, with the security posture warnings | config, event_bus, evidence_attestor, posture_tracker, gateway_envelope_state | yes |
-| 17 | operator services | Starts the firmware operator and the node heartbeat | config, gateway_envelope_state | yes |
+| 17 | operator services | Starts the firmware operator, the node heartbeat, and the posture, alert-delivery and app-notice publishers | config, gateway_envelope_state, evidence_attestor, app_notice_publisher | yes |
 | 18 | health and reconciliation | Starts the health socket and the operator socket, drains pending firmware confirmations, starts the reconciler loop, reconciles pending attestations, sets the indicator NORMAL | config, status_indicator | yes |
 | 19 | announce | Sends the setup notifications, starts the registry retry loop, completes startup and waits for shutdown | config, alert_sender | |
 

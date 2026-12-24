@@ -97,7 +97,7 @@ class AlertReporter:
         #: The first signing time this process issued here: every attempt of
         #: this process is stamped at or after it, every earlier one before.
         self._first_issued_ms: int | None = None
-        self._key_identity = key_identity
+        self.key_identity = key_identity
         self._observation_bound_s = observation_bound_s
         self._tasks: set[asyncio.Future[Any]] = set()
         #: Losses whose durable count itself failed, by name.
@@ -156,7 +156,7 @@ class AlertReporter:
         The month is read now, at the decision; the count is written off the
         path of every notice.
         """
-        key = self._key_identity()
+        key = self.key_identity()
         try:
             month: str | None = report_month(self._issue_time())
         except SigningClockUnavailableError:
@@ -166,7 +166,7 @@ class AlertReporter:
             or month is None
             or not _tally_allowed(channel, alert_class, reason, month)
         ):
-            self._spawn(self._count(UNREPORTED_WITHHOLDINGS))
+            self.spawn(self._count(UNREPORTED_WITHHOLDINGS))
             return
 
         async def count() -> None:
@@ -182,7 +182,7 @@ class AlertReporter:
                 logger.exception("[alert-delivery] a withheld notice was not counted")
                 await self._count(UNREPORTED_WITHHOLDINGS)
 
-        self._spawn(count())
+        self.spawn(count())
 
     def provider_failure(
         self, *, alert_id: str, channel: str, provider_message_id: str
@@ -197,7 +197,7 @@ class AlertReporter:
             ):
                 await self._queue()
 
-        self._spawn(record())
+        self.spawn(record())
 
     async def drain(self, timeout_s: float) -> None:
         """Wait up to *timeout_s* for the writes in flight."""
@@ -205,7 +205,8 @@ class AlertReporter:
         if pending:
             await asyncio.wait(pending, timeout=timeout_s)
 
-    def _spawn(self, coroutine: Coroutine[Any, Any, Any]) -> asyncio.Future[Any]:
+    def spawn(self, coroutine: Coroutine[Any, Any, Any]) -> asyncio.Future[Any]:
+        """Run one write off the notice's path, tracked for `drain`."""
         task = asyncio.ensure_future(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._settled)
@@ -220,7 +221,7 @@ class AlertReporter:
             )
 
     async def _queue(self) -> None:
-        while await self._store.queue_alert_observations(self._key_identity()):
+        while await self._store.queue_alert_observations(self.key_identity()):
             pass
 
     async def _count(self, name: str) -> None:
@@ -252,15 +253,15 @@ class _NoticeAttempts:
     async def begin(self, channel: str) -> object | None:
         reporter = self._reporter
         if self._notice not in NOTICES or channel not in ("sms", "whatsapp"):
-            reporter._spawn(reporter._count(UNREPORTED_ATTEMPTS))
+            reporter.spawn(reporter._count(UNREPORTED_ATTEMPTS))
             return None
         try:
             attempted_at_ms = reporter._issue_time()
         except SigningClockUnavailableError:
-            reporter._spawn(reporter._count(UNREPORTED_ATTEMPTS))
+            reporter.spawn(reporter._count(UNREPORTED_ATTEMPTS))
             return None
         attempt = _Attempt(secrets.token_hex(16))
-        attempt.durable = attempt.chain = reporter._spawn(
+        attempt.durable = attempt.chain = reporter.spawn(
             self._make_durable(attempt.delivery_attempt_id, channel, attempted_at_ms)
         )
         if self._notice == "optional":
@@ -315,7 +316,7 @@ class _NoticeAttempts:
             if recorded:
                 await reporter._queue()
 
-        attempt.chain = reporter._spawn(record())
+        attempt.chain = reporter.spawn(record())
 
     async def _make_durable(
         self, delivery_attempt_id: str, channel: str, attempted_at_ms: int
@@ -330,7 +331,7 @@ class _NoticeAttempts:
                     alert_class=self._alert_class,
                     channel=channel,
                     attempted_at_ms=attempted_at_ms,
-                    key_identity=self._reporter._key_identity(),
+                    key_identity=self._reporter.key_identity(),
                 )
             )
         except Exception:

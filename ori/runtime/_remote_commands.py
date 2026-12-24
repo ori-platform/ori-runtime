@@ -577,6 +577,13 @@ class RemoteCommands(DevicePolicyRefresh, AlertDelivery):
             original_ts=alert_ts,
             received_at_ms=alert_ts,
             alert_sender=self._alert_sender,
+            app_text=(
+                "ORI SECURITY ALERT: repeated rejected remote commands detected "
+                f"from one {decision.channel} sender. "
+                f"{decision.rejection_count} rejected attempts in "
+                f"{decision.window_ms // 1000}s. Command feedback has been "
+                "throttled; valid signed commands remain allowed."
+            ),
         )
 
     async def _first_remote_command_incident_in_window(

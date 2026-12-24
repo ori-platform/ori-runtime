@@ -198,6 +198,22 @@ def resolve_trigger_name(ctx: SkillContext) -> str:
     return ""
 
 
+def resolve_notice_key(ctx: SkillContext) -> str:
+    """One notice's name on every channel its trigger sends it on: the event,
+    the skill's trigger and the notice's kind. "" where no event names it."""
+    event_id = getattr(ctx.event, "event_id", "") if ctx and ctx.event else ""
+    if not event_id:
+        return ""
+    return "\n".join(
+        (
+            str(event_id),
+            *map(str, resolve_skill_identity(ctx)),
+            resolve_trigger_name(ctx),
+            resolve_notice_kind(ctx),
+        )
+    )
+
+
 def resolve_notice_kind(ctx: SkillContext) -> str:
     """``tier_d`` for a notice of a first-party skill's matched Tier D trigger.
 

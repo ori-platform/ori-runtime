@@ -151,6 +151,24 @@ release is cut.
   enrols the key. A nonce outside its form is refused before anything is
   signed. There is no CLI command for it yet. Closes ori-runtime #1241,
   #1245.
+- **Operator notices reach the site's Ori application through the gateway
+  (app-notice/v1).** While the verified DevicePolicy's `app_notices` is
+  `true`, each operator notice is also handed to the site gateway on
+  `ori/{device_id}/runtime/app-notice`, as one record signed by the report key,
+  in a gateway envelope. It is published again, in a new envelope around the
+  same record, only after 60 s of silence has been recorded `unconfirmed`:
+  with back-off from 60 s to 15 minutes, across restarts, until the gateway's
+  authenticated acknowledgement ends it or 24 hours after the notice was
+  raised. Off is the default: no policy, a missing member or any value but
+  `true` publishes nothing; a lapsed policy keeps the value it was verified
+  with. A notice a monthly cap or a missing recipient withholds elsewhere is
+  still raised here; one its alert class withholds is not. SMS, WhatsApp and
+  Tier D never wait on this channel or read its outcome. The record's text
+  carries no international phone number and neither configured contact. The
+  state database gains `app_notices` and `record_store_epoch`. Outcomes on
+  `app` stay in the store and are never reported, so they take no place in
+  the alert-delivery report queue: those reports stay at `v` 1, which has no
+  `app` channel. Refs ori-runtime #1363.
 - **firmware-commands/v3 at step S1.** A device whose accepted manifest
   declares `runtime_key_domains: "firmware-commands/v3"` is signed commands
   and liveness as signature sets, and its provisioning approval at `"v":2`
@@ -1085,6 +1103,11 @@ release is cut.
   installed, activating or rolling back to a release that does not declare
   the `runtime_config` policy is refused as `release_policy_rollback`.
 
+- **App notices need the gateway's topics granted.** Before a policy turns
+  `app_notices` on, grant each device `write` on
+  `ori/{device_id}/runtime/app-notice` and `read` on its `/ack`, and the
+  gateway the reverse (`docs/MQTT_SECURITY.md`). With a gateway that does not
+  answer, each notice is published again for 24 hours and stays `unconfirmed`.
 - **Gateway floor: ori-gateway `v1.0.0`.** Upgrade each site's gateway to at
   least this release before the runtime (gateway-api/v2, *The gateway floor*).
   **Before release:** a gateway that admits export items by the earlier member
