@@ -103,8 +103,8 @@ prompts:
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
     Explain to a business owner that solar surplus
-    is available and why using or storing it is usually better than exporting it
-    at a lower credit.
+    is available and why using or storing it on site is usually better than
+    exporting it.
 
   export_cap_approaching: |
     Your job is advisory only. Do not command the inverter or imply that Ori
@@ -123,8 +123,8 @@ prompts:
     Your job is advisory only. Do not command the inverter or imply that Ori
     changed any setting.
     Explain that the battery has enough reserve,
-    surplus power is available, and export can be considered within the
-    configured cap.
+    surplus power is available, and export can be considered, within any export
+    cap the site has.
 
   defer_deferrable_load: |
     Your job is advisory only. Do not command the inverter or imply that Ori

@@ -595,7 +595,8 @@ release is cut.
   sentences, to the local model and to the gateway's, and keeps at most two of a
   local answer. Bundled prompts no longer set a length or say that Ori acted:
   the model is not told whether an action ran. A model that writes its reasoning
-  into its answer is not supported. Closes ori-runtime #1447.
+  into its answer is not supported. With causal memory enabled (it is off by
+  default), an answer cached before the upgrade can still be replayed. Closes ori-runtime #1447.
 
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
