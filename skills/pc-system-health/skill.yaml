@@ -86,9 +86,11 @@ triggers:
     safe_default_action: log_to_dashboard
 
   # ── Tier A: CPU overheating — a notice; nothing here is actuated ─────
+  # A Raspberry Pi slows its cores from 80 °C and its firmware holds them at
+  # 85 °C, so a higher limit would never be crossed there.
   - name: cpu_overheating
-    condition: "sensor_type == 'cpu_temp' and value > 90 and quality > 0"
-    cooldown_seconds: 600
+    condition: "sensor_type == 'cpu_temp' and value > 80 and quality > 0"
+    cooldown_seconds: 3600
     escalate_to: rule
     action_tier: A
 
@@ -128,7 +130,8 @@ prompts:
     What should the user do to restore proper sleep behaviour?
 
 actions:
-  # `alert_sms` goes by SMS first and by WhatsApp where SMS is off or refuses.
+  # `alert_sms` goes by SMS first and by WhatsApp where SMS is off or refuses;
+  # a spent SMS cap withholds it from both.
   # Listing both alerts would send every notice twice.
   available:
     - name: alert_sms
@@ -139,10 +142,11 @@ actions:
       tier: C
 
   defaults:
-    high_cpu: [alert_sms, log_to_dashboard]
+    # Ordinary activity crosses these two, so they are logged, not sent.
+    high_cpu: [log_to_dashboard]
+    abnormal_disk_writes: [log_to_dashboard]
     high_memory: [alert_sms, log_to_dashboard]
     disk_almost_full: [alert_sms, log_to_dashboard]
-    abnormal_disk_writes: [alert_sms, log_to_dashboard]
     excessive_sleep_drain: [alert_sms, log_to_dashboard]
     sleep_blocked: [alert_sms, log_to_dashboard]
     sleep_blocked_terminate_candidate: [terminate_process]

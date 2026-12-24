@@ -80,7 +80,7 @@ Ori is not a monitoring system with a language model attached. It is an agent th
 
 ## Quick Start — No Hardware Needed
 
-Ori's **pc-system-health** skill looks after the machine it runs on, using `psutil`: it tells the operator about a full disk, high CPU, memory or temperature, heavy disk writes and battery drain, and asks before it ends a process that blocks sleep. No Raspberry Pi, no sensors, no wiring. The Pi and Linux example configurations load it as copied.
+Ori's **pc-system-health** skill looks after the machine it runs on, using `psutil`: it tells the operator about a full disk, high memory, a hot processor and battery drain, logs high CPU and heavy disk writes, and asks before it ends a process that blocks sleep. No Raspberry Pi, no sensors, no wiring. The Pi and Linux example configurations load it as copied.
 
 > **Linux users:** To deploy a signed release as a service, see [docs/linux-install.md](docs/linux-install.md). To run from source for development, see [docs/linux-setup.md](docs/linux-setup.md) for a step-by-step setup guide, including a minimal validated config (`ori.linux.yaml.example`), Linux model paths, and troubleshooting for common Linux-specific issues.
 

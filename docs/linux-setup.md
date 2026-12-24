@@ -255,16 +255,18 @@ On a machine without a battery, delete the two battery sensors from `ori.yaml`. 
 
 | Trigger | When | What Ori does |
 | --- | --- | --- |
-| `high_cpu` | a CPU reading above 90% | sends a notice |
+| `high_cpu` | a CPU reading above 90% | logs it |
 | `high_memory` | memory above 85% | sends a notice |
 | `disk_almost_full` | the root disk above 90% | sends a notice |
-| `abnormal_disk_writes` | more than 50 MB per minute written between two readings | sends a notice |
-| `cpu_overheating` | the processor above 90 °C | sends a notice |
-| `excessive_sleep_drain` | more than 5% of battery lost per hour while Ori was asleep or stopped for at least 30 minutes | sends a notice |
+| `abnormal_disk_writes` | more than 50 MB per minute written between two readings | logs it |
+| `cpu_overheating` | the processor above 80 °C, where a Raspberry Pi starts to slow down | sends a notice |
+| `excessive_sleep_drain` | more than 5% of battery lost per hour while Ori was asleep or stopped for at least 30 minutes | usually sends a notice; none if the battery sensor reads before the drain sensor after the wake |
 | `sleep_blocked` | a program holds a lock that keeps the machine awake | sends a notice |
-| `sleep_blocked_terminate_candidate` | that lock names a process | asks an enrolled approver before it ends the process (Tier C) |
+| `sleep_blocked_terminate_candidate` | a process holding such a lock belongs to the user Ori runs as, or Ori runs as root | asks an enrolled approver before it ends the process (Tier C) |
 
-A notice goes by SMS first, and by WhatsApp when SMS is off or refuses it. A condition that lasts is sent again after an hour (`sleep_blocked` after 30 minutes, `cpu_overheating` after 10).
+A notice goes by SMS first, and by WhatsApp when SMS is off or the provider refuses it. When the monthly SMS cap is spent the notice is withheld: it does not go by WhatsApp instead, even where WhatsApp has no cap. A condition that lasts is sent or logged again after an hour (`sleep_blocked` after 30 minutes).
+
+A service installed system-wide runs as its own user, so there Ori names the programs your desktop session runs but does not ask to end them.
 
 ### Skipping Tests That Need Hardware
 

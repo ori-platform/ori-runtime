@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import psutil
@@ -30,6 +33,7 @@ from ori.hal.protocol_registry import connect_config
 from ori.hal.psutil_adapter import PsutilAdapter
 from ori.network.event_bus import EventBus
 from ori.network.events import OriEvent, ReasoningResult, SensorReading, StoredReading
+from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.action_registry import ACTION_REGISTRY
 from ori.reasoning.dispatch_coordinator import DispatchCoordinator
 from ori.reasoning.elevator import IntelligenceElevator
@@ -37,6 +41,7 @@ from ori.runtime import OriRuntime
 from ori.skills.hooks_api import HookContext
 from ori.skills.loader import Skill, SkillLoader
 from ori.state.store import StateStore
+from ori.utils.time_utils import now_ms
 from tests.test_runtime import _patch_external, _stop_and_join
 from tests.waiting import quiesce, wait_until
 
@@ -45,6 +50,8 @@ SKILL = "pc-system-health"
 T0 = 1_800_000_000_000
 HOUR_MS = 3_600_000
 NOTICE = ["alert_sms", "log_to_dashboard"]
+#: Ordinary activity crosses these two, so neither may message the operator.
+LOGGED_ONLY = {"high_cpu", "abnormal_disk_writes"}
 
 #: The triggers each example's host cannot support: a Pi has no battery and
 #: does not sleep.
@@ -101,7 +108,8 @@ class _Host:
         monkeypatch.setattr(
             psutil,
             "sensors_temperatures",
-            lambda: {"cpu_thermal": [SimpleNamespace(current=95.0)]},
+            # As hot as a Raspberry Pi gets: its firmware holds it at 85.
+            lambda: {"cpu_thermal": [SimpleNamespace(current=84.0)]},
             raising=False,
         )
         monkeypatch.setattr(
@@ -110,10 +118,8 @@ class _Host:
         monkeypatch.setattr(psutil_adapter.platform, "system", lambda: "Linux")
         monkeypatch.setattr(psutil_adapter.shutil, "which", lambda name: name)
         monkeypatch.setattr(psutil_adapter, "_process_name", lambda pid: "firefox")
-        reply = {
-            "type": "a(ssssuu)",
-            "data": [[["idle", "Firefox", "video", "block", 1000, 4321]]],
-        }
+        lock = ["idle", "Firefox", "video", "block", os.geteuid(), os.getpid()]
+        reply = {"type": "a(ssssuu)", "data": [[lock]]}
         proc = MagicMock()
         proc.communicate = AsyncMock(return_value=(json.dumps(reply).encode(), b""))
         monkeypatch.setattr(
@@ -199,6 +205,8 @@ async def test_every_supported_trigger_fires_from_the_examples_own_sensors(
     for trigger, actions in acts.items():
         if trigger == "sleep_blocked_terminate_candidate":
             assert set(actions) == {"terminate_process"}
+        elif trigger in LOGGED_ONLY:
+            assert set(actions) == {"log_to_dashboard"}, trigger
         else:
             assert actions[:2] == NOTICE, trigger
             assert set(actions) == set(NOTICE), trigger
@@ -230,15 +238,8 @@ def test_the_only_act_above_a_notice_needs_approval() -> None:
     }
 
 
-async def test_a_full_disk_reaches_the_operator_by_sms(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The Linux example, with SMS switched on, on a host with no battery."""
-    _patch_external(monkeypatch)
-    monkeypatch.setattr(psutil, "sensors_battery", lambda: None)
-    monkeypatch.setattr(
-        psutil, "disk_usage", lambda path: SimpleNamespace(percent=95.0)
-    )
+def _linux_example_by_sms(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
+    """The Linux example with SMS switched on, and what it holds."""
     document = yaml.safe_load(
         (ROOT / "ori.linux.yaml.example").read_text(encoding="utf-8")
     )
@@ -253,20 +254,34 @@ async def test_a_full_disk_reaches_the_operator_by_sms(
     document["health_socket"] = {"enabled": False}
     path = tmp_path / "ori.yaml"
     path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    return path, document
 
-    def sent() -> list[str]:
-        calls = SMSAction.submit.await_args_list  # type: ignore[attr-defined]
-        return [str(call.kwargs["alert"].sms_body) for call in calls]
+
+def _sent() -> list[str]:
+    calls = SMSAction.submit.await_args_list  # type: ignore[attr-defined]
+    return [str(call.kwargs["alert"].sms_body) for call in calls]
+
+
+async def test_a_full_disk_reaches_the_operator_by_sms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Linux example, with SMS switched on, on a host with no battery."""
+    _patch_external(monkeypatch)
+    monkeypatch.setattr(psutil, "sensors_battery", lambda: None)
+    monkeypatch.setattr(
+        psutil, "disk_usage", lambda path: SimpleNamespace(percent=95.0)
+    )
+    path, document = _linux_example_by_sms(tmp_path)
 
     runtime = OriRuntime(config_path=str(path))
     start = asyncio.create_task(runtime.start())
     try:
         await wait_until(
-            lambda: any("95%" in text for text in sent()) or start.done(),
+            lambda: any("95%" in text for text in _sent()) or start.done(),
             what="the full disk's SMS",
         )
         assert not start.done()
-        assert [text for text in sent() if "disk" in text] == [
+        assert [text for text in _sent() if "disk" in text] == [
             "my-laptop-01: The disk is 95% full. Free some space soon."
         ]
         assert TwilioProvider.send_template.await_count == 0  # type: ignore[attr-defined]
@@ -280,6 +295,124 @@ async def test_a_full_disk_reaches_the_operator_by_sms(
         assert "status" not in snapshot, snapshot["status"]
     finally:
         await _stop_and_join(runtime, start)
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+@pytest.mark.parametrize(
+    ("ori_uid", "asked"),
+    [
+        pytest.param(os.geteuid(), True, id="its-own-process"),
+        pytest.param(os.geteuid() + 1, False, id="another-users-process"),
+        pytest.param(0, True, id="ori-runs-as-root"),
+    ],
+)
+async def test_an_ask_to_end_a_process_is_raised_only_for_one_ori_may_signal(
+    system: str,
+    ori_uid: int,
+    asked: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The whole runtime, with this process as the one that blocks sleep."""
+    _patch_external(monkeypatch)
+    pid, name = os.getpid(), psutil.Process().name()
+    shown = re.sub(r"[^A-Za-z0-9]", "_", name)[:20]
+    lock = ["sleep", "x", "y", "block", os.geteuid(), pid]
+    replies = {
+        "busctl": json.dumps({"type": "a(ssssuu)", "data": [[lock]]}),
+        "pmset": f'pid {pid}({name}): [PreventSystemSleep] named "x" 00:00:05',
+    }
+    for tool, reply in replies.items():
+        (tmp_path / f"{tool}.out").write_text(reply, encoding="utf-8")
+        script = tmp_path / tool
+        script.write_text(f"#!/bin/sh\ncat '{tmp_path}/{tool}.out'\n", encoding="utf-8")
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(
+        psutil_adapter, "platform", SimpleNamespace(system=lambda: system)
+    )
+    monkeypatch.setattr(psutil_adapter, "os", SimpleNamespace(geteuid=lambda: ori_uid))
+    path, _document = _linux_example_by_sms(tmp_path)
+
+    # Recorded where the dispatcher puts an ask to the operator: no approver is
+    # enrolled here, so none goes out and nothing can approve ending this process.
+    asks: list[str] = []
+    ask_operator = ActionDispatcher._ask_operator
+
+    async def recorded(*args: object) -> object:
+        asks.append(str(getattr(args[1], "sms_body")))
+        return await ask_operator(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ActionDispatcher, "_ask_operator", recorded)
+
+    # A dispatch ends once every act and ask its reading raised has settled.
+    settled: list[str] = []
+    dispatch_event = DispatchCoordinator.dispatch_event
+
+    async def dispatched(
+        self: DispatchCoordinator, event: OriEvent, *, intake_s: float | None = None
+    ) -> None:
+        await dispatch_event(self, event, intake_s=intake_s)
+        settled.append(event.sensor_id)
+
+    monkeypatch.setattr(DispatchCoordinator, "dispatch_event", dispatched)
+
+    runtime = OriRuntime(config_path=str(path))
+    start = asyncio.create_task(runtime.start())
+    try:
+        await wait_until(
+            lambda: "system-sleep-blockers" in settled or start.done(),
+            what="the sleep blocker's dispatch",
+        )
+        assert not start.done()
+        assert len(asks) == (1 if asked else 0), asks
+        assert all("terminate_process" in ask for ask in asks), asks
+        assert [text for text in _sent() if "awake" in text] == [
+            f"my-laptop-01: 1 program(s) are keeping this machine awake: {shown}."
+        ]
+    finally:
+        await _stop_and_join(runtime, start)
+
+
+@pytest.mark.parametrize(
+    ("celsius", "quality", "fires"),
+    [(80.0, 1.0, False), (80.1, 1.0, True), (84.0, 1.0, True), (84.0, 0.0, False)],
+)
+async def test_a_processor_is_called_hot_only_above_eighty(
+    celsius: float, quality: float, fires: bool
+) -> None:
+    acts: list[str] = []
+
+    async def record(**call: object) -> None:
+        acts.append(str(call["action"]))
+
+    dispatcher = AsyncMock()
+    dispatcher.dispatch.side_effect = record
+    dispatcher._executors = dict.fromkeys(ACTION_REGISTRY, object())
+    elevator = IntelligenceElevator()
+    bus = EventBus()
+    coordinator = DispatchCoordinator(
+        elevator=elevator, dispatcher=dispatcher, state_store=None
+    )
+    SkillLoader(coordinator=coordinator).register(_skill(), bus)
+    reading = SensorReading(
+        sensor_id="system-temp",
+        sensor_type="cpu_temp",
+        value=celsius,
+        unit="celsius",
+        timestamp=now_ms(),
+        quality=quality,
+    )
+    await bus.publish(OriEvent.published_reading(reading, "site-1"))
+    await quiesce(what="the reading's dispatch")
+    await elevator.close_hooks()
+    assert acts == (NOTICE if fires else [])
+
+
+def test_a_notice_repeats_at_most_hourly_but_for_a_blocked_sleep() -> None:
+    cooldowns = {t.name: t.cooldown_seconds for t in _skill().triggers}
+    blocked = {"sleep_blocked", "sleep_blocked_terminate_candidate"}
+    assert {name for name, wait in cooldowns.items() if wait != 3600} == blocked
 
 
 # ── The hook ─────────────────────────────────────────────────────────────────

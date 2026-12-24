@@ -4,6 +4,7 @@
 import asyncio
 import json
 import logging
+import os
 import platform
 import re
 import shutil
@@ -78,6 +79,27 @@ def _process_name(pid: int) -> str:
         return ""
 
 
+def _may_end(pid: int, *recorded: int) -> bool:
+    """Whether Ori can signal the process at *pid*: it is root, or every uid the
+    process has, and each one *recorded* for it, is Ori's own.
+
+    A process whose owner cannot be read is not Ori's to end.
+    """
+    own = os.geteuid()
+    try:
+        owners = {*psutil.Process(pid).uids(), *recorded}
+    except (psutil.Error, OSError, ValueError, OverflowError):
+        return False
+    return own == 0 or owners == {own}
+
+
+def _blocker(pid: int, name: str, assertion: str, *recorded: int) -> dict:
+    """A blocking process, with its pid only when Ori may end it: whatever
+    carries a pid can be proposed for termination."""
+    entry: dict = {"name": name, "assertion": assertion}
+    return {"pid": pid, **entry} if _may_end(pid, *recorded) else entry
+
+
 def _sleep_blockers(reply: str) -> list[dict]:
     """The processes in a ``ListInhibitors`` *reply* that hold sleep off.
 
@@ -92,16 +114,16 @@ def _sleep_blockers(reply: str) -> list[dict]:
         if document["type"] != "a(ssssuu)":
             raise ValueError("not a list of inhibitors")
         (inhibitors,) = document["data"]
-        held = [
-            int(pid)
-            for what, _who, _why, mode, _uid, pid in inhibitors
+        held = {
+            int(pid): int(uid)
+            for what, _who, _why, mode, uid, pid in inhibitors
             if mode.startswith("block") and {"sleep", "idle"} & set(what.split(":"))
-        ]
+        }
     except (AttributeError, KeyError, RecursionError, TypeError) as exc:
         raise ValueError("not a list of inhibitors") from exc
     return [
-        {"pid": pid, "name": _process_name(pid), "assertion": "sleep_inhibit"}
-        for pid in dict.fromkeys(held)
+        _blocker(pid, _process_name(pid), "sleep_inhibit", uid)
+        for pid, uid in held.items()
     ]
 
 
@@ -713,7 +735,7 @@ class PsutilAdapter(BaseAdapter):
             quality=quality,
             metadata={
                 "processes": processes,
-                "recommended_process": processes[0] if processes else None,
+                "recommended_process": next((p for p in processes if "pid" in p), None),
             },
         )
 
@@ -746,12 +768,9 @@ class PsutilAdapter(BaseAdapter):
                 #   pid 1234(Zoom): [assertion type] named "..." 00:00:00
                 pid_match = re.search(r"pid\s+(\d+)\(([^)]+)\)", line)
                 if pid_match:
+                    pid, name = int(pid_match.group(1)), pid_match.group(2)
                     processes.append(
-                        {
-                            "pid": int(pid_match.group(1)),
-                            "name": pid_match.group(2),
-                            "assertion": assertion,
-                        }
+                        await asyncio.to_thread(_blocker, pid, name, assertion)
                     )
 
         return processes, 1.0

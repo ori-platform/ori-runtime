@@ -713,16 +713,30 @@ release is cut.
     the host supports. The Pi example leaves out battery and sleep.
   - `abnormal_disk_writes` fired only if the sensor's id was `disk_write_mb`. Any
     id now works, and a counter that could not be read gives no rate.
-  - Its notices go by SMS first, then WhatsApp; they went by WhatsApp first.
-    `high_cpu` and `high_memory`, only logged before, are sent too. Each notice
-    states the device and the reading ("The disk is 95% full.") in place of
-    "Rule matched: disk_almost_full". `high_cpu`, `high_memory` and
-    `abnormal_disk_writes` repeat at most hourly, from 10, 10 and 5 minutes.
+  - Its notices go by SMS first, and by WhatsApp when SMS is off or the provider
+    refuses it; they went by WhatsApp first. A spent monthly SMS cap withholds
+    them and does not fail over, so a site with an SMS cap and uncapped WhatsApp
+    loses, once the cap is spent, notices it had before.
+  - `high_memory`, only logged before, is sent too. `high_cpu` and
+    `abnormal_disk_writes` are only logged, since ordinary activity crosses
+    both. A site whose sensor id was `disk_write_mb` therefore no longer gets a
+    WhatsApp notice for abnormal disk writes; it is logged.
+  - `cpu_overheating` tested for above 90 °C, which a Raspberry Pi never
+    reaches: it slows its cores from 80 °C and its firmware holds them at 85 °C.
+    It now fires above 80 °C on every host, and says the processor is hot and
+    may slow down.
+  - Each notice states the device and the reading ("The disk is 95% full.") in
+    place of "Rule matched: disk_almost_full". `high_cpu`, `high_memory`,
+    `abnormal_disk_writes` and `cpu_overheating` repeat at most hourly, from 10,
+    10, 5 and 10 minutes.
   - On Linux, every logind lock counted as blocking sleep, including the `delay`
     locks most hosts always hold, and no process id was ever read. Only a
     `block` lock on `sleep` or `idle` now counts, read as typed fields through
     `busctl`. Its process is now named, so the Tier C ask to end it can be
     raised on Linux.
+  - On Linux and macOS, the ask to end a process is raised only for one Ori may
+    signal: one its own user owns, or any when Ori runs as root. The notice
+    still counts and names the others.
   - The hook reads history for disk writes only; it did for every reading.
 - **`pc-system-health` proposes killing a process only when one is named.**
   Its Tier C `sleep_blocked_terminate_candidate` trigger had the same
@@ -732,9 +746,8 @@ release is cut.
   also requires `terminate_target_resolved`, which the skill's hook derives from
   the executor's own target resolver, so the proposal and the executor agree.
   The resolver also no longer accepts a pid that names no process: zero, a
-  negative pid (an unparsed `systemd-inhibit` line gives `-1`), a bool, or a
-  non-ASCII digit string. A reading without a target raises the Tier A notice
-  alone. Closes ori-runtime #587.
+  negative pid, a bool, or a non-ASCII digit string. A reading without a target
+  raises the Tier A notice alone. Closes ori-runtime #587.
 - **`ori-config-install` follows a redirect only on the origin it was given.**
   It followed any https redirect and forwarded its bearer token there. It now
   resolves each `Location` against the URL that answered and refuses the

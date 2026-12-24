@@ -60,8 +60,9 @@ sensors:
 
   # Delete the two battery sensors on a machine without a battery: they would
   # read at quality 0 and raise nothing.
-  # The drain on wake is measured from the last battery reading before sleep, so
-  # the drain sensor is polled more often, to read before the battery one does.
+  # The drain on wake is measured from the last battery reading before sleep.
+  # The drain sensor is polled more often, so it usually reads before the battery
+  # one does; when it does not, that sleep's drain is not reported.
   - id: system-battery-drain
     type: battery_drain_rate
     protocol: psutil

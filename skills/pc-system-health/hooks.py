@@ -18,7 +18,7 @@ _FACTS = {
     "abnormal_disk_writes": "Something is writing to the disk unusually fast.",
     "excessive_sleep_drain": "The battery is losing {value:.0f}% per hour.",
     "sleep_blocked": "{value:.0f} program(s) are keeping this machine awake{names}.",
-    "cpu_overheating": "The processor is at {value:.0f} C. Let it cool down.",
+    "cpu_overheating": "The processor is at {value:.0f} C. It is hot and may slow down.",
 }
 
 
