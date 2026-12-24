@@ -60,17 +60,16 @@ def _publisher(store: _Store) -> tuple[AlertDeliveryPublisher, Any]:
     publisher = AlertDeliveryPublisher(
         broker_url="mqtt://127.0.0.1:1883",
         device_id="site-a-edge-01",
-        store=store,
+        store=store,  # type: ignore[arg-type]
         signing=_Signing(),  # type: ignore[arg-type]
         message_auth=auth,
         client_factory=lambda **_kw: None,
     )
 
     async def connect(_session: Any) -> Any:
-        publisher._client = SimpleNamespace(
-            loop_stop=lambda: None, disconnect=lambda: None
-        )
-        return publisher._client
+        client: Any = SimpleNamespace(loop_stop=lambda: None, disconnect=lambda: None)
+        publisher._client = client
+        return client
 
     publisher._connect = connect  # type: ignore[method-assign]
     return publisher, auth
