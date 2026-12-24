@@ -1,6 +1,7 @@
 # Copyright 2026 Ori Nexus Systems LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import shutil
 import time
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ import psutil
 import pytest
 
 from ori.hal.base import AdapterConnectionError, AdapterReadError, CircuitState
-from ori.hal.psutil_adapter import PsutilAdapter
+from ori.hal.psutil_adapter import PsutilAdapter, _process_name
 from ori.network.events import SensorReading
 
 # ─── Skip markers ─────────────────────────────────────────────────────────────
@@ -644,28 +645,81 @@ class TestSleepBlockingProcess:
         assert any(p["name"] == "Slack" and p["pid"] == 5678 for p in procs)
         assert r.quality == 1.0
 
-    async def test_linux_systemd_inhibit_parsed(self):
-        inhibit_output = (
-            "firefox  1000  4321  sleep:idle  video  block\n"
-            "spotify  1000  8765  idle        audio  block\n"
-        )
+    async def _linux_read(self, reply: bytes) -> SensorReading:
         fake_proc = MagicMock()
-        fake_proc.communicate = AsyncMock(return_value=(inhibit_output.encode(), b""))
-
+        fake_proc.communicate = AsyncMock(return_value=(reply, b""))
         adapter = await _make_adapter("sleep_blocking_process")
+        names = {4321: "firefox", 8765: "spotify"}
+
         with (
             patch("platform.system", return_value="Linux"),
-            patch("shutil.which", return_value="/usr/bin/systemd-inhibit"),
+            patch("shutil.which", return_value="/usr/bin/busctl"),
             patch("asyncio.create_subprocess_exec", return_value=fake_proc),
+            patch(
+                "ori.hal.psutil_adapter._process_name", lambda pid: names.get(pid, "")
+            ),
         ):
-            r = await adapter.read("sleep_blocking_process")
+            return await adapter.read("sleep_blocking_process")
 
-        assert r.value == 2.0
-        procs = r.metadata["processes"]
-        assert any(p["name"] == "firefox" for p in procs)
-        assert r.quality == 1.0
+    @staticmethod
+    def _logind(*inhibitors: list[object]) -> bytes:
+        return json.dumps({"type": "a(ssssuu)", "data": [list(inhibitors)]}).encode()
 
-    async def test_linux_no_systemd_inhibit_zero_quality(self):
+    async def test_linux_counts_only_locks_that_hold_sleep_off(self):
+        r = await self._linux_read(
+            self._logind(
+                ["sleep:idle", "Firefox", "video", "block", 1000, 4321],
+                ["idle", "Spotify", "audio", "block-weak", 1000, 8765],
+                ["idle", "Spotify", "a second lock", "block", 1000, 8765],
+                # Held on most hosts at all times; neither keeps one awake.
+                ["sleep", "NetworkManager", "turn off networks", "delay", 0, 690],
+                ["handle-lid-switch", "gsd-power", "monitor", "block", 1000, 2100],
+                ["shutdown", "Upgrades", "Stop upgrades", "block", 0, 848],
+            )
+        )
+        assert (r.value, r.quality) == (2.0, 1.0)
+        assert [(p["pid"], p["name"]) for p in r.metadata["processes"]] == [
+            (4321, "firefox"),
+            (8765, "spotify"),
+        ]
+
+    async def test_linux_a_lock_cannot_forge_another_process(self):
+        r = await self._linux_read(
+            self._logind(["idle", "x 0 root 1 init sleep", "y block", "block", 7, 4321])
+        )
+        assert [p["pid"] for p in r.metadata["processes"]] == [4321]
+
+    async def test_linux_with_no_lock_is_a_measured_zero(self):
+        r = await self._linux_read(self._logind())
+        assert (r.value, r.quality) == (0.0, 1.0)
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            b"",
+            b"No inhibitors.",
+            b"\xff",
+            b"null",
+            b"[]",
+            b"{}",
+            b'{"type": "s", "data": [[]]}',
+            b'{"type": "a(ssssuu)", "data": []}',
+            b'{"type": "a(ssssuu)", "data": [[["idle"]]]}',
+            b'{"type": "a(ssssuu)", "data": [[[1, "", "", 2, 0, 5]]]}',
+            b'{"type": "a(ssssuu)", "data": [[["idle", "", "", "block", 0, "x"]]]}',
+            b"[" * 100_000,
+        ],
+    )
+    async def test_linux_an_unreadable_reply_is_no_measurement(self, reply: bytes):
+        r = await self._linux_read(reply)
+        assert (r.value, r.quality) == (0.0, 0.0)
+        assert r.metadata["processes"] == []
+
+    def test_a_process_that_is_gone_has_no_name(self):
+        with patch("psutil.Process", side_effect=psutil.NoSuchProcess(4321)):
+            assert _process_name(4321) == ""
+
+    async def test_linux_no_busctl_zero_quality(self):
         adapter = await _make_adapter("sleep_blocking_process")
         with (
             patch("platform.system", return_value="Linux"),

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import json
 import logging
 import platform
 import re
@@ -17,6 +18,7 @@ from ori.hal.base import (
 )
 from ori.hal.producer_paths import READ_CLOCK, producer_time_for
 from ori.network.events import SensorReading
+from ori.utils.strict_json import unique_members
 from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
@@ -52,7 +54,55 @@ _SUPPORTED = frozenset(
 
 
 # What each platform reads a sleep assertion with; elsewhere there is nothing.
-_SLEEP_ASSERTION_TOOLS = {"Linux": "systemd-inhibit", "Darwin": "pmset"}
+_SLEEP_ASSERTION_TOOLS = {"Linux": "busctl", "Darwin": "pmset"}
+
+# logind's list of inhibitors as typed fields. `systemd-inhibit --list` prints
+# the same list as a table whose free-text columns no split can tell apart.
+_LIST_INHIBITORS = (
+    "busctl",
+    "--system",
+    "--json=short",
+    "call",
+    "org.freedesktop.login1",
+    "/org/freedesktop/login1",
+    "org.freedesktop.login1.Manager",
+    "ListInhibitors",
+)
+
+
+def _process_name(pid: int) -> str:
+    """The name of the process at *pid*, or "" when it cannot be read."""
+    try:
+        return str(psutil.Process(pid).name())
+    except (psutil.Error, ValueError, OverflowError):
+        return ""
+
+
+def _sleep_blockers(reply: str) -> list[dict]:
+    """The processes in a ``ListInhibitors`` *reply* that hold sleep off.
+
+    A ``delay`` lock only postpones sleep by seconds, and most hosts hold
+    several at all times, so only a ``block`` on ``sleep`` or ``idle`` counts.
+
+    Raises:
+        ValueError: the reply is not logind's ``a(ssssuu)``.
+    """
+    try:
+        document = json.loads(reply, object_pairs_hook=unique_members())
+        if document["type"] != "a(ssssuu)":
+            raise ValueError("not a list of inhibitors")
+        (inhibitors,) = document["data"]
+        held = [
+            int(pid)
+            for what, _who, _why, mode, _uid, pid in inhibitors
+            if mode.startswith("block") and {"sleep", "idle"} & set(what.split(":"))
+        ]
+    except (AttributeError, KeyError, RecursionError, TypeError) as exc:
+        raise ValueError("not a list of inhibitors") from exc
+    return [
+        {"pid": pid, "name": _process_name(pid), "assertion": "sleep_inhibit"}
+        for pid in dict.fromkeys(held)
+    ]
 
 
 def missing_library(config: dict) -> str | None:
@@ -651,7 +701,7 @@ class PsutilAdapter(BaseAdapter):
         if system == "Darwin":
             processes, quality = await self._pmset_assertions_async()
         elif system == "Linux":
-            processes, quality = await self._systemd_inhibit_async()
+            processes, quality = await self._logind_inhibitors_async()
 
         return SensorReading(
             producer_time=producer_time_for("psutil", READ_CLOCK),
@@ -706,38 +756,20 @@ class PsutilAdapter(BaseAdapter):
 
         return processes, 1.0
 
-    async def _systemd_inhibit_async(self) -> tuple[list[dict], float]:
-        """Parse ``systemd-inhibit --list`` on Linux."""
-        if not shutil.which("systemd-inhibit"):
+    async def _logind_inhibitors_async(self) -> tuple[list[dict], float]:
+        """Ask logind which processes block sleep, on Linux."""
+        if not shutil.which(_LIST_INHIBITORS[0]):
             return [], 0.0
 
         try:
             proc = await asyncio.create_subprocess_exec(
-                "systemd-inhibit",
-                "--list",
-                "--no-legend",
+                *_LIST_INHIBITORS,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
             stdout_bytes, _ = await asyncio.wait_for(proc.communicate(), timeout=3.0)
-            stdout = stdout_bytes.decode()
-        except (FileNotFoundError, asyncio.TimeoutError, OSError):
+            processes = await asyncio.to_thread(_sleep_blockers, stdout_bytes.decode())
+        except (asyncio.TimeoutError, OSError, ValueError):
             return [], 0.0
-
-        processes: list[dict] = []
-        for line in stdout.splitlines():
-            parts = line.split()
-            if len(parts) >= 2:
-                # Column order: WHO  UID  PID  WHAT  WHY  MODE
-                # Best-effort parse; layout varies by systemd version
-                name = parts[0]
-                pid_str = parts[2] if len(parts) > 2 else ""
-                try:
-                    pid = int(pid_str)
-                except ValueError:
-                    pid = -1
-                processes.append(
-                    {"pid": pid, "name": name, "assertion": "sleep_inhibit"}
-                )
 
         return processes, 1.0
