@@ -168,7 +168,7 @@ def test_every_floor_token_is_a_degraded_v4_condition() -> None:
 def test_a_critical_token_is_named_in_the_snapshot_and_never_adopted_on_the_wire() -> (
     None
 ):
-    assert SNAPSHOT_ONLY_REASONS == {"subsystem_state_unknown_critical"}
+    assert {"subsystem_state_unknown_critical"} == SNAPSHOT_ONLY_REASONS
     for token in SNAPSHOT_ONLY_REASONS:
         assert HEALTH_V4["conditions"][token] == "critical", token
     assert not SNAPSHOT_ONLY_REASONS & adopted_degradation_reasons()

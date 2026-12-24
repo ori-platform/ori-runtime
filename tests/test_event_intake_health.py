@@ -47,10 +47,10 @@ def _verdict(block: dict[str, Any]) -> str:
         return "shape_invalid"
     if not isinstance(block["state"], str) or not isinstance(block["sensors"], list):
         return "type_invalid"
-    if block["state"] != "available":
-        return "shape_invalid"
     sensors = block["sensors"]
-    if any(set(s) != {"sensor_id", "superseded", "waiting_ms"} for s in sensors):
+    if block["state"] != "available" or any(
+        set(s) != {"sensor_id", "superseded", "waiting_ms"} for s in sensors
+    ):
         return "shape_invalid"
     if any(not isinstance(s["sensor_id"], str) for s in sensors):
         return "type_invalid"
@@ -59,11 +59,8 @@ def _verdict(block: dict[str, Any]) -> str:
         if not _count(entry["superseded"]) or not (waiting is None or _count(waiting)):
             return "integer_invalid"
     ids = [s["sensor_id"].encode() for s in sensors]
-    if ids != sorted(set(ids)):
-        return "shape_invalid"
-    if any(s["superseded"] == 0 and s["waiting_ms"] is None for s in sensors):
-        return "shape_invalid"
-    return "ok"
+    idle = any(s["superseded"] == 0 and s["waiting_ms"] is None for s in sensors)
+    return "shape_invalid" if idle or ids != sorted(set(ids)) else "ok"
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
