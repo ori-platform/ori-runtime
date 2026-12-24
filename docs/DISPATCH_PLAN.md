@@ -882,8 +882,8 @@ admitted under the checks in force when it arrives, and a duplicate ask (an
 its proposal and admission is idempotent. The decision record keeps the first
 ask's receipt unless a resend was accepted. A proposal whose every ask was
 refused still ends `undelivered`; one accepted by a resend and unanswered ends
-as an unanswered ask. There are no reminders: an accepted ask is never sent
-again.
+as an unanswered ask. There are no reminders: an ask the runtime saw accepted is
+never sent again.
 
 **A Tier C ask goes to each active phone approver on their own credential's
 channel**, `sms` or `whatsapp`, and is never failed over to the other. The

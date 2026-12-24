@@ -141,8 +141,8 @@ class WhatsAppProvider(Protocol):
         raise NotImplementedError
 
     @property
-    def ready(self) -> bool:
-        """Whether this run can send and read at all."""
+    def can_read(self) -> bool:
+        """Whether an inbound record could be addressed to this sender."""
         raise NotImplementedError
 
     async def read_inbound(
@@ -196,13 +196,14 @@ class TwilioProvider:
         self._backoff_until_monotonic = 0.0
         self._logged_at: dict[str, float] = {}
         self._ready = bool(self._sid and self._token and self._from)
-        if self._ready and whatsapp_number(self._from) is None:
-            # No record could be addressed to it.
+        # Sending keeps the provider's own reading of the address.
+        self._can_read = self._ready and whatsapp_number(self._from) is not None
+        if self._ready and not self._can_read:
             logger.error(
-                "TwilioProvider: TWILIO_WHATSAPP_FROM must be 'whatsapp:+' and an "
-                "international number, with nothing else"
+                "TwilioProvider: no WhatsApp message can be received; "
+                "TWILIO_WHATSAPP_FROM must be 'whatsapp:+' and an international "
+                "number, with nothing else"
             )
-            self._ready = False
         if not self._ready:
             logger.warning(
                 "TwilioProvider: TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / "
@@ -300,8 +301,8 @@ class TwilioProvider:
             )
 
     @property
-    def ready(self) -> bool:
-        return self._ready
+    def can_read(self) -> bool:
+        return self._can_read
 
     async def get_incoming(
         self,
@@ -325,7 +326,7 @@ class TwilioProvider:
         self, since_ms: int, from_number: str | None = None
     ) -> InboundPage | None:
         """One bounded request, made on this caller's turn."""
-        if not self._ready:
+        if not self._can_read:
             return None
         await self._take_read_turn()
         try:
@@ -538,7 +539,7 @@ class WhatsAppAction:
     @property
     def can_receive(self) -> bool:
         """Whether this run's provider can be polled."""
-        return self._provider.ready
+        return self._provider.can_read
 
     @property
     def can_send_possession(self) -> bool:

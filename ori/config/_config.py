@@ -54,7 +54,6 @@ from ori.config._skills import SkillConfig, parse_skills
 from ori.config._state import StateConfig, parse_state
 from ori.config._telemetry_export import TelemetryExportConfig, parse_telemetry_export
 from ori.hal.protocol_registry import MQTT_FAMILY_PROTOCOLS
-from ori.security.approvers.forms import whatsapp_number
 from ori.utils.bool_utils import is_truthy
 from ori.utils.path_utils import shown
 
@@ -422,10 +421,10 @@ class Config:
                     raise ConfigValidationError(
                         unresolved_value_message(f"actions.whatsapp.{v}", val)
                     )
-            if whatsapp_number(actions.whatsapp.get("TWILIO_WHATSAPP_FROM")) is None:
+            twilio_from = str(actions.whatsapp.get("TWILIO_WHATSAPP_FROM", "")).strip()
+            if not twilio_from.lower().startswith("whatsapp:+"):
                 raise ConfigValidationError(
                     "actions.whatsapp.TWILIO_WHATSAPP_FROM must start with 'whatsapp:+' "
-                    "and be one international number with nothing before or after it "
                     "(example: 'whatsapp:+14155238886')."
                 )
             _validate_whatsapp_templates(actions.whatsapp.get("templates"))

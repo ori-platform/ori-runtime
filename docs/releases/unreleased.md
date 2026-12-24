@@ -51,12 +51,13 @@ release is cut.
   `channel_unauthenticated` at issue. A Tier C ask goes to each approver on
   their own channel and is never failed over to the other; a `whatsapp`
   approver answers `YES-<code>` or `NO-<code>` there. An approver whose own ask
-  was refused is asked again even when another's was accepted. The poll reads for every
+  was not confirmed as accepted is asked again even when another's was, so an
+  approver may receive the same ask more than once. The poll reads for every
   active credential and pending candidate, spaces its requests and waits out a
   provider rate limit, and passes a record only once it is handled. A message
-  past the approval rate waits for it to refill, so a backlog read at once
-  loses no reply. Expiry is
-  judged after the read, against the ask's live deadline. The contract's
+  past its sender's approval rate waits for it to refill and is not refused; a
+  reply still waiting at the deadline approves nothing. Expiry is judged after
+  the read, against the ask's live deadline. The contract's
   phone-ingress corpus is vendored at ori-specs 38a50e3; its six scenarios that
   rest on the enrolment ask wait for ori-runtime #1302. Host-tested; not yet run
   against the live provider. Refs #1383.
@@ -1060,8 +1061,9 @@ release is cut.
   reply on WhatsApp; at any other time it is passed over, with nothing run or
   recorded.
 - **`TWILIO_WHATSAPP_FROM` must be exactly `whatsapp:+` and one international
-  number** when WhatsApp is enabled. A capital in the prefix or a space anywhere
-  stops the start; it was accepted, and no received message could match it.
+  number to receive.** With a capital in the prefix or a space anywhere the
+  runtime starts and sends as before, but reads no WhatsApp reply, Tier B
+  included, and logs a CRITICAL line; correct it before upgrading.
 
 - `actions.coap.retries` must be an integer from 0 to 10. A larger or negative
   value, a quoted number, a boolean or a fraction stops the start; correct it

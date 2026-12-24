@@ -893,32 +893,13 @@ async def test_a_backlog_after_a_rate_limit_loses_no_reply(
     await ingress.once()
     await ingress.once()  # no token yet, and one line for both
     assert len(await _stored(store)) == 5 and acts == []
-    assert caplog.text.count("waiting for the rate limit") == 1
+    assert caplog.text.count("waiting for their rate limit") == 1
     assert not [r for r in caplog.records if r.name.endswith("whatsapp_ingress")][1:]
     clock.now += 6.0
     await ingress.once()
     outcome = await asyncio.wait_for(task, 30)
     await drained(dispatcher)
     assert outcome.approved is True and acts == ["trip_relay"]
-
-
-async def test_two_backlogs_do_not_cost_a_third_approver_their_reply(
-    twilio: _Twilio, store: StateStore
-) -> None:
-    third = "+2348033333333"
-    site = await _enrolled_site(store, twilio, APPROVER, OTHER_APPROVER, third)
-    ingress, clock = _rated(store, site)
-    now = now_ms()
-    twilio.records = [
-        *(_record("a", APPROVER, at_ms=now - 9_000 + i) for i in range(5)),
-        *(_record("b", OTHER_APPROVER, at_ms=now - 8_000 + i) for i in range(5)),
-        _record("YES-AAAA1111", third, at_ms=now - 1_000),
-    ]
-    await ingress.once()
-    assert await _messages(store, third) == []
-    clock.now += 2.0
-    await ingress.once()
-    assert await _messages(store, third) == ["YES-AAAA1111"]
 
 
 async def test_a_sender_past_their_rate_holds_nobody_elses_reply(
@@ -958,30 +939,27 @@ async def test_the_floor_stays_behind_a_record_the_rate_holds(
     assert (await _messages(store, APPROVER))[-1] == "a5"
 
 
-async def test_approvers_waiting_for_the_shared_rate_are_served_in_turn(
+async def test_no_rate_is_shared_between_approvers(
     twilio: _Twilio, store: StateStore
 ) -> None:
+    """Three full bursts are past the SMS ingresses' shared burst."""
     fuller = [f"+23470444444{i:02d}" for i in range(3)]
     site = await _enrolled_site(store, twilio, *fuller, APPROVER)
-    ingress, clock = _rated(store, site)
+    ingress, _ = _rated(store, site)
     now = now_ms()
     twilio.records = [
         *(_record("a", f, at_ms=now - 9_000 + i) for f in fuller for i in range(8)),
         _record("YES-AAAA1111", at_ms=now - 1_000),
     ]
     await ingress.once()
-    assert await _messages(store, APPROVER) == []
-    for _ in range(4):  # two more tokens each, to the one waiting longest
-        clock.now += 4.0
-        await ingress.once()
     assert await _messages(store, APPROVER) == ["YES-AAAA1111"]
 
 
 async def test_approvers_who_flood_for_ever_stop_no_other_and_grow_no_state(
     twilio: _Twilio, store: StateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Six approvers, together twice the shared rate, each with older messages
-    waiting than the seventh's reply when it comes."""
+    """Six approvers, each past their own rate, with older messages waiting
+    than the seventh's reply when it comes."""
     flooders = [f"+23470444444{i:02d}" for i in range(6)]
     site = await _enrolled_site(store, twilio, *flooders, APPROVER)
     ingress, clock = _rated(store, site)
@@ -997,7 +975,7 @@ async def test_approvers_who_flood_for_ever_stop_no_other_and_grow_no_state(
         if step >= reply_at and kept_after is None and await _messages(store, APPROVER):
             kept_after = step - reply_at
         handled.append(len(ingress.poll._handled))
-    assert kept_after is not None and kept_after <= 90
+    assert kept_after == 0
     # What is remembered levels off: no more later than half-way through.
     half = len(handled) // 2
     assert max(handled[half:]) <= max(handled[:half]) * 1.1
@@ -1568,6 +1546,17 @@ async def test_the_tier_b_listener_takes_no_registry_text(
     ]
     heard = await action.listen_for_response("whatsapp:" + OPERATOR, 5)
     assert heard == "NO"
+
+
+@pytest.mark.parametrize("sender", [BUSINESS + " ", "WhatsApp:+14155238886"])
+async def test_an_address_no_record_can_carry_still_sends_but_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, twilio: _Twilio, sender: str
+) -> None:
+    monkeypatch.setenv("TWILIO_WHATSAPP_FROM", sender)
+    provider = _provider()
+    receipt = await provider.send_template("whatsapp:" + OPERATOR, "HX" + "1" * 32, ())
+    assert receipt.accepted and twilio.sent[0]["from_"] == sender
+    assert await provider.read_inbound(0) is None and twilio.requests == []
 
 
 # ── Which channels authenticate, and the possession send ─────────────────────

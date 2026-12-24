@@ -104,7 +104,7 @@ class _OKProvider:
             accepted_at_ms=now_ms(),
         )
 
-    ready = True
+    can_read = True
 
     async def read_inbound(self, since_ms, from_number=None):
         return None
@@ -128,7 +128,7 @@ class _FailProvider:
     async def send_template(self, to, template_id, variables):
         return AlertSendReceipt.refused(channel="whatsapp")
 
-    ready = True
+    can_read = True
 
     async def read_inbound(self, since_ms, from_number=None):
         return None

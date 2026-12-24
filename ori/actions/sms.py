@@ -81,9 +81,6 @@ SENDER_BURST = 5
 ALLOWLISTED_RATE_PER_MINUTE = 30.0
 ALLOWLISTED_BURST = 10
 SENDER_RATE = "sender_rate_exceeded"
-ALLOWLISTED_RATE = "allowlisted_rate_exceeded"
-#: The refusals that pass: the same message is admitted once tokens refill.
-RATE_REFUSALS = frozenset({SENDER_RATE, ALLOWLISTED_RATE})
 
 #: A PDU-mode listing of a full SIM or modem store, with room to spare; a
 #: longer one is not read past this.
@@ -161,7 +158,8 @@ class ApprovalIngress:
     bucket, and one bucket over all of them backs the store; buckets exist only
     for senders that were allowlisted, so the state is bounded by the contacts
     and the registry. Both are held per ingress, as the store's eviction is,
-    so no webhook traffic spends the modem's allowance for a Tier C reply.
+    so no webhook traffic spends the modem's allowance for a Tier C reply. With
+    *shared_rate* off, one sender's rate never refuses another's reply.
     Every refusal is counted by reason.
     """
 
@@ -170,8 +168,10 @@ class ApprovalIngress:
         allowed: frozenset[str],
         *,
         clock: Callable[[], float] = time.monotonic,
+        shared_rate: bool = True,
     ) -> None:
         self._allowed = allowed
+        self._shared_rate = shared_rate
         self._clock = clock
         now = clock()
         self._senders = {
@@ -188,7 +188,7 @@ class ApprovalIngress:
             "unlisted_sender": 0,
             "message_too_long": 0,
             SENDER_RATE: 0,
-            ALLOWLISTED_RATE: 0,
+            "allowlisted_rate_exceeded": 0,
         }
         self._logged_at: dict[str, float] = {}
         self._unlogged: dict[str, int] = dict.fromkeys(self.refusals, 0)
@@ -232,8 +232,8 @@ class ApprovalIngress:
             # while the shared bucket is empty keeps their own allowance.
             if not sender.has_token(now):
                 reason = SENDER_RATE
-            elif not shared.has_token(now):
-                reason = ALLOWLISTED_RATE
+            elif self._shared_rate and not shared.has_token(now):
+                reason = "allowlisted_rate_exceeded"
             else:
                 sender.spend()
                 shared.spend()

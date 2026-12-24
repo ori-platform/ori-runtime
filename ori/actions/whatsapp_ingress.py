@@ -19,9 +19,9 @@ One request asks for every sender at once, so none waits on another's turn.
 When it comes back full, whatever filled it could hide an approver's reply, so
 each active approver and each candidate is then asked for alone.
 
-A reply past its sender's rate, or the ingress's, is not refused: a backlog
-arrives in one read, however slowly it was sent. It waits for the rate to
-refill, with its sender's later records behind it.
+A reply past its sender's rate is not refused: a backlog arrives in one read,
+however slowly it was sent. It waits for the rate to refill, with its sender's
+later records behind it. No rate is shared here, so nobody waits on another.
 
 Each request reaches back past the newest record already handled by the clock
 skew allowance; what it returns again is passed over by its provider ID.
@@ -38,10 +38,9 @@ from typing import Any, Final
 
 from ori.actions.alert_delivery import InboundWhatsAppMessage
 from ori.actions.sms import (
-    ALLOWLISTED_RATE,
     INBOUND_RETENTION_MS,
     MAX_UNCONSUMED_PER_SENDER,
-    RATE_REFUSALS,
+    SENDER_RATE,
     ApprovalIngress,
 )
 from ori.actions.whatsapp import CLOCK_SKEW_MS, WhatsAppAction
@@ -76,11 +75,9 @@ class WhatsAppPollIngress:
         self._floor_ms = now_ms() - CLOCK_SKEW_MS
         # Provider ID to the record's own time, while a request can return it.
         self._handled: dict[str, int] = {}
-        self._replies = ApprovalIngress(frozenset(), clock=clock)
+        self._replies = ApprovalIngress(frozenset(), clock=clock, shared_rate=False)
         self._clock = clock
         self._cut_logged_at = float("-inf")
-        # Approvers the shared rate holds, in the order they are served next.
-        self._waiting: dict[str, None] = {}
 
     async def serve_until(self, stop: asyncio.Event) -> None:
         """Poll until *stop* is set; a failed poll is logged and retried."""
@@ -119,7 +116,7 @@ class WhatsAppPollIngress:
             held += await self._apply(page.records, since, service)
         else:
             numbers = frozenset().union(*await self._numbers(service))
-            for number in sorted(sorted(numbers), key=self._turn()):
+            for number in sorted(numbers):
                 own = await self.action.read_inbound(
                     since, phone_address(CHANNEL, number)
                 )
@@ -140,11 +137,6 @@ class WhatsAppPollIngress:
             behind = max(behind, min((page.newest_ms, *held)))
         self._floor_ms = max(self._floor_ms, behind - CLOCK_SKEW_MS)
 
-    def _turn(self) -> Callable[[str | None], int]:
-        """A sort key: the senders waiting now, in their turn, then the rest."""
-        places = {sender: place for place, sender in enumerate(self._waiting)}
-        return lambda sender: places.get(sender or "", len(places))
-
     async def _numbers(self, service: Any) -> tuple[frozenset[str], frozenset[str]]:
         numbers: tuple[
             frozenset[str], frozenset[str]
@@ -160,16 +152,11 @@ class WhatsAppPollIngress:
         """Route each new record, oldest first; the times of those still held.
 
         One that fails, or that a rate holds, holds back only its own sender's
-        later records, so they are never applied ahead of it. Those the shared
-        rate holds are served first, in turn, so approvers who fill it at every
-        poll do not keep another waiting.
+        later records, so they are never applied ahead of it.
         """
         held: dict[str, int] = {}
         approvers, pending = await self._numbers(service)
-        turn = self._turn()
-        for record in sorted(
-            records, key=lambda r: turn(whatsapp_number(r.from_number))
-        ):
+        for record in records:
             sid = record.provider_message_id
             sender = whatsapp_number(record.from_number)
             if record.received_at_ms < since or sid in self._handled or sender is None:
@@ -190,7 +177,6 @@ class WhatsAppPollIngress:
                 )
                 continue
             self._handled[sid] = record.received_at_ms
-            self._waiting.pop(sender, None)
         return list(held.values())
 
     async def _route(
@@ -215,16 +201,13 @@ class WhatsAppPollIngress:
         refusal = self._replies.refusal(
             sender, message, PhoneIngress.WHATSAPP_POLL, approvers
         )
-        held = refusal in RATE_REFUSALS
-        if refusal == ALLOWLISTED_RATE:
-            self._waiting.setdefault(sender)  # keeps a place it already has
+        held = refusal == SENDER_RATE
         if refusal is not None:
             count = self._replies.take_log_line(refusal)
             if count and held:
                 logger.warning(
-                    "[whatsapp] approvers' messages are waiting for the rate limit "
-                    "(%s); they are read again",
-                    refusal,
+                    "[whatsapp] an approver's messages are waiting for their rate "
+                    "limit; they are read again"
                 )
             elif count:
                 logger.warning(

@@ -205,8 +205,7 @@ the runtime's poll of its Twilio account (`docs/ALERT_DELIVERY_SETUP.md`, "What
 the runtime reads from WhatsApp") is the authenticated `whatsapp` ingress; this
 document applies to neither. An SMS never answers a `whatsapp` ask or
 enrolment, nor a WhatsApp message an `sms` one. Each ingress has its own
-per-sender and shared approval rate, so traffic through this webhook never
-spends another's. A send this webhook causes, such as a remote command's rejection
+approval rate, so traffic through this webhook never spends another's. A send this webhook causes, such as a remote command's rejection
 feedback on `gsm` transport, shares the modem's one serial session, so it can
 delay a modem read: the message waits on the SIM and is judged when read,
 possibly after its proposal expired.
