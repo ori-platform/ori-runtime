@@ -23,8 +23,9 @@ from __future__ import annotations
 import asyncio
 import json
 import types
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec, TypeVar
 
 import pytest
 
@@ -78,6 +79,22 @@ class _WorkflowFailureError(RuntimeError):
     """The failure the corpus's `workflow_failure` injects."""
 
 
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+def _wrapped(
+    real: Callable[P, Awaitable[R]],
+    around: Callable[[Callable[[], Awaitable[R]], tuple[object, ...]], Awaitable[R]],
+) -> Callable[P, Awaitable[R]]:
+    """*real* under its own signature, its call made by *around*."""
+
+    async def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        return await around(lambda: real(*args, **kwargs), args)
+
+    return call
+
+
 class V2Replay(Replay):
     """The v1 world, with a workflow failure the corpus can inject while a
     proposal is open and a settlement failure at the executor's gate."""
@@ -96,27 +113,35 @@ class V2Replay(Replay):
         if phone_ingress:
             self.phone_ingest = self._ingest
             monkeypatch.setattr(
-                dispatcher_module, "next_approver_reply", self._real_reader
+                dispatcher_module,
+                "next_approver_reply",
+                _wrapped(next_approver_reply, self._noted_listening),
             )
         self.workflow_failure = asyncio.Event()
         self.settlement_failure = False
-        real = tier_c_settlement.refuse_before_act
+        monkeypatch.setattr(
+            tier_c_settlement,
+            "refuse_before_act",
+            _wrapped(tier_c_settlement.refuse_before_act, self._gate),
+        )
 
-        async def refuse_before_act(*args: Any, **kwargs: Any) -> object:
-            if self.settlement_failure:
-                self.settlement_failure = False
-                raise _WorkflowFailureError("the workflow failed before its executor")
-            return await real(*args, **kwargs)
+    async def _gate(
+        self, call: Callable[[], Awaitable[R]], _args: tuple[object, ...]
+    ) -> R:
+        if self.settlement_failure:
+            self.settlement_failure = False
+            raise _WorkflowFailureError("the workflow failed before its executor")
+        return await call()
 
-        monkeypatch.setattr(tier_c_settlement, "refuse_before_act", refuse_before_act)
-
-    async def _real_reader(self, *args: Any, **kwargs: Any) -> object:
+    async def _noted_listening(
+        self, call: Callable[[], Awaitable[R]], args: tuple[object, ...]
+    ) -> R:
         """The production reader of the `sms` store, noted as listening."""
         proposal_id = str(args[4])
         self.replies.setdefault(proposal_id, asyncio.Queue())
         self.listening[proposal_id] = self.listening.get(proposal_id, 0) + 1
         try:
-            return await next_approver_reply(*args, **kwargs)
+            return await call()
         finally:
             self.listening[proposal_id] -= 1
 
@@ -172,34 +197,37 @@ class V2Replay(Replay):
             allowed_senders={APPROVER_PHONE},
             approvers=lambda: self.seeded,
         )
-        real_consume = self.store.consume_incoming_reply
-
-        async def consume(*args: Any, **kwargs: Any) -> object:
-            found = await real_consume(*args, **kwargs)
-            if found is None:
-                self.empty_polls += 1
-            return found
-
-        self.store.consume_incoming_reply = consume  # type: ignore[method-assign]
-        real_listen = self.dispatcher._governed_listen
-
-        async def listen(*args: Any, **kwargs: Any) -> object:
-            waiting = asyncio.ensure_future(real_listen(*args, **kwargs))
-            failing = asyncio.ensure_future(self.workflow_failure.wait())
-            try:
-                await asyncio.wait(
-                    {waiting, failing}, return_when=asyncio.FIRST_COMPLETED
-                )
-                if not waiting.done():
-                    raise _WorkflowFailureError("the governed workflow failed")
-                return waiting.result()
-            finally:
-                for pending in (waiting, failing):
-                    pending.cancel()
-                await asyncio.gather(waiting, failing, return_exceptions=True)
-
-        self.dispatcher._governed_listen = listen  # type: ignore[method-assign]
+        self.store.consume_incoming_reply = _wrapped(  # type: ignore[method-assign]
+            self.store.consume_incoming_reply, self._counted
+        )
+        self.dispatcher._governed_listen = _wrapped(  # type: ignore[method-assign]
+            self.dispatcher._governed_listen, self._unless_failed
+        )
         self.workflow_failure.clear()
+
+    async def _counted(
+        self, call: Callable[[], Awaitable[R]], _args: tuple[object, ...]
+    ) -> R:
+        found = await call()
+        if found is None:
+            self.empty_polls += 1
+        return found
+
+    async def _unless_failed(
+        self, call: Callable[[], Awaitable[R]], _args: tuple[object, ...]
+    ) -> R:
+        """The governed wait for a reply, cut short by an injected failure."""
+        waiting = asyncio.ensure_future(call())
+        failing = asyncio.ensure_future(self.workflow_failure.wait())
+        try:
+            await asyncio.wait({waiting, failing}, return_when=asyncio.FIRST_COMPLETED)
+            if not waiting.done():
+                raise _WorkflowFailureError("the governed workflow failed")
+            return waiting.result()
+        finally:
+            for pending in (waiting, failing):
+                pending.cancel()
+            await asyncio.gather(waiting, failing, return_exceptions=True)
 
     async def row(self, proposal_id: str) -> dict[str, Any]:
         assert self.store is not None
@@ -279,7 +307,7 @@ async def _settle(
     else:
         # No live workflow holds the approval: the settlement is asked of the
         # row as it stands, and moves only an approval still pending dispatch.
-        def resolved(*args: Any, **kwargs: Any) -> ActionResult:
+        def resolved(*args: object) -> ActionResult:
             return ActionResult(
                 action_name="trip_relay",
                 tier="C",
