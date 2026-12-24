@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ori.actions.alert_delivery import (
     AlertSendReceipt,
@@ -35,6 +37,8 @@ from ori.reasoning.approval_replies import names_another_proposal
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_approvers import listen_for_reply, next_approver_reply
 from ori.security.approvers.forms import PhoneIngress
+from ori.security.offline_tokens import OfflineTierCTokenVerifier
+from ori.skills.signing import canonical_signed_payload
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.approvers_seed import (
@@ -42,6 +46,7 @@ from tests.approvers_seed import (
     answering_approver,
     seed_sms_approver,
 )
+from tests.test_action_target_binding import CONTACT, _Host
 from tests.test_tier_c_governed_approval import (
     _event,
     _facts,
@@ -278,6 +283,59 @@ async def test_the_local_console_leaves_another_proposals_token(
         )
         assert await asyncio.wait_for(listening, 5) == mine
         assert await _unread(store) == [theirs]
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("console_store", "resets"),
+    [("local_console", ["i2c-bcm2835"]), ("sms", []), ("whatsapp", [])],
+)
+async def test_a_token_read_from_a_phone_store_decides_no_tier_b_ask(
+    tmp_path: Path, console_store: str, resets: list[str]
+) -> None:
+    """The token is valid, so only the store it was read from refuses it; the
+    ask stays open, and the operator's own `NO-<code>` then decides it."""
+    key = Ed25519PrivateKey.generate()
+    now_s = int(time.time())
+    token: dict[str, Any] = {
+        "token_id": "t1",
+        "device_id": "dev-01",
+        "action_scope": "reset_kernel_subsystem",
+        "issued_at": now_s - 5,
+        "expires_at": now_s + 120,
+        "nonce": "n1",
+    }
+    signature = key.sign(canonical_signed_payload(token))
+    token["signature"] = "ed25519:" + base64.b64encode(signature).decode("ascii")
+    public = base64.b64encode(key.public_key().public_bytes_raw()).decode("ascii")
+    store = await _store(tmp_path)
+    try:
+        host = _Host(store=store, console=True)
+        dispatcher = host.dispatcher
+        dispatcher._local_console_channel_id = console_store
+        dispatcher._offline_token_verifier = OfflineTierCTokenVerifier(
+            public_key_b64=public
+        )
+        asking = asyncio.create_task(
+            host.dispatch(
+                "reset_kernel_subsystem",
+                context={"reset_kernel_subsystem": "i2c-bcm2835"},
+            )
+        )
+        await wait_until(
+            lambda: bool(dispatcher._reply_codes._codes), what="the ask's code"
+        )
+        (code,) = dispatcher._reply_codes._codes.values()
+        await asyncio.sleep(0.05)
+        for reply in (f"TOKEN:{json.dumps(token)}", f"NO-{code}"):
+            await store.store_incoming_message(
+                console_store, CONTACT, reply, ingress=PhoneIngress.MODEM
+            )
+        result = await asyncio.wait_for(asking, 10)
+        assert host.resets == resets
+        assert result.approved is bool(resets)
     finally:
         await store.close()
 
