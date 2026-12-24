@@ -325,6 +325,14 @@ REVIEWED_OPERATOR_MESSAGES = frozenset(
         "[evidence] a failed connection did not close (%s)",
         "[evidence] the store could not be reopened (%s); the next use retries",
         "[evidence] a transaction was left open; reopening",
+        # Reviewed: a row id or a count, a sanitised category, and the fixed
+        # text of ForeignIdentityError, which quotes no device id.
+        "[evidence] action id=%s is not attested: %s",
+        "[evidence] other identities' records could not be counted (%s)",
+        "[evidence] %d action(s) of another device identity, or of none "
+        "recorded, stay unattested: this identity signs only its own",
+        "[evidence] %d declined proposal(s) of another device identity are "
+        "not attested by this one",
     }
 )
 

@@ -25,6 +25,7 @@ class _Attestor:
     """Records what reconciliation asked it to sign, and how."""
 
     available = True
+    device_id = "test-device"
     public_key_hex = "ab" * 32
     protocol_version = "ori.evidence.v2"
     action_event_type = "SAFETY_ACTION_EXECUTED"
@@ -90,6 +91,8 @@ class _Runtime:
 def _store(rows: list[dict]):
     s = AsyncMock()
     s.get_actions_needing_attestation = AsyncMock(return_value=rows)
+    s.count_foreign_actions_needing_attestation = AsyncMock(return_value=0)
+    s.count_foreign_declined_tier_c_proposals = AsyncMock(return_value=0)
     s.set_action_attestation = AsyncMock(return_value=None)
     s.get_attestation_summary = AsyncMock(
         return_value={
@@ -439,6 +442,7 @@ class TestFirmwareRegistrationSnapshot:
                     timestamp=1787000000000,
                 ),
                 trigger_name="dangerous_overcurrent",
+                device_id="test-device",
                 input_firmware_device_id="fw-01",
                 input_firmware_boot_id=7,
                 input_firmware_seq=42,
@@ -446,7 +450,7 @@ class TestFirmwareRegistrationSnapshot:
                 attestation_pending=True,
                 record_key=uuid.uuid4().hex,
             )
-            rows = await store.get_actions_needing_attestation()
+            rows = await store.get_actions_needing_attestation("test-device")
             assert rows, "the row was not queued for attestation"
             row = rows[0]
             assert row["input_firmware_device_id"] == "fw-01"
@@ -474,10 +478,11 @@ class TestFirmwareRegistrationSnapshot:
                     timestamp=1787000000000,
                 ),
                 trigger_name="dangerous_overcurrent",
+                device_id="test-device",
                 attestation_pending=True,
                 record_key=uuid.uuid4().hex,
             )
-            row = (await store.get_actions_needing_attestation())[0]
+            row = (await store.get_actions_needing_attestation("test-device"))[0]
             assert not str(row.get("input_firmware_device_id") or "")
             assert not str(row.get("input_firmware_registration") or "")
         finally:
@@ -501,6 +506,7 @@ class TestFirmwareRegistrationSnapshot:
                 timestamp=1787000000000,
             ),
             trigger_name="dangerous_overcurrent",
+            device_id="test-device",
             input_firmware_device_id="fw-01",
             input_firmware_boot_id=7,
             input_firmware_seq=42,
@@ -513,7 +519,7 @@ class TestFirmwareRegistrationSnapshot:
         reopened = StateStore(db_path=db)
         await reopened.open()
         try:
-            row = (await reopened.get_actions_needing_attestation())[0]
+            row = (await reopened.get_actions_needing_attestation("test-device"))[0]
             assert row["input_firmware_device_id"] == "fw-01"
             assert "sha256:aa" in str(row["input_firmware_registration"])
         finally:
@@ -585,7 +591,7 @@ class TestReconciliationNeverSealsADeclinedProposalAsApproved:
             by_id = await store._run_read(statuses)
             assert by_id[ids["declined"]] == "refused"
             assert by_id[ids["approved"]] == "reconciled"
-            assert await store.get_actions_needing_attestation() == []
+            assert await store.get_actions_needing_attestation("test-device") == []
         finally:
             attestor.close()
             await store.close()

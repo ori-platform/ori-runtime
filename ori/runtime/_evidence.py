@@ -12,12 +12,40 @@ from ori.security.evidence.first_party import (
     AUTHORITY_UNAVAILABLE_REASON,
     AuthorityUnavailableError,
     FirstPartyEvidenceAttestor,
+    ForeignIdentityError,
 )
 from ori.security.evidence.ledger import DEFAULT_CHECKPOINT_INTERVAL_S
 from ori.security.evidence.policy import safe_failure_reason
 from ori.security.evidence.registration import RECONCILE_INTERVAL_S, RegistrationStatus
+from ori.state.store import StateStore
 
 logger = logging.getLogger("ori.runtime")
+
+
+async def _report_foreign_unattested(store: StateStore, device_id: str) -> None:
+    """Log what other identities left in this store and this one never signs."""
+    try:
+        actions = await store.count_foreign_actions_needing_attestation(device_id)
+        declined = await store.count_foreign_declined_tier_c_proposals(device_id)
+    except Exception as exc:
+        logger.warning(
+            "[evidence] other identities' records could not be counted (%s)",
+            safe_failure_reason(exc),
+        )
+        return
+    if actions:
+        logger.warning(
+            "[evidence] %d action(s) of another device identity, or of none "
+            "recorded, stay unattested: this identity signs only its own",
+            actions,
+        )
+    if declined:
+        # The store does not say which of these their own identity attested.
+        logger.warning(
+            "[evidence] %d declined proposal(s) of another device identity are "
+            "not attested by this one",
+            declined,
+        )
 
 
 class EvidenceLoops(FirmwareCommands):
@@ -94,13 +122,19 @@ class EvidenceLoops(FirmwareCommands):
         (the chain records write time separately, so late signing is
         transparent) and marked ``reconciled``. Rows that still cannot be
         signed stay ``failed`` and remain visible as gaps — never fabricated.
+
+        Only this identity's rows are read. One a replaced identity left, or
+        one naming no device, is never signed and keeps its status, so health
+        goes on counting it as a gap.
         """
         if self._evidence_attestor is None or self._state_store is None:
             return
         if not hasattr(self._state_store, "get_actions_needing_attestation"):
             return
+        device_id = self._evidence_attestor.device_id
+        await _report_foreign_unattested(self._state_store, device_id)
         try:
-            rows = await self._state_store.get_actions_needing_attestation()
+            rows = await self._state_store.get_actions_needing_attestation(device_id)
         except Exception:
             logger.warning("[evidence] reconciliation scan failed")
             return
@@ -143,6 +177,11 @@ class EvidenceLoops(FirmwareCommands):
                 seq = await self._evidence_attestor.attest_action(
                     dict(row), reconciled=True
                 )
+            except ForeignIdentityError as exc:
+                logger.error(
+                    "[evidence] action id=%s is not attested: %s", row.get("id"), exc
+                )
+                continue
             except AuthorityUnavailableError as exc:
                 # A row from before the licence was recorded, or one whose
                 # snapshot disagrees with its own columns. Neither improves by

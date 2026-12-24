@@ -63,6 +63,7 @@ QUALIFICATION = {
 def _row(**overrides) -> dict:
     row = {
         "id": 7,
+        "device_id": "test-device",
         "action_name": "emergency_cutoff",
         "tier": "D",
         "executed": True,
@@ -219,12 +220,14 @@ class TestRefusalIsTerminal:
                     timestamp=1787000000000,
                 ),
                 trigger_name="dangerous_overcurrent",
+                device_id="test-device",
                 attestation_pending=True,
                 record_key=uuid.uuid4().hex,
             )
-            assert [r["id"] for r in await store.get_actions_needing_attestation()] == [
-                row_id
-            ]
+            assert [
+                r["id"]
+                for r in await store.get_actions_needing_attestation("test-device")
+            ] == [row_id]
 
             await store.set_action_attestation(
                 row_id,
@@ -233,7 +236,7 @@ class TestRefusalIsTerminal:
                 reason=AUTHORITY_UNAVAILABLE_REASON,
             )
 
-            assert await store.get_actions_needing_attestation() == []
+            assert await store.get_actions_needing_attestation("test-device") == []
         finally:
             await store.close()
 
@@ -255,6 +258,7 @@ class TestRefusalIsTerminal:
                     timestamp=1787000000000,
                 ),
                 trigger_name="dangerous_overcurrent",
+                device_id="test-device",
                 attestation_pending=True,
                 record_key=uuid.uuid4().hex,
             )
@@ -262,9 +266,10 @@ class TestRefusalIsTerminal:
                 row_id, status="failed", attestation_seq=None
             )
 
-            assert [r["id"] for r in await store.get_actions_needing_attestation()] == [
-                row_id
-            ]
+            assert [
+                r["id"]
+                for r in await store.get_actions_needing_attestation("test-device")
+            ] == [row_id]
         finally:
             await store.close()
 
@@ -395,6 +400,7 @@ class TestTheProductionCallersRefuse:
                     timestamp=1787000000000,
                 ),
                 trigger_name="dangerous_overcurrent",
+                device_id="test-device",
                 attestation_pending=True,
                 record_key=uuid.uuid4().hex,
             )
@@ -565,6 +571,7 @@ class TestTheEmissionCallerRefuses:
                 "",
                 0,
                 0,
+                device_id="test-device",
                 authority_json=json.dumps(TIER_C),
             )
 
@@ -861,6 +868,7 @@ class TestTheAttestorRefusesAnUnapprovedTierCLicence:
             )
             row = {
                 "id": 1,
+                "device_id": "test-device",
                 "action_name": result.action_name,
                 "tier": "C",
                 "executed": 1,

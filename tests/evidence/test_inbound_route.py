@@ -356,6 +356,7 @@ async def _seal_one(attestor: FirstPartyEvidenceAttestor) -> dict:
     seq = await attestor.attest_action(
         {
             "id": 1,
+            "device_id": DEVICE,
             "action_name": "emergency_cutoff",
             "tier": "D",
             "executed": 1,

@@ -601,7 +601,9 @@ class StartupFoundation(Commissioning, RemoteCommands):
         # processes settled; signed off the start's path, so no signer holds
         # Tier D, and cancelled at stop before the attestor closes.
         if context.evidence_attestor is not None:
-            left = await read_declined_left_unattested(self._state_store)
+            left = await read_declined_left_unattested(
+                self._state_store, context.evidence_attestor.device_id
+            )
             if left:
                 self._background_tasks.append(
                     asyncio.create_task(

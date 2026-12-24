@@ -28,6 +28,9 @@ _UNKNOWN_TIER_REFUSAL = (
     f"tier NOT IN {_TIERS_SQL} AND action_taken = 'refused_unknown_tier' "
     "AND executed = 0"
 )
+#: A row the bound identity performed. A row naming no device is nobody's.
+_OWN_ROW = "(device_id = ? AND device_id <> '')"
+_NEEDS_ATTESTATION = "attestation_status IN ('pending', 'failed')"
 
 
 class ActionLogStore(StoreCore):
@@ -241,8 +244,14 @@ class ActionLogStore(StoreCore):
         )
         self._conn.commit()
 
-    async def get_actions_needing_attestation(self, limit: int = 500) -> list[dict]:
-        """Rows whose evidence signing did not complete and may yet succeed.
+    async def get_actions_needing_attestation(
+        self, device_id: str, limit: int = 500
+    ) -> list[dict]:
+        """*device_id*'s rows whose evidence signing did not complete and may
+        yet succeed.
+
+        Another identity's row, or one naming none, is left out before the
+        limit applies, so it never takes the place of a row that can be signed.
 
         `refused` is deliberately not among them. It marks a row that cannot be
         attested however many times it is retried — its licence was never
@@ -250,13 +259,15 @@ class ActionLogStore(StoreCore):
         failure forever and log once per pass, burying the transient failures
         this loop exists to repair.
         """
-        return await self._run_read(self._get_actions_needing_attestation_sync, limit)
+        return await self._run_read(
+            self._get_actions_needing_attestation_sync, device_id, limit
+        )
 
     def _get_actions_needing_attestation_sync(
-        self, conn: sqlite3.Connection, limit: int
+        self, conn: sqlite3.Connection, device_id: str, limit: int
     ) -> list[dict]:
         rows = conn.execute(
-            """
+            f"""
             SELECT id, action_name, tier, executed, approved, action_taken,
                    proposal_id, safe_default_used, device_id, sensor_id,
                    sensor_type, input_attestation_grade, input_posture, correlation_id,
@@ -265,11 +276,11 @@ class ActionLogStore(StoreCore):
                    trigger_name, timestamp, attestation_status, authority_json,
                    binding_seq, record_kind
             FROM action_log
-            WHERE attestation_status IN ('pending', 'failed')
+            WHERE {_NEEDS_ATTESTATION} AND {_OWN_ROW}
             ORDER BY id
             LIMIT ?
             """,
-            (int(limit),),
+            (device_id, int(limit)),
         ).fetchall()
         out: list[dict] = []
         for row in rows:
@@ -281,8 +292,28 @@ class ActionLogStore(StoreCore):
             out.append(d)
         return out
 
+    async def count_foreign_actions_needing_attestation(self, device_id: str) -> int:
+        """Unattested rows *device_id* did not perform, so may never sign."""
+        return await self._run_read(
+            self._count_foreign_actions_needing_attestation_sync, device_id
+        )
+
+    def _count_foreign_actions_needing_attestation_sync(
+        self, conn: sqlite3.Connection, device_id: str
+    ) -> int:
+        (count,) = conn.execute(
+            "SELECT COUNT(*) FROM action_log"
+            f" WHERE {_NEEDS_ATTESTATION} AND NOT {_OWN_ROW}",
+            (device_id,),
+        ).fetchone()
+        return int(count)
+
     async def get_attestation_summary(self) -> dict:
-        """Aggregate evidence-signing state for health snapshots."""
+        """Aggregate evidence-signing state for health snapshots.
+
+        Every identity's rows are counted: one a replaced identity left
+        unattested stays in the gap count.
+        """
         return await self._run_read(self._get_attestation_summary_sync)
 
     def _get_attestation_summary_sync(self, conn: sqlite3.Connection) -> dict:

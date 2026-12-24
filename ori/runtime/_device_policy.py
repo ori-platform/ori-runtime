@@ -225,7 +225,7 @@ class DevicePolicyRefresh(RuntimeCore):
     def _offer_accepted_policy_to_export(self, policy_version: int) -> None:
         """Tell the exporter a device policy was applied; nothing comes back.
 
-        A newer policy ends a terminal-refusal suspension (runtime-telemetry/v3).
+        A newer policy ends a terminal-refusal suspension (runtime-telemetry/v4).
         Telemetry never reaches the policy path, so a failure here stays here.
         """
         if self._telemetry_exporter is None:

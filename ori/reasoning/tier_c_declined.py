@@ -16,7 +16,10 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from ori.security.evidence.declined import DeclinedUnavailableError
-from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
+from ori.security.evidence.first_party import (
+    FirstPartyEvidenceAttestor,
+    ForeignIdentityError,
+)
 from ori.security.evidence.policy import safe_failure_reason
 
 logger = logging.getLogger(__name__)
@@ -37,7 +40,8 @@ async def _attest(
     reader = getattr(store, "get_settled_declined_tier_c_proposals", None)
     if reader is None:
         return []
-    return await _sign(attestor, await reader(proposal_id), late=late)
+    rows = await reader(proposal_id, device_id=attestor.device_id)
+    return await _sign(attestor, rows, late=late)
 
 
 async def _sign(
@@ -51,7 +55,7 @@ async def _sign(
     for row in rows:
         try:
             await attestor.attest_tier_c_declined(row, late=late)
-        except DeclinedUnavailableError as exc:
+        except (DeclinedUnavailableError, ForeignIdentityError) as exc:
             refused.append(f"{row.get('proposal_id')}: {exc}")
     return refused
 
@@ -109,8 +113,11 @@ def defer_declined(
     )
 
 
-async def read_declined_left_unattested(store: object) -> list[dict[str, object]]:
-    """Every settled declined proposal, read at start before any can be decided.
+async def read_declined_left_unattested(
+    store: object, device_id: str
+) -> list[dict[str, object]]:
+    """*device_id*'s settled declined proposals, read at start before any can be
+    decided.
 
     Read before the dispatcher exists, so each was decided by an earlier
     process. Bounded; a failure or timeout reads nothing and the next start
@@ -121,7 +128,7 @@ async def read_declined_left_unattested(store: object) -> list[dict[str, object]
         return []
     try:
         rows: list[dict[str, object]] = await asyncio.wait_for(
-            reader(""), SNAPSHOT_BOUND_S
+            reader("", device_id=device_id), SNAPSHOT_BOUND_S
         )
     except asyncio.CancelledError:
         raise
