@@ -33,7 +33,7 @@ from typing import Any, Callable
 logger = logging.getLogger(__name__)
 
 #: How long a reading's hook has, from being queued. A shipped hook makes a
-#: handful of store calls, each bounded by the hooks' 50 ms busy timeout, and
+#: handful of store calls, each a few milliseconds unless it meets a lock, and
 #: some arithmetic; two seconds is ample for that on a loaded Pi, and a hook
 #: slower than this only delays the notices that depend on it, so they are
 #: dropped.

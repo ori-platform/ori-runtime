@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -591,6 +592,30 @@ class TestAHookWriteNeverJoinsTheWritersTransaction:
             assert left == [], "a hook commit landed inside the writer's transaction"
         finally:
             finish.set()
+            await store.close()
+
+
+class TestOneLockedHookCallCostsNoOther:
+    async def test_the_call_after_a_locked_one_is_tried(self, tmp_path: Path) -> None:
+        """A burst queues one hook a skill: the lock one meets is its own."""
+        from ori.state.store import StateStore
+
+        path = tmp_path / "state.db"
+        store = StateStore(db_path=str(path))
+        await store.open()
+        holder = sqlite3.connect(str(path), isolation_level=None)
+        try:
+            holder.execute("BEGIN IMMEDIATE")
+            with pytest.raises(sqlite3.OperationalError):
+                store.hooks_set_skill_state("battery-lifecycle-observer", "k", "1")
+            assert (
+                store.hooks_get_skill_state("battery-lifecycle-observer", "k") is None
+            )
+            holder.execute("ROLLBACK")
+            store.hooks_set_skill_state("retail-occupancy-optimizer", "k", "2")
+            assert store.hooks_get_skill_state("retail-occupancy-optimizer", "k") == "2"
+        finally:
+            holder.close()
             await store.close()
 
 
