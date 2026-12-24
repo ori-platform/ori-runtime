@@ -1,0 +1,147 @@
+{
+  "contract": "tier-c-approval/v2",
+  "note": "`proposal` is v1's corpus's proposal, which every sequence replays through tier-c-approval/v2. Steps use the grammar of tier-c-approval/vectors/admission.json, whose `note` defines each event, field and expectation here but the two events v2 adds. `cannot_serve` is the live process becoming unable to serve the open proposal's monotonic deadline before that deadline, with `cause` `graceful_stop` when the runtime stops gracefully or `workflow_failure` when the proposal's workflow fails after its row commits; a `restart` after a graceful stop is the next process. `settle` is the live process settling the approval after the approval's workflow fails, holding no affirmative durable proof that dispatch was never invoked; it occurs only while the creating process runs, and a settlement at restart is the `restart` event. No sequence settles in the live process an approval at `dispatch_started` with no durable outcome, or one while holding affirmative durable proof that dispatch was never invoked; and the corpus carries no clock for when a process stops being able to serve a deadline. A `remote` reply may carry `receive_path`, the phone ingress of the runtime's own configuration that received it, which this corpus gives as test context and the request never states: `webhook_signed`, the SMS webhook of runtime-config/v2's `actions.sms.incoming_webhook`, directly or behind the gateway bridge of webhook-bridge/v1, while it signs every request with a mandatory nonce; `webhook_token_only`, that webhook under any other signature configuration; `modem`, an SMS the runtime receives through its own modem; or `whatsapp_poll`, a WhatsApp reply the runtime reads through its provider poll. Each such reply carries `names`, what its text names: `reply_code`, the proposal's reply code; `proposal_id`, the public proposal identifier; or `bare`, nothing. On a reply with `receive_path`, `authenticated` is whether that ingress's own verification passed, and `claims` lists what the request itself asserts about its origin: `provider_verified_header`, a header saying the provider was verified; `provider_verified_body`, a body member saying so; and `bridge_authenticated`, a value the bridge sets saying it authenticated the sender. No claim changes a decision. No sequence lets a proposal expire with no reply, or with only a refused reply; the corpus shows the safe default at expiry only at a reply received after it.",
+  "proposal": {"proposal_id": "AB12CD34", "device_id": "energy-monitor-ikeja-01", "action": "trip_relay", "target": "relay-gpio-26", "zone": "zone-feeder-a", "outcome": "open_protected_circuit", "binding": "sha256:b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", "authority": "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "created_at_ms": 1787000000000, "expires_at_ms": 1787000300000, "created_mono_ms": 40000000, "safe_default_action": "log_to_dashboard"},
+  "sequences": [
+    {
+      "name": "a graceful stop with an open proposal closes it proposal_aborted_restart in the live process, runs its safe default once and actuates nothing",
+      "steps": [
+        {"event": "cannot_serve", "cause": "graceful_stop", "expect": {"state": "proposal_aborted_restart", "notice": "proposal_aborted_restart", "actuations": 0, "safe_default": true, "safe_default_intents": 1, "log_records": 1, "events": [], "records": ["proposed", "proposal_aborted_restart"], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 0, "lost": 0}, "evidence_status": "ok"}},
+        {"event": "restart", "expect": {"state": "proposal_aborted_restart", "actuations": 0, "safe_default_intents": 1, "log_records": 1, "records": ["proposed", "proposal_aborted_restart"]}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposal_aborted_restart", "actuations": 0, "safe_default_intents": 1}},
+        {"event": "dispatch", "mono_ms": 40002000, "wall_ms": 1787000002000, "marker_durable": true, "unavailable": [], "expect": {"dispatch_refused": true, "actuations": 0}}
+      ]
+    },
+    {
+      "name": "a workflow failure after the proposal row commits closes the open proposal proposal_aborted_restart in the live process, and a reply before its deadline revives nothing",
+      "steps": [
+        {"event": "cannot_serve", "cause": "workflow_failure", "expect": {"state": "proposal_aborted_restart", "notice": "proposal_aborted_restart", "actuations": 0, "safe_default": true, "safe_default_intents": 1, "log_records": 1, "events": [], "records": ["proposed", "proposal_aborted_restart"], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 0, "lost": 0}, "evidence_status": "ok"}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposal_aborted_restart", "actuations": 0, "safe_default_intents": 1, "records": ["proposed", "proposal_aborted_restart"]}},
+        {"event": "dispatch", "mono_ms": 40002000, "wall_ms": 1787000002000, "marker_durable": true, "unavailable": [], "expect": {"dispatch_refused": true, "actuations": 0}}
+      ]
+    },
+    {
+      "name": "a proposal already approved is left as it is at a graceful stop, and the next restart settles it dispatch_not_proven",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "approved_pending_dispatch", "reserved": 1}},
+        {"event": "cannot_serve", "cause": "graceful_stop", "expect": {"state": "approved_pending_dispatch", "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "reserved": 1, "records": ["proposed", "approved_pending_dispatch"]}},
+        {"event": "restart", "expect": {"state": "dispatch_not_proven", "actuations": 0, "safe_default": false, "events": ["critical_operator_audit"], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 1, "lost": 1}, "evidence_status": "degraded", "records": ["proposed", "approved_pending_dispatch", "dispatch_not_proven"]}}
+      ]
+    },
+    {
+      "name": "a workflow failure leaves an approval the live process does not settle for the next restart, which records dispatch_not_proven",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "approved_pending_dispatch"}},
+        {"event": "cannot_serve", "cause": "workflow_failure", "expect": {"state": "approved_pending_dispatch", "actuations": 0, "safe_default": false, "events": [], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 0, "lost": 0}, "evidence_status": "ok"}},
+        {"event": "crash", "expect": {"actuations": 0}},
+        {"event": "restart", "expect": {"state": "dispatch_not_proven", "actuations": 0, "safe_default": false, "events": ["critical_operator_audit"], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 1, "lost": 1}, "records": ["proposed", "approved_pending_dispatch", "dispatch_not_proven"]}}
+      ]
+    },
+    {
+      "name": "a proposal already executed is left as it is by a live settlement and when the live process can no longer serve it",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {}},
+        {"event": "dispatch", "mono_ms": 40001000, "wall_ms": 1787000001000, "marker_durable": true, "unavailable": [], "expect": {"state": "dispatch_started", "actuations": 1}},
+        {"event": "outcome", "write": "ok", "result": "executed", "expect": {"state": "executed"}},
+        {"event": "settle", "expect": {"state": "executed", "actuations": 1, "safe_default": false, "events": [], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 0, "lost": 0}, "evidence_status": "ok", "records": ["proposed", "approved_pending_dispatch", "dispatch_started", "executed"]}},
+        {"event": "cannot_serve", "cause": "graceful_stop", "expect": {"state": "executed", "actuations": 1, "safe_default": false, "records": ["proposed", "approved_pending_dispatch", "dispatch_started", "executed"]}}
+      ]
+    },
+    {
+      "name": "a proposal already expired is left as it is, with the one safe-default intent its expiry applied, when the live process can no longer serve it",
+      "steps": [
+        {"event": "reply", "mono_ms": 40300001, "wall_ms": 1787000300001, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposal_expired", "notice": "proposal_expired", "actuations": 0, "safe_default": true, "safe_default_intents": 1, "log_records": 1}},
+        {"event": "reply", "mono_ms": 40300002, "wall_ms": 1787000300002, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposal_expired", "actuations": 0, "safe_default_intents": 1, "log_records": 1, "records": ["proposed", "proposal_expired"]}},
+        {"event": "cannot_serve", "cause": "workflow_failure", "expect": {"state": "proposal_expired", "notice": "proposal_expired", "actuations": 0, "safe_default": true, "safe_default_intents": 1, "log_records": 1, "records": ["proposed", "proposal_expired"]}}
+      ]
+    },
+    {
+      "name": "a proposal already rejected is left as it is, with its one safe-default intent",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "rejected", "safe_default_intents": 1}},
+        {"event": "cannot_serve", "cause": "graceful_stop", "expect": {"state": "rejected", "actuations": 0, "safe_default_intents": 1, "notice": null, "records": ["proposed", "rejected"]}}
+      ]
+    },
+    {
+      "name": "a proposal already aborted is left as it is, and a second close creates no second safe-default intent",
+      "steps": [
+        {"event": "cannot_serve", "cause": "workflow_failure", "expect": {"state": "proposal_aborted_restart", "safe_default_intents": 1}},
+        {"event": "cannot_serve", "cause": "graceful_stop", "expect": {"state": "proposal_aborted_restart", "actuations": 0, "safe_default_intents": 1, "log_records": 1, "records": ["proposed", "proposal_aborted_restart"]}},
+        {"event": "restart", "expect": {"state": "proposal_aborted_restart", "safe_default_intents": 1, "records": ["proposed", "proposal_aborted_restart"]}}
+      ]
+    },
+    {
+      "name": "a live settlement of an approval still approved_pending_dispatch without proof is dispatch_not_proven, never approval_aborted_undispatched, and never replayed",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "approved_pending_dispatch", "reserved": 1}},
+        {"event": "settle", "expect": {"state": "dispatch_not_proven", "actuations": 0, "safe_default": false, "safe_default_intents": 0, "events": ["critical_operator_audit"], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 1, "lost": 1}, "evidence_status": "degraded", "reserved": 0, "records": ["proposed", "approved_pending_dispatch", "dispatch_not_proven"]}},
+        {"event": "dispatch", "mono_ms": 40002000, "wall_ms": 1787000002000, "marker_durable": true, "unavailable": [], "expect": {"dispatch_refused": true, "actuations": 0, "state": "dispatch_not_proven"}},
+        {"event": "restart", "expect": {"state": "dispatch_not_proven", "actuations": 0, "safe_default": false, "events": ["critical_operator_audit"], "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 1, "lost": 1}, "records": ["proposed", "approved_pending_dispatch", "dispatch_not_proven"]}},
+        {"event": "dispatch", "mono_ms": 40003000, "wall_ms": 1787000003000, "marker_durable": true, "unavailable": [], "expect": {"dispatch_refused": true, "actuations": 0}}
+      ]
+    },
+    {
+      "name": "a live dispatch_not_proven blocks only the same outcome on the same zone, Tier D continues, and commissioned feedback reconciles it",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {}},
+        {"event": "settle", "expect": {"state": "dispatch_not_proven"}},
+        {"event": "propose", "tier": "C", "outcome": "open_protected_circuit", "zone": "zone-feeder-a", "expect": {"admitted": false}},
+        {"event": "propose", "tier": "D", "outcome": "open_protected_circuit", "zone": "zone-feeder-a", "expect": {"admitted": true}},
+        {"event": "propose", "tier": "C", "outcome": "close_protected_circuit", "zone": "zone-feeder-a", "expect": {"admitted": true}},
+        {"event": "propose", "tier": "C", "outcome": "open_protected_circuit", "zone": "zone-feeder-b", "expect": {"admitted": true}},
+        {"event": "reconcile", "source": "commissioned_feedback", "outcome": "not_executed", "zone": "zone-feeder-a", "mapping_proves": true, "authenticated": true, "expect": {"state": "reconciled_not_executed", "actuations": 0, "action_records": {"pending": 0, "outcome_unknown": 0, "dispatch_unproven": 0, "lost": 0}, "evidence_status": "ok", "records": ["proposed", "approved_pending_dispatch", "dispatch_not_proven", "reconciled_not_executed"]}},
+        {"event": "propose", "tier": "C", "outcome": "open_protected_circuit", "zone": "zone-feeder-a", "expect": {"admitted": true}}
+      ]
+    },
+    {
+      "name": "an SMS yes on a token-only webhook is refused before admission even when it names the reply code, its token verifies and its request claims provider verification, changes no state, and a later yes naming the reply code through the modem approves",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "receive_path": "webhook_token_only", "names": "reply_code", "claims": ["provider_verified_header", "provider_verified_body", "bridge_authenticated"], "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposed", "reserved": 0, "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "dispatch", "mono_ms": 40001500, "wall_ms": 1787000001500, "marker_durable": true, "unavailable": [], "expect": {"dispatch_refused": true, "actuations": 0, "state": "proposed"}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "receive_path": "modem", "names": "reply_code", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "approved_pending_dispatch", "reserved": 1, "records": ["proposed", "approved_pending_dispatch"]}}
+      ]
+    },
+    {
+      "name": "an SMS no on a token-only webhook is refused before admission, is not a rejection and creates no safe-default intent, and a later no naming the reply code through the modem rejects",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "receive_path": "webhook_token_only", "names": "reply_code", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "proposed", "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "receive_path": "modem", "names": "reply_code", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "rejected", "safe_default": true, "safe_default_intents": 1, "records": ["proposed", "rejected"]}}
+      ]
+    },
+    {
+      "name": "an SMS yes on a signed webhook whose own verification fails is refused, a yes there naming the proposal id is refused, as is a bare one, and a later yes there naming the reply code approves",
+      "steps": [
+        {"event": "reply", "mono_ms": 40000500, "wall_ms": 1787000000500, "path": "remote", "receive_path": "webhook_signed", "names": "reply_code", "authenticated": false, "commit": "ok", "decision": "yes", "expect": {"state": "proposed", "reserved": 0, "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "receive_path": "webhook_signed", "names": "proposal_id", "claims": ["provider_verified_header", "provider_verified_body", "bridge_authenticated"], "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposed", "reserved": 0, "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40001200, "wall_ms": 1787000001200, "path": "remote", "receive_path": "webhook_signed", "names": "bare", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposed", "reserved": 0, "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "dispatch", "mono_ms": 40001500, "wall_ms": 1787000001500, "marker_durable": true, "unavailable": [], "expect": {"dispatch_refused": true, "actuations": 0, "state": "proposed"}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "receive_path": "webhook_signed", "names": "reply_code", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "approved_pending_dispatch", "reserved": 1, "records": ["proposed", "approved_pending_dispatch"]}}
+      ]
+    },
+    {
+      "name": "a bare SMS no through the modem is refused, as is one naming the proposal id, and a later no naming the reply code on a signed webhook rejects",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "receive_path": "modem", "names": "bare", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "proposed", "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40001200, "wall_ms": 1787000001200, "path": "remote", "receive_path": "modem", "names": "proposal_id", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "proposed", "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "receive_path": "webhook_signed", "names": "reply_code", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "rejected", "safe_default": true, "safe_default_intents": 1, "records": ["proposed", "rejected"]}}
+      ]
+    },
+    {
+      "name": "a WhatsApp yes through the poll naming the proposal id is refused, as is a bare one, and a later yes there naming the reply code approves",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "receive_path": "whatsapp_poll", "names": "proposal_id", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposed", "reserved": 0, "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40001200, "wall_ms": 1787000001200, "path": "remote", "receive_path": "whatsapp_poll", "names": "bare", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "proposed", "reserved": 0, "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "dispatch", "mono_ms": 40001500, "wall_ms": 1787000001500, "marker_durable": true, "unavailable": [], "expect": {"dispatch_refused": true, "actuations": 0, "state": "proposed"}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "receive_path": "whatsapp_poll", "names": "reply_code", "authenticated": true, "commit": "ok", "decision": "yes", "expect": {"state": "approved_pending_dispatch", "reserved": 1, "records": ["proposed", "approved_pending_dispatch"]}}
+      ]
+    },
+    {
+      "name": "a bare WhatsApp no through the poll is refused and is not a rejection, as is one naming the proposal id, and a later no there naming the reply code rejects",
+      "steps": [
+        {"event": "reply", "mono_ms": 40001000, "wall_ms": 1787000001000, "path": "remote", "receive_path": "whatsapp_poll", "names": "bare", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "proposed", "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40001200, "wall_ms": 1787000001200, "path": "remote", "receive_path": "whatsapp_poll", "names": "proposal_id", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "proposed", "actuations": 0, "safe_default": false, "safe_default_intents": 0, "notice": null, "records": ["proposed"]}},
+        {"event": "reply", "mono_ms": 40002000, "wall_ms": 1787000002000, "path": "remote", "receive_path": "whatsapp_poll", "names": "reply_code", "authenticated": true, "commit": "ok", "decision": "no", "expect": {"state": "rejected", "safe_default": true, "safe_default_intents": 1, "records": ["proposed", "rejected"]}}
+      ]
+    }
+  ]
+}

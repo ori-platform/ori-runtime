@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3064,
+  "total": 3063,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -1475,7 +1475,6 @@
     "tests/test_tier_c_approval_sequences.py": {
       "ANN401": 47,
       "PLR0912": 2,
-      "SIM102": 1,
       "SIM300": 1
     },
     "tests/test_tier_c_approval_vectors.py": {

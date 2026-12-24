@@ -53,6 +53,13 @@ KEPT_EARLIER: dict[str, tuple[str, int, str]] = {
         "v2 carries v1's disclosure unchanged and names v1's admission corpus "
         "as its proof; the runtime answers the disclosure check it models.",
     ),
+    "tier_c_approval": (
+        "tier-c-approval",
+        1,
+        "v2 replays v1's corpus's proposal and step grammar and does not restate "
+        "v1's transitions, authority snapshots or safe-default cases; the "
+        "runtime is held to v1's corpus for those.",
+    ),
 }
 
 #: Vector directories that are not ori-specs corpora, and why.

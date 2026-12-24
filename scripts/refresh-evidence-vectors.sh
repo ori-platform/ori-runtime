@@ -116,6 +116,13 @@ SETS=(
   # tier-c-approvers/v1: the registry's state model, driven through the real
   # store and operations.
   "tier-c-approvers/vectors:tests/vectors/tier_c_approvers:v1"
+  # tier-c-approval/v1's admission corpus, held to by the real dispatcher: the
+  # directory's untokened file, vendored at the original version.
+  "tier-c-approval/vectors:tests/vectors/tier_c_approval"
+  # tier-c-approval/v2's admission corpus: its closing of an open proposal at
+  # a stop, its live settlement and its phone-ingress cases. Beside v1's, as
+  # lan-app-api's are, because v2 restates none of v1's transitions.
+  "tier-c-approval/vectors:tests/vectors/tier_c_approval_v2:v2"
   # runtime-posture/v1: the runtime authors and signs the record, so the
   # producer cases hold its bytes to the corpus.
   "runtime-posture/vectors:tests/vectors/runtime_posture:v1"

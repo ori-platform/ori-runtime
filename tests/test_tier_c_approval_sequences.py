@@ -27,6 +27,7 @@ import json
 import logging
 import sqlite3
 import types
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +91,10 @@ EXPECTED_NOT_REPRESENTED: frozenset[str] = frozenset(
     }
 )
 
+#: Events a later corpus adds, each handled by the module that drives it:
+#: `(replay, step, main, caplog)` returns what it did not represent.
+STEP_HANDLERS: dict[str, Callable[..., Awaitable[list[str]]]] = {}
+
 #: The meaning of each operator notice the runtime sends, by a phrase it carries.
 NOTICES = (
     ("reply again to approve", "commit_failed_retry"),
@@ -98,10 +103,20 @@ NOTICES = (
     ("earlier outcome is unresolved", "proposal_blocked_uncertain_outcome"),
     ("the resource is held", "dispatch_refused_contention"),
     ("closed: runtime restart", "proposal_aborted_restart"),
+    ("closed: graceful shutdown", "proposal_aborted_restart"),
+    ("closed: workflow failed", "proposal_aborted_restart"),
     ("v1_token_is_not_tier_c_approval", "token_v1_refused"),
     ("token already used", "token_replayed"),
     ("token refused", "token_refused"),
     ("could not be recorded", "no_proposal"),
+)
+
+
+#: CRITICAL lines that are the live runtime's in-memory unknown-outcome
+#: diagnostic, not an event: no record and no operator notice goes with them.
+LIVE_DIAGNOSTICS = (
+    "the outcome of approved proposal %s cannot be held",
+    "the outcome of approved proposal %s could not be appended",
 )
 
 
@@ -244,7 +259,8 @@ class Replay:
                 format=serialization.PublicFormat.Raw,
             )
         ).decode("ascii")
-        self.critical: list[str] = []
+        #: The corpus's `events` as last stated: every one raised so far.
+        self.events: list[str] = []
         #: How long a step waits for the world to come to rest; a hang bound.
         self.rest_deadline_s = DEADLINE_S
         # Set by the operator-socket corpus, which submits every local
@@ -255,6 +271,8 @@ class Replay:
         monkeypatch.setattr(dispatcher_module, "_generate_proposal_id", self._next_id)
         monkeypatch.setattr(dispatcher_module, "next_approver_reply", self._sms_reply)
         self.seeded: Any = None
+        # Set by a corpus whose replies arrive through a real phone ingress.
+        self.phone_ingest: Callable[..., Awaitable[list[str]]] | None = None
 
     # ── the world ──────────────────────────────────────────────────────────
     def _next_id(self, *_: Any) -> str:
@@ -694,9 +712,17 @@ async def _check(
     if "admitted" in expect:
         pass  # decided by the propose step itself
     if "events" in expect:
-        # A CRITICAL event of either kind is a CRITICAL log line here.
-        if expect["events"]:
-            assert any(r.levelno >= logging.CRITICAL for r in caplog.records), step
+        # A CRITICAL event of either kind is a CRITICAL log line here. A longer
+        # list than the last one is raised now; the same list raises nothing.
+        critical = [
+            r.getMessage()
+            for r in caplog.records
+            if r.levelno >= logging.CRITICAL
+            and not any(line in str(r.msg) for line in LIVE_DIAGNOSTICS)
+        ]
+        raised = len(expect["events"]) > len(replay.events)
+        assert bool(critical) is raised, (critical, replay.events, step)
+        replay.events = list(expect["events"])
     if "proposal_sent" in expect:
         assert (main in replay.proposed) is bool(expect["proposal_sent"]), step
     if "safe_default_attempted" in expect:
@@ -774,6 +800,10 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
         event = step["event"]
         expect = step.get("expect", {})
         replay.phase = f"step {index} {event}"
+        # The executor answers at the dispatch step, so what that answer raises
+        # is the outcome step's.
+        if event != "outcome":
+            caplog.clear()
 
         if event == "create":
             assert replay.store is not None
@@ -800,6 +830,9 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             replay.wall_ms = int(step["wall_ms"])
             target = str(step.get("proposal", main))
             assert replay.dispatcher is not None and replay.store is not None
+            if replay.phone_ingest is not None and "receive_path" in step:
+                unrepresented += await replay.phone_ingest(step, main, caplog)
+                continue
             if not step.get("authenticated", True):
                 # Ingress drops an unauthenticated reply before the dispatcher.
                 unrepresented += await _check(replay, step, main, caplog)
@@ -1113,6 +1146,10 @@ async def _run(replay: Replay, sequence: dict[str, Any], caplog: Any) -> list[st
             # outbox's; from here the attempt count is not this harness's.
             replay.alert_retry_unrepresented = True
             unrepresented.append(f"alert_result: {NOT_REPRESENTED['alert_result']}")
+            continue
+
+        if event in STEP_HANDLERS:
+            unrepresented += await STEP_HANDLERS[event](replay, step, main, caplog)
             continue
 
         raise AssertionError(f"unknown step {event}")

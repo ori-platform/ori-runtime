@@ -423,6 +423,9 @@ VECTOR_CONSUMERS = {
         "test_tier_c_approval_vectors.py::test_approval_timeout_bound",
         "test_tier_c_approval_sequences.py::test_admission_sequence",
     ),
+    ("tier_c_approval_v2", "admission-v2"): (
+        "test_tier_c_approval_v2_sequences.py::test_admission_v2_sequence",
+    ),
     ("offline_tokens", "signing-domain-v2"): (
         "test_offline_tokens_v2_vectors.py::test_signing_domain",
     ),
