@@ -30,8 +30,9 @@ this document lands on (4,990 lines; the class runs 488–4990).
   `ActionRecording` in `_recording.py`, each a base of `ActionDispatcher`.
   `_sync_policy_led_state` stays in the core, because `__init__` calls it.
   `_stamp_correlation_id` and `_RecordMeta` moved to the core, because
-  recording and the record writer both read them. The attestation messages are
-  logged under `ori.reasoning.action_dispatcher._recording`.
+  recording and the record writer both read them. The attestation and action-log
+  failure messages are logged under
+  `ori.reasoning.action_dispatcher._recording`.
 
 ## The shape of the split
 
@@ -78,7 +79,7 @@ Calls that cross seams, which the split turns into calls between base classes
 on one instance: routing → admission (`_admit_and_run`), safe defaults, policy
 (`permits_tier_b_c_action`), writer; admission → execution, both workflows,
 writer; both workflows → conversation, execution, writer, policy
-(`_tier_c_comms_available`); governed and recovery → safe defaults
+(`_tier_c_comms_available`; the governed workflow also `_active_policy`); governed and recovery → safe defaults
 (`_safe_default_intent`); recovery → governed (`_close_now`,
 `_governed_notify`); execution and routing → recording (`_log_action`, inline);
 writer and both workflows → recording (`_resolve_state_store`; the writer also
@@ -97,7 +98,7 @@ stay with that seam's code but still live on the core.
 | --- | --- | --- |
 | `_resource_gate` | admission: `bind_resource_gate` 614 | admission 631, 1253; conversation 1581–1584; host 3845–3846; governed 3098–3100 |
 | `_held_by_executor` | admission: 1506, 1509; writer: 923, 926 | routing 1224 |
-| `_policy` | policy: `update_policy` 693 | policy; governed `_policy_inputs` 2132–2133 |
+| `_policy` | policy: `update_policy` 693 | policy; governed `_policy_inputs` 2132–2133, through `_active_policy` |
 | `_relay_b_c_enabled` | none (tests assign it) | policy 743; governed 2139 |
 | `_status_indicator` | none | policy 4597–4615; admission 1374–1384, 1463–1466; host 3570–3571, 4026–4028; governed 2485–2505 |
 | `_tier_c_recovery_failed` | recovery: `mark_tier_c_recovery_failed` 2067 | governed 2377; recovery 2062 |
@@ -221,7 +222,7 @@ it pins as not representable are listed in `EXPECTED_NOT_REPRESENTED` there.
 | --- | --- | --- | --- | --- |
 | W1 | One writer takes records in the order they become writable and retries a busy store; a contributor's row follows its holder's | A record that cannot land holds the ones behind it rather than being overtaken | 837–930 | `test_tier_d_never_waits_on_evidence.py::test_rows_land_in_the_order_the_acts_settled`; `test_contributor_records.py::test_a_holder_still_running_is_not_reported_missing` |
 | W2 | The Tier D override entry is decided when written, after the act, and only for an autonomous dispatch, never a contributor | A request that joined another dispatch's act dispatched nothing autonomously | 932–941 | `test_dispatcher_ordering_pins_routing.py::test_a_tier_d_joiner_writes_no_override_entry_and_the_acting_dispatch_writes_one` |
-| W3 | The registration snapshot and the licence are built before the insert and land in the row's own insert | A follow-up write would leave a row with no provenance that can never be reconciled | 4683–4766 | `test_action_dispatcher.py::TestFirmwareProvenanceAtomicity::test_snapshot_is_in_the_initial_action_row_insert`; `test_tier_d_never_waits_on_evidence.py::test_the_firmware_snapshot_is_retried_with_its_row` |
+| W3 | The registration snapshot and the licence are built before the insert and land in the row's own insert | A follow-up write would leave a row with no provenance that can never be reconciled | 4683–4766 | snapshot: `test_tier_d_never_waits_on_evidence.py::test_the_firmware_snapshot_is_retried_with_its_row`; licence: `evidence/test_authority_snapshot.py::TestADispatchedActionIsAttested::test_a_licensed_action_is_signed_into_the_chain` |
 | W4 | Signing follows the committed row, and only for a dispatch row inserted with its licence | Option B atomicity (`DECISIONS.md`); a contributor holds no licence | 4718–4722, 4767–4771, 4790 | `test_action_dispatcher.py::TestTierDIsIndependentOfEvidence::test_attestation_runs_after_the_action_not_before`; `test_contributor_records.py::test_a_request_joining_a_held_trip_is_a_contributor` |
 | W5 | The source's confirmation is read before signing, fails closed, and both are bounded | Firmware evidence is signed only under a confirmed epoch; a signer that never answers must not hold the writer | 4893–4912, 4952–4985 | bound: `test_tier_d_never_waits_on_evidence.py::test_a_signer_that_never_answers_leaves_its_row_pending`; the confirmation gate on this path: `test_dispatcher_ordering_pins_routing.py::test_a_firmware_action_is_signed_only_after_its_source_is_confirmed` (`evidence/test_reconciliation.py::TestFirmwareConfirmationGate` pins `OriRuntime._firmware_source_confirmed`, a different function) |
 | W6 | A durable write raises to the writer rather than being swallowed | A swallowed failure would read to the writer as a record written | 4160–4164, 4332–4336, 4696–4699, 4779–4783 | `test_durable_record_failures.py::test_a_locked_decision_write_is_retried_and_lands`; `test_tier_d_never_waits_on_evidence.py::TestEveryRecordSurvivesALockedStore`, `::test_a_permanent_store_error_is_counted_lost_not_retried` |
