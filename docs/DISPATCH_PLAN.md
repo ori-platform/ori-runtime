@@ -648,7 +648,7 @@ charged against the durable outcome the trigger actually reached:
 |---|---|---|
 | `attempted` | yes | an executor ran, whatever it returned |
 | `joined_attempt` | yes | the act happened and this trigger contributed to it |
-| `proposal_opened` | yes | an operator was asked; asking again immediately is the noise cooldown exists to stop |
+| `proposal_opened` | yes | an operator was asked; asking again immediately is the noise cooldown exists to stop. An answered ask whose target had changed is this, not a refusal |
 | `fully_refused` | no | nothing was attempted and nobody was asked |
 | `preempted` | no | a higher authority took the resource; the trigger did not get its turn |
 | `condition_false` | no | it never matched |
@@ -658,7 +658,9 @@ any of them reached, ordered `attempted` > `joined_attempt` > `proposal_opened` 
 `preempted` > `fully_refused` > `condition_false`. `attempted` outranks
 `proposal_opened` because something happened rather than was asked about; the
 ordering is written down so two implementations cannot disagree about a trigger
-that both acted and proposed. A trigger whose only actions were informational consumes on
+that both acted and proposed. A `fully_refused` trigger spends no cooldown, so one
+whose target stays unresolved or cannot be shown is refused and recorded again on
+every reading that matches it. A trigger whose only actions were informational consumes on
 `attempted` like any other — a notice that fired is a notice the operator
 received.
 
@@ -870,17 +872,24 @@ runs. It is resolved again immediately before the act, with or without an ask,
 and a difference is recorded `refused_target_changed`, never followed.
 
 - A process is its pid, name and start time. The start time is compared once
-  more beside the signal, so a new process at a reused pid gets none. Its name is
-  any local process's choice, so an ask shows the pid first and then the name as
-  one word of at most 28 ASCII letters, digits and `_`.
+  more beside the signal, so a new process at a reused pid gets none. The ask
+  shows the pid and the name, not the start time. The name is any local process's
+  choice, so it is shown as one word, each space or punctuation mark as `_`, and
+  never cut. One that is over 128 characters, holds a non-ASCII or control
+  character, or has no letter or digit is recorded `refused_target_not_shown` and
+  not asked about.
 - A kernel subsystem is its allowlisted driver name.
 - A CoAP command is its name, URI, method and payload. An ask shows the name,
   method, scheme, host, port and payload. It never shows the path or query, which
-  can carry a secret; the command name stands for them. A payload that is not one
-  word of at most 64 plain characters, or that holds a link, a `YES-` or `NO-`,
-  or a word such as `token` or `password`, is recorded `refused_target_not_shown`
-  and not asked about. A secret that nothing in the payload names cannot be
-  recognised, so keep credentials out of command payloads and names.
+  can carry a secret; the command name stands for them. A payload is shown only
+  if it is at most 64 letters, digits, single spaces between them or
+  `_ . , : { } [ ] " + = - / %`, and holds no link, no `YES-` or `NO-`, and no
+  word such as `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`. Any
+  other is recorded `refused_target_not_shown` and not asked about. A bracket `)`
+  would close the ask's own, and an unseen or doubled space reads as another
+  payload. A secret that nothing in the payload names cannot be recognised, so
+  keep credentials out of command payloads and names. At Tier C a CoAP command is
+  refused as uncommissioned before any ask, whatever its payload.
 - A governed relay ask names its zone. The LAN app's summary does too; a
   proposal whose action and zone do not fit its 256 bytes is not shown there.
 

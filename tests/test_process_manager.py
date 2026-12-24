@@ -10,7 +10,6 @@ replaced except in the one test that ends its own child.
 from __future__ import annotations
 
 import subprocess
-import sys
 from collections.abc import Iterator
 from unittest.mock import patch
 
@@ -22,11 +21,12 @@ from ori.actions.process_manager import (
     ProcessManagerAction,
     ProcessTarget,
 )
+from tests.targets import running_child
 
 
 @pytest.fixture
 def child() -> Iterator[subprocess.Popen[bytes]]:
-    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    process = running_child()
     try:
         yield process
     finally:

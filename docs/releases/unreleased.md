@@ -638,11 +638,16 @@ release is cut.
   `coap_command` named the action and the site, and the target was chosen again
   after the reply. It is now resolved once, before the ask, which names it on
   SMS, WhatsApp and the console: the pid and process name, the kernel subsystem,
-  or the CoAP command with its method, host and payload, and no credential. One
-  that cannot be resolved is not asked about and runs nothing
+  or the CoAP command with its method, host and payload, and no credential it can
+  recognise. One that cannot be resolved is not asked about and runs nothing
   (`refused_unresolved_resource`), and one that changed since is refused
-  (`refused_target_changed`). A CoAP payload that cannot be shown whole and
-  safely is not asked about (`refused_target_not_shown`). A governed relay ask
+  (`refused_target_changed`); after an answered ask that spends the trigger's
+  cooldown, so the next reading does not ask again. A target that cannot be shown
+  whole and safely is not asked about (`refused_target_not_shown`): a process name
+  over 128 characters, with a non-ASCII or control character, or with no letter or
+  digit; a CoAP payload over 64 characters, with any but letters, digits, single
+  spaces and `_ . , : { } [ ] " + = - / %`, or holding a link, a `YES-` or `NO-`, or
+  a word such as `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`. A governed relay ask
   already named its zone on SMS; the WhatsApp template, the console and the LAN
   app's summary now name it too. An action and target that do not fit the
   WhatsApp template's 64 characters are asked on SMS only, and a proposal that

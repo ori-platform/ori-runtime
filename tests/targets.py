@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,6 +37,19 @@ class ProcessHandle:
 
     def create_time(self) -> float:
         return self.started
+
+
+def running_child() -> subprocess.Popen[bytes]:
+    """A sleeping child whose interpreter has started, so that its name no
+    longer changes: a macOS framework Python replaces itself as it starts."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", "print(flush=True); import time; time.sleep(60)"],
+        stdout=subprocess.PIPE,
+    )
+    assert child.stdout is not None
+    with child.stdout:
+        assert child.stdout.readline()
+    return child
 
 
 class TargetedDispatcher(ActionDispatcher):

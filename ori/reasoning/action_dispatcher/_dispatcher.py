@@ -928,7 +928,9 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         awaits_operator = tier == ActionTier.HARD_PHYSICAL or (
             tier == ActionTier.SOFT_PHYSICAL and self._tier_b_requires_approval(context)
         )
-        refused = target_refusal(action, target, asks=awaits_operator)
+        # Governed: a CoAP command is refused there, never asked about.
+        governed = tier == ActionTier.HARD_PHYSICAL and is_physical(action)
+        refused = target_refusal(action, target, asks=awaits_operator and not governed)
         if identity is None and gate is not None and not plan_is_informational(action):
             refused = refused or REFUSED_UNRESOLVED
         if refused:
@@ -1071,11 +1073,9 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
                     )
 
             elif tier == ActionTier.HARD_PHYSICAL:
-                # Always approval workflow — no exception, no config override.
-                # A physical action is admitted under tier-c-approval/v1 on its
-                # commissioned zone; a host-state action stays on the existing
-                # workflow.
-                if is_physical(action):
+                # Always an approval workflow, whatever the config says: governed
+                # on its commissioned zone (tier-c-approval/v1), or the host-state one.
+                if governed:
                     action_result = await self._governed_approval_workflow(
                         action,
                         context,

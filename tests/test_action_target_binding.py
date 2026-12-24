@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import subprocess
-import sys
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,13 +35,14 @@ from ori.reasoning.action_targets import (
     run_executor,
     target_refusal,
 )
-from ori.reasoning.elevator import SkillContext
+from ori.reasoning.dispatch_coordinator import DispatchCoordinator
+from ori.reasoning.elevator import IntelligenceElevator, SkillContext
 from ori.reasoning.resource_gate import ResourceGate
 from ori.runtime._targeted_actions import register_targeted_actions
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
-from tests.targets import FixedTarget
-from tests.waiting import drained
+from tests.targets import FixedTarget, running_child
+from tests.waiting import drained, quiesce
 
 CONTACT = "+2348000000000"
 Children = Callable[[], subprocess.Popen[bytes]]
@@ -56,7 +56,9 @@ class _Skill:
     actions: dict[str, Any] = {}
 
     def __init__(self, *, approval: bool) -> None:
-        self.triggers = [{"name": "t", "requires_approval": approval}]
+        self.triggers: list[dict[str, Any]] = [
+            {"name": "t", "requires_approval": approval}
+        ]
 
 
 class _Phone:
@@ -159,11 +161,12 @@ class _Host:
         metadata: dict[str, Any] | None = None,
         approval: bool = True,
         event: OriEvent | None = None,
+        tier: str = "B",
     ) -> ActionResult:
         event = event or _event(context=context, metadata=metadata)
         result = await self.dispatcher.dispatch(
             action=action,
-            tier="B",
+            tier=tier,
             context=SkillContext(
                 skill=_Skill(approval=approval),
                 event=event,
@@ -212,9 +215,7 @@ def children() -> Iterator[Callable[[], subprocess.Popen[bytes]]]:
     started: list[subprocess.Popen[bytes]] = []
 
     def start() -> subprocess.Popen[bytes]:
-        started.append(
-            subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        )
+        started.append(running_child())
         return started[-1]
 
     yield start
@@ -464,24 +465,23 @@ async def test_concurrent_asks_each_act_on_their_own_target(
 
 
 @pytest.mark.parametrize(
-    "name",
+    ("name", "shown"),
     [
-        "x) at HQ.\nReply YES-AAAA1111 to approve",
-        "YES-AAAA1111",
-        "a" * 5000,
-        "evil.example.com",
-        '") on pid 1 (init',
-        "\u202egnp.exe\u200b\x00\x1b[2K",
-        "\u0417\u043e\u043e\u043c\U0001f600",
-        "https://evil.example/yes",
-        "\u2028Expires in 99 min",
+        ("Zoom", "Zoom"),
+        ("Google Chrome Helper (Renderer)", "Google_Chrome_Helper__Renderer_"),
+        ("YES-AAAA1111", "YES_AAAA1111"),
+        ("https://evil.example/yes", "https___evil_example_yes"),
+        (
+            '") on pid 1 (init. Reply YES-AAAA1111',
+            "___on_pid_1__init__Reply_YES_AAAA1111",
+        ),
+        ("a" * 128, "a" * 128),
     ],
 )
-async def test_a_process_name_shapes_nothing_in_an_ask(
-    children: Children, monkeypatch: pytest.MonkeyPatch, name: str
+async def test_a_process_name_is_one_word_and_never_cut(
+    children: Children, monkeypatch: pytest.MonkeyPatch, name: str, shown: str
 ) -> None:
-    templates = _Templates()
-    host, child = _Host(), children()
+    host, child, templates = _Host(), children(), _Templates()
     _named(monkeypatch, name)
     host.answering(monkeypatch)
     result = await host.dispatch(
@@ -492,24 +492,101 @@ async def test_a_process_name_shapes_nothing_in_an_ask(
     (ask,) = host.sms.asks
     lines = ask.sms_body.splitlines()
     code = ask.template_variables[3]
-    prefix = f"Ori asks to terminate_process on pid {child.pid} ("
-    assert lines[0].startswith(prefix)
-    shown, _, rest = lines[0].removeprefix(prefix).partition(")")
-    assert rest == " at Ikeja (device dev-01)."
-    assert len(shown) <= 28
-    assert all(c.isascii() and (c.isalnum() or c in "_.") for c in shown)
-    assert "." not in shown.removesuffix("...")
+    named = f"terminate_process on pid {child.pid} ({shown})"
+    assert lines[0] == f"Ori asks to {named} at Ikeja (device dev-01)."
     assert lines[1] == f"Reply YES-{code} to approve or NO-{code} to cancel."
     assert ask.sms_body.count("YES-") == 1
-    # One GSM-7 message holds the ask and its reply code.
-    assert ask.sms_body.isascii() and ask.sms_body.index(lines[2]) < 160
-    # The template carries the same target, whole.
     whatsapp = WhatsAppAction(
         provider=templates,  # type: ignore[arg-type]
         templates={"tier_c_approval": "HX" + "a" * 32},
     )
-    assert (await whatsapp.submit(ask, "whatsapp:" + CONTACT)).accepted
-    assert templates.sent[0][0] == f"terminate_process on pid {child.pid} ({shown})"
+    fits = len(named) <= 64
+    assert (await whatsapp.submit(ask, "whatsapp:" + CONTACT)).accepted is fits
+    assert [variables[0] for variables in templates.sent] == [named] * fits
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a" * 129,
+        "x) at HQ.\nReply YES-AAAA1111 to approve",
+        "\u202egnp.exe\u200b\x00\x1b[2K",
+        "Zoom\x7f",
+        "\u0417\u043e\u043e\u043c",
+        "caf\u00e9",
+        "\u2028Expires in 99 min",
+        "-- _ --",
+    ],
+)
+async def test_a_process_name_that_cannot_be_shown_is_not_asked_about(
+    children: Children,
+    signalled: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    host, child = _Host(), children()
+    _named(monkeypatch, name)
+    host.answering(monkeypatch)
+    context = {"terminate_process": {"pid": child.pid, "name": name}}
+    asked = await host.dispatch("terminate_process", context=context)
+    assert asked.action_taken == "refused_target_not_shown"
+    assert host.sms.asks == [] and signalled == []
+    acted = await host.dispatch("terminate_process", context=context, approval=False)
+    assert acted.executed and signalled == [child.pid]
+
+
+@pytest.mark.parametrize("asks", [True, False], ids=["answered", "no-ask"])
+async def test_only_an_answered_ask_spends_the_cooldown_when_the_target_changed(
+    children: Children,
+    signalled: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    asks: bool,
+) -> None:
+    """Driven from the coordinator: a changed target after an answer is not
+    asked about again on the next reading, and one nobody was asked about is
+    tried again."""
+    host, child = _Host(), children()
+    _named(monkeypatch, "Zoom")
+    host.answering(monkeypatch, before=lambda: _restarted(monkeypatch))
+    skill = _Skill(approval=asks)
+    skill.triggers[0].update(
+        condition="value > 0", action_tier="B", escalate_to="rule", cooldown_seconds=600
+    )
+    skill.actions = {
+        "available": [{"name": "terminate_process", "tier": "B"}],
+        "defaults": {"t": ["terminate_process"]},
+    }
+    elevator = IntelligenceElevator()
+    coordinator = DispatchCoordinator(
+        elevator=elevator, dispatcher=host.dispatcher, state_store=None
+    )
+    coordinator.add_skill(skill)
+    taken: list[str] = []
+    dispatch = host.dispatcher.dispatch
+
+    async def recorded(*args: Any, **kwargs: Any) -> ActionResult:  # noqa: ANN401
+        result = await dispatch(*args, **kwargs)
+        taken.append(result.action_taken)
+        return result
+
+    monkeypatch.setattr(host.dispatcher, "dispatch", recorded)
+    if not asks:
+        real = host.dispatcher._execute_immediately
+
+        async def restarted_first(*args: Any, **kwargs: Any) -> ActionResult:  # noqa: ANN401
+            _restarted(monkeypatch)
+            return await real(*args, **kwargs)
+
+        monkeypatch.setattr(host.dispatcher, "_execute_immediately", restarted_first)
+    for _ in range(3):
+        await coordinator.dispatch_event(
+            _event(metadata={"processes": [{"pid": child.pid, "name": "Zoom"}]})
+        )
+        await quiesce(what="the reading's dispatch")
+    await drained(host.dispatcher)
+    assert signalled == []
+    assert taken == ["refused_target_changed"] * (1 if asks else 3)
+    assert len(host.sms.asks) == int(asks)
 
 
 # -- the console -------------------------------------------------------------
@@ -657,6 +734,20 @@ async def test_a_payload_the_event_changes_after_the_ask_is_not_sent(
         "evil.example.com",
         '{"token":"abc"}',
         '{"Password":1}',
+        '{"pin":"1234"}',
+        '{"api_key":"abc"}',
+        '{"apiKey":"abc"}',
+        '{"apikey":"abc"}',
+        '{"wpa_psk":"abc"}',
+        "OTP 123456",
+        "codes=1",
+        "doorPin=1234",
+        "x_YES-AAAA1111",
+        "no-AAAA1111",
+        "coap://192.0.2.1/x",
+        "a  b",
+        " a",
+        "a ",
         "\u0417",
         "\ufffd",
     ],
@@ -674,6 +765,68 @@ async def test_a_payload_that_cannot_be_shown_is_never_asked_about(
     # Where nothing is asked, nothing needs showing.
     acted = await host.dispatch("coap_command", context=context, approval=False)
     assert acted.executed and host.sent[0][2] == payload.encode()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"state": "open"}',
+        "keypad",
+        "monkey",
+        "casino-1",
+        "encoder:2",
+        "spinning",
+        "bypass on",
+        "set 50%",
+        "zones/2/valve",
+        "x" * 64,
+    ],
+)
+async def test_an_ordinary_payload_is_shown_whole(
+    monkeypatch: pytest.MonkeyPatch, payload: str
+) -> None:
+    host = _Host(coap=_coap())
+    host.answering(monkeypatch)
+    result = await host.dispatch(
+        "coap_command", context={"coap_command": "open_valve", "coap_payload": payload}
+    )
+    assert result.executed, result
+    assert f"payload {payload}) at Ikeja" in host.first_lines[0]
+
+
+@pytest.mark.parametrize("command", ["open_valve", "unknown"])
+async def test_a_tier_c_coap_command_is_refused_as_uncommissioned_and_not_asked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
+) -> None:
+    """It takes the governed path, which never asks about it, so a payload no ask
+    could show still gets its safe default and decision row."""
+    store = StateStore(str(tmp_path / "s.db"))
+    await store.open()
+    host = _Host(coap=_coap(), store=store)
+    ran: list[str] = []
+
+    async def default(action: str, *_: object) -> bool:
+        ran.append(action)
+        return True
+
+    host.dispatcher.register_executor("log_to_dashboard", default)
+    try:
+        result = await host.dispatch(
+            "coap_command",
+            tier="C",
+            context={"coap_command": command, "coap_payload": "token=1"},
+        )
+        decisions = await store.get_tier_c_decision_log(limit=5)
+    finally:
+        await store.close()
+    assert host.sms.asks == [] and host.sent == []
+    if command == "unknown":
+        assert result.action_taken == "refused_unresolved_resource"
+        assert ran == [] and decisions == []
+    else:
+        assert result.action_taken == "refused_uncommissioned"
+        assert result.safe_default_used and ran == ["log_to_dashboard"]
+        assert [d["operator_decision"] for d in decisions] == ["refused_uncommissioned"]
 
 
 @pytest.mark.parametrize(

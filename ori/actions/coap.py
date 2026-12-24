@@ -65,12 +65,17 @@ def _as_bool(value: object, default: bool = False) -> bool:
     return default
 
 
-# An event can choose the payload, so an ask shows only one bounded word of these
-# characters that holds no link, no `YES-<code>` and no credential by name.
-_SHOWN_PAYLOAD = re.compile(r"[A-Za-z0-9_.,:{}\[\]\"+=-]{1,64}")
+# An event can choose the payload, so an ask shows only these characters, which
+# close no bracket and end no line. A space shows only between two others.
+_SHOWN_PAYLOAD = re.compile(r"(?! )(?:[A-Za-z0-9_.,:{}\[\]\"+=/%-]| (?! |$)){1,64}")
+# A link, a `YES-<code>`, or a credential by name.
 _NEVER_SHOWN = re.compile(
-    r"\.[a-z]|(yes|no)-|pass|pwd|secret|token|key|auth|cred|bearer", re.IGNORECASE
+    r"\.[a-z]|//|(?<![a-z])(?:yes|no)-"
+    r"|(?<!by)pass|pwd|secret|token|auth|cred|bearer|apikey"
+    r"|(?<![a-z])(?:key|pin|code|otp|psk)s?(?![a-z])",
+    re.IGNORECASE,
 )
+_CAMEL_WORD = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 
 def _shown_payload(payload: bytes) -> str:
@@ -78,7 +83,9 @@ def _shown_payload(payload: bytes) -> str:
     if not payload:
         return "no payload"
     text = payload.decode("ascii", errors="replace")
-    if _SHOWN_PAYLOAD.fullmatch(text) is None or _NEVER_SHOWN.search(text):
+    if _SHOWN_PAYLOAD.fullmatch(text) is None:
+        return ""
+    if _NEVER_SHOWN.search(text) or _NEVER_SHOWN.search(_CAMEL_WORD.sub("_", text)):
         return ""
     return f"payload {text}"
 

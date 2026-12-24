@@ -34,21 +34,21 @@ _SYSTEM_PROCESS_BLOCKLIST = frozenset(
 )
 
 
-#: The longest name an ask shows: with the action and any pid, it fits the
-#: approval template's action variable whole.
-_SHOWN_NAME_LENGTH = 28
+#: The longest name an ask shows; a longer one is not asked about.
+_SHOWN_NAME_LENGTH = 128
 
 
 def _shown_name(name: str) -> str:
-    """*name* as one bounded word of ASCII letters, digits and ``_``.
+    """*name*, never cut, with each space or punctuation mark as ``_``, or "".
 
     Any local process chooses its own name, so it can form no sentence, line,
-    link or ``YES-<code>`` in an ask. The pid beside it names the process.
+    link or ``YES-<code>`` in an ask. One with a non-ASCII or control character,
+    with no letter or digit, or too long is not shown at all.
     """
+    if len(name) > _SHOWN_NAME_LENGTH or not (name.isascii() and name.isprintable()):
+        return ""
     word = re.sub(r"[^A-Za-z0-9]", "_", name)
-    if len(word) > _SHOWN_NAME_LENGTH:
-        return word[: _SHOWN_NAME_LENGTH - 3] + "..."
-    return word
+    return word if word.strip("_") else ""
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,8 @@ class ProcessTarget:
 
     @property
     def shown(self) -> str:
-        return f"pid {self.pid} ({_shown_name(self.name)})"
+        name = _shown_name(self.name)
+        return f"pid {self.pid} ({name})" if name else ""
 
     @property
     def resource(self) -> dict[str, str]:
