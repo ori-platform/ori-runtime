@@ -42,7 +42,9 @@ import pytest
 from ori import doctor
 from ori.installer import activation, trusted_paths
 from ori.installer.linux import InstallLayout, SystemdServiceProfile, install_release
+from ori.installer.operator_identity import operator_recorder
 from ori.installer.trusted_paths import trust_failure
+from ori.operator_socket import read_operator_uid
 from ori.security.release_signature import operating_policies
 from ori.utils.platform import runtime_platform
 
@@ -430,3 +432,37 @@ def test_a_chain_longer_than_the_hop_budget_is_refused(
         doctor.assert_execution_allowed(identity)
 
     assert "too many symlinks" in str(error.value)
+
+
+# --- the operator identity ---------------------------------------------------
+
+
+def test_the_recorded_operator_identity_is_the_one_the_runtime_reads(
+    installation: tuple[InstallLayout, Path, doctor.InstallIdentity],
+    service_account: pwd.struct_passwd,
+) -> None:
+    """Real ownership, modes and ancestors, through the runtime's own reader."""
+    layout, _release, identity = installation
+    operator = pwd.getpwnam("nobody").pw_uid
+    (missing,) = doctor.check_operator_identity(identity)
+
+    record = operator_recorder(
+        str(operator), SystemdServiceProfile.system(), layout.root
+    )
+    assert record is not None
+    undo = record()
+
+    path = layout.root / "operator-uid"
+    info = path.lstat()
+    assert path.read_bytes() == f"{operator}\n".encode()
+    assert (info.st_uid, info.st_gid) == (0, 0)
+    assert stat.S_IMODE(info.st_mode) == 0o644
+    service_uid = service_account.pw_uid
+    assert read_operator_uid(layout.root, service_uid=service_uid) == operator
+    (installed,) = doctor.check_operator_identity(identity)
+    undo()
+    assert not path.exists()
+    assert (missing.details, installed.details) == (
+        {"state": "missing"},
+        {"state": "installed"},
+    )

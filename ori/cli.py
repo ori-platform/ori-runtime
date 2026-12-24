@@ -530,6 +530,14 @@ def _add_install(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "--operator-contact", help="who to reach about this device (optional)"
     )
     parser.add_argument(
+        "--operator-uid",
+        help=(
+            "numeric user ID, besides root, to admit to the runtime's operator "
+            "socket (system scope only); an upgrade without it keeps the one "
+            "recorded"
+        ),
+    )
+    parser.add_argument(
         "--service-user",
         help="retained for compatibility; the system account is always ori-runtime",
     )

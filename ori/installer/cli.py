@@ -25,6 +25,7 @@ from ori.installer import (
 )
 from ori.installer.evidence_secret import ensure_evidence_secret
 from ori.installer.linux import (
+    ComposedInstallResult,
     InstallerInputOptions,
     InstallLayout,
     LinuxInstallError,
@@ -37,6 +38,10 @@ from ori.installer.linux import (
     require_trusted_base_interpreter,
     retire_release,
     uninstall_runtime,
+)
+from ori.installer.operator_identity import (
+    operator_recorder,
+    remove_operator_identity,
 )
 from ori.installer.paths import SERVICE_USER
 from ori.installer.release_policies import kept_reader
@@ -221,6 +226,7 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
         scope,
         root=args.root,
     )
+    record_operator = operator_recorder(args.operator_uid, profile, layout.root)
     # One snapshot, read before anything changes, for the check and the doctor.
     environment = service_environment(env_file, profile.scope)
     verified = _verified_bundle(args, layout)
@@ -316,19 +322,40 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
                 allow_downgrade=args.allow_downgrade,
                 allow_target_change=args.allow_target_change,
                 post_activation=after_activation,
+                record_operator=record_operator,
             )
     except OSError as exc:
         raise ReleaseBundleError(
             "unsafe_bundle_archive", "verified bundle workspace is unavailable"
         ) from exc
-    outcome = _activation_outcome(launcher_path, launcher_state, checks)
+    return _install_result(
+        result,
+        layout=layout,
+        profile=profile,
+        unit_path=unit_path,
+        device_id=values.device_id,
+        evidence_secret=secret.notice,
+        outcome=_activation_outcome(launcher_path, launcher_state, checks),
+    )
+
+
+def _install_result(
+    result: ComposedInstallResult,
+    *,
+    layout: InstallLayout,
+    profile: SystemdServiceProfile,
+    unit_path: Path,
+    device_id: str,
+    evidence_secret: str,
+    outcome: activation.ActivationOutcome,
+) -> dict[str, object]:
     return {
         "schema_version": RESULT_SCHEMA_VERSION,
         "ok": True,
         "active_release": str(layout.releases / result.install.version),
-        "diagnostics": checks,
+        "diagnostics": outcome.checks,
         "launcher_installed": outcome.launcher_installed,
-        "launcher_path": str(launcher_path),
+        "launcher_path": str(outcome.launcher_path),
         # Persistence is rendered by the summary itself with its remedy, so
         # doctor's version of it would be a second copy of the same advice.
         "warnings": [
@@ -340,8 +367,8 @@ def _install(args: argparse.Namespace) -> dict[str, object]:
         "changed": result.install.changed,
         "config_path": str(layout.data / "ori.yaml"),
         "data_path": str(layout.data),
-        "device_id": values.device_id,
-        "evidence_secret": secret.notice,
+        "device_id": device_id,
+        "evidence_secret": evidence_secret,
         "health": result.health,
         "health_socket": str(layout.data / "health.sock"),
         "install_root": str(layout.root),
@@ -384,6 +411,7 @@ def _uninstall(args: argparse.Namespace) -> dict[str, object]:
     service_disabled = False
     service_manager.disable_and_remove()
     service_disabled = True
+    remove_operator_identity(layout.root)
 
     def require_disabled_service() -> None:
         if not service_disabled:
@@ -502,6 +530,14 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--location")
     install.add_argument("--deployment-type", choices=("pi", "server"), default="pi")
     install.add_argument("--operator-contact")
+    install.add_argument(
+        "--operator-uid",
+        help=(
+            "numeric user ID, besides root, to admit to the runtime's operator "
+            "socket (system scope only); a re-run without it keeps the one "
+            "recorded"
+        ),
+    )
 
     release = commands.add_parser(
         "release", help="inspect and retire installed releases", allow_abbrev=False

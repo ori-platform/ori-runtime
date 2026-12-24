@@ -573,6 +573,20 @@ def _trusted(info: os.stat_result) -> bool:
     return info.st_uid == 0 and not info.st_mode & 0o022
 
 
+def operator_uid_in(content: bytes, *, service_uid: int | None) -> int | None:
+    """The user ID `operator-uid` names when it holds *content*, or None.
+
+    One decimal user ID without leading zeros, other than 0 and the service
+    account's, optionally followed by one LF.
+    """
+    if not _UID_TEXT.fullmatch(content):
+        return None
+    uid = int(content.rstrip(b"\n"))
+    if uid > MAX_UID or uid == service_uid:
+        return None
+    return uid
+
+
 def read_operator_uid(
     install_root: Path | None,
     *,
@@ -583,8 +597,7 @@ def read_operator_uid(
 
     Read only when the file, the install root and every ancestor are owned by
     user ID 0 and writable by no one else, the file is not a symbolic link,
-    and it holds one decimal user ID without leading zeros, other than 0 and
-    the service account's, optionally followed by one LF.
+    and `operator_uid_in` accepts what it holds.
     """
     if install_root is None or not install_root.is_absolute():
         return None
@@ -599,12 +612,7 @@ def read_operator_uid(
         return None
     if not stat.S_ISREG(info.st_mode) or not _trusted(info):
         return None
-    if not _UID_TEXT.fullmatch(content):
-        return None
-    uid = int(content.rstrip(b"\n"))
-    if uid > MAX_UID or uid == service_uid:
-        return None
-    return uid
+    return operator_uid_in(content, service_uid=service_uid)
 
 
 def install_root_for_prefix(prefix: str) -> Path | None:

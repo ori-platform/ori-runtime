@@ -182,6 +182,10 @@ def _run_installer(
         value = getattr(args, flag, None)
         if value:
             command += [option, str(value)]
+    # Judged by the incoming installer even when empty, never dropped here.
+    operator_uid = getattr(args, "operator_uid", None)
+    if operator_uid is not None:
+        command.append(f"--operator-uid={operator_uid}")
     for option, flag in (
         ("--unattended", "unattended"),
         ("--generate-device-id", "generate_device_id"),

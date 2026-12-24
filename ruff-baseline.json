@@ -8,7 +8,7 @@
     "C4",
     "PIE"
   ],
-  "total": 3077,
+  "total": 3076,
   "files": {
     "ori/actions/alert_failover.py": {
       "ANN401": 3,
@@ -295,7 +295,7 @@
     },
     "ori/operator_socket.py": {
       "ANN401": 2,
-      "PLR0911": 3,
+      "PLR0911": 2,
       "PLR0912": 1
     },
     "ori/phone_doctor.py": {

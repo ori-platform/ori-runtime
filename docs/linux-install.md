@@ -329,6 +329,43 @@ provides.
 Choose **system** for devices in the field. Choose **user** for a workstation
 or a trial where you do not want a root-owned install.
 
+### The operator identity
+
+The runtime's operator socket (Tier C reconciliation, the commissioning
+reference and the approver registry) admits root and at most one other user: the
+installed operator identity. A system install records it only when you name it:
+
+```sh
+sudo ori install --bundle ... --signature ... --scope system \
+  --operator-uid "$(id -u ada)"
+```
+
+- **What it grants.** The runtime admits that user, as it admits root, to every
+  operation on the socket, including settling an uncertain Tier C dispatch. It
+  grants no access to the state store or to the install root: `/opt/ori` stays
+  closed to other accounts, so that user cannot run the bridge installed there
+  (`ori.cli_bridge evidence reconcile-tier-c`) without further access. Name the
+  person responsible at the site, not a shared account.
+- **What is accepted.** One decimal user ID of an account that exists on the
+  host, never `0` and never the service account's. Anything else, an empty value
+  or a user-scope install is refused with `config_validation_failed` before
+  anything is changed. It is never prompted for and never inferred from
+  `SUDO_UID`, the user running the installer or `ori.yaml`.
+- **What is written.** `operator-uid` at the install root: root-owned, mode
+  0644, the user ID and a newline, put in place by one rename before the service
+  starts. The install is refused with `unsafe_install_root` if the runtime would
+  not accept it, for example under a root whose parent another account can
+  write, or if something other than a small regular file is already there.
+- **Reinstall and upgrade.** Without the option the file is left exactly as it
+  is, valid or not. With it the file is replaced, and a rollback restores what
+  was there. To withdraw the identity, delete the file as root and restart the
+  service.
+- **Uninstall** always removes it, with or without `--remove-data`.
+
+`ori doctor` reports it as `operator.identity`: `installed`, `missing` or
+`invalid` (a warning for the last two, since root is still admitted). It never
+reports the user ID; root can read that from the file.
+
 ---
 
 ## What the installer does
@@ -482,6 +519,8 @@ release — bound to the installation it just activated. It checks:
 - the service account can read its config, execute its interpreter and write
   its data — and **cannot** modify the verified release;
 - host prerequisites;
+- under system scope, whether an [operator identity](#the-operator-identity) is
+  installed;
 - optional capabilities: sensors, relay, messaging, gateway, local SLM.
 
 Each result is `PASS`, `WARN` or `FAIL`. A **mandatory** failure — invalid or
@@ -830,9 +869,9 @@ So a release always opens the stores as the last release to run left them:
 sudo ori-install-linux uninstall --scope system
 ```
 
-This stops and removes the service, deletes the installed releases, and removes
-the `ori` launcher. **Your data is kept** — config, database, and logs under
-the data directory survive.
+This stops and removes the service, deletes the operator identity and the
+installed releases, and removes the `ori` launcher. **Your data is kept** —
+config, database, and logs under the data directory survive.
 
 Only a launcher this installer wrote for this installation is removed. A file
 you placed at that path, or one belonging to a different Ori installation, is
