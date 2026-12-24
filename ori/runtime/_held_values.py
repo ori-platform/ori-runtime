@@ -32,6 +32,8 @@ _SECRET_MEMBER = re.compile(
 _NOT_SECRET = frozenset({"require_credentials"})
 # In a URL's query those two names mean a credential.
 _SECRET_PARAMETER = re.compile(r"key|appid", re.IGNORECASE)
+# A name with no dot or colon, such as `broker`, is a label, not an address.
+_ADDRESS_MEMBER = re.compile(r"(?:^|_)(?:hosts?|server|cidrs?)$", re.IGNORECASE)
 _NUMBER = re.compile(r"(?:whatsapp:)?\+?[\d\s().-]{7,}")
 
 
@@ -87,6 +89,22 @@ def held_secrets(config: object, environ: Mapping[str, str]) -> tuple[str, ...]:
         found.update(_url_secrets(value))
     found |= {value.strip() for value in found}
     return tuple(sorted(value for value in found if value.strip()))
+
+
+def held_addresses(config: object) -> tuple[str, ...]:
+    """Each configured network address: a URL's, its host, and a host member's."""
+    found: set[str] = set()
+    for name, value in _members(config):
+        host = value.strip() if _ADDRESS_MEMBER.search(name) else ""
+        if "://" in value:
+            found.add(value.strip())
+            try:
+                host = urlsplit(value).hostname or ""
+            except ValueError:
+                host = ""
+        if "." in host or ":" in host:
+            found.add(host)
+    return tuple(sorted(found))
 
 
 def configured_numbers(config: Config, environ: Mapping[str, str]) -> tuple[str, ...]:

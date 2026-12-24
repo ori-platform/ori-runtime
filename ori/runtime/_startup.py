@@ -66,7 +66,11 @@ from ori.runtime._gateway_wiring import (
     refuse_unusable_gateway_signing_secrets,
     warn_gateway_security_posture,
 )
-from ori.runtime._held_values import configured_numbers, held_secrets
+from ori.runtime._held_values import (
+    configured_numbers,
+    held_addresses,
+    held_secrets,
+)
 from ori.runtime._loops import BackgroundLoops
 from ori.runtime._posture import installed_release, posture_content
 from ori.runtime._remote_command_wiring import warn_sms_webhook_security_posture
@@ -203,7 +207,10 @@ class StartupStages(
                 self._secondary_contact,
                 *configured_numbers(context.config, os.environ),
             ),
-            secrets_held=held_secrets(context.config, os.environ),
+            secrets_held=(
+                *held_secrets(context.config, os.environ),
+                *held_addresses(context.config),
+            ),
         )
         self._app_notices, context.app_notice_publisher = app or (None, None)
         gateway_reasoner = build_gateway_reasoner(

@@ -166,8 +166,8 @@ release is cut.
   Tier D never wait on this channel or read its outcome. The record's text
   is written by the runtime from the trigger and its reading, never copied from
   a model's, a hook's or a device's message, so it can say less than the SMS. A
-  text that holds an international phone number, or a secret, contact or
-  approver's number the runtime holds, is replaced by a fixed sentence. The
+  text that holds an international phone number, or a secret, contact,
+  network address or approver's number the runtime holds, is replaced by a fixed sentence. The
   state database gains `app_notices` and `record_store_epoch`. Outcomes on
   `app` stay in the store and are never reported, so they take no place in
   the alert-delivery report queue: reports are signed at `v` 3

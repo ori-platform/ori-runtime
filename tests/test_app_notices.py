@@ -59,7 +59,7 @@ from ori.runtime import OriRuntime, _app_notices
 from ori.runtime._alert_reporting import AlertReporter
 from ori.runtime._app_notices import AppNotices, display_text
 from ori.runtime._gateway_wiring import build_app_notices
-from ori.runtime._held_values import configured_numbers, held_secrets
+from ori.runtime._held_values import configured_numbers, held_addresses, held_secrets
 from ori.security.app_notice_record import build_app_notice_record
 from ori.security.gateway_messages import (
     GatewayEnvelopeState,
@@ -951,6 +951,29 @@ def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
     config.security = {}
     config.actions.sms = {"AT_SENDER_ID": "ORI"}
     assert configured_numbers(config, {}) == ()
+
+
+def test_every_configured_address_is_found_and_no_plain_label() -> None:
+    tree: Any = {
+        "gateway": {"broker_url": "mqtts://site:pw@broker.example.com:8883"},
+        "sensors": [
+            {"host": "192.168.1.70", "broker_host": "broker", "address": "0x48"},
+            {"allowed_hosts": ["192.168.1.71", "fe80::1"], "url": "http://[bad"},
+        ],
+        "time_server": "time.example.com",
+        "allowed_source_cidrs": ["10.0.0.5/32"],
+        "location": "Ikeja",
+    }
+    assert set(held_addresses(tree)) == {
+        "mqtts://site:pw@broker.example.com:8883",
+        "broker.example.com",
+        "192.168.1.70",
+        "192.168.1.71",
+        "fe80::1",
+        "10.0.0.5/32",
+        "http://[bad",
+        "time.example.com",
+    }
 
 
 def _approver_numbers(
@@ -1893,7 +1916,7 @@ async def test_the_reasoning_stage_gives_the_channel_the_dispatchers_switch(
     path.write_text(
         "device: {id: d, name: D, location: L}\n"
         "sensors: []\nskills: []\nreasoning: {default_tier: rule}\n"
-        'gateway: {enabled: false, broker_url: ""}\n'
+        'gateway: {enabled: false, broker_url: "mqtt://10.0.0.9:1883"}\n'
         f'actions: {{primary_alert_channel: sms, operator_contact: "{CONTACT}",'
         ' sms: {AT_SENDER_ID: "+2348030000001", gsm_modem: {sim_pin: "87654321"}}}\n'
         "security: {remote_commands: {allowed_senders: {sms: ['08031234567']}}}\n",
@@ -1909,7 +1932,9 @@ async def test_the_reasoning_stage_gives_the_channel_the_dispatchers_switch(
     context.dispatcher.update_policy(_policy(app_notices=True))
     assert given["switch_on"]() is True
     assert {CONTACT, "+2348030000001", "08031234567"} <= set(given["contacts"]())
-    assert {"gateway-shared-secret", "87654321"} <= set(given["secrets_held"])
+    assert {"gateway-shared-secret", "87654321", "10.0.0.9"} <= set(
+        given["secrets_held"]
+    )
 
 
 async def test_the_channel_is_built_only_where_notices_are_reported(
