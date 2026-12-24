@@ -267,8 +267,8 @@ whether two admitted actions coalesce or conflict.
   and conflicts.
 - `coap_command` takes its configured URI as `resource_key` and its method and
   payload identity as the outcome.
-- `terminate_process` and `reset_kernel_subsystem` take the resolved target as
-  `resource_key`; their outcome is the action itself, so two of the same
+- `terminate_process` (pid, name and start time) and `reset_kernel_subsystem`
+  take the resolved target as `resource_key`; their outcome is the action itself, so two of the same
   coalesce and there is no opposite to conflict with.
 - Informational actions hold no resource and are never admitted against one.
 
@@ -860,6 +860,32 @@ send through `AlertFailoverSender`, wait for the scoped reply within
 timeout executes `safe_default_action`. A timeout also notifies
 `actions.secondary_contact` once; that notice carries no approval authority and
 nothing re-asks.
+
+**An ask names its target, and the act runs on that target or not at all.**
+`terminate_process`, `reset_kernel_subsystem` and `coap_command` act on a target
+the event chose (`ori/reasoning/action_targets.py`). It is resolved once, before
+admission and any ask, and held in memory for that dispatch. One that cannot be
+resolved is recorded `refused_unresolved_resource`: nothing is asked and nothing
+runs. It is resolved again immediately before the act, with or without an ask,
+and a difference is recorded `refused_target_changed`, never followed.
+
+- A process is its pid, name and start time. The start time is compared once
+  more beside the signal, so a new process at a reused pid gets none. Its name is
+  any local process's choice, so an ask shows the pid first and then the name as
+  one word of at most 28 ASCII letters, digits and `_`.
+- A kernel subsystem is its allowlisted driver name.
+- A CoAP command is its name, URI, method and payload. An ask shows the name,
+  method, scheme, host, port and payload. It never shows the path or query, which
+  can carry a secret; the command name stands for them. A payload that is not one
+  word of at most 64 plain characters, or that holds a link, a `YES-` or `NO-`,
+  or a word such as `token` or `password`, is recorded `refused_target_not_shown`
+  and not asked about. A secret that nothing in the payload names cannot be
+  recognised, so keep credentials out of command payloads and names.
+- A governed relay ask names its zone. The LAN app's summary does too; a
+  proposal whose action and zone do not fit its 256 bytes is not shown there.
+
+The console's ask is the log line `proposal_id=... asks to ...`, written whatever
+`logging.log_approval_workflow` says.
 
 **An ask no provider accepted is resent** on this workflow (Tier C, and Tier B
 asks to `operator_contact`) and on the governed one

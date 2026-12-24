@@ -20,13 +20,13 @@ import pytest
 
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning import tier_c_admission as adm
-from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import TierCAuthorityFacts
 from ori.security.evidence.first_party import FirstPartyEvidenceAttestor
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.approvers_seed import admitting, answering_approver, seed_sms_approver
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.waiting import drained, settle
 
 DEVICE = "dev-01"

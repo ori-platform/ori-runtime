@@ -77,11 +77,17 @@ class _FakeMessage:
         self.payload = payload
 
 
+async def _sent(action: CoAPAction, name: str) -> bool | str:
+    """What the runtime does with a command: resolve it, then send it."""
+    target = action.resolve(name)
+    return False if target is None else await action.execute_command(target)
+
+
 class TestCoAPAction:
     @pytest.mark.asyncio
     async def test_disabled_returns_false(self):
         action = CoAPAction({"enabled": False})
-        assert await action.execute_command("open_bypass_valve") is False
+        assert await _sent(action, "open_bypass_valve") is False
 
     @pytest.mark.asyncio
     async def test_missing_aiocoap_returns_false(self):
@@ -90,7 +96,7 @@ class TestCoAPAction:
             patch("ori.actions.coap._AIOCOAP_AVAILABLE", False),
             patch("ori.actions.coap._aiocoap", None),
         ):
-            assert await action.execute_command("open_bypass_valve") is False
+            assert await _sent(action, "open_bypass_valve") is False
 
     @pytest.mark.asyncio
     async def test_successful_command(self):
@@ -114,7 +120,7 @@ class TestCoAPAction:
             patch("ori.actions.coap._AIOCOAP_AVAILABLE", True),
             patch("ori.actions.coap._aiocoap", fake_aiocoap),
         ):
-            ok = await action.execute_command("open_bypass_valve")
+            ok = await _sent(action, "open_bypass_valve")
             assert ok is True
             assert len(fake_context.messages) == 1
             req = fake_context.messages[0]
@@ -128,7 +134,7 @@ class TestCoAPAction:
         cfg = _config()
         cfg["commands"]["open_bypass_valve"]["uri"] = "coap://10.0.0.8/relay"
         action = CoAPAction(cfg)
-        assert await action.execute_command("open_bypass_valve") is False
+        assert await _sent(action, "open_bypass_valve") is False
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -169,7 +175,7 @@ class TestCoAPAction:
             patch("ori.actions.coap._AIOCOAP_AVAILABLE", True),
             patch("ori.actions.coap._aiocoap", fake_aiocoap),
         ):
-            assert await action.execute_command("open_bypass_valve") == expected
+            assert await _sent(action, "open_bypass_valve") == expected
 
 
 @pytest.mark.parametrize("code", [None, "4.00", True, 4.0, -1, 0x480])

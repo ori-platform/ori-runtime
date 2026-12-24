@@ -25,7 +25,6 @@ import pytest
 from ori.gateway.reasoning import GatewayReasoningError
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning import action_registry
-from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.action_registry import ActionCapability
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
 from ori.reasoning.capability_posture import CapabilityPosture
@@ -43,6 +42,7 @@ from ori.reasoning.reasoning_authority import (
 )
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.waiting import drained
 
 VECTOR_DIR = Path(__file__).parent / "vectors" / "reasoning_authority"

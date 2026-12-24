@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from ori.gateway.evidence_inbound import InboundRefusal, Routed
 from ori.gateway.payload_bounds import LAN_PROPOSAL, LAN_REPLY
+from ori.reasoning.approval_sms import visible_identifier
 from ori.security.approvers.registry import ApproverRegistry, RegistryRefusedError
 from ori.security.gateway_messages import (
     GatewayMessageAuthenticator,
@@ -158,12 +159,15 @@ def _decode(payload: bytes) -> dict[str, Any] | InboundRefusal:
         return InboundRefusal(exc.reason, "refused under the Payload Member Rule")
 
 
-def summary_for(action: str) -> str:
-    """Display text naming the action, never a secret or an identifier."""
-    text = action.replace("_", " ").strip().capitalize() or "Tier C approval"
-    if len(text.encode("utf-8")) > _SUMMARY_MAX_BYTES:
-        return "Tier C approval"
-    return text
+def summary_for(action: str, zone_id: str) -> str | None:
+    """Display text naming the action and its zone, or None when both cannot
+    be shown whole: the proposal is then not shown at all."""
+    verb = action.replace("_", " ").strip().capitalize()
+    if not verb or not zone_id.strip():
+        return None
+    text = f"{verb} on zone {visible_identifier(zone_id)}"
+    size = len(text.encode("utf-8", errors="surrogatepass"))
+    return text if size <= _SUMMARY_MAX_BYTES else None
 
 
 class LanProposalProjector:
@@ -195,6 +199,8 @@ class LanProposalProjector:
         self._session_seen: object | None = None
         #: Shown before the current session began and not yet sent on it.
         self._unsent: set[str] = set()
+        #: Open, and not shown because no summary names their target.
+        self._unnamed: set[str] = set()
         self._failing = False
 
     @property
@@ -236,7 +242,17 @@ class LanProposalProjector:
             }
         except RegistryRefusedError:
             open_now = {}
+        self._unnamed &= open_now.keys()
         for proposal_id, proposal in open_now.items():
+            if summary_for(proposal.action, proposal.zone_id) is None:
+                if proposal_id not in self._unnamed:
+                    logger.warning(
+                        "[lan-proposal] %s is not shown: its action and zone do "
+                        "not fit the summary",
+                        proposal_id,
+                    )
+                self._unnamed.add(proposal_id)
+                continue
             if proposal_id in self._unsent or proposal_id not in self._shown:
                 if await self._send(proposal, "upsert", site_id):
                     self._shown[proposal_id] = proposal
@@ -258,7 +274,7 @@ class LanProposalProjector:
             "operation": operation,
             "created_at_ms": proposal.created_at_ms,
             "expires_at_ms": proposal.expires_at_ms,
-            "summary": summary_for(proposal.action),
+            "summary": summary_for(proposal.action, proposal.zone_id),
             "authority_snapshot_digest": proposal.authority_snapshot_digest,
         }
         try:

@@ -31,6 +31,7 @@ from ori.reasoning.tier_d_failure_notice import direct_failure_notice
 from ori.state.store import StateStore
 from ori.utils.time_utils import now_ms
 from tests.host_tier_c_approver import install
+from tests.targets import FixedTarget
 from tests.waiting import drained, latency_bounds_apply, settle
 
 
@@ -242,7 +243,8 @@ def _build(
     for action in ("trip_relay", "close_gas_valve", "terminate_process"):
         dispatcher.register_executor(action, _executor(ran, action))
     dispatcher.register_resource_resolver(
-        "terminate_process", lambda _context: {"target": "pid:4242"}
+        "terminate_process",
+        lambda _context: FixedTarget(resource={"target": "pid:4242"}),
     )
     coordinator = DispatchCoordinator(
         elevator=IntelligenceElevator(),

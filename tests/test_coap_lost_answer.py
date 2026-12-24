@@ -17,14 +17,19 @@ from typing import Any
 import pytest
 
 from ori.actions.coap import CoAPAction
+from ori.actions.process_manager import ProcessManagerAction
+from ori.actions.system_control import SystemControlAction
 from ori.network.events import OriEvent
 from ori.reasoning.action_dispatcher import ActionDispatcher
+from ori.reasoning.action_targets import on_target
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import DISPATCH_OUTCOME_UNKNOWN
 from ori.reasoning.tier_d_failure_notice import failure_notice_text
 from ori.runtime import OriRuntime
+from ori.runtime._targeted_actions import register_targeted_actions
 from ori.state.store import StateStore
 from tests.commissioning.test_runtime_startup import _write_config
+from tests.targets import FixedTarget, TargetedDispatcher
 from tests.waiting import DEADLINE_S, HOLD_S, drained, wait_until
 
 URI = "coap://192.168.1.70/actuators/bypass"
@@ -131,18 +136,26 @@ def _context(store: StateStore | None) -> SkillContext:
     return SkillContext(skill=skill, event=event, state_store=store, trigger_name="t")
 
 
+def _dispatcher(store: StateStore, coap: CoAPAction) -> ActionDispatcher:
+    """A dispatcher with the executors and resolvers the runtime registers."""
+    dispatcher = ActionDispatcher(state_store=store)
+    register_targeted_actions(
+        dispatcher,
+        processes=ProcessManagerAction(),
+        system=SystemControlAction(),
+        coap=coap,
+    )
+    return dispatcher
+
+
 async def _dispatch(tmp_path: Path, config: dict[str, Any]) -> dict[str, Any]:
     """The action row one Tier B dispatch of the command leaves."""
     action = CoAPAction(config)
 
-    async def execute(_action: str, _ctx: SkillContext) -> bool | str:
-        return await action.execute_command("bypass")
-
     store = StateStore(str(tmp_path / "state.db"))
     await store.open()
     try:
-        dispatcher = ActionDispatcher(state_store=store)
-        dispatcher.register_executor("coap_command", execute)
+        dispatcher = _dispatcher(store, action)
         result: Any = SimpleNamespace(correlation_id="c", text="t")
         await dispatcher.dispatch("coap_command", "B", _context(store), result)
         await drained(dispatcher)
@@ -246,7 +259,10 @@ async def test_the_delay_stops_doubling_at_its_cap(
         delays.append(delay)
 
     monkeypatch.setattr("ori.actions.coap.asyncio.sleep", record)
-    assert await CoAPAction(_config(retries=10_000)).execute_command("bypass") is False
+    action = CoAPAction(_config(retries=10_000))
+    command = action.resolve("bypass")
+    assert command is not None
+    assert await action.execute_command(command) is False
     assert device.steps == [] and device.requests == []
     assert delays[:4] == [0.2, 0.4, 0.8, 1.0]
     assert set(delays[3:]) == {1.0}
@@ -321,14 +337,16 @@ async def test_a_cancelled_command_is_recorded_and_the_cancellation_propagates(
     action = CoAPAction(config)
     executing = asyncio.Event()
 
-    async def execute(_action: str, _ctx: SkillContext) -> bool | str:
-        executing.set()
-        return await action.execute_command("bypass")
-
     store = StateStore(str(tmp_path / "state.db"))
     await store.open()
     try:
-        dispatcher = ActionDispatcher(state_store=store)
+        dispatcher = _dispatcher(store, action)
+        registered = dispatcher._executors["coap_command"]
+
+        async def execute(name: str, ctx: SkillContext) -> object:
+            executing.set()
+            return await registered(name, ctx)
+
         dispatcher.register_executor("coap_command", execute)
         result: Any = SimpleNamespace(correlation_id="c", text="t")
         task = asyncio.create_task(
@@ -352,7 +370,7 @@ async def test_a_cancelled_command_is_recorded_and_the_cancellation_propagates(
 async def test_an_unknown_outcome_at_tier_d_still_escalates(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    dispatcher = ActionDispatcher()
+    dispatcher = TargetedDispatcher()
     told: list[str] = []
 
     async def unknown(*_args: object) -> str:
@@ -365,7 +383,9 @@ async def test_an_unknown_outcome_at_tier_d_still_escalates(
     monkeypatch.setattr(dispatcher, "_emergency_sms", emergency)
     context = _context(None)
     context.skill.first_party = True
-    outcome = await dispatcher._execute_immediately("coap_command", "D", context)
+    outcome = await dispatcher._execute_immediately(
+        "coap_command", "D", on_target(context, FixedTarget())
+    )
     await drained(dispatcher)
     assert (outcome.executed, outcome.action_taken) == _UNKNOWN
     assert told == ["coap_command"]

@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+from dataclasses import dataclass
 from urllib.parse import urlparse
 
 from ori.reasoning.tier_c_admission import DISPATCH_OUTCOME_UNKNOWN
@@ -63,6 +65,59 @@ def _as_bool(value: object, default: bool = False) -> bool:
     return default
 
 
+# An event can choose the payload, so an ask shows only one bounded word of these
+# characters that holds no link, no `YES-<code>` and no credential by name.
+_SHOWN_PAYLOAD = re.compile(r"[A-Za-z0-9_.,:{}\[\]\"+=-]{1,64}")
+_NEVER_SHOWN = re.compile(
+    r"\.[a-z]|(yes|no)-|pass|pwd|secret|token|key|auth|cred|bearer", re.IGNORECASE
+)
+
+
+def _shown_payload(payload: bytes) -> str:
+    """*payload* as an ask shows it, whole, or "" when it may not be shown."""
+    if not payload:
+        return "no payload"
+    text = payload.decode("ascii", errors="replace")
+    if _SHOWN_PAYLOAD.fullmatch(text) is None or _NEVER_SHOWN.search(text):
+        return ""
+    return f"payload {text}"
+
+
+@dataclass(frozen=True)
+class CoAPCommandTarget:
+    """One configured command with the exact request it sends."""
+
+    name: str
+    uri: str
+    method: str
+    payload: bytes
+
+    @property
+    def shown(self) -> str:
+        """The name, method, host and port, and payload; "" when the payload
+        cannot be shown whole and safely. The path and query can carry a
+        secret, so they are never shown; the name stands for them."""
+        payload = _shown_payload(self.payload)
+        if not payload:
+            return ""
+        parsed = urlparse(self.uri)
+        host = parsed.hostname or ""
+        host = f"[{host}]" if ":" in host else host
+        port = "" if parsed.port is None else f":{parsed.port}"
+        endpoint = f"{parsed.scheme}://{host}{port}"
+        return f"{self.name} ({self.method} {endpoint}, {payload})"
+
+    @property
+    def resource(self) -> dict[str, object]:
+        return {
+            "coap_uri": self.uri,
+            "coap_parameters": (
+                ("method", self.method),
+                ("payload", self.payload.hex()),
+            ),
+        }
+
+
 class CoAPAction:
     """Dispatch command payloads to CoAP endpoints with strict allowlisting."""
 
@@ -83,34 +138,27 @@ class CoAPAction:
                 "CoAPAction: aiocoap is not installed — CoAP command delivery disabled."
             )
 
-    async def execute_command(
+    def resolve(
         self,
         command_name: str,
         payload_override: str | None = None,
-    ) -> bool | str:
-        """Execute a named command from ``actions.coap.commands``.
-
-        True when the device reported success, and False only when it is known
-        not to have acted. Otherwise ``dispatch_outcome_unknown``, which a later
-        refusal does not settle. A POST is sent again only when it was never sent.
-        A cancellation while sending is answered as unknown, and one between
-        attempts with the result so far, for the dispatcher to record before it
-        re-raises.
-        """
+    ) -> CoAPCommandTarget | None:
+        """The request a command in ``actions.coap.commands`` sends, or None
+        when it may not be sent."""
         if not self._enabled:
             logger.debug("CoAPAction: disabled, skipping command=%r", command_name)
-            return False
+            return None
 
         if not coap_backend_available():
             logger.warning(
                 "CoAPAction: aiocoap missing — cannot execute command=%r",
                 command_name,
             )
-            return False
+            return None
 
         if not isinstance(self._commands, dict):
             logger.error("CoAPAction: actions.coap.commands must be a mapping")
-            return False
+            return None
 
         spec = self._commands.get(command_name)
         if not isinstance(spec, dict):
@@ -118,7 +166,7 @@ class CoAPAction:
                 "CoAPAction: unknown command=%r. Define it under actions.coap.commands.",
                 command_name,
             )
-            return False
+            return None
 
         uri = str(spec.get("uri", "")).strip()
         method = str(spec.get("method", "POST")).strip().upper()
@@ -129,6 +177,26 @@ class CoAPAction:
         )
         payload_bytes = self._encode_payload(payload)
 
+        if not self._validate_target(uri=uri, method=method):
+            return None
+        return CoAPCommandTarget(
+            name=command_name,
+            uri=uri,
+            method=method,
+            payload=payload_bytes,
+        )
+
+    async def execute_command(self, command: CoAPCommandTarget) -> bool | str:
+        """Send *command* exactly as it was resolved.
+
+        True when the device reported success, and False only when it is known
+        not to have acted. Otherwise ``dispatch_outcome_unknown``, which a later
+        refusal does not settle. A POST is sent again only when it was never sent.
+        A cancellation while sending is answered as unknown, and one between
+        attempts with the result so far, for the dispatcher to record before it
+        re-raises.
+        """
+        uri, method, payload_bytes = command.uri, command.method, command.payload
         if not self._validate_target(uri=uri, method=method):
             return False
 
