@@ -70,11 +70,14 @@ class TokenBucket:
 class BrokerClient(Protocol):
     """The MQTT client calls a publisher makes itself."""
 
-    def publish(
-        self, topic: str, payload: bytes, *, qos: int, retain: bool
-    ) -> object: ...
-    def loop_stop(self) -> object: ...
-    def disconnect(self) -> object: ...
+    def publish(self, topic: str, payload: bytes, *, qos: int, retain: bool) -> object:
+        """Hand one message to the client, which returns its publish info."""
+
+    def loop_stop(self) -> object:
+        """Stop the client's network thread."""
+
+    def disconnect(self) -> object:
+        """Close the session with the broker."""
 
 
 class PublisherRoute(TypedDict):

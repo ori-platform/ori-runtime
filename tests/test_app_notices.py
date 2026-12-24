@@ -19,7 +19,7 @@ import hmac
 import json
 import logging
 import sqlite3
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -301,7 +301,9 @@ class Rig:
 
 
 @contextlib.asynccontextmanager
-async def open_rig(tmp_path: Path, device_id: str = DEVICE) -> AsyncIterator[Rig]:
+async def open_rig(
+    tmp_path: Path, device_id: str = DEVICE
+) -> AsyncGenerator[Rig, None]:
     store = StateStore(str(tmp_path / "ori.db"))
     await store.open()
     rig = Rig(store, device_id)

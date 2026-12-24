@@ -25,7 +25,7 @@ _SECRET_VARIABLE = re.compile(
 # A bare `key` is left out: configuration uses it to name a payload's member.
 _SECRET_MEMBER = re.compile(
     r"(?:^|_)(?:api_?key|private_?key|secret|token|seed|password|passwd"
-    r"|authorization|credentials?|sim_pin)$",
+    r"|authorization|credentials?|sim_pin)\Z",
     re.IGNORECASE,
 )
 #: Settings whose names read as a secret's and hold none.
@@ -33,7 +33,7 @@ _NOT_SECRET = frozenset({"require_credentials"})
 # In a URL's query those two names mean a credential.
 _SECRET_PARAMETER = re.compile(r"key|appid", re.IGNORECASE)
 # A name with no dot or colon, such as `broker`, is a label, not an address.
-_ADDRESS_MEMBER = re.compile(r"(?:^|_)(?:hosts?|server|cidrs?)$", re.IGNORECASE)
+_ADDRESS_MEMBER = re.compile(r"(?:^|_)(?:hosts?|server|cidrs?)\Z", re.IGNORECASE)
 _NUMBER = re.compile(r"(?:whatsapp:)?\+?[\d\s().-]{7,}")
 
 
