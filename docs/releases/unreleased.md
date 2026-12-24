@@ -942,6 +942,21 @@ release is cut.
   and hook reads fail and the gateway refuses every envelope below its replay
   floor. Closes #1273.
 
+- **A damaged courier copy no longer holds back its anchor registration.** The
+  copy of a registration kept for the courier is separate from the confirmation
+  obligation that holds the same bytes. A copy whose stored bytes were damaged
+  before the courier queued it left the route and was never retired, and the
+  obligation waited for it indefinitely. The obligation now waits only for a
+  copy the route will still carry, and offers its own intact bytes on the
+  evidence-exchange/v3 schedule; when no copy was ever handed off, its first
+  offer counts as the first offer. The damaged copy stays in the store and
+  recorded as a fault, including one whose damage makes it name another device,
+  which was counted as another identity's and never recorded. The courier's
+  answer to a registration no longer fails on a copy that is not UTF-8, and a
+  disposition for one is decided on the obligation's bytes, so damage to the
+  copy's stored bytes or digest no longer refuses it or leaves it undecided. A
+  damaged copy under a stop stays in health's stopped counts.
+
 ## Upgrade notes
 
 - **An installation with runtime state and no configuration record does not

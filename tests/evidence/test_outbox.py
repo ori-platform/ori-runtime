@@ -157,7 +157,8 @@ def test_attempts_are_counted_without_touching_the_bytes(rig):
     ledger.note_artifact_attempt(row["artifact_digest"], at_ms=9)
     after = ledger.find_artifact(row["artifact_digest"])
     assert after["attempts"] == 2 and after["last_attempt_ms"] == 9
-    assert after["artifact_json"] == row["artifact_json"]
+    [kept] = ledger._connection.execute("SELECT artifact_json FROM evidence_outbox")
+    assert kept["artifact_json"] == row["artifact_json"]
 
 
 def test_issuing_a_checkpoint_retains_bytes_that_verify(rig):

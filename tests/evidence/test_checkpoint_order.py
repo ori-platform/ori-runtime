@@ -295,7 +295,8 @@ async def test_an_acknowledgement_for_a_copy_never_handed_off_is_refused(
         if outcome == "refused":
             early.update(outcome="refused", reason="malformed")
         routed = await _router(attestor, clock).handle_ack(early)
-        assert routed.outcome == "refused" and routed.reason == "never handed off"
+        assert routed.outcome == "refused"
+        assert routed.reason == "copy never handed off"
         row = device.handoff(b["artifact_digest"])
         assert row["retired_at_ms"] is None and row["attempts"] == 0
         await _router(attestor, clock).handle_ack(_ack(a["artifact_digest"]))

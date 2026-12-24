@@ -373,11 +373,15 @@ class EvidenceOutboundAckRouter:
         # copy never handed off would retire it, queued or refused, unsent.
         if int(row["attempts"]) == 0:
             logger.warning(
-                "[evidence-outbound] acknowledgement names a %s never handed off; "
-                "refused",
+                "[evidence-outbound] the courier answered %s (%s) for a %s whose "
+                "queued copy was never handed off; the copy is kept",
+                outcome,
+                reason,
                 artifact_type,
             )
-            return AckRouted(ROUTED_REFUSED, "never handed off", artifact_type, digest)
+            return AckRouted(
+                ROUTED_REFUSED, "copy never handed off", artifact_type, digest
+            )
         replayed = await self._replayed(claim)
         if replayed is not None:
             return replayed
