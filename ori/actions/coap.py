@@ -66,13 +66,17 @@ def _as_bool(value: object, default: bool = False) -> bool:
 
 
 # An event can choose the payload, so an ask shows only these characters, which
-# close no bracket and end no line. A space shows only between two others.
-_SHOWN_PAYLOAD = re.compile(r"(?! )(?:[A-Za-z0-9_.,:{}\[\]\"+=/%-]| (?! |$)){1,64}")
-# A link, a `YES-<code>`, or a credential by name.
+# close no bracket and end no line. A space shows only after a JSON key's colon
+# or before a JSON key, so a payload cannot read as a sentence of the ask.
+_SHOWN_PAYLOAD = re.compile(
+    r"(?:[A-Za-z0-9_.,:{}\[\]\"+=/%-]|(?<=\":) (?! |$)|(?<=,) (?=\")){1,64}"
+)
+# A link, an IPv4 address, the words an operator answers with, or a credential
+# by name.
 _NEVER_SHOWN = re.compile(
-    r"\.[a-z]|//|(?<![a-z])(?:yes|no)-"
-    r"|(?<!by)pass|pwd|secret|token|auth|cred|bearer|apikey"
-    r"|(?<![a-z])(?:key|pin|code|otp|psk)s?(?![a-z])",
+    r"\.[a-z]|//|\d\.\d+\.\d|(?<![a-z])(?:yes|no)(?![a-z])"
+    r"|(?<!by)pass|pwd|secret|token|auth|cred|bearer|apikey|pincode|psk"
+    r"|(?<![a-z])(?:key|pin|code|otp)s?(?![a-z])",
     re.IGNORECASE,
 )
 _CAMEL_WORD = re.compile(r"(?<=[a-z])(?=[A-Z])")

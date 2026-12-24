@@ -41,7 +41,7 @@ vocabulary to the adapter that consumes it.
 
 ## CoAP actuation executor
 
-Status: Implemented. Files: actions/coap.py, utils/coap_codes.py, runtime/_device_io.py, runtime/_startup_foundation.py, config/_actions.py.
+Status: Implemented. Files: actions/coap.py, utils/coap_codes.py, runtime/_device_io.py, runtime/_targeted_actions.py, config/_actions.py.
 
 A command succeeds only on a 2.xx response, decided by the same check as the
 CoAP sensor adapter (`ori/utils/coap_codes.py`), so a code that cannot be read

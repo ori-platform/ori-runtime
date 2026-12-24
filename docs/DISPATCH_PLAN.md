@@ -882,12 +882,12 @@ and a difference is recorded `refused_target_changed`, never followed.
 - A CoAP command is its name, URI, method and payload. An ask shows the name,
   method, scheme, host, port and payload. It never shows the path or query, which
   can carry a secret; the command name stands for them. A payload is shown only
-  if it is at most 64 letters, digits, single spaces between them or
-  `_ . , : { } [ ] " + = - / %`, and holds no link, no `YES-` or `NO-`, and no
-  word such as `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`. Any
+  if it is at most 64 letters, digits or `_ . , : { } [ ] " + = - / %`, with a
+  space only beside a JSON key (`{"state": "open"}`), and holds no link or IPv4
+  address, no word `YES` or `NO`, and no word such as `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`. Any
   other is recorded `refused_target_not_shown` and not asked about. A bracket `)`
-  would close the ask's own, and an unseen or doubled space reads as another
-  payload. A secret that nothing in the payload names cannot be recognised, so
+  would close the ask's own, and other spaces would let a payload read as a
+  sentence of the ask. A secret that nothing in the payload names cannot be recognised, so
   keep credentials out of command payloads and names. At Tier C a CoAP command is
   refused as uncommissioned before any ask, whatever its payload.
 - A governed relay ask names its zone. The LAN app's summary does too; a

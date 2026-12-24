@@ -608,9 +608,9 @@ actions:
     allowed_hosts: ["192.168.1.70"]  # required when enabled
     # An approval ask shows the command's name, method, host and payload, and never
     # its path or query. It is asked about only if the payload is at most 64 letters,
-    # digits, single spaces or _ . , : { } [ ] " + = - / % and holds no link, no
-    # YES- or NO-, and no word such as password, token, secret, key, pin, code, otp
-    # or psk. A credential nothing names cannot be recognised: keep it out of here.
+    # digits or _ . , : { } [ ] " + = - / %, has a space only beside a JSON key,
+    # and holds no link or IPv4 address, no word YES or NO, and no word such as
+    # password, token, secret, key, pin, code, otp or psk. A credential nothing names cannot be recognised: keep it out of here.
     commands:
       open_bypass_valve:
         uri: "coap://192.168.1.70/actuators/bypass"
