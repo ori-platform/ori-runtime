@@ -3,7 +3,7 @@
 
 """A terminal-refusal suspension ends at an accepted, strictly newer device policy.
 
-runtime-telemetry/v3 ("When a suspension ends"). Policies are signed and verified
+runtime-telemetry/v4 ("When a suspension ends"). Policies are signed and verified
 by the real fetch path and admitted through the runtime's own refresh and
 APPLY_POLICY handling; the exporter is wired by the runtime's own wiring, and
 the receiver is the fake HTTP client.

@@ -96,6 +96,14 @@ class RegistrationUnreadableError(Exception):
     """The evidence store holds a registration state that could not be read."""
 
 
+class ForeignIdentityError(Exception):
+    """The record names another device identity, or none, so it is not signed.
+
+    The identity is the `device_id`, per evidence-exchange's identity
+    replacement: a new key or epoch does not make a new one.
+    """
+
+
 class FirstPartyEvidenceAttestor:
     """Opens the first-party evidence stack and signs action rows into it."""
 
@@ -138,6 +146,25 @@ class FirstPartyEvidenceAttestor:
     @property
     def available(self) -> bool:
         return self._chain is not None
+
+    @property
+    def device_id(self) -> str:
+        """The identity this attestor signs for, and the only one."""
+        return self._device_id
+
+    def _require_own(self, record: Mapping[str, object]) -> None:
+        """Refuse a stored record this identity did not write.
+
+        The signed payload names no other device, so signing one would claim
+        its act as this identity's own.
+        """
+        recorded = record.get("device_id")
+        if not recorded or recorded != self._device_id:
+            raise ForeignIdentityError(
+                "the record names another device identity"
+                if recorded
+                else "the record names no device identity"
+            )
 
     @property
     def public_key_hex(self) -> str:
@@ -345,7 +372,12 @@ class FirstPartyEvidenceAttestor:
         Returns None on failure. Callers mark the row failed and leave repair to
         reconciliation; they must not treat None as a reason to undo the action,
         which has already happened.
+
+        Raises:
+            ForeignIdentityError: when another identity's row is offered.
+            AuthorityUnavailableError: when the row's licence cannot be replayed.
         """
+        self._require_own(action_row)
         if self._chain is None:
             return None
         action_log_id = int(action_row.get("id", 0))
@@ -380,8 +412,10 @@ class FirstPartyEvidenceAttestor:
         on a failure to sign, which never touches the decision or safe default.
 
         Raises:
+            ForeignIdentityError: when another identity's proposal is offered.
             DeclinedUnavailableError: when the record yields no conforming payload.
         """
+        self._require_own(proposal)
         if self._chain is None:
             return None
         payload = declined_payload(proposal, late=late)

@@ -19,6 +19,8 @@ import pytest
 from ori.network.events import ActionResult
 from ori.state.store import StateStore
 
+DEVICE = "dev-01"
+
 
 @pytest.fixture
 async def store(tmp_path):
@@ -53,10 +55,11 @@ async def _log(store: StateStore, tier: str = "C", **kw) -> int | None:
     """
     kw.setdefault("attestation_pending", tier in ("C", "D"))
     kw.setdefault("record_key", uuid.uuid4().hex)
+    kw.setdefault("device_id", DEVICE)
     await store.log_action_for_event(
         _result(tier=tier), trigger_name="dangerous_overcurrent", **kw
     )
-    pending = await store.get_actions_needing_attestation()
+    pending = await store.get_actions_needing_attestation(DEVICE)
     if not pending:
         return None
     return int(pending[-1]["id"])
@@ -112,15 +115,15 @@ class TestAttestationStatusLifecycle:
         """
         await _log(store, tier="A")
         await _log(store, tier="B")
-        pending = await store.get_actions_needing_attestation()
+        pending = await store.get_actions_needing_attestation(DEVICE)
         assert pending == [], "a non-attested tier was queued for signing"
 
     async def test_attested_tiers_are_queued_until_they_are_signed(self, store) -> None:
         c_id = await _log(store, tier="C")
         await _log(store, tier="D")
-        assert len(await store.get_actions_needing_attestation()) == 2
+        assert len(await store.get_actions_needing_attestation(DEVICE)) == 2
         await store.set_action_attestation(c_id, status="signed", attestation_seq=1)
-        remaining = await store.get_actions_needing_attestation()
+        remaining = await store.get_actions_needing_attestation(DEVICE)
         assert [int(r["id"]) for r in remaining] != [c_id]
         assert len(remaining) == 1
 
@@ -129,7 +132,7 @@ class TestAttestationStatusLifecycle:
         await store.set_action_attestation(
             action_id, status="failed", attestation_seq=None
         )
-        pending = await store.get_actions_needing_attestation()
+        pending = await store.get_actions_needing_attestation(DEVICE)
         assert [int(r["id"]) for r in pending] == [action_id]
 
 
