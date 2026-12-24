@@ -5,17 +5,19 @@
 
 Every value an expansion supplies during `Config.load` is recorded as it is
 substituted. Whatever leaves the load, a refusal or an ``ori.config`` log
-record, is withheld whole when it may quote one of those values.
+record, is withheld whole when it may quote one of those values. The variables
+the document names that are not set are recorded too, so a withheld refusal can
+still name the ones it is about.
 """
 
 import functools
 import logging
 import os
 import re
-from collections.abc import Generator, Sequence
+from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import yaml
 
@@ -42,44 +44,55 @@ class SuppliedValue:
     completed: bool = False
 
 
-_SUPPLIED: ContextVar[list[SuppliedValue] | None] = ContextVar(
-    "ori_config_supplied_values", default=None
+@dataclass(frozen=True)
+class Substitutions:
+    """What expansion did during one load: the values it supplied, and the
+    names the document references that are not set."""
+
+    supplied: list[SuppliedValue] = field(default_factory=list)
+    unset: set[str] = field(default_factory=set)
+
+
+_SUBSTITUTIONS: ContextVar[Substitutions | None] = ContextVar(
+    "ori_config_substitutions", default=None
 )
 
 
 def expand_env_vars(text: str) -> str:
     """Replace ${VAR_NAME} with the environment variable value, or leave as-is."""
-    supplied = _SUPPLIED.get()
+    recorded = _SUBSTITUTIONS.get()
     used: list[SuppliedValue] = []
 
     def _replace(match: re.Match[str]) -> str:
         var = match.group(1)
         value = os.environ.get(var)
         if value is None:
+            if recorded is not None:
+                recorded.unset.add(var)
             return match.group(0)
         used.append(SuppliedValue(var, value))
         return value
 
     expanded = _ENV_VAR_RE.sub(_replace, text)
-    if supplied is not None and used:
-        supplied.extend(used)
+    if recorded is not None and used:
+        recorded.supplied.extend(used)
         # The scalar a parser reads is the completed text, literal parts and
         # all (`0x${N}`): each variable in it is held to that text too.
-        supplied.extend(
+        recorded.supplied.extend(
             SuppliedValue(item.name, expanded, completed=True) for item in used
         )
     return expanded
 
 
 @contextmanager
-def recording_supplied_values() -> Generator[list[SuppliedValue], None, None]:
+def recording_substitutions() -> Generator[Substitutions, None, None]:
     """Record every substitution made inside the block, for `withheld_if_quoting`."""
-    supplied: list[SuppliedValue] = []
-    token = _SUPPLIED.set(supplied)
+    recorded = Substitutions()
+    token = _SUBSTITUTIONS.set(recorded)
     try:
-        yield supplied
+        yield recorded
     finally:
-        _SUPPLIED.reset(token)
+        _SUBSTITUTIONS.reset(token)
 
 
 def unresolved_value_message(field: str, value: object) -> str:
@@ -101,7 +114,11 @@ def unresolved_value_message(field: str, value: object) -> str:
 
 
 def withheld_if_quoting(
-    message: str, supplied: Sequence[SuppliedValue], *, exempt: str = ""
+    message: str,
+    supplied: Sequence[SuppliedValue],
+    *,
+    unset: Collection[str] = (),
+    exempt: str = "",
 ) -> str:
     """*message*, or a refusal naming only the variables it may quote.
 
@@ -109,10 +126,24 @@ def withheld_if_quoting(
     in a transformed form (a URI's hostname, another case, a number re-printed)
     is withheld too. *exempt* is text the caller chose, such as the config
     path, that is not matched.
+
+    A message about variables that are not set can share a word with an
+    unrelated value. Of *unset*, the names the document references and the
+    environment lacks, those the message names are its cause, so they are named
+    in place of that value's variable. They are the document's own text.
     """
     names = _quoted_names(message.replace(exempt, " ") if exempt else message, supplied)
     if not names:
         return message
+    missing = sorted(set(re.findall(r"\w+", message)) & set(unset))
+    if missing:
+        return (
+            "The configuration names an environment variable that is not set: "
+            + ", ".join(f"${{{name}}}" for name in missing)
+            + ". Set it in the environment the runtime starts with; an installed "
+            "service reads its environment file. The rest of the refusal is "
+            "withheld because it may quote a configured value."
+        )
     return (
         "A configuration value supplied by "
         + ", ".join(f"${{{name}}}" for name in names)
@@ -187,8 +218,8 @@ class _WithholdSuppliedValues(logging.Filter):
     """Withholds an ``ori.config`` record, inside a load, that may quote a value."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        supplied = _SUPPLIED.get()
-        if not supplied:
+        recorded = _SUBSTITUTIONS.get()
+        if recorded is None or not recorded.supplied:
             return True
         try:
             message = record.getMessage()
@@ -196,7 +227,7 @@ class _WithholdSuppliedValues(logging.Filter):
             message = str(record.msg)
         if record.exc_info and record.exc_info[1] is not None:
             message += f" {record.exc_info[1]!r}"
-        names = _quoted_names(message + f" {record.exc_text or ''}", supplied)
+        names = _quoted_names(message + f" {record.exc_text or ''}", recorded.supplied)
         if names:
             record.exc_info = record.exc_text = record.stack_info = None
             record.msg = (

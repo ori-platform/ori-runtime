@@ -916,6 +916,10 @@ release is cut.
   supplied is shown as `${NAME}`, and an unset variable is named, not echoed,
   even when another variable in the same value was set. The doctor no longer
   repeats validator output that is not JSON (ori-runtime #645).
+- **A refusal for an unset variable names that variable.** Where the refusal
+  shared a word with another variable's value, it was withheld and named that
+  variable, which was set and valid. A withheld refusal now names the unset
+  variables it is about, and still quotes no value. Closes ori-runtime #1401.
 - **A Tier C approval request no provider accepted is resent while its
   proposal is open.** It used to be sent once: with SMS and WhatsApp both
   refusing, the operator never heard of the proposal, even if a provider

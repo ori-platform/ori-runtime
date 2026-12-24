@@ -17,7 +17,7 @@ from ori.config._database import (
 from ori.config._device import DeviceConfig, parse_device
 from ori.config._device_policy import parse_device_policy
 from ori.config._env import (
-    recording_supplied_values,
+    recording_substitutions,
     unresolved_value_message,
     withheld_if_quoting,
 )
@@ -298,13 +298,18 @@ class Config:
         supplied: a refusal, or an ``ori.config`` record logged during it, that
         may quote one is withheld whole and names the variables instead.
         """
-        with recording_supplied_values() as supplied:
+        with recording_substitutions() as recorded:
             try:
                 return cls._interpret(path, provisioning)
             except ConfigValidationError as exc:
                 # Unchained: the original message may quote an expanded value.
                 raise ConfigValidationError(
-                    withheld_if_quoting(str(exc), supplied, exempt=shown(path))
+                    withheld_if_quoting(
+                        str(exc),
+                        recorded.supplied,
+                        unset=recorded.unset,
+                        exempt=shown(path),
+                    )
                 ) from None
             except Exception as exc:
                 # The type only, unchained: a library's message can quote a
