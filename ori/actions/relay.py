@@ -26,8 +26,7 @@ Used for Tier B (soft physical) and Tier D (safety-critical) actions.
       whatever commissioning observed, and nothing else.  A process
       killed outright runs no cleanup, and the platform may leave the
       output driving its last commanded state — measured to do exactly
-      that on a Pi 4 (see docs/evidence/).  Only observation, per mode,
-      licenses a claim about either.
+      that on a Pi 4 (see docs/evidence/).
     - **Polarity arrives from the commissioned binding, not from ori.yaml**,
       which refuses ``actions.relay.active_high`` as a foreign field. Taking
       the line always drives it, so the coil state is chosen at acquisition:
@@ -36,8 +35,8 @@ Used for Tier B (soft physical) and Tier D (safety-critical) actions.
     - **A released line is not the zone's controller-loss condition.**
       The modes were measured apart on the bench Pi 4 (2026-09-01):
       power loss and reset de-energise; abrupt process loss leaves the
-      pad driving.  A different platform must be observed at
-      commissioning, not assumed.
+      pad driving.  Another platform is unqualified until it is measured
+      as a platform, never at a site.
     - Test with the load de-energised before connecting live circuits.
     - Never operate a relay above its rated duty cycle.
 

@@ -277,7 +277,7 @@ separate prerequisite, and all of them are necessary:
    process killed outright, a controlled stop, and a `sysrq-b` reset. A genuine
    watchdog expiry was not induced, and is not implied by the `sysrq-b` result.
    Required evidence: the measured pad and coil state through a real watchdog
-   reset to a cleared pad, per board.
+   reset to a cleared pad, per platform.
 2. **Commissioning evidence of what that actuator state does to the site
    circuit.** De-energised is not a synonym for safe; the protected circuit's
    behaviour is established per channel at commissioning by observing it.

@@ -191,8 +191,9 @@ and health reports the actuator's coil state and last command under
   provisioning document; drives the relay only through the binding.
 - Does **not** yet arm a zone, activate a safety profile, latch a trip, or
   migrate the packaged Tier D triggers to profile outcomes. Those land with
-  the safety registry. What the coil does when the controller is lost is a
-  property of the wiring the commissioning observed, not of this software.
+  the safety registry. What the circuit does when the coil loses power is what
+  commissioning observed; what the output does when the controller fails is a
+  property of the platform. Neither is a property of this software.
 - Offers the commissioning proof operation that closes the control leg. It is
   runtime-owned code that a local tool invokes and does not perform: a tool
   that built the actuator and drove the pin would prove what the tool did
@@ -296,11 +297,12 @@ dies. The two were discussed together before they were measured apart.
 Releasing the pin leaves the line undriven. That is not by itself the zone's
 commissioned controller-loss condition: the operation does not read back the
 pull the platform leaves, and neither process death nor loss of power is
-reproduced by a released line. Loss of coil power is the only one of these
-modes a binding states, as `de_energised_terminal_state`. What process loss,
-kernel failure or a reset leaves on the output is a property of the platform,
-qualified once per platform and never at a site, so those modes are reported as
-unqualified. **Never kill the runtime, crash the kernel or reset the controller
+reproduced by a released line. Of loss of coil power, process loss, kernel
+failure and controller reset, a binding states only the first, as
+`de_energised_terminal_state`. What the others leave on the output is a
+property of the platform, to be established once per platform and never at a
+site. No contract for that qualification exists yet, so they are unqualified
+and no outcome may be claimed for them. **Never kill the runtime, crash the kernel or reset the controller
 at a site to observe one.** What the release does establish is that the
 operation holds the output only for the command and the operator's observation
 of it.

@@ -387,8 +387,9 @@ run, whatever model is configured.
 **Relay wiring.** Never derive a coil state or circuit outcome from contact type
 (NC/NO); the downstream wiring decides. Controller loss is not one condition:
 losing coil power de-energises the coil, but a killed process may leave the
-output at its last commanded state (measured on a Pi 4; the table is in `COMMISSIONING.md`). Only
-the per-mode observation at commissioning licenses calling a state safe.
+output at its last commanded state (measured on a Pi 4; the table is in `COMMISSIONING.md`).
+Commissioning observes commanded states only, and licenses no claim about
+process loss, kernel failure or a reset. Never induce one at a site.
 
 **The relay is driven only through the commissioned binding**
 (`commissioning/binding.json`, `docs/COMMISSIONING.md`). Polarity is refused
