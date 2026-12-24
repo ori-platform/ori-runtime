@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """alert-delivery/v1's tables: attempts and observations beside the outbox,
-withholding tallies, and the report queue apart from both."""
+withholding tallies, the report queue apart from both, and app-notice/v1's
+sealed records with the store epoch that names them."""
 
 from __future__ import annotations
 
@@ -88,6 +89,32 @@ CREATE TABLE IF NOT EXISTS alert_report_counters (
     name  TEXT    PRIMARY KEY,
     count INTEGER NOT NULL DEFAULT 0
 );
+
+-- gateway-cloud-hop/v2 *Identity*: 128 random bits minted once, with this
+-- store, whose reuse for another store would name two records alike.
+CREATE TABLE IF NOT EXISTS record_store_epoch (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    epoch TEXT    NOT NULL
+);
+INSERT OR IGNORE INTO record_store_epoch (id, epoch)
+    VALUES (1, lower(hex(randomblob(16))));
+
+-- One row per `app` attempt. The record is sealed once and kept after its
+-- handover ends, for the record relay. An attempt is `reported` only when it
+-- was made while reports were signed at a `v` that names `app`.
+CREATE TABLE IF NOT EXISTS app_notices (
+    record_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    alert_id      TEXT    NOT NULL UNIQUE,
+    attempt_seq   INTEGER NOT NULL UNIQUE,
+    created_at_ms INTEGER NOT NULL,
+    record        BLOB    NOT NULL,
+    reported      INTEGER NOT NULL DEFAULT 0,
+    publications  INTEGER NOT NULL DEFAULT 0,
+    ended         INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_notices_open
+    ON app_notices (record_id) WHERE ended = 0;
 """
 )
 

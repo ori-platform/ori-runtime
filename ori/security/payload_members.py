@@ -233,6 +233,27 @@ ALERT_DELIVERY_ACK_MEMBERS: frozenset[str] = frozenset(
         "signed_at_ms",
     }
 )
+APP_NOTICE_ACK_MEMBERS: frozenset[str] = frozenset(
+    {
+        "acknowledged_at_ms",
+        "alert_id",
+        "auth",
+        "ciphertext",
+        "device_id",
+        "encrypted",
+        "encryption",
+        "format",
+        "key_id",
+        "message_type",
+        "nonce",
+        "outcome",
+        "reason",
+        "scheme",
+        "signature",
+        "signed_at_ms",
+        "v",
+    }
+)
 EVIDENCE_INBOUND_MEMBERS: frozenset[str] = frozenset(
     {
         "artifact",

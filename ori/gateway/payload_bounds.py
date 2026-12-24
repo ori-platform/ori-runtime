@@ -28,6 +28,8 @@ RUNTIME_POSTURE = "ori/{device_id}/runtime/posture"
 NODE_STATE = "ori/{device_id}/runtime/node-state"
 ALERT_DELIVERY = "ori/{device_id}/runtime/alert-delivery"
 ALERT_DELIVERY_ACK = "ori/{device_id}/runtime/alert-delivery/ack"
+APP_NOTICE = "ori/{device_id}/runtime/app-notice"
+APP_NOTICE_ACK = "ori/{device_id}/runtime/app-notice/ack"
 REASONING_REQUEST = "ori/{device_id}/reasoning/request"
 REASONING_RESPONSE = "ori/{device_id}/reasoning/response"
 EXPORT_REQUEST = "ori/{device_id}/export/request"
@@ -43,7 +45,8 @@ LAN_DISCLOSURE_RESPONSE = "ori/{device_id}/lan/disclosure/response/{request_id}"
 RELAY_BATCH = "ori/{device_id}/relay/batch"
 RELAY_ACCEPTANCE = "ori/{device_id}/relay/acceptance"
 
-#: The Payload Size table: a topic family's maximum in bytes, as delivered.
+#: The Payload Size table, with app-notice/v1's two topics: a topic family's
+#: maximum in bytes, as delivered.
 PAYLOAD_MAXIMA: dict[str, int] = {
     GATEWAY_HEALTH: 16384,
     RUNTIME_HEARTBEAT: 65536,
@@ -51,6 +54,8 @@ PAYLOAD_MAXIMA: dict[str, int] = {
     NODE_STATE: 49152,
     ALERT_DELIVERY: 4096,
     ALERT_DELIVERY_ACK: 4096,
+    APP_NOTICE: 8192,
+    APP_NOTICE_ACK: 4096,
     REASONING_REQUEST: 262144,
     REASONING_RESPONSE: 262144,
     EXPORT_REQUEST: 16384,

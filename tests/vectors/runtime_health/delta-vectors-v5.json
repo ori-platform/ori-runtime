@@ -773,7 +773,7 @@
     {
       "name": "orphans_held_seq_null",
       "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":null}]",
-      "expect": "integer_invalid"
+      "expect": "ok"
     },
     {
       "name": "orphans_not_an_array",

@@ -6,6 +6,8 @@
 import datetime as dt
 import hashlib
 import json
+import logging
+import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -13,9 +15,14 @@ from ori.actions.alert_delivery import AlertSendReceipt, NoticeKind, OutboundAle
 from ori.config import Config
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_recovery_context import ProposalContext
+from ori.runtime._known_readings import KNOWN_SENSOR_TYPES, KNOWN_UNITS
 from ori.utils.time_utils import now_ms
 
+logger = logging.getLogger("ori.runtime")
+
 SETUP_NOTIFICATION_MAX_CHARS = 320
+#: A name an app notice may show: one short token, never prose.
+_SHOWN_TOKEN = re.compile(r"[\w%°/.:²³-]{1,64}")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -69,6 +76,52 @@ def message_from_context(
     if channel_key == "sms":
         return _cap_sms_message(msg)
     return msg
+
+
+def app_text_from_context(ctx: SkillContext) -> str:
+    """A triggered notice's `app` text: the runtime's words around typed fields.
+
+    A message composed for SMS or WhatsApp can hold a model's, a hook's or a
+    device's own prose, which app-notice/v1 text never carries. Never raises:
+    the notice's other channels are sent after it.
+    """
+    try:
+        return _app_text(ctx)
+    except Exception:
+        logger.exception("[runtime] an app notice's text could not be composed")
+        return "Ori alert: a configured rule."
+
+
+def _app_text(ctx: SkillContext) -> str:
+
+    def shown(value: object) -> str:
+        text = str(value or "").strip()
+        return text if _SHOWN_TOKEN.fullmatch(text) else ""
+
+    event = ctx.event if ctx else None
+    named = [shown(resolve_trigger_name(ctx))]
+    if event is None:
+        return f"Ori alert: {named[0] or 'a configured rule'}."
+    if isinstance(ctx, ProposalContext) and ctx.safe_default:
+        context = event.context if isinstance(event.context, dict) else {}
+        proposal = shown(context.get("proposal_id"))
+        named.append(
+            f"safe default for proposal {proposal}" if proposal else "safe default"
+        )
+    elif event.reading is not None:
+        r = event.reading
+        source = shown(r.sensor_id) or "a sensor"
+        number = isinstance(r.value, (int, float)) and not isinstance(r.value, bool)
+        kind = r.sensor_type if r.sensor_type in KNOWN_SENSOR_TYPES else ""
+        unit = KNOWN_UNITS.get(r.unit, "")
+        named.append(
+            f"{source}{f' ({kind})' if kind else ''} "
+            + (f"read {r.value} {unit}" if number else "gave no number")
+        )
+    elif shown(event.sensor_id) != named[0]:
+        named.append(shown(event.sensor_id))
+    facts = ": ".join(part.strip() for part in named if part)
+    return f"Ori alert: {facts or 'a configured rule'}."
 
 
 def resolve_setup_notification_channels(
@@ -196,6 +249,28 @@ def resolve_trigger_name(ctx: SkillContext) -> str:
     if ctx and ctx.event and isinstance(getattr(ctx.event, "sensor_id", ""), str):
         return ctx.event.sensor_id
     return ""
+
+
+def resolve_notice_key(ctx: SkillContext) -> str:
+    """One notice's name on every channel its trigger sends it on: the event,
+    the skill's trigger, the notice's kind, and for a safe default that it is
+    one and the proposal it follows. "" where no event names it."""
+    event_id = getattr(ctx.event, "event_id", "") if ctx and ctx.event else ""
+    if not event_id:
+        return ""
+    safe_default = isinstance(ctx, ProposalContext) and ctx.safe_default
+    named = getattr(ctx.event, "context", None) if safe_default else None
+    proposal = named.get("proposal_id", "") if isinstance(named, dict) else ""
+    return "\n".join(
+        (
+            str(event_id),
+            *map(str, resolve_skill_identity(ctx)),
+            resolve_trigger_name(ctx),
+            resolve_notice_kind(ctx),
+            "safe_default" if safe_default else "",
+            str(proposal),
+        )
+    )
 
 
 def resolve_notice_kind(ctx: SkillContext) -> str:

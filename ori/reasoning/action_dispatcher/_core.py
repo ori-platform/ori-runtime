@@ -179,6 +179,10 @@ class DispatcherCore:
         """None held with a policy source configured; else self-hosted."""
         return None if self._policy_source else DevicePolicy.unrestricted()
 
+    def permits_app_notices(self) -> bool:
+        """Whether the held policy turns the `app` channel on; off with none."""
+        return self._policy is not None and self._policy.permits_app_notices()
+
     async def _log_to_dashboard_executor(
         self, action: str, context: SkillContext
     ) -> None:

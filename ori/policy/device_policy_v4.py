@@ -253,6 +253,7 @@ def _policy_from(body: dict[str, Any], version: int, timestamp: int) -> DevicePo
         alert_sms_monthly_cap=caps["alert_sms_monthly_cap"],
         alert_whatsapp_monthly_cap=caps["alert_whatsapp_monthly_cap"],
         alerts=dict(alerts) if isinstance(alerts, dict) else {},
+        app_notices=body.get("app_notices") is True,
     )
 
 

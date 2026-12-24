@@ -7,47 +7,30 @@ Each queued report is signed once under the report key, the evidence device
 key, and published with exactly those bytes on
 `ori/{device_id}/runtime/alert-delivery` at QoS 1, not retained, until the
 gateway's authenticated `queued` acknowledgement on `.../ack` retires it.
-PUBACK retires nothing. Republication backs off per record, and every
-publication keeps the pace of 10 records in any 10 seconds; after a start the
-publisher waits one such window, so a restart cannot double it.
+PUBACK retires nothing. Republication backs off per record, within the pace
+`paced_publisher` keeps.
 """
 
 from __future__ import annotations
 
-import asyncio
-import functools
 import hashlib
 import logging
 import re
-import threading
-import time
-from collections import deque
 from collections.abc import Callable, Mapping
-from typing import Any, Protocol
+from typing import Any, Protocol, Unpack
 
-from ori.gateway.mqtt_retry import (
-    MqttSession,
-    SessionEnd,
-    serve_with_reconnect,
-    start_mqtt_client,
-    wait_for_session,
-)
-from ori.gateway.mqtt_security import parse_gateway_broker_url
-from ori.gateway.payload_bounds import (
-    ALERT_DELIVERY,
-    ALERT_DELIVERY_ACK,
-    PAYLOAD_MAXIMA,
-)
-from ori.gateway.route_io import RouteJobs
+from ori.gateway.paced_publisher import BrokerClient, PacedPublisher, PublisherRoute
+from ori.gateway.payload_bounds import ALERT_DELIVERY, ALERT_DELIVERY_ACK
 from ori.security.alert_delivery_record import (
     KIND_SUBMISSION,
     KIND_TALLY,
+    V1,
+    V3,
     AlertDeliveryRecordError,
     previous_month,
     report_month,
 )
 from ori.security.gateway_messages import (
-    GatewayMessageAuthenticator,
     GatewayMessageAuthError,
 )
 from ori.security.payload_members import (
@@ -58,14 +41,10 @@ from ori.security.payload_members import (
 from ori.security.posture import key_identity
 from ori.security.signing_clock import SigningClockUnavailableError
 from ori.utils.coalesced_log import CoalescedWarning
-from ori.utils.time_utils import now_ms
 
 logger = logging.getLogger(__name__)
 
 ACK_MESSAGE_TYPE = "alert_delivery_ack"
-#: gateway-api/v2 Payload Volume: records to one gateway in any window.
-PACE: tuple[float, int] = (10.0, 10)
-POLL_S = 1.0
 #: Republication back-off: doubling from the base to the ceiling.
 RETRY_BASE_S = 30.0
 RETRY_MAX_S = 900.0
@@ -73,9 +52,6 @@ RETRY_MAX_S = 900.0
 TALLY_INTERVAL_MS = 60_000
 SIGN_BATCH = 32
 PUBLISH_BATCH = 64
-#: Acknowledgements being applied at once, and how fast they are taken.
-ACK_IN_FLIGHT = 16
-ACK_RATE: tuple[float, int] = (2.0, 32)
 #: Refusals the gateway gives for the record itself; any other is retryable.
 TERMINAL_REASONS = frozenset({"not_canonical", "malformed", "device_mismatch"})
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -94,12 +70,33 @@ def retry_due(attempts: int, last_ms: int | None, at_ms: int) -> bool:
     return at_ms - last_ms >= delay_s * 1000
 
 
+#: The first gateway release that takes a `v` 3 record; None while none does.
+V3_GATEWAY_RELEASE: str | None = None
+
+
+def report_version(floor: str | None) -> int:
+    """The `v` every report is signed at under the gateway *floor*.
+
+    alert-delivery/v3 *Versions*: 3 only where the named floor takes it.
+    """
+    if floor is None or V3_GATEWAY_RELEASE is None:
+        return V1
+    return V3 if _release(floor) >= _release(V3_GATEWAY_RELEASE) else V1
+
+
+def _release(tag: str) -> tuple[int, ...]:
+    """A release tag's order, `vMAJOR.MINOR.PATCH`."""
+    return tuple(int(part) for part in tag.removeprefix("v").split("."))
+
+
 class ReportSigner(Protocol):
     def posture_public_key(self) -> bytes | None:
         """The report key's raw 32 bytes, or None while it is not loaded."""
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
-        """The signed record, or None while the key is not loaded."""
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
+        """The signed record at *version*, or None while the key is not loaded."""
 
 
 class AlertReportSigning:
@@ -112,8 +109,10 @@ class AlertReportSigning:
         device_id: str,
         signer: ReportSigner,
         issue_time: Callable[[], int],
+        version: int = V1,
     ) -> None:
         self._store = store
+        self._version = version
         self._device_id = str(device_id)
         self._signer = signer
         self._issue_time = issue_time
@@ -148,7 +147,7 @@ class AlertReportSigning:
         month = report_month(now)
         months = (month, previous_month(month))
         await self._store.prune_withheld_tallies(months)
-        while await self._store.queue_alert_observations(identity):
+        while await self._store.queue_alert_observations(identity, self._version):
             pass
         signed = 0
         for row in await self._store.unsigned_alert_reports(SIGN_BATCH):
@@ -201,10 +200,12 @@ class AlertReportSigning:
         except SigningClockUnavailableError:
             return None
         try:
-            return self._signer.sign_alert_delivery_record(members)
+            return self._signer.sign_alert_delivery_record(members, self._version)
         except AlertDeliveryRecordError as exc:
             self._skipped.warn(
-                str(exc), "[alert-delivery] a record v1 refuses is unreported: %s", exc
+                str(exc),
+                "[alert-delivery] a record its version refuses is unreported: %s",
+                exc,
             )
             return b""
 
@@ -239,121 +240,20 @@ def _tally_members(device_id: str, row: Mapping[str, Any]) -> dict[str, object]:
     }
 
 
-class _Bucket:
-    """A token bucket, safe from any thread."""
-
-    def __init__(self, rate: tuple[float, int], clock: Callable[[], float]) -> None:
-        self._per_second, self._burst = rate
-        self._tokens = float(self._burst)
-        self._clock = clock
-        self._last = clock()
-        self._lock = threading.Lock()
-
-    def take(self) -> bool:
-        with self._lock:
-            now = self._clock()
-            elapsed = max(0.0, now - self._last)
-            self._last = now
-            self._tokens = min(self._burst, self._tokens + elapsed * self._per_second)
-            if self._tokens < 1.0:
-                return False
-            self._tokens -= 1.0
-            return True
-
-
-class AlertDeliveryPublisher:
+class AlertDeliveryPublisher(PacedPublisher):
     """Publish signed reports and apply the gateway's acknowledgements."""
 
+    service = "alert-delivery"
+    family = ALERT_DELIVERY
+    ack_family = ALERT_DELIVERY_ACK
+
     def __init__(
-        self,
-        *,
-        broker_url: str,
-        device_id: str,
-        store: Any,
-        signing: AlertReportSigning,
-        message_auth: GatewayMessageAuthenticator,
-        client_factory: Callable[..., Any],
-        tls_config: dict[str, Any] | None = None,
-        monotonic: Callable[[], float] = time.monotonic,
-        now: Callable[[], int] = now_ms,
+        self, *, signing: AlertReportSigning, **route: Unpack[PublisherRoute]
     ) -> None:
-        self._broker = parse_gateway_broker_url(broker_url, tls_config=tls_config)
-        self._device_id = str(device_id)
-        self._store = store
+        super().__init__(**route)
         self._signing = signing
-        self._auth = message_auth
-        self._client_factory = client_factory
-        self._monotonic = monotonic
-        self._now = now
-        self._ready_at = monotonic() + PACE[0]
-        self._published: deque[float] = deque()
-        self._client: Any = None
-        self._session: MqttSession | None = None
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._acks = RouteJobs(ACK_IN_FLIGHT, logger)
-        self._ack_bucket = _Bucket(ACK_RATE, monotonic)
-        self._log = CoalescedWarning(logger)
 
-    @property
-    def topic(self) -> str:
-        return ALERT_DELIVERY.format(device_id=self._device_id)
-
-    @property
-    def ack_topic(self) -> str:
-        return ALERT_DELIVERY_ACK.format(device_id=self._device_id)
-
-    async def serve_until(self, shutdown_event: asyncio.Event) -> None:
-        """Connect, subscribe to acknowledgements, and publish until shutdown.
-
-        Returns only once every acknowledgement it admitted has ended, so none
-        reaches the store after the runtime closes it.
-        """
-        self._loop = asyncio.get_running_loop()
-        self._acks.open()
-        try:
-            await serve_with_reconnect(
-                shutdown_event,
-                connect=self._connect,
-                close=self.close,
-                log=logger,
-                service="alert-delivery",
-                run=self._publish_until_ended,
-            )
-        finally:
-            await self._acks.close()
-
-    async def _connect(self, session: MqttSession) -> Any:
-        client = self._client_factory(client_id=f"ori-alert-delivery-{self._device_id}")
-        self._client, self._session = client, session
-        session.bind(client, subscribe=(self.ack_topic, 1), on_message=self._on_message)
-        await start_mqtt_client(client, self._broker)
-        return client
-
-    async def close(self) -> None:
-        client, self._client, self._session = self._client, None, None
-        if client is None:
-            return
-        for step in (client.loop_stop, client.disconnect):
-            try:
-                await asyncio.to_thread(step)
-            except Exception:
-                logger.warning("[alert-delivery] failed to close the MQTT client")
-
-    async def _publish_until_ended(
-        self, client: Any, shutdown: asyncio.Event, lost: asyncio.Event
-    ) -> SessionEnd:
-        while True:
-            session = self._session
-            if session is not None and session.connected:
-                try:
-                    await self.publish_due(client)
-                except Exception:
-                    logger.exception("[alert-delivery] a publication pass failed")
-            outcome = await wait_for_session(shutdown, lost, timeout=POLL_S)
-            if outcome != "timeout":
-                return outcome
-
-    async def publish_due(self, client: Any) -> int:
+    async def publish_due(self, client: BrokerClient) -> int:
         """Sign what is due, then publish what is due within the pace."""
         if self._monotonic() < self._ready_at:
             return 0
@@ -368,41 +268,13 @@ class AlertDeliveryPublisher:
             # Recorded before the bytes leave: an acknowledgement that overtakes
             # the call still finds the record held.
             await self._store.mark_alert_report_offered(row["id"], at_ms)
-            self._published.append(self._monotonic())
-            info = await asyncio.to_thread(
-                client.publish, self.topic, bytes(row["record"]), qos=1, retain=False
-            )
+            accepted = await self._publish(client, bytes(row["record"]))
             published += 1
-            if getattr(info, "rc", 0) != 0:
-                self._log.warn(
-                    "rc", "[alert-delivery] the broker client refused a publish"
-                )
+            if not accepted:
                 break
         return published
 
-    def _pace_allows(self) -> bool:
-        window, limit = PACE
-        now = self._monotonic()
-        while self._published and now - self._published[0] >= window:
-            self._published.popleft()
-        return len(self._published) < limit
-
-    def _on_message(self, _client: Any, _userdata: Any, message: Any) -> None:
-        loop = self._loop
-        payload = bytes(getattr(message, "payload", b"") or b"")
-        if loop is None or len(payload) > PAYLOAD_MAXIMA[ALERT_DELIVERY_ACK]:
-            return
-        if not self._ack_bucket.take():
-            return
-        self._acks.submit(loop, functools.partial(self._apply, payload))
-
-    async def _apply(self, payload: bytes) -> None:
-        outcome = await self.handle_ack(payload)
-        if outcome.startswith("refused"):
-            self._log.warn(outcome, "[alert-delivery] acknowledgement %s", outcome)
-
     async def handle_ack(self, payload: bytes | str) -> str:
-        """Apply one acknowledgement; what was done with it. Never raises."""
         try:
             decoded = admitted_text(payload, defined=ALERT_DELIVERY_ACK_MEMBERS)
         except PayloadMemberError as exc:

@@ -44,6 +44,8 @@ from ori.gateway.node_heartbeat import (
 from ori.gateway.payload_bounds import (
     ACTIVE_TRIGGERS_MAX,
     ALERT_DELIVERY_ACK,
+    APP_NOTICE,
+    APP_NOTICE_ACK,
     EVIDENCE_INBOUND,
     EVIDENCE_OUTBOUND_ACK,
     EXPORT_REQUEST,
@@ -134,7 +136,9 @@ def test_the_table_is_the_contract_table():
         for case in CORPUS["cases"]
         if case["configured_maximum"] is None and case["note"] == "exactly the maximum"
     }
-    assert at_maximum == PAYLOAD_MAXIMA
+    # app-notice/v1 *Topics* defines its two topics' maxima, not this corpus.
+    app_notice = {APP_NOTICE: 8192, APP_NOTICE_ACK: 4096}
+    assert {**at_maximum, **app_notice} == PAYLOAD_MAXIMA
 
 
 def test_every_case_is_the_bytes_its_construction_gives():

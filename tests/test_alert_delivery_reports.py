@@ -76,10 +76,12 @@ class _Signer:
     def posture_public_key(self) -> bytes | None:
         return RAW if self.loaded else None
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
         if not self.loaded:
             return None
-        return build_record(members, public_key=RAW, sign=KEY.sign)
+        return build_record(members, public_key=RAW, sign=KEY.sign, version=version)
 
 
 class _Clock:
@@ -834,7 +836,9 @@ class _RotatingSigner(_Signer):
     def posture_public_key(self) -> bytes | None:
         return self.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
         raw = self.posture_public_key()
         assert raw is not None
         return build_record(members, public_key=raw, sign=self.key.sign)
@@ -885,8 +889,14 @@ class _UnloadableSigner(_RotatingSigner):
     def posture_public_key(self) -> bytes | None:
         return super().posture_public_key() if self.loaded else None
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
-        return super().sign_alert_delivery_record(members) if self.loaded else None
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
+        return (
+            super().sign_alert_delivery_record(members, version)
+            if self.loaded
+            else None
+        )
 
 
 async def _queue_size(store: StateStore) -> int:
@@ -1549,7 +1559,10 @@ async def test_the_runtime_serves_the_publisher_until_shutdown(
     runtime._state_store = store = object()
     config, envelope, attestor = object(), object(), object()
     context = SimpleNamespace(
-        config=config, gateway_envelope_state=envelope, evidence_attestor=attestor
+        config=config,
+        gateway_envelope_state=envelope,
+        evidence_attestor=attestor,
+        app_notice_publisher=None,
     )
     await runtime._stage_operator_services(context)
     tasks = [t for t in runtime._background_tasks if t.get_name() == "alert-delivery"]
@@ -1578,7 +1591,10 @@ async def test_no_publisher_is_started_while_reports_are_unavailable(
 
     runtime._start_firmware_mqtt_operator_if_enabled = no_operator
     context = SimpleNamespace(
-        config=object(), gateway_envelope_state=None, evidence_attestor=None
+        config=object(),
+        gateway_envelope_state=None,
+        evidence_attestor=None,
+        app_notice_publisher=None,
     )
     await runtime._stage_operator_services(context)
     assert not [

@@ -122,7 +122,7 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
         {"_dispatcher", "_firmware_reading_age"},
         {
             "_load_cached_device_policy",
-            "_send_or_queue_alert",
+            "_alert_executor",
             "_tier_d_failure_notice_route",
         },
     ),
@@ -133,9 +133,16 @@ SURFACE: dict[str, tuple[set[str], set[str], set[str]]] = {
             "_evidence_attestor",
             "_firmware_reading_age",
             "_gateway_ingress",
+            "_operator_contact",
+            "_secondary_contact",
             "_state_store",
         },
-        {"_alert_reporter", "_capability_posture_tracker", "_gateway_envelope_state"},
+        {
+            "_alert_reporter",
+            "_app_notices",
+            "_capability_posture_tracker",
+            "_gateway_envelope_state",
+        },
         set(),
     ),
     "event_path": (

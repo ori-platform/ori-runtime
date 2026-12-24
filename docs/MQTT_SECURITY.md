@@ -211,6 +211,8 @@ For a runtime with `device_id=dev-01`, the gateway integration uses:
 | Runtime node-state record | runtime | gateway | `ori/dev-01/runtime/node-state` |
 | Runtime alert delivery record | runtime | gateway | `ori/dev-01/runtime/alert-delivery` |
 | Runtime alert delivery acknowledgement | gateway | runtime | `ori/dev-01/runtime/alert-delivery/ack` |
+| Runtime app notice | runtime | gateway | `ori/dev-01/runtime/app-notice` |
+| Runtime app notice acknowledgement | gateway | runtime | `ori/dev-01/runtime/app-notice/ack` |
 
 The gateway publishes a heartbeat for each runtime on
 `ori/{device_id}/gateway/health` every 30 s (configurable), signed under that
@@ -227,6 +229,16 @@ signal to the gateway. It is not sensor data and must not be routed through the
 runtime EventBus. When `gateway.auth.enabled: true`, the runtime signs the
 payload with the regular device-bound HMAC envelope using message type
 `runtime.heartbeat`.
+
+`ori/{device_id}/runtime/app-notice` carries one operator notice's signed
+record, its text included, in the regular device-bound HMAC envelope under
+message type `app_notice`, at QoS 1. The runtime publishes on it only while the
+verified DevicePolicy's `app_notices` is `true`. The text is not encrypted: on a
+broker without TLS, whoever reads the topic reads the notice. It carries no
+international phone number and neither configured contact. The acknowledgement
+on `.../ack` is a gateway envelope (`app_notice_ack`) and is refused before
+anything is recorded when it is unsigned, for another device, stale or
+replayed.
 
 The evidence topics are different. The carriage payload on
 `evidence/outbound` deliberately carries no HMAC envelope: every artifact in it
@@ -284,6 +296,8 @@ Publishers must set `retain=false` for:
 - `ori/{device_id}/relay/acceptance`
 - `ori/{device_id}/runtime/alert-delivery`
 - `ori/{device_id}/runtime/alert-delivery/ack`
+- `ori/{device_id}/runtime/app-notice`
+- `ori/{device_id}/runtime/app-notice/ack`
 
 `ori/{device_id}/runtime/posture` and `ori/{device_id}/runtime/node-state` are
 the exceptions: gateway-api/v3 publishes both retained. The runtime does not
@@ -304,8 +318,9 @@ and export responses use the MQTT library default (`retain=false`). Gateway
 implementations must do the same. If the broker supports policy plugins that
 deny retained publishes on `ori/+/reasoning/#`, `ori/+/export/#`,
 `ori/+/tier_c/#`, `ori/+/evidence/#`, `ori/+/lan/#`, `ori/+/runtime/heartbeat`,
-`ori/+/runtime/alert-delivery` and `ori/+/runtime/alert-delivery/ack`, enable
-that policy in production. Never deny them on `ori/+/runtime/posture` or
+`ori/+/runtime/alert-delivery`, `ori/+/runtime/alert-delivery/ack`,
+`ori/+/runtime/app-notice` and `ori/+/runtime/app-notice/ack`, enable that
+policy in production. Never deny them on `ori/+/runtime/posture` or
 `ori/+/runtime/node-state`, which are retained.
 
 ## Mosquitto Example
@@ -356,6 +371,8 @@ topic write ori/dev-01/runtime/posture
 topic write ori/dev-01/runtime/node-state
 topic write ori/dev-01/runtime/alert-delivery
 topic read  ori/dev-01/runtime/alert-delivery/ack
+topic write ori/dev-01/runtime/app-notice
+topic read  ori/dev-01/runtime/app-notice/ack
 
 # Gateway for the same site/device.
 user ori-gateway-site-a
@@ -379,6 +396,8 @@ topic read  ori/dev-01/runtime/posture
 topic read  ori/dev-01/runtime/node-state
 topic read  ori/dev-01/runtime/alert-delivery
 topic write ori/dev-01/runtime/alert-delivery/ack
+topic read  ori/dev-01/runtime/app-notice
+topic write ori/dev-01/runtime/app-notice/ack
 ```
 
 For a multi-device site, repeat the runtime block for each device and grant the
@@ -428,11 +447,12 @@ gateway reasoning/export transport also supports `mqtts://` broker URLs and the
 - [ ] Where evidence is enabled, each side's ACL covers exactly its
       direction on `ori/{device_id}/evidence/*` as listed above, and nothing
       wider.
-- [ ] Where the LAN reply relay, the posture record, the node-state record or
-      the alert delivery record is enabled, each side's ACL covers exactly its
+- [ ] Where the LAN reply relay, the posture record, the node-state record, the
+      alert delivery record or app notices are enabled, each side's ACL covers exactly its
       direction on `ori/{device_id}/lan/*`, `ori/{device_id}/runtime/posture`,
       `ori/{device_id}/runtime/node-state`,
-      `ori/{device_id}/runtime/alert-delivery` and its `/ack`, as listed above.
+      `ori/{device_id}/runtime/alert-delivery` and its `/ack`, and
+      `ori/{device_id}/runtime/app-notice` and its `/ack`, as listed above.
 - [ ] Retained publishes are forbidden by client policy or broker policy on
       `ori/{device_id}/reasoning/*`, `ori/{device_id}/export/*`, and
       heartbeat topics.

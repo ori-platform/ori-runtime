@@ -277,11 +277,6 @@ class SensorPolling(MeasurementSupervision):
         A sensor with no reading since it connected is named as such, so it is
         not read as a source that went quiet.
         """
-        if not self._operator_contact:
-            logger.warning(
-                "[runtime] stale sensor warning not sent: operator_contact is not configured"
-            )
-            return
         minutes = max(stale_duration_ms // 60_000, 1)
         threshold_seconds = max(stale_after_ms // 1000, 1)
         if never_reported:

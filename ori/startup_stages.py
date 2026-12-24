@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from ori.actions.system_control import SystemControlAction
     from ori.actions.whatsapp import WhatsAppAction
     from ori.config import Config
+    from ori.gateway.app_notice_publisher import AppNoticePublisher
     from ori.gateway.envelope_auth import GatewayEnvelopeState
     from ori.hardware.led_indicator import LEDIndicator
     from ori.network.event_bus import EventBus
@@ -69,6 +70,7 @@ class StartupContext:
         "posture_tracker",
         "local_llm",
         "gateway_envelope_state",
+        "app_notice_publisher",
         "elevator",
         "event_bus",
     )
@@ -97,6 +99,7 @@ class StartupContext:
     posture_tracker: CapabilityPostureTracker | None
     local_llm: LocalLLM | None
     gateway_envelope_state: GatewayEnvelopeState | None
+    app_notice_publisher: AppNoticePublisher | None
     elevator: IntelligenceElevator
     event_bus: EventBus
 
@@ -178,12 +181,13 @@ STARTUP_STAGES: tuple[Stage, ...] = (
     ),
     Stage(
         "reasoning",
-        reads=_fields("config"),
+        reads=_fields("config", "dispatcher"),
         sets=_fields(
             "posture_cfg",
             "posture_tracker",
             "local_llm",
             "gateway_envelope_state",
+            "app_notice_publisher",
             "elevator",
         ),
     ),
@@ -231,7 +235,12 @@ STARTUP_STAGES: tuple[Stage, ...] = (
     ),
     Stage(
         "operator_services",
-        reads=_fields("config", "evidence_attestor", "gateway_envelope_state"),
+        reads=_fields(
+            "config",
+            "evidence_attestor",
+            "gateway_envelope_state",
+            "app_notice_publisher",
+        ),
     ),
     Stage("health_and_reconciliation", reads=_fields("config", "status_indicator")),
     Stage("announce", reads=_fields("config", "alert_sender")),

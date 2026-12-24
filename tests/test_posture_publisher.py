@@ -558,7 +558,10 @@ async def test_the_installation_manifest_is_read_off_the_event_loop(
 
     runtime._start_firmware_mqtt_operator_if_enabled = no_operator
     context = SimpleNamespace(
-        config=_config(), gateway_envelope_state=None, evidence_attestor=None
+        config=_config(),
+        gateway_envelope_state=None,
+        evidence_attestor=None,
+        app_notice_publisher=None,
     )
     await runtime._stage_operator_services(context)
     for task in runtime._background_tasks:

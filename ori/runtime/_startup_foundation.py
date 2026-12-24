@@ -7,6 +7,7 @@ import asyncio
 import functools
 import logging
 import os
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,9 @@ from ori.reasoning.tier_c_declined import (
 )
 from ori.reasoning.tier_c_recovery_context import notice_delivery
 from ori.runtime._alert_text import (
+    app_text_from_context,
     message_from_context,
+    resolve_notice_key,
     resolve_notice_kind,
     resolve_original_ts,
     resolve_skill_identity,
@@ -652,6 +655,33 @@ class StartupFoundation(Commissioning, RemoteCommands):
                     ),
                 )
 
+    def _alert_executor(
+        self, context: StartupContext, channel: str
+    ) -> Callable[[str, SkillContext], Awaitable[bool | str]]:
+        """The executor of `alert_<channel>`."""
+
+        async def execute(action: str, ctx: SkillContext) -> bool | str:
+            trigger_name = resolve_trigger_name(ctx)
+            skill_name, first_party = resolve_skill_identity(ctx)
+            return await self._send_or_queue_alert(
+                channel=channel,
+                skill_name=skill_name,
+                skill_is_first_party=first_party,
+                message=message_from_context(ctx, action, channel=channel),
+                recipient=context.operator_contact,
+                action_tier="A",  # informational: a declared tier is not authority
+                trigger_name=trigger_name,
+                original_ts=resolve_original_ts(ctx),
+                received_at_ms=event_received_at_ms(ctx.event if ctx else None),
+                alert_sender=context.alert_sender,
+                notice_kind=resolve_notice_kind(ctx),
+                delivery=notice_delivery(ctx),
+                notice_key=resolve_notice_key(ctx),
+                app_text=app_text_from_context(ctx),
+            )
+
+        return execute
+
     async def _stage_dispatcher(self, context: StartupContext) -> None:
         # Built before the dispatcher, which reads reading-age bounds when it
         # composes an operator message, and fresh on every start: the table
@@ -703,49 +733,10 @@ class StartupFoundation(Commissioning, RemoteCommands):
         # policy until the background fetch (the loops stage) applies a newer one.
         await self._load_cached_device_policy(context.config, context.dispatcher)
 
-        # alert_whatsapp executor
-        async def _exec_alert_whatsapp(action: str, ctx: SkillContext) -> bool | str:
-            msg = message_from_context(ctx, action, channel="whatsapp")
-            trigger_name = resolve_trigger_name(ctx)
-            skill_name, first_party = resolve_skill_identity(ctx)
-            return await self._send_or_queue_alert(
-                channel="whatsapp",
-                skill_name=skill_name,
-                skill_is_first_party=first_party,
-                message=msg,
-                recipient=context.operator_contact,
-                action_tier="A",  # informational: a declared tier is not authority
-                trigger_name=trigger_name,
-                original_ts=resolve_original_ts(ctx),
-                received_at_ms=event_received_at_ms(ctx.event if ctx else None),
-                alert_sender=context.alert_sender,
-                notice_kind=resolve_notice_kind(ctx),
-                delivery=notice_delivery(ctx),
+        for channel in ("whatsapp", "sms"):
+            context.dispatcher.register_executor(
+                f"alert_{channel}", self._alert_executor(context, channel)
             )
-
-        context.dispatcher.register_executor("alert_whatsapp", _exec_alert_whatsapp)
-
-        # alert_sms executor
-        async def _exec_alert_sms(action: str, ctx: SkillContext) -> bool | str:
-            msg = message_from_context(ctx, action, channel="sms")
-            trigger_name = resolve_trigger_name(ctx)
-            skill_name, first_party = resolve_skill_identity(ctx)
-            return await self._send_or_queue_alert(
-                channel="sms",
-                skill_name=skill_name,
-                skill_is_first_party=first_party,
-                message=msg,
-                recipient=context.operator_contact,
-                action_tier="A",  # informational: a declared tier is not authority
-                trigger_name=trigger_name,
-                original_ts=resolve_original_ts(ctx),
-                received_at_ms=event_received_at_ms(ctx.event if ctx else None),
-                alert_sender=context.alert_sender,
-                notice_kind=resolve_notice_kind(ctx),
-                delivery=notice_delivery(ctx),
-            )
-
-        context.dispatcher.register_executor("alert_sms", _exec_alert_sms)
 
         async def _exec_terminate_process(action: str, ctx: SkillContext) -> bool:
             pid, name = _process_target_from_context(ctx)

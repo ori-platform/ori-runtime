@@ -40,6 +40,7 @@ from ori.security.alert_delivery_record import (
 from ori.security.alert_delivery_record import (
     build_record as build_alert_delivery_record,
 )
+from ori.security.app_notice_record import build_app_notice_record
 from ori.security.evidence.anchor import RuntimeAnchor, derive_runtime_anchor
 from ori.security.evidence.authority_keys import verifying_purposes
 from ori.security.evidence.bound import (
@@ -552,8 +553,10 @@ class FirstPartyEvidenceAttestor:
             members, public_key=bytes.fromhex(key.public_key_hex), sign=key.sign
         )
 
-    def sign_alert_delivery_record(self, members: Mapping[str, object]) -> bytes | None:
-        """The signed alert-delivery/v1 record, or None while the key is not
+    def sign_alert_delivery_record(
+        self, members: Mapping[str, object], version: int = 1
+    ) -> bytes | None:
+        """The signed alert-delivery record at *version*, or None while the key is not
         loaded.
 
         alert-delivery/v1's report key is this evidence device key. It signs
@@ -564,6 +567,22 @@ class FirstPartyEvidenceAttestor:
         if key is None:
             return None
         return build_alert_delivery_record(
+            members,
+            public_key=bytes.fromhex(key.public_key_hex),
+            sign=key.sign,
+            version=version,
+        )
+
+    def sign_app_notice_record(self, members: Mapping[str, object]) -> bytes | None:
+        """The signed app-notice/v1 record, or None while the key is not loaded.
+
+        Signs only through that builder, so the input is a signature-suite/v1
+        component over the `ori.record_relay.app_notice.v1` domain.
+        """
+        key = self._device_key
+        if key is None:
+            return None
+        return build_app_notice_record(
             members, public_key=bytes.fromhex(key.public_key_hex), sign=key.sign
         )
 

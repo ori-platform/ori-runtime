@@ -396,6 +396,26 @@ VECTOR_CONSUMERS = {
         "test_alert_delivery_vectors.py"
         "::test_the_producer_never_emits_a_non_canonical_record",
     ),
+    ("alert_delivery", "app-channel-v3"): (
+        "test_alert_delivery_vectors.py"
+        "::test_the_producer_signs_v3_records_as_the_corpus_judges_them",
+        "test_alert_delivery_vectors.py::test_the_v3_corpus_reaches_app_on_both_kinds",
+    ),
+    ("app_notice", "app-notice-v1"): (
+        "test_app_notice_vectors.py"
+        "::test_the_builder_rebuilds_every_passing_record_byte_for_byte",
+        "test_app_notice_vectors.py"
+        "::test_the_builder_refuses_every_member_the_gateway_would",
+        "test_app_notice_vectors.py::test_every_notice_case_is_accounted_for",
+        "test_app_notice_vectors.py"
+        "::test_the_publisher_writes_the_example_notice_around_its_record",
+        "test_app_notice_vectors.py"
+        "::test_every_outcome_case_records_what_the_contract_records",
+        "test_app_notice_vectors.py::test_the_defined_members_are_the_runtimes",
+        "test_app_notice_vectors.py::test_the_largest_notice_is_the_corpuss_and_fits",
+        "test_app_notice_vectors.py"
+        "::test_the_gateway_and_application_cases_are_named_not_run",
+    ),
     ("tier_c_approval", "admission"): (
         "test_tier_c_approval_vectors.py::test_authority_snapshots",
         "test_tier_c_approval_vectors.py::test_safe_default_cases",

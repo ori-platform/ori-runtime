@@ -5,6 +5,7 @@
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import secrets
@@ -106,6 +107,30 @@ class AlertDelivery(RuntimeCore):
             alert_class=None if alert_class is None else str(alert_class),
         )
 
+    def _raise_on_app(
+        self,
+        *,
+        text: str,
+        notice_kind: str,
+        alert_class: str | None = None,
+        intent: str = AlertIntent.TIER_A_ALERT.value,
+        alert_id: str | None = None,
+        notice_key: str = "",
+    ) -> None:
+        """Raise one operator notice on `app`, whatever its other channels do.
+
+        The notices are `_notice_attempts`'s. Nothing is awaited or returned.
+        """
+        if self._app_notices is None or intent != AlertIntent.TIER_A_ALERT.value:
+            return
+        self._app_notices.raise_notice(
+            notice=notice_kind,
+            alert_class=alert_class,
+            text=text,
+            alert_id=alert_id,
+            notice_key=notice_key,
+        )
+
     def _row_attempts(self, row: dict[str, Any]) -> AttemptObserver | None:
         """The observer of a queued row's retry."""
         return self._notice_attempts(
@@ -154,6 +179,8 @@ class AlertDelivery(RuntimeCore):
         skill_is_first_party: bool = False,
         notice_kind: str = NoticeKind.OPTIONAL.value,
         delivery: NoticeDelivery = NoticeDelivery.SEND_NOW,
+        notice_key: str = "",
+        app_text: str | None = None,
     ) -> bool | str:
         """Durably record an alert, then attempt provider acceptance.
 
@@ -171,7 +198,33 @@ class AlertDelivery(RuntimeCore):
         is never abandoned. Under `NoticeDelivery.QUEUE_ONLY` no attempt is made
         here: True only once the row is committed, and the outbox loop makes
         the first attempt.
+
+        The notice is raised on `app` too, once per *notice_key*, as *app_text*
+        where the message can hold text the runtime did not write. A cap or a missing recipient
+        withholds nothing there, and nothing there changes what this returns.
         """
+        alert_class = (
+            None
+            if notice_is_mandatory(notice_kind)
+            else alert_class_for_trigger(
+                skill_name,
+                trigger_name,
+                first_party=skill_is_first_party,
+                loaded_skills=self._loaded_skills,
+            )
+        )
+        raise_on_app = functools.partial(
+            self._raise_on_app,
+            text=message if app_text is None else app_text,
+            notice_kind=notice_kind,
+            alert_class=alert_class,
+            intent=(
+                AlertIntent.TIER_A_ALERT
+                if outbound_alert is None
+                else outbound_alert.intent
+            ).value,
+            notice_key=notice_key,
+        )
         if await self._withheld_by_preference(
             channel,
             skill_name,
@@ -180,6 +233,10 @@ class AlertDelivery(RuntimeCore):
             action_tier,
             notice_kind,
         ):
+            if self._app_notices is not None:
+                self._app_notices.withheld(
+                    alert_class=alert_class, notice_key=notice_key
+                )
             return SUPPRESSED
 
         if await self._withheld_by_cap(
@@ -190,6 +247,7 @@ class AlertDelivery(RuntimeCore):
             action_tier,
             notice_kind,
         ):
+            raise_on_app()
             return False
 
         if not recipient:
@@ -200,6 +258,7 @@ class AlertDelivery(RuntimeCore):
             logger.warning(
                 "[runtime] %s alert skipped: operator_contact not configured", channel
             )
+            raise_on_app()
             return False
 
         if received_at_ms <= 0:
@@ -226,17 +285,6 @@ class AlertDelivery(RuntimeCore):
             original_ts=original_ts,
             notice_kind=notice_kind,
         )
-        alert_class = (
-            None
-            if notice_is_mandatory(notice_kind)
-            else alert_class_for_trigger(
-                skill_name,
-                trigger_name,
-                first_party=skill_is_first_party,
-                loaded_skills=self._loaded_skills,
-            )
-        )
-
         with self._first_attempt(alert_id) as attempt:
             return await self._first_send(
                 attempt,
@@ -252,6 +300,7 @@ class AlertDelivery(RuntimeCore):
                 notice_kind=notice_kind,
                 alert_class=alert_class,
                 delivery=delivery,
+                raise_on_app=raise_on_app,
             )
 
     async def _first_send(
@@ -270,6 +319,7 @@ class AlertDelivery(RuntimeCore):
         notice_kind: str,
         alert_class: str | None = None,
         delivery: NoticeDelivery = NoticeDelivery.SEND_NOW,
+        raise_on_app: Callable[..., None] | None = None,
     ) -> bool:
         """Queue the row, then make the first attempt: `_send_or_queue_alert`'s send."""
         inserted = False
@@ -296,6 +346,8 @@ class AlertDelivery(RuntimeCore):
                     channel,
                 )
                 return True
+        if raise_on_app is not None:
+            raise_on_app(alert_id=report_alert_id)
 
         if delivery is NoticeDelivery.QUEUE_ONLY:
             if not inserted:
@@ -378,6 +430,7 @@ class AlertDelivery(RuntimeCore):
         trigger_name: str,
         alert_sender: AlertFailoverSender,
         recipient: str = "",
+        notice_key: str = "",
     ) -> bool:
         """Mandatory notices: acceptance or durable queue, structurally outside
         DevicePolicy — no external-alert gate is consulted and no
@@ -394,11 +447,19 @@ class AlertDelivery(RuntimeCore):
         the secondary contact, and it must stay on this route to get there.
         An entitlement cap that silenced the escalation would leave exactly
         the operator who has not acted still not knowing.
-        Never reachable from skills or ordinary action execution."""
+        Never reachable from skills or ordinary action execution.
+
+        *notice_key* names a notice the caller tries again until this returns
+        True, so it is raised on `app` once however many tries it takes."""
         recipient = recipient or self._operator_contact
         if not recipient:
             logger.warning(
                 "[safety] notice not sent: operator_contact is not configured"
+            )
+            self._raise_on_app(
+                text=message,
+                notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
+                notice_key=notice_key,
             )
             return False
         channel = self._primary_alert_channel
@@ -431,6 +492,7 @@ class AlertDelivery(RuntimeCore):
                 trigger_name=trigger_name,
                 alert_ts=alert_ts,
                 alert_sender=alert_sender,
+                notice_key=notice_key,
             )
 
     async def _first_safety_send(
@@ -444,6 +506,7 @@ class AlertDelivery(RuntimeCore):
         trigger_name: str,
         alert_ts: int,
         alert_sender: AlertFailoverSender,
+        notice_key: str = "",
     ) -> bool:
         """Queue the row, then make the first attempt: the safety notice's send."""
         inserted = False
@@ -464,6 +527,12 @@ class AlertDelivery(RuntimeCore):
             )
             if not inserted:
                 return True
+        self._raise_on_app(
+            text=alert.sms_body,
+            notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
+            alert_id=report_alert_id,
+            notice_key=notice_key,
+        )
 
         self._last_alert_timestamps_by_channel[channel] = alert_ts
         self._last_alert_timestamps_by_trigger[trigger_name] = alert_ts
@@ -524,6 +593,10 @@ class AlertDelivery(RuntimeCore):
         async def route(action: str, device_id: str) -> None:
             if alert_sender is None:
                 # No outbox route: the direct SMS alone, as before it existed.
+                self._raise_on_app(
+                    text=failure_notice_text(action, device_id),
+                    notice_kind=NoticeKind.TIER_D.value,
+                )
                 contact = self._operator_contact
                 await direct_failure_notice(sms_action, contact, action, device_id)
                 return
@@ -556,6 +629,10 @@ class AlertDelivery(RuntimeCore):
         """
         recipient = self._operator_contact
         if not recipient:
+            self._raise_on_app(
+                text=failure_notice_text(action, device_id),
+                notice_kind=NoticeKind.TIER_D.value,
+            )
             await direct_failure_notice(last_resort, recipient, action, device_id)
             return
         channel = self._primary_alert_channel
@@ -593,6 +670,11 @@ class AlertDelivery(RuntimeCore):
                         report_alert_id=report_alert_id,
                     )
                 )
+            )
+            self._raise_on_app(
+                text=alert.sms_body,
+                notice_kind=NoticeKind.TIER_D.value,
+                alert_id=report_alert_id,
             )
             # Reported only when its row exists: the attempt names its notice.
             observer = (

@@ -6,6 +6,7 @@
 import asyncio
 import functools
 import logging
+import os
 import signal
 from typing import Any
 
@@ -54,6 +55,7 @@ from ori.runtime._firmware_wiring import (
 from ori.runtime._gateway_wiring import (
     build_alert_delivery_publisher,
     build_alert_reporter,
+    build_app_notices,
     build_context_enricher,
     build_gateway_heartbeat_subscriber,
     build_gateway_reasoner,
@@ -63,6 +65,11 @@ from ori.runtime._gateway_wiring import (
     refuse_unusable_export_secrets,
     refuse_unusable_gateway_signing_secrets,
     warn_gateway_security_posture,
+)
+from ori.runtime._held_values import (
+    configured_numbers,
+    held_addresses,
+    held_secrets,
 )
 from ori.runtime._loops import BackgroundLoops
 from ori.runtime._posture import installed_release, posture_content
@@ -187,6 +194,25 @@ class StartupStages(
             # Tracked, never awaited: nothing that alerts or reasons waits on it.
             self._background_tasks.append(reporter.start())
         self._alert_reporter = reporter
+        dispatcher = context.dispatcher
+        app = build_app_notices(
+            context.config,
+            self._state_store,
+            context.gateway_envelope_state,
+            self._evidence_attestor,
+            reporter,
+            switch_on=dispatcher.permits_app_notices,
+            contacts=lambda: (
+                self._operator_contact,
+                self._secondary_contact,
+                *configured_numbers(context.config, os.environ),
+            ),
+            secrets_held=(
+                *held_secrets(context.config, os.environ),
+                *held_addresses(context.config),
+            ),
+        )
+        self._app_notices, context.app_notice_publisher = app or (None, None)
         gateway_reasoner = build_gateway_reasoner(
             context.config, context.gateway_envelope_state
         )
@@ -871,6 +897,15 @@ class StartupStages(
                 asyncio.create_task(
                     alert_delivery.serve_until(self._shutdown_event),
                     name="alert-delivery",
+                )
+            )
+        app_notices = context.app_notice_publisher
+        if app_notices is not None:
+            self._background_tasks.extend(
+                asyncio.create_task(task(self._shutdown_event), name=name)
+                for name, task in (
+                    ("app-notice", app_notices.serve_until),
+                    ("app-notice-silence", app_notices.record_silence_until),
                 )
             )
 
