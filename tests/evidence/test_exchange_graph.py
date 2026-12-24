@@ -471,6 +471,12 @@ VECTOR_CONSUMERS = {
         "commissioning/test_circuit_leg_response.py"
         "::test_the_proof_corpus_through_the_loader",
     ),
+    ("commissioned_safety_binding", "added-zone-vectors-v3"): (
+        "test_commissioned_binding_vectors.py"
+        "::test_added_zone_accept_cases_reach_their_declared_state",
+        "test_commissioned_binding_vectors.py"
+        "::test_added_zone_reject_cases_refuse_at_their_declared_stage",
+    ),
     ("commissioned_safety_binding", "revision-misreadings-v2"): (
         "test_revision_rule_mutation_adequacy.py"
         "::test_the_corpus_refuses_every_misreading_of_the_rule",
@@ -844,6 +850,18 @@ VECTOR_CONSUMERS = {
 #: tracked, because naming a repository says who is answerable rather than that
 #: the work is done.
 VECTOR_EXEMPTIONS = {
+    ("firmware_telemetry", "signing-domain-vectors-v3"): {
+        "owner": "the runtime",
+        "status": "proof_pending",
+        "tracking": "ori-runtime#1427",
+        "reason": (
+            "firmware-telemetry/v3 device-key domains: the domains a declaring "
+            "device signs its manifest, envelope, fault and maintenance event "
+            "under. The runtime implements none and refuses a manifest carrying "
+            "device_key_domains as an unknown member; vendored so the drift "
+            "check holds the bytes that implementation must match."
+        ),
+    },
     ("evidence", "gap-record-v3"): {
         "owner": "the runtime",
         "status": "proof_pending",

@@ -351,8 +351,16 @@ def verifier_context(
                 identity=dict(zone.identity),
                 mapping=dict(zone.mapping),
                 sensor=zone.sensor,
-                proof_at_ms=zone.proof_performed_at_ms,
-                control_proof_at_ms=zone.control_proof_performed_at_ms,
+                proof_at_ms=(
+                    None
+                    if zone.proof_method == "undemonstrated"
+                    else zone.proof_performed_at_ms
+                ),
+                control_proof_at_ms=(
+                    zone.control_proof_performed_at_ms
+                    if zone.control_proof_method == "commanded_and_observed"
+                    else None
+                ),
             )
             for zone in (predecessor.zones if predecessor else ())
         },
