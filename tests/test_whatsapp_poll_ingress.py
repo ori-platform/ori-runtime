@@ -18,6 +18,7 @@ import json
 import logging
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -1075,6 +1076,19 @@ async def test_every_reader_gets_its_turn_under_the_rate_bound(
     provider = _provider()
     provider._min_incoming_poll_interval_s = 0.01
 
+    asked: list[str] = []
+    granted: list[str] = []
+    turn = provider._take_read_turn
+
+    async def take_turn() -> None:
+        task = asyncio.current_task()
+        assert task is not None
+        asked.append(task.get_name())
+        await turn()
+        granted.append(task.get_name())
+
+    provider._take_read_turn = take_turn  # type: ignore[method-assign]
+
     async def reader(number: str | None) -> None:
         for _ in range(3):
             assert await provider.read_inbound(0, number) is not None
@@ -1083,8 +1097,10 @@ async def test_every_reader_gets_its_turn_under_the_rate_bound(
     started = time.monotonic()
     await asyncio.wait_for(asyncio.gather(*(reader(n) for n in numbers)), 30)
     assert time.monotonic() - started >= 8 * 0.01  # nine requests, spaced
-    asked = [r.get("from_") for r in twilio.requests]
-    assert [asked[i : i + 3] for i in (0, 3, 6)] == [numbers] * 3
+    # In the order asked. When a reader asks again depends on its request's
+    # length, so the rounds themselves are not compared.
+    assert granted == asked and len(granted) == 9
+    assert Counter(r.get("from_") for r in twilio.requests) == dict.fromkeys(numbers, 3)
 
 
 async def test_a_provider_failure_is_logged_without_its_text(
@@ -1679,7 +1695,9 @@ async def test_the_real_client_gives_these_records_and_logs_no_number(
     """The installed SDK, its HTTP answer aside: the record members this ingress
     reads are the ones it gives, and no log holds a number or a reply."""
     pytest.importorskip("twilio")
-    requests = pytest.importorskip("requests")
+    pytest.importorskip("requests")
+    import requests
+
     monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC" + "0" * 32)
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "token")
     monkeypatch.setenv("TWILIO_WHATSAPP_FROM", BUSINESS)
