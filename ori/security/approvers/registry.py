@@ -1013,12 +1013,14 @@ class ApproverRegistry:
                 return Outcome({"outcome": "not_possession_reply"})
             return self._phone_commit(conn, channel, sender, pending, code)
         tokens = text.split(" ")
-        if " ".join(tokens) != text or len(tokens) != 3:
+        if (
+            " ".join(tokens) != text
+            or len(tokens) != 3
+            or tokens[0] not in _REGISTRY_TOKENS
+        ):
             return Outcome({"outcome": "not_registry_text"})
         if tokens[0] == ENROL_TOKEN:
             return Outcome({"outcome": "authorizes_nothing"})
-        if tokens[0] != POSSESS_TOKEN:
-            return Outcome({"outcome": "not_registry_text"})
         return self._phone_commit(conn, channel, sender, tokens[1], tokens[2])
 
     def _whatsapp_pending(self, conn: sqlite3.Connection, value: str) -> str | None:

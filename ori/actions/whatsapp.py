@@ -28,7 +28,7 @@ import os
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Final, Protocol, runtime_checkable
 
 from ori.actions.alert_delivery import (
     AlertDeliveryReceipt,
@@ -58,6 +58,9 @@ from ori.security.remote_commands.throttle import (
     evaluate_rejection_feedback,
 )
 from ori.utils.time_utils import now_ms
+
+if TYPE_CHECKING:
+    from twilio.rest import Client
 
 logger = logging.getLogger(__name__)
 
@@ -229,7 +232,7 @@ class TwilioProvider:
             ),
         )
 
-    def _client(self) -> Any:
+    def _client(self) -> "Client":
         """A provider client whose requests end by themselves: a wait cut by
         `wait_for` leaves its thread running, and the threads are shared."""
         from twilio.http.http_client import TwilioHttpClient

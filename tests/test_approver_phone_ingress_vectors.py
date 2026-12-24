@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -134,7 +135,7 @@ class Site(transitions.Site):
 
 
 @pytest.fixture
-async def store(tmp_path: Path) -> Any:
+async def store(tmp_path: Path) -> AsyncIterator[StateStore]:
     s = StateStore(db_path=str(tmp_path / "state.db"))
     await s.open()
     try:

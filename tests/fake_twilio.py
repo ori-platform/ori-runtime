@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import sys
 import types
-from typing import Any
 
 import pytest
 
@@ -18,7 +17,7 @@ class HttpClient:
         self.timeout = timeout
 
 
-def install(monkeypatch: pytest.MonkeyPatch, client: Any) -> None:
+def install(monkeypatch: pytest.MonkeyPatch, client: object) -> None:
     """Make `twilio.rest.Client` *client* for this test."""
     names = ("twilio", "twilio.rest", "twilio.http", "twilio.http.http_client")
     modules = {name: types.ModuleType(name) for name in names}

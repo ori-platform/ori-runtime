@@ -31,10 +31,11 @@ Expiry is judged where a reply is admitted, never by a provider time.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Callable
-from typing import Any, Final
+from typing import TYPE_CHECKING, Final
 
 from ori.actions.alert_delivery import InboundWhatsAppMessage
 from ori.actions.sms import (
@@ -50,6 +51,10 @@ from ori.security.remote_commands.commands import extract_remote_command_payload
 from ori.utils.ascii_text import ASCII_WHITESPACE
 from ori.utils.time_utils import now_ms
 
+if TYPE_CHECKING:
+    from ori.security.approvers.service import RegistryService
+    from ori.state.store import StateStore
+
 logger = logging.getLogger(__name__)
 
 CHANNEL: Final = PhoneIngress.WHATSAPP_POLL.channel
@@ -63,8 +68,8 @@ class WhatsAppPollIngress:
     def __init__(
         self,
         action: WhatsAppAction,
-        store: Any,
-        approvers: Callable[[], Any],
+        store: StateStore,
+        approvers: Callable[[], RegistryService | None],
         *,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -90,10 +95,8 @@ class WhatsAppPollIngress:
                     "again",
                     type(exc).__name__,
                 )
-            try:
+            with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=POLL_INTERVAL_S)
-            except asyncio.TimeoutError:
-                pass
 
     async def poll_once(self) -> None:
         """Read what arrived since the last poll and route each new record.
@@ -137,17 +140,16 @@ class WhatsAppPollIngress:
             behind = max(behind, min((page.newest_ms, *held)))
         self._floor_ms = max(self._floor_ms, behind - CLOCK_SKEW_MS)
 
-    async def _numbers(self, service: Any) -> tuple[frozenset[str], frozenset[str]]:
-        numbers: tuple[
-            frozenset[str], frozenset[str]
-        ] = await self._store.phone_channel_numbers(CHANNEL, service.registry)
-        return numbers
+    async def _numbers(
+        self, service: RegistryService
+    ) -> tuple[frozenset[str], frozenset[str]]:
+        return await self._store.phone_channel_numbers(CHANNEL, service.registry)
 
     async def _apply(
         self,
         records: tuple[InboundWhatsAppMessage, ...],
         since: int,
-        service: Any,
+        service: RegistryService,
     ) -> list[int]:
         """Route each new record, oldest first; the times of those still held.
 
@@ -181,7 +183,7 @@ class WhatsAppPollIngress:
 
     async def _route(
         self,
-        service: Any,
+        service: RegistryService,
         sender: str,
         text: str,
         approvers: frozenset[str],

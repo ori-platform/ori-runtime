@@ -18,9 +18,10 @@ import json
 import logging
 import sqlite3
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, Unpack, cast
 
 import pytest
 
@@ -29,6 +30,7 @@ from ori.actions.alert_delivery import (
     AlertSendReceipt,
     InboundApprovalResponse,
     InboundWhatsAppMessage,
+    OutboundAlert,
 )
 from ori.actions.alert_failover import AlertFailoverSender
 from ori.actions.sms import INBOUND_RETENTION_MS
@@ -55,6 +57,7 @@ from ori.security.approvers.registry import (
     POSSESSION_WINDOW_MS,
     ApproverRegistry,
     CsprngMinter,
+    Outcome,
     RegistryRefusedError,
     whatsapp_code_in,
 )
@@ -80,6 +83,20 @@ TEMPLATES = {
 }
 
 
+if TYPE_CHECKING:
+    import requests
+
+
+class _Query(TypedDict):
+    """What the provider asks `messages.list` for."""
+
+    to: str
+    date_sent_after: datetime.datetime
+    limit: int
+    page_size: int
+    from_: NotRequired[str]
+
+
 class _Twilio:
     """`twilio.rest.Client` over a message list the test controls. It answers a
     list as Twilio does: filtered, newest first and cut at `limit`."""
@@ -94,26 +111,26 @@ class _Twilio:
 
         class _Messages:
             @staticmethod
-            def list(**kwargs: Any) -> list[Any]:
-                twilio.requests.append(kwargs)
+            def list(**kwargs: Unpack[_Query]) -> list[SimpleNamespace]:
+                twilio.requests.append(dict(kwargs))
                 if twilio.failures:
                     raise twilio.failures.pop(0)
                 return twilio.answer(**kwargs)
 
             @staticmethod
-            def create(**kwargs: Any) -> Any:
+            def create(**kwargs: object) -> SimpleNamespace:
                 twilio.sent.append(kwargs)
                 return SimpleNamespace(sid="SM" + "0" * 32, status="queued")
 
         class _Client:
             messages = _Messages()
 
-            def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            def __init__(self, *_args: object, **_kwargs: object) -> None:
                 pass
 
         self.client = _Client
 
-    def answer(self, **query: Any) -> list[Any]:
+    def answer(self, **query: Unpack[_Query]) -> list[SimpleNamespace]:
         records = list(self.records)
         if self.filters:
             records = [
@@ -135,11 +152,11 @@ _SIDS = iter(range(1, 1_000_000))
 
 
 def _record(
-    body: Any,
-    sender: Any = APPROVER,
+    body: object,
+    sender: str = APPROVER,
     *,
     at_ms: int | None = None,
-    **fields: Any,
+    **fields: object,
 ) -> SimpleNamespace:
     sent = datetime.datetime.fromtimestamp(
         (at_ms if at_ms is not None else now_ms()) / 1000, tz=datetime.timezone.utc
@@ -168,7 +185,7 @@ def twilio(monkeypatch: pytest.MonkeyPatch) -> _Twilio:
 
 
 @pytest.fixture
-async def store(tmp_path: Path) -> Any:
+async def store(tmp_path: Path) -> AsyncIterator[StateStore]:
     s = StateStore(db_path=str(tmp_path / "state.db"))
     await s.open()
     try:
@@ -177,7 +194,7 @@ async def store(tmp_path: Path) -> Any:
         await s.close()
 
 
-def _site(store: StateStore, **context: Any) -> Site:
+def _site(store: StateStore, **context: object) -> Site:
     """A site whose run polls WhatsApp and can send a possession code."""
     site = Site(store)
     site.registry = ApproverRegistry(
@@ -199,7 +216,7 @@ def _provider() -> TwilioProvider:
 class _Ingress:
     """The poll, its provider and the registry service it hands codes to."""
 
-    def __init__(self, store: Any, site: Site) -> None:
+    def __init__(self, store: StateStore, site: Site) -> None:
         self.provider = _provider()
         self.action = WhatsAppAction(provider=self.provider, templates=TEMPLATES)
         self.service = RegistryService(site.store, site.registry)
@@ -241,7 +258,7 @@ async def _still_pending(store: StateStore, site: Site) -> frozenset[str]:
 
 
 async def _stored(store: StateStore) -> list[tuple[str, str, str, str]]:
-    def read(conn: Any) -> list[tuple[str, str, str, str]]:
+    def read(conn: sqlite3.Connection) -> list[tuple[str, str, str, str]]:
         rows = conn.execute(
             "SELECT channel, from_number, message, ingress"
             " FROM inbound_messages ORDER BY id"
@@ -295,7 +312,7 @@ def test_a_whatsapp_number_is_e164_after_one_prefix() -> None:
         7,
     ],
 )
-def test_any_other_sender_is_refused(sender: Any) -> None:
+def test_any_other_sender_is_refused(sender: object) -> None:
     assert whatsapp_number(sender) is None
 
 
@@ -381,7 +398,7 @@ async def test_a_listener_hears_a_reply_the_provider_dated_behind_this_clock(
     action = WhatsAppAction(provider=_provider())
     judged: list[str] = []
 
-    async def judge(command: dict[str, Any], *_args: Any) -> None:
+    async def judge(command: dict[str, Any], *_args: object) -> None:
         judged.append(command["command_id"])
 
     monkeypatch.setattr(action, "_judge_remote_command", judge)
@@ -515,7 +532,7 @@ async def test_possession_is_judged_at_admission_never_by_the_provider_time(
     twilio.records = [_record(code, CANDIDATE)]
     answer = twilio.answer
 
-    def late(**query: Any) -> list[Any]:
+    def late(**query: Unpack[_Query]) -> list[SimpleNamespace]:
         site.now += POSSESSION_WINDOW_MS + 1  # the window ends during the fetch
         return answer(**query)
 
@@ -578,11 +595,11 @@ async def test_a_revoked_approvers_reply_is_neither_kept_nor_heard(
     asker = _Asker(ingress.action)
     dispatcher, task, acts = await _propose(store, site, asker, timeout=2)
 
-    def revoke(conn: Any) -> None:
+    def revoke(conn: sqlite3.Connection) -> None:
         conn.execute("DELETE FROM approver_credentials WHERE channel = 'whatsapp'")
         conn.commit()
 
-    await store._run_write(lambda: revoke(store._conn))
+    await store._run_write(lambda: revoke(cast(sqlite3.Connection, store._conn)))
     twilio.records = [_record(f"YES-{asker.code(twilio)}")]
     await ingress.once()
     assert await _stored(store) == []
@@ -668,7 +685,7 @@ async def test_a_number_a_partial_read_could_not_ask_for_is_read_again(
     ]
     answer, asked = twilio.answer, []
 
-    def fails_once(**query: Any) -> list[Any]:
+    def fails_once(**query: Unpack[_Query]) -> list[SimpleNamespace]:
         asked.append(query.get("from_"))
         if len(asked) == 2:
             raise ConnectionError
@@ -762,14 +779,30 @@ class _FailingStore:
         self._store = store
         self.failures = failures
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> object:
         return getattr(self._store, name)
 
-    async def store_incoming_message(self, *args: Any, **kwargs: Any) -> None:
+    async def store_incoming_message(
+        self,
+        *,
+        channel: str,
+        from_number: str,
+        message: str,
+        ingress: PhoneIngress,
+        keep_unconsumed: int | None,
+        retain_ms: int | None,
+    ) -> None:
         if self.failures:
             self.failures -= 1
             raise sqlite3.OperationalError("database is locked")
-        await self._store.store_incoming_message(*args, **kwargs)
+        await self._store.store_incoming_message(
+            channel=channel,
+            from_number=from_number,
+            message=message,
+            ingress=ingress,
+            keep_unconsumed=keep_unconsumed,
+            retain_ms=retain_ms,
+        )
 
 
 async def test_a_reply_the_store_refused_is_read_again_in_its_order(
@@ -779,7 +812,7 @@ async def test_a_reply_the_store_refused_is_read_again_in_its_order(
     its sender's later `YES` never gets ahead of it. Another sender's is kept."""
     site = _site(store)
     await _enrol(store, site, _Ingress(store, site), twilio, APPROVER, OTHER_APPROVER)
-    ingress = _Ingress(_FailingStore(store, 1), site)
+    ingress = _Ingress(cast(StateStore, _FailingStore(store, 1)), site)
     now = now_ms()
     twilio.records = [
         _record("NO-AAAA1111", at_ms=now - 3_000),
@@ -805,12 +838,14 @@ async def test_a_code_the_registry_could_not_judge_is_read_again(
     twilio.records = [_record(code, CANDIDATE)]
     real, calls = ingress.service.phone_text, 0
 
-    async def locked_once(*args: Any, **kwargs: Any) -> Any:
+    async def locked_once(
+        channel: str, sender: str, text: str, *, authenticated: bool
+    ) -> Outcome:
         nonlocal calls
         calls += 1
         if calls == 1:
             raise sqlite3.OperationalError("database is locked")
-        return await real(*args, **kwargs)
+        return await real(channel, sender, text, authenticated=authenticated)
 
     monkeypatch.setattr(ingress.service, "phone_text", locked_once)
     await ingress.once()
@@ -853,7 +888,7 @@ class _Clock:
         return self.now
 
 
-def _rated(store: Any, site: Site) -> tuple[_Ingress, _Clock]:
+def _rated(store: StateStore, site: Site) -> tuple[_Ingress, _Clock]:
     ingress, clock = _Ingress(store, site), _Clock()
     ingress.poll = WhatsAppPollIngress(
         ingress.action, store, lambda: ingress.service, clock=clock
@@ -988,7 +1023,7 @@ async def test_a_number_that_can_never_be_read_does_not_grow_state_for_ever(
     ingress, _ = _rated(store, site)
     answer = twilio.answer
 
-    def one_fails(**query: Any) -> list[Any]:
+    def one_fails(**query: Unpack[_Query]) -> list[SimpleNamespace]:
         if query.get("from_") == "whatsapp:" + OTHER_APPROVER:
             raise ConnectionError
         return answer(**query)
@@ -1083,7 +1118,7 @@ class _Sms:
     def __init__(self) -> None:
         self.asked: list[str] = []
 
-    async def submit(self, *, alert: Any, to_number: str) -> AlertSendReceipt:
+    async def submit(self, *, alert: OutboundAlert, to_number: str) -> AlertSendReceipt:
         self.asked.append(to_number)
         return AlertSendReceipt.accepted_without_provider_receipt(channel="sms")
 
@@ -1115,11 +1150,11 @@ async def _propose(
         approvers=lambda: SimpleNamespace(registry=site.registry),
     )
 
-    async def act(*_args: Any, **_kwargs: Any) -> bool:
+    async def act(*_args: object, **_kwargs: object) -> bool:
         acts.append("trip_relay")
         return True
 
-    async def safe_default(*_args: Any, **_kwargs: Any) -> bool:
+    async def safe_default(*_args: object, **_kwargs: object) -> bool:
         acts.append("log_to_dashboard")
         return True
 
@@ -1148,7 +1183,7 @@ async def _propose(
 
 
 async def _proposal(store: StateStore, column: str) -> str:
-    def read(conn: Any) -> Any:
+    def read(conn: sqlite3.Connection) -> sqlite3.Row:
         return conn.execute(f"SELECT {column} FROM tier_c_proposals").fetchone()
 
     row = await store._run_read(read)
@@ -1190,7 +1225,7 @@ async def test_a_whatsapp_approver_is_asked_there_and_their_coded_reply_approves
 
 async def wait_until_consumed(store: StateStore, count: int) -> None:
     async def consumed() -> bool:
-        def read(conn: Any) -> int:
+        def read(conn: sqlite3.Connection) -> int:
             return int(
                 conn.execute(
                     "SELECT COUNT(*) FROM inbound_messages"
@@ -1296,7 +1331,9 @@ class _Unchecked:
     def __init__(self, records: list[InboundWhatsAppMessage]) -> None:
         self.records = records
 
-    async def read_inbound(self, since_ms: int, number: Any = None) -> InboundPage:
+    async def read_inbound(
+        self, since_ms: int, number: str | None = None
+    ) -> InboundPage:
         return InboundPage(tuple(self.records), now_ms(), partial=False)
 
 
@@ -1397,7 +1434,7 @@ async def test_only_the_approver_whose_send_was_refused_is_asked_again(
     asker = _Asker(ingress.action)
     create, refused = twilio.client.messages.create, 0
 
-    def flaky(**kwargs: Any) -> Any:
+    def flaky(**kwargs: object) -> SimpleNamespace:
         nonlocal refused
         if kwargs["to"] == "whatsapp:" + OTHER_APPROVER and refused < 2:
             refused += 1
@@ -1464,7 +1501,7 @@ async def test_a_host_ask_drops_a_reply_heard_after_its_window(
     code = dispatcher._reply_codes.issue("AAAA1111", {})
     delay = 0.0
 
-    async def listen(**_kwargs: Any) -> InboundApprovalResponse:
+    async def listen(**_kwargs: object) -> InboundApprovalResponse:
         await asyncio.sleep(delay)
         return InboundApprovalResponse(
             body=f"YES-{code}",
@@ -1495,11 +1532,11 @@ async def test_a_recovery_leaves_nothing_an_sms_could_answer(
         ).fetchone()[0]
     )
 
-    def lose(conn: Any) -> None:
+    def lose(conn: sqlite3.Connection) -> None:
         conn.execute("DELETE FROM approver_registry")
         conn.commit()
 
-    await store._run_write(lambda: lose(store._conn))
+    await store._run_write(lambda: lose(cast(sqlite3.Connection, store._conn)))
     recover = await site.issue("recover", None)
     await site.op("recover", {"challenge_id": recover["challenge_id"]})
     outcome = await site.op(
@@ -1521,7 +1558,7 @@ async def test_the_tier_b_listener_judges_expiry_after_its_fetch(
         whatsapp, "time", SimpleNamespace(monotonic=lambda: real() + ahead)
     )
 
-    def slow(**query: Any) -> list[Any]:
+    def slow(**query: Unpack[_Query]) -> list[SimpleNamespace]:
         nonlocal ahead
         ahead += 60.0
         return answer(**query)
@@ -1587,9 +1624,8 @@ async def test_whatsapp_authenticates_only_while_its_poll_runs(
 
     captured: dict[str, Any] = {}
 
-    async def prepare(_store: Any, _config: Any, **kwargs: Any) -> Any:
+    async def prepare(_store: object, _config: object, **kwargs: object) -> None:
         captured.update(kwargs)
-        return None
 
     monkeypatch.setattr(_services, "prepare_registry_service", prepare)
     monkeypatch.setenv("TWILIO_WHATSAPP_FROM", sender)
@@ -1641,8 +1677,12 @@ async def test_the_real_client_gives_these_records_and_logs_no_number(
     monkeypatch.setenv("TWILIO_WHATSAPP_FROM", BUSINESS)
     asked: list[tuple[str, dict[str, Any]]] = []
 
-    def send(_session: Any, request: Any, **options: Any) -> Any:
-        asked.append((request.url, options))
+    def send(
+        _session: requests.Session,
+        request: requests.PreparedRequest,
+        **options: object,
+    ) -> requests.Response:
+        asked.append((cast(str, request.url), options))
         answer = requests.Response()
         answer.status_code = 200
         message = {
