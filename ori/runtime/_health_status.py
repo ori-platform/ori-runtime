@@ -11,8 +11,12 @@ from ori.gateway.node_heartbeat import (
     DEGRADATION_REASON_FIRMWARE_LIVENESS,
     DELIVERY_STOPPED,
     REGISTRATION_OVERDUE,
-    adopted_degradation_reasons,
+    SIGNING_DOMAINS_UNDECLARED,
+    SUBSYSTEM_STARTING,
+    SUBSYSTEM_STATE_UNKNOWN_CRITICAL,
+    snapshot_degradation_reasons,
 )
+from ori.runtime._alert_outbox_health import alert_outbox_conditions
 from ori.security.evidence.registration import (
     DELIVERY_EPOCH_STOPPED,
     DELIVERY_IDENTITY_STOPPED,
@@ -40,26 +44,43 @@ def past_startup_deadline(started_monotonic: float, now_monotonic: float) -> boo
     return now_monotonic - started_monotonic >= STARTUP_DEADLINE_S
 
 
+#: Each condition `firmware_liveness_conditions` can name, at v4's severity.
+FIRMWARE_LIVENESS_CONDITIONS = {
+    SUBSYSTEM_STATE_UNKNOWN_CRITICAL: "critical",
+    SUBSYSTEM_STARTING: "degraded",
+    SIGNING_DOMAINS_UNDECLARED: "degraded",
+}
+
+
+def firmware_liveness_conditions(block: dict[str, Any]) -> list[str]:
+    """The runtime-health/v4 conditions *block* holds beside the loop's own.
+
+    Held manifests that cannot be listed, or a loop not started by the startup
+    deadline, make the block `unavailable`; a loop still within it is
+    `starting`. The loop's conditions are `degraded` and the umbrella token.
+    """
+    held: list[str] = []
+    if block.get("state") == "unavailable":
+        held.append(SUBSYSTEM_STATE_UNKNOWN_CRITICAL)
+    if block.get("state") == "starting":
+        held.append(SUBSYSTEM_STARTING)
+    if block.get("undeclared_device_ids"):
+        held.append(SIGNING_DOMAINS_UNDECLARED)
+    return held
+
+
 def firmware_liveness_severity(block: dict[str, Any]) -> str | None:
     """The most severe condition the `firmware_liveness` block holds, or None.
 
     A stopped or stalled liveness loop is critical or degraded as the
-    scheduler reports, and one that does not say which is critical. Held
-    manifests that cannot be listed, or a loop not started by the startup
-    deadline, are critical (runtime-health/v4 subsystem_state_unknown_critical);
-    a loop still within it is degraded (subsystem_starting); and a device that
-    does not declare the signing domains is degraded (firmware_signing_domains_undeclared). None of
-    these names a token yet; the last is adopted gateway first.
+    scheduler reports, and one that does not say which is critical.
     """
-    severities: list[str] = []
+    severities = [
+        FIRMWARE_LIVENESS_CONDITIONS[held]
+        for held in firmware_liveness_conditions(block)
+    ]
     if block["degraded"]:
         severities.append("critical" if block.get("critical", True) else "degraded")
-    if block.get("state") == "unavailable":
-        severities.append("critical")
-    if block.get("state") == "starting":
-        severities.append("degraded")
-    if block.get("undeclared_device_ids"):
-        severities.append("degraded")
     return fold_health_status(severities)
 
 
@@ -67,9 +88,10 @@ def floor_conditions(snapshot: dict[str, Any]) -> list[str]:
     """The adopted-gateway-first runtime-health/v4 conditions the snapshot holds.
 
     Returned whether or not this build's gateway floor names them; the
-    snapshot names only those in `adopted_degradation_reasons()`.
+    snapshot names only those in `snapshot_degradation_reasons()`.
     """
-    held: list[str] = []
+    held = firmware_liveness_conditions(snapshot["firmware_liveness"])
+    held.extend(alert_outbox_conditions(snapshot["alert_outbox"]))
     publication = snapshot["gateway_publication"]
     if publication.get("heartbeat_clock_out_of_range") or publication.get(
         "signing_clock_refusing"
@@ -92,8 +114,8 @@ def floor_conditions(snapshot: dict[str, Any]) -> list[str]:
 
 def named_floor_conditions(snapshot: dict[str, Any]) -> list[str]:
     """The held floor conditions this build's gateway floor lets it name."""
-    adopted = adopted_degradation_reasons()
-    return [token for token in floor_conditions(snapshot) if token in adopted]
+    named = snapshot_degradation_reasons()
+    return [token for token in floor_conditions(snapshot) if token in named]
 
 
 def degradation_reasons(
@@ -107,8 +129,8 @@ def degradation_reasons(
     other is the ambiguity the contract exists to remove.
 
     The vocabulary is owned by ``ori.gateway.node_heartbeat``, the wire
-    boundary that enforces it, so a token cannot be named here without also
-    being publishable there.
+    boundary that enforces it: a token named here is publishable there or
+    listed there as withheld.
     """
     reasons: list[str] = list(floor_conditions)
     if firmware_liveness_degraded:

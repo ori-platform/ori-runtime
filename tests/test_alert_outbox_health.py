@@ -108,8 +108,7 @@ async def test_each_mandatory_notice_counts_by_its_queued_kind(tmp_path: Path) -
             "protection_degraded_alert_delivery_unconfirmed",
         }
         assert snapshot["status"] == "critical"
-        # Both tokens are critical, and the heartbeat still publishes a local
-        # critical as degraded, so neither is named before that mapping.
+        # Critical, and not among the tokens this build names.
         assert snapshot["degradation_reasons"] == []
     finally:
         await store.close()
@@ -132,6 +131,7 @@ async def test_an_unreadable_outbox_is_unavailable_and_critical(
     assert snapshot["alert_outbox"]["state"] == "unavailable"
     assert "tier_d_unresolved_count" not in snapshot["alert_outbox"]
     assert snapshot["status"] == "critical"
+    assert snapshot["degradation_reasons"] == ["subsystem_state_unknown_critical"]
 
 
 @pytest.mark.parametrize(
@@ -191,3 +191,8 @@ async def test_an_unopened_store_is_starting_until_the_startup_deadline(
     assert snapshot["alert_outbox"]["state"] == state
     assert "backlog_count" not in snapshot["alert_outbox"]
     assert snapshot["status"] == status
+    assert snapshot["degradation_reasons"] == [
+        "subsystem_starting"
+        if state == "starting"
+        else "subsystem_state_unknown_critical"
+    ]

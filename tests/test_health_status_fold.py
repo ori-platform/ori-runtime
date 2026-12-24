@@ -25,7 +25,12 @@ import pytest
 
 from ori.config import Config
 from ori.runtime import OriRuntime
-from ori.runtime._health_status import firmware_liveness_severity
+from ori.runtime._health_status import (
+    FIRMWARE_LIVENESS_CONDITIONS,
+    STARTUP_DEADLINE_S,
+    firmware_liveness_conditions,
+    firmware_liveness_severity,
+)
 from ori.runtime._health_status import fold_health_status as _fold_health_status
 from tests.empty_outbox import EmptyOutboxStore
 from tests.test_health_signing_domains_and_ingress import (
@@ -289,6 +294,10 @@ def _parsed(method: object) -> ast.Module:
 
 
 def _severity_appends(tree: ast.Module) -> list[ast.Call]:
+    return _appends_to(tree, "severities")
+
+
+def _appends_to(tree: ast.Module, name: str) -> list[ast.Call]:
     return [
         node
         for node in ast.walk(tree)
@@ -296,7 +305,7 @@ def _severity_appends(tree: ast.Module) -> list[ast.Call]:
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "append"
         and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "severities"
+        and node.func.value.id == name
     ]
 
 
@@ -332,11 +341,13 @@ def test_every_condition_branch_is_driven() -> None:
     )
     # The liveness branch folds its own conditions: loop (critical or
     # degraded, two rows), unavailable, starting and an undeclared device.
-    liveness = _severity_appends(_parsed(firmware_liveness_severity))
+    assert len(_severity_appends(_parsed(firmware_liveness_severity))) == 1
+    named = _appends_to(_parsed(firmware_liveness_conditions), "held")
+    assert len(named) == len(FIRMWARE_LIVENESS_CONDITIONS)
     rows = [name for name in CONDITIONS if name.startswith("liveness_")]
-    assert len(liveness) == len(rows) - 1, (
-        f"firmware_liveness_severity has {len(liveness)} conditions and "
-        f"CONDITIONS drives {len(rows) - 1}; add a liveness row"
+    assert len(named) == len(rows) - 2, (
+        f"firmware_liveness_conditions has {len(named)} conditions and "
+        f"CONDITIONS drives {len(rows) - 2}; add a liveness row"
     )
 
 
@@ -356,6 +367,57 @@ async def test_liveness_conditions_together_report_the_most_severe(
     _liveness(critical=critical, undeclared=undeclared)(runtime)
     snapshot = await runtime._build_health_snapshot()
     assert snapshot["status"] == status
+
+
+#: Each condition row that names a token, and the token it names.
+TOKENS = {
+    "liveness_manifests_unlisted": "subsystem_state_unknown_critical",
+    "liveness_signing_domains_undeclared": "firmware_signing_domains_undeclared",
+    "liveness_starting": "subsystem_starting",
+    "gateway_signing_refused": "gateway_publication_clock_refused",
+    "heartbeat_clock_out_of_range": "gateway_publication_clock_refused",
+}
+
+
+@pytest.mark.parametrize("name", sorted(TOKENS))
+async def test_each_named_condition_reaches_the_snapshot_and_the_heartbeat(
+    name: str,
+) -> None:
+    """Through the real builder and publisher. The heartbeat still publishes a
+    local critical as degraded, so it withholds a critical token."""
+    from tests.test_runtime_node_heartbeat import _FakeClient, _publisher
+
+    token = TOKENS[name]
+    snapshot = await _runtime(name)._build_health_snapshot()
+    assert snapshot["degradation_reasons"] == [token]
+    assert snapshot["status"] == HEALTH_V4["conditions"][token]
+
+    client = _FakeClient()
+    await _publisher(client=client, snapshot=snapshot)._publish_once(client)
+    payload = json.loads(client.published[0][1])
+    assert payload["status"] == "degraded"
+    on_the_wire = [token] if snapshot["status"] == "degraded" else None
+    assert payload.get("degradation_reasons") == on_the_wire
+
+
+async def test_a_loop_past_the_startup_deadline_is_unknown_and_never_starting() -> None:
+    runtime = _runtime("liveness_starting")
+    runtime._process_started_monotonic -= STARTUP_DEADLINE_S
+    snapshot = await runtime._build_health_snapshot()
+    assert snapshot["degradation_reasons"] == ["subsystem_state_unknown_critical"]
+    assert snapshot["critical"] is True
+
+
+async def test_a_withheld_token_is_not_logged_as_unratified(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from tests.test_runtime_node_heartbeat import _FakeClient, _publisher
+
+    snapshot = await _runtime("liveness_manifests_unlisted")._build_health_snapshot()
+    client = _FakeClient()
+    caplog.clear()
+    await _publisher(client=client, snapshot=snapshot)._publish_once(client)
+    assert "dropping" not in caplog.text
 
 
 def test_only_the_fold_assigns_status_and_critical() -> None:
@@ -516,7 +578,7 @@ async def test_the_evidence_block_reports_each_application_fault_signal(
 
 @pytest.mark.parametrize("case", HEALTH_V4["fold_cases"], ids=lambda c: c["name"])
 def test_the_fold_matches_runtime_health_v4s_fold_cases(case: dict[str, Any]) -> None:
-    """Status and `critical` only: the runtime emits no tokens yet (#955)."""
+    """Status and `critical` only: the runtime names some of v4's tokens."""
     severities = [HEALTH_V4["conditions"][name] for name in case["holding"]]
     status = _fold_health_status(severities) or "ok"
     assert status == case["expected"]["status"]

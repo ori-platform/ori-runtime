@@ -1,0 +1,901 @@
+{
+  "contract": "runtime-health/v5",
+  "version": 1,
+  "note": "Each block_json is one block's JSON text, or the safety_orphans array's, or for orphan_claim_cases an object carrying safety_zones and safety_orphans, judged under snapshot checks 3, 4 and 5 in order; expect is the first verdict it draws, or ok.",
+  "firmware_faults_cases": [
+    {
+      "name": "available_two_devices",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":3},{\"device_id\":\"node-b\",\"dropped_events\":1}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "available_no_device_has_lost_one",
+      "block_json": "{\"state\":\"available\",\"devices\":[]}",
+      "expect": "ok"
+    },
+    {
+      "name": "disabled_carries_state_only",
+      "block_json": "{\"state\":\"disabled\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "unavailable_carries_state_only",
+      "block_json": "{\"state\":\"unavailable\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "count_at_range_top",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":9007199254740991}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "count_zero_listed",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":0}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "count_above_range",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":9007199254740992}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "count_in_fraction_form",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":2.0}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "count_with_exponent",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":2e0}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "count_negative",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":-1}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "count_as_string",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":\"3\"}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "count_as_boolean",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":true}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "device_id_not_string",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":7,\"dropped_events\":3}]}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "devices_not_array",
+      "block_json": "{\"state\":\"available\",\"devices\":{\"node-a\":3}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "devices_entry_not_object",
+      "block_json": "{\"state\":\"available\",\"devices\":[\"node-a\"]}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "state_not_string",
+      "block_json": "{\"state\":1}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "block_not_object",
+      "block_json": "[]",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "state_starting_not_listed",
+      "block_json": "{\"state\":\"starting\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "state_unknown",
+      "block_json": "{\"state\":\"degraded\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "available_without_devices",
+      "block_json": "{\"state\":\"available\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "unavailable_with_devices",
+      "block_json": "{\"state\":\"unavailable\",\"devices\":[]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "disabled_with_devices",
+      "block_json": "{\"state\":\"disabled\",\"devices\":[]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "devices_out_of_byte_order",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-b\",\"dropped_events\":1},{\"device_id\":\"node-a\",\"dropped_events\":3}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "device_listed_twice",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":1},{\"device_id\":\"node-a\",\"dropped_events\":3}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "byte_order_not_case_folded",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"Node-b\",\"dropped_events\":1},{\"device_id\":\"node-a\",\"dropped_events\":3}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "entry_carries_fault_text",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\",\"dropped_events\":3,\"last_fault\":\"relay stuck\"}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "entry_missing_count",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":\"node-a\"}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "block_extra_member",
+      "block_json": "{\"state\":\"available\",\"devices\":[],\"total_dropped\":0}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "device_id_fraction_number",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":1.5,\"dropped_events\":1}]}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "device_id_exponent_number",
+      "block_json": "{\"state\":\"available\",\"devices\":[{\"device_id\":1e0,\"dropped_events\":1}]}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "state_fraction_number",
+      "block_json": "{\"state\":1.5}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "state_exponent_number",
+      "block_json": "{\"state\":1e0}",
+      "expect": "type_invalid"
+    }
+  ],
+  "event_intake_cases": [
+    {
+      "name": "intake_no_sensors",
+      "block_json": "{\"state\":\"available\",\"sensors\":[]}",
+      "expect": "ok"
+    },
+    {
+      "name": "intake_superseded_nothing_waiting",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":3,\"waiting_ms\":null}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "intake_waiting_none_superseded",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":0,\"waiting_ms\":120}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "intake_two_sensors_byte_order",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"Pump\",\"superseded\":1,\"waiting_ms\":0},{\"sensor_id\":\"pump\",\"superseded\":5,\"waiting_ms\":4200}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "intake_waiting_at_zero_ms",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"t-1\",\"superseded\":2,\"waiting_ms\":0}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "intake_entry_with_nothing_to_say",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":0,\"waiting_ms\":null}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_not_byte_order",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pump\",\"superseded\":1,\"waiting_ms\":null},{\"sensor_id\":\"Pump\",\"superseded\":1,\"waiting_ms\":null}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_duplicate_sensor",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":1,\"waiting_ms\":null},{\"sensor_id\":\"pv-1\",\"superseded\":2,\"waiting_ms\":null}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_entry_missing_waiting_ms",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":1}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_entry_extra_member",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":1,\"waiting_ms\":null,\"running\":1}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_without_sensors",
+      "block_json": "{\"state\":\"available\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_unknown_state",
+      "block_json": "{\"state\":\"disabled\",\"sensors\":[]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_extra_member",
+      "block_json": "{\"state\":\"available\",\"sensors\":[],\"dropped\":0}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "intake_negative_superseded",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":-1,\"waiting_ms\":null}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "intake_fractional_waiting",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":1,\"waiting_ms\":1.5}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "intake_null_superseded",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":null,\"waiting_ms\":5}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "intake_string_waiting",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":\"pv-1\",\"superseded\":1,\"waiting_ms\":\"5\"}]}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "intake_sensors_as_object",
+      "block_json": "{\"state\":\"available\",\"sensors\":{}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "intake_numeric_sensor_id",
+      "block_json": "{\"state\":\"available\",\"sensors\":[{\"sensor_id\":7,\"superseded\":1,\"waiting_ms\":null}]}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "intake_state_as_number",
+      "block_json": "{\"state\":1,\"sensors\":[]}",
+      "expect": "type_invalid"
+    }
+  ],
+  "capability_posture_cases": [
+    {
+      "name": "disabled_carries_state_and_available_false",
+      "block_json": "{\"state\":\"disabled\",\"available\":false}",
+      "expect": "ok"
+    },
+    {
+      "name": "starting_carries_state_and_available_false",
+      "block_json": "{\"state\":\"starting\",\"available\":false}",
+      "expect": "ok"
+    },
+    {
+      "name": "disabled_available_true",
+      "block_json": "{\"state\":\"disabled\",\"available\":true}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "disabled_with_available_members",
+      "block_json": "{\"state\":\"disabled\",\"available\":false,\"sms_available\":true}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "disabled_without_available",
+      "block_json": "{\"state\":\"disabled\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "posture_state_fraction_number",
+      "block_json": "{\"state\":1.5,\"available\":false}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "posture_state_exponent_number",
+      "block_json": "{\"state\":1e0,\"available\":false}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "posture_state_integer_number",
+      "block_json": "{\"state\":1,\"available\":false}",
+      "expect": "type_invalid"
+    }
+  ],
+  "mqtt_ingress_cases": [
+    {
+      "name": "ingress_disabled_carries_state_only",
+      "block_json": "{\"state\":\"disabled\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "ingress_v3_heartbeat_family_accepted",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/gateway/health\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "ok"
+    },
+    {
+      "name": "ingress_v2_heartbeat_family_accepted",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/gateway/health\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "ok"
+    },
+    {
+      "name": "ingress_v3_alert_ack_and_inbound_families_accepted",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/runtime/alert-delivery/ack\":{\"payload_too_large\":1,\"volume_dropped\":2,\"member_refused\":3},\"ori/{device_id}/evidence/inbound\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "ok"
+    },
+    {
+      "name": "ingress_v2_enrichment_family_accepted",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/tier_c/enrichment/response\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "ok"
+    },
+    {
+      "name": "ingress_no_families_built_accepted",
+      "block_json": "{\"state\":\"available\",\"families\":{}}",
+      "expect": "ok"
+    },
+    {
+      "name": "ingress_runtime_to_gateway_topic_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/runtime/heartbeat\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_device_segment_substituted_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/dev-01/gateway/health\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_topic_in_neither_table_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/gateway/status\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_available_without_families_refused",
+      "block_json": "{\"state\":\"available\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_disabled_with_families_refused",
+      "block_json": "{\"state\":\"disabled\",\"families\":{}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_unknown_state_refused",
+      "block_json": "{\"state\":\"unavailable\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_family_missing_count_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/gateway/health\":{\"payload_too_large\":0,\"volume_dropped\":0}}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_family_extra_member_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/gateway/health\":{\"payload_too_large\":0,\"volume_dropped\":0,\"member_refused\":0,\"device_id\":0}}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "ingress_negative_count_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/gateway/health\":{\"payload_too_large\":0,\"volume_dropped\":-1,\"member_refused\":0}}}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "ingress_fractional_count_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/gateway/health\":{\"payload_too_large\":1.0,\"volume_dropped\":0,\"member_refused\":0}}}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "ingress_families_as_array_refused",
+      "block_json": "{\"state\":\"available\",\"families\":[]}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "ingress_family_value_not_object_refused",
+      "block_json": "{\"state\":\"available\",\"families\":{\"ori/{device_id}/gateway/health\":0}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "ingress_state_as_number_refused",
+      "block_json": "{\"state\":1}",
+      "expect": "type_invalid"
+    }
+  ],
+  "telemetry_delivery_cases": [
+    {
+      "name": "delivery_none_lost",
+      "block_json": "{\"state\":\"available\",\"lost_events\":0}",
+      "expect": "ok"
+    },
+    {
+      "name": "delivery_some_lost",
+      "block_json": "{\"state\":\"available\",\"lost_events\":42}",
+      "expect": "ok"
+    },
+    {
+      "name": "delivery_count_at_range_top",
+      "block_json": "{\"state\":\"available\",\"lost_events\":9007199254740991}",
+      "expect": "ok"
+    },
+    {
+      "name": "delivery_disabled_carries_state_only",
+      "block_json": "{\"state\":\"disabled\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "delivery_unavailable_carries_state_only",
+      "block_json": "{\"state\":\"unavailable\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "delivery_count_above_range",
+      "block_json": "{\"state\":\"available\",\"lost_events\":9007199254740992}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "delivery_count_negative",
+      "block_json": "{\"state\":\"available\",\"lost_events\":-1}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "delivery_count_in_fraction_form",
+      "block_json": "{\"state\":\"available\",\"lost_events\":3.0}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "delivery_count_with_exponent",
+      "block_json": "{\"state\":\"available\",\"lost_events\":1e2}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "delivery_count_as_string",
+      "block_json": "{\"state\":\"available\",\"lost_events\":\"3\"}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "delivery_count_as_boolean",
+      "block_json": "{\"state\":\"available\",\"lost_events\":true}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "delivery_count_null",
+      "block_json": "{\"state\":\"available\",\"lost_events\":null}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "delivery_state_as_number",
+      "block_json": "{\"state\":1}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "delivery_state_fraction_number",
+      "block_json": "{\"state\":1.5}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "delivery_block_not_object",
+      "block_json": "[]",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "delivery_state_starting_not_listed",
+      "block_json": "{\"state\":\"starting\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "delivery_unknown_state",
+      "block_json": "{\"state\":\"degraded\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "delivery_available_without_count",
+      "block_json": "{\"state\":\"available\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "delivery_disabled_with_count",
+      "block_json": "{\"state\":\"disabled\",\"lost_events\":0}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "delivery_unavailable_with_count",
+      "block_json": "{\"state\":\"unavailable\",\"lost_events\":5}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "delivery_extra_member",
+      "block_json": "{\"state\":\"available\",\"lost_events\":0,\"dropped_events\":0}",
+      "expect": "shape_invalid"
+    }
+  ],
+  "record_relay_cases": [
+    {
+      "name": "relay_none_refused",
+      "block_json": "{\"state\":\"available\",\"refused_records\":0,\"last_refusal\":null}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_disabled_carries_state_only",
+      "block_json": "{\"state\":\"disabled\"}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_reading_malformed",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"malformed\"}}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_install_status_unknown_kind",
+      "block_json": "{\"state\":\"available\",\"refused_records\":2,\"last_refusal\":{\"kind\":\"install_status\",\"reason\":\"unknown_kind\"}}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_action_log_not_owned",
+      "block_json": "{\"state\":\"available\",\"refused_records\":3,\"last_refusal\":{\"kind\":\"action_log\",\"reason\":\"not_owned\"}}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_tier_c_decision_key_not_enrolled",
+      "block_json": "{\"state\":\"available\",\"refused_records\":4,\"last_refusal\":{\"kind\":\"tier_c_decision\",\"reason\":\"key_not_enrolled\"}}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_reading_key_revoked",
+      "block_json": "{\"state\":\"available\",\"refused_records\":5,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"key_revoked\"}}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_action_log_signature_invalid",
+      "block_json": "{\"state\":\"available\",\"refused_records\":6,\"last_refusal\":{\"kind\":\"action_log\",\"reason\":\"signature_invalid\"}}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_reading_conflict",
+      "block_json": "{\"state\":\"available\",\"refused_records\":9007199254740991,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"conflict\"}}",
+      "expect": "ok"
+    },
+    {
+      "name": "relay_count_negative",
+      "block_json": "{\"state\":\"available\",\"refused_records\":-1,\"last_refusal\":null}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "relay_count_in_fraction_form",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1.0,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"malformed\"}}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "relay_count_as_string",
+      "block_json": "{\"state\":\"available\",\"refused_records\":\"1\",\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"malformed\"}}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "relay_count_null",
+      "block_json": "{\"state\":\"available\",\"refused_records\":null,\"last_refusal\":null}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "relay_count_above_range",
+      "block_json": "{\"state\":\"available\",\"refused_records\":9007199254740992,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"conflict\"}}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "relay_negative_count_before_unknown_reason",
+      "block_json": "{\"state\":\"available\",\"refused_records\":-1,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"retry_later\"}}",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "relay_refusal_as_string",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":\"malformed\"}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_refusal_as_array",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":[\"reading\",\"malformed\"]}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_kind_as_number",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":1,\"reason\":\"malformed\"}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_reason_as_number",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"reading\",\"reason\":1e0}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_reason_batch_level_not_canonical",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"not_canonical\"}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_reason_retry_later",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"retry_later\"}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_reason_case_differs",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"Malformed\"}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_kind_node_state",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"node_state\",\"reason\":\"malformed\"}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_unknown_reason_before_zero_count_tie",
+      "block_json": "{\"state\":\"available\",\"refused_records\":0,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"retry_later\"}}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_state_as_number",
+      "block_json": "{\"state\":1}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_block_not_object",
+      "block_json": "[]",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "relay_unavailable_not_listed",
+      "block_json": "{\"state\":\"unavailable\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_starting_not_listed",
+      "block_json": "{\"state\":\"starting\"}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_available_without_last_refusal",
+      "block_json": "{\"state\":\"available\",\"refused_records\":0}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_available_without_count",
+      "block_json": "{\"state\":\"available\",\"last_refusal\":null}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_disabled_with_members",
+      "block_json": "{\"state\":\"disabled\",\"refused_records\":0,\"last_refusal\":null}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_extra_member",
+      "block_json": "{\"state\":\"available\",\"refused_records\":0,\"last_refusal\":null,\"halted\":false}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_refusal_missing_reason",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"reading\"}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_refusal_carries_record_id",
+      "block_json": "{\"state\":\"available\",\"refused_records\":1,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"conflict\",\"record_id\":7}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_zero_count_with_refusal",
+      "block_json": "{\"state\":\"available\",\"refused_records\":0,\"last_refusal\":{\"kind\":\"reading\",\"reason\":\"malformed\"}}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "relay_count_without_refusal",
+      "block_json": "{\"state\":\"available\",\"refused_records\":2,\"last_refusal\":null}",
+      "expect": "shape_invalid"
+    }
+  ],
+  "safety_orphans_cases": [
+    {
+      "name": "orphans_none",
+      "block_json": "[]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_one_zone_left_binding",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3}]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_two_zones_in_zone_order",
+      "block_json": "[{\"zone_id\":\"grid-main\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":2},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":4}]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_one_zone_two_profiles_in_profile_order",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.gas.v1\",\"held_binding_seq\":5},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":5}]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_ordered_by_zone_before_profile",
+      "block_json": "[{\"zone_id\":\"grid-main\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":2},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.gas.v1\",\"held_binding_seq\":2}]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_upper_case_zone_sorts_first",
+      "block_json": "[{\"zone_id\":\"Plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":2},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":2}]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_held_seq_one",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":1}]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_held_seq_at_range_top",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":9007199254740991}]",
+      "expect": "ok"
+    },
+    {
+      "name": "orphans_held_seq_zero",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":0}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_held_seq_negative",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":-1}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_held_seq_above_range",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":9007199254740992}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_held_seq_in_fraction_form",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3.0}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_held_seq_with_exponent",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":1e2}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_held_seq_as_string",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":\"3\"}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_held_seq_as_boolean",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":true}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_held_seq_null",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":null}]",
+      "expect": "integer_invalid"
+    },
+    {
+      "name": "orphans_not_an_array",
+      "block_json": "{\"state\":\"available\"}",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "orphans_entry_not_object",
+      "block_json": "[3]",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "orphans_zone_id_as_number",
+      "block_json": "[{\"zone_id\":7,\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3}]",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "orphans_zone_id_fraction_number",
+      "block_json": "[{\"zone_id\":1.5,\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3}]",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "orphans_profile_id_null",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":null,\"held_binding_seq\":3}]",
+      "expect": "type_invalid"
+    },
+    {
+      "name": "orphans_entry_without_held_seq",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\"}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_entry_without_zone_id",
+      "block_json": "[{\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_entry_with_trip_state",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3,\"trip_state\":\"tripped\"}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_entry_with_binding_seq_name",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"binding_seq\":3}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_zones_out_of_order",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":4},{\"zone_id\":\"grid-main\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":2}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_profiles_out_of_order_in_zone",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":5},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.gas.v1\",\"held_binding_seq\":5}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_ordered_by_profile_not_zone",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.gas.v1\",\"held_binding_seq\":2},{\"zone_id\":\"grid-main\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":2}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_pair_twice",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3}]",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphans_pair_twice_under_two_bindings",
+      "block_json": "[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":3},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":4}]",
+      "expect": "shape_invalid"
+    }
+  ],
+  "orphan_claim_cases": [
+    {
+      "name": "orphan_claim_no_orphan_pair_protected",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"inactive\",\"command_status\":\"none\",\"effect_verified\":\"unknown\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":null,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"protected\"}],\"safety_orphans\":[]}",
+      "expect": "ok"
+    },
+    {
+      "name": "orphan_claim_not_orphaned_tripped_issued_matched_protected",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"tripped\",\"command_status\":\"command_issued\",\"effect_verified\":\"matched\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":1200,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"protected\"}],\"safety_orphans\":[]}",
+      "expect": "ok"
+    },
+    {
+      "name": "orphan_claim_kept_zone_orphan_unprotected",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"tripped\",\"command_status\":\"command_issued\",\"effect_verified\":\"matched\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":1200,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"unprotected\"}],\"safety_orphans\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":6}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "orphan_claim_orphan_under_qualification_unavailable",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"tripped\",\"command_status\":\"command_issued\",\"effect_verified\":\"matched\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":1200,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"fixture_accepted\",\"fixture_hash\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\",\"expires_at_ms\":1800000000000,\"sessions_used\":1,\"sessions_remaining\":3,\"min_acceptable_seq\":0},\"protection_claim\":\"unavailable\"}],\"safety_orphans\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":6}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "orphan_claim_orphan_of_another_profile_leaves_pair_protected",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"inactive\",\"command_status\":\"none\",\"effect_verified\":\"unknown\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":null,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"protected\"}],\"safety_orphans\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.gas.v1\",\"held_binding_seq\":6}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "orphan_claim_orphan_of_another_zone_leaves_pair_protected",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"inactive\",\"command_status\":\"none\",\"effect_verified\":\"unknown\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":null,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"protected\"}],\"safety_orphans\":[{\"zone_id\":\"grid-main\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":6}]}",
+      "expect": "ok"
+    },
+    {
+      "name": "orphan_claim_kept_zone_orphan_claims_protected",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"tripped\",\"command_status\":\"command_issued\",\"effect_verified\":\"matched\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":1200,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"protected\"}],\"safety_orphans\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":6}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphan_claim_untripped_orphan_entry",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"inactive\",\"command_status\":\"none\",\"effect_verified\":\"unknown\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":null,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"unprotected\"}],\"safety_orphans\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":6}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphan_claim_second_entry_orphaned_claims_protected",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"grid-main\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"inactive\",\"command_status\":\"none\",\"effect_verified\":\"unknown\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":null,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"protected\"},{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"tripped\",\"command_status\":\"command_issued\",\"effect_verified\":\"matched\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":1200,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"protected\"}],\"safety_orphans\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":5}]}",
+      "expect": "shape_invalid"
+    },
+    {
+      "name": "orphan_claim_armed_orphan_entry",
+      "block_json": "{\"safety_zones\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"activation\":\"active\",\"trip_state\":\"armed\",\"command_status\":\"none\",\"effect_verified\":\"unknown\",\"measurement_degraded\":false,\"rejected_input_active\":false,\"last_rejected_reason\":\"\",\"binding_seq\":7,\"trip_age_ms\":null,\"backend_drivability\":\"drivable\",\"operating_state_unknown\":false,\"qualification\":{\"state\":\"none\",\"fixture_hash\":\"\",\"expires_at_ms\":null,\"sessions_used\":0,\"sessions_remaining\":null,\"min_acceptable_seq\":0},\"protection_claim\":\"unprotected\"}],\"safety_orphans\":[{\"zone_id\":\"plant-room\",\"profile_id\":\"fixture.overcurrent.v1\",\"held_binding_seq\":6}]}",
+      "expect": "shape_invalid"
+    }
+  ]
+}

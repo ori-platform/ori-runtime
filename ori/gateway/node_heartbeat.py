@@ -65,20 +65,28 @@ GATEWAY_FLOOR_RELEASE: str | None = "v1.0.0"
 
 #: runtime-health/v4 tokens adopted gateway first, which the floor's gateway
 #: release accepts. Named in the snapshot and on the wire only under a floor.
-#: Only `degraded` ones: a local `critical` is still published as `degraded`
-#: (`_mapped`), and gateway-api/v2 refuses a token more severe than `status`.
 CLOCK_REFUSED = "gateway_publication_clock_refused"
 REGISTRATION_OVERDUE = "evidence_registration_overdue"
 DELIVERY_STOPPED = "evidence_delivery_stopped"
 APPLICATION_DEFECT = "evidence_application_defect"
+SIGNING_DOMAINS_UNDECLARED = "firmware_signing_domains_undeclared"
+SUBSYSTEM_STARTING = "subsystem_starting"
 FLOOR_DEGRADATION_REASONS: frozenset[str] = frozenset(
     {
         CLOCK_REFUSED,
         REGISTRATION_OVERDUE,
         DELIVERY_STOPPED,
         APPLICATION_DEFECT,
+        SIGNING_DOMAINS_UNDECLARED,
+        SUBSYSTEM_STARTING,
     }
 )
+
+#: Floor tokens the snapshot names and the heartbeat withholds: a local
+#: `critical` is still published as `degraded` (`_mapped`), and gateway-api/v2
+#: refuses a heartbeat whose token is more severe than its `status`.
+SUBSYSTEM_STATE_UNKNOWN_CRITICAL = "subsystem_state_unknown_critical"
+SNAPSHOT_ONLY_REASONS: frozenset[str] = frozenset({SUBSYSTEM_STATE_UNKNOWN_CRITICAL})
 
 DEGRADATION_REASONS: frozenset[str] = frozenset(
     {
@@ -88,10 +96,17 @@ DEGRADATION_REASONS: frozenset[str] = frozenset(
 
 
 def adopted_degradation_reasons() -> frozenset[str]:
-    """The tokens this build may name: v1's, plus the floor's when one is named."""
+    """The tokens a heartbeat may carry: v1's, plus the floor's when one is named."""
     if GATEWAY_FLOOR_RELEASE is None:
         return DEGRADATION_REASONS
     return DEGRADATION_REASONS | FLOOR_DEGRADATION_REASONS
+
+
+def snapshot_degradation_reasons() -> frozenset[str]:
+    """The tokens the snapshot may name: the heartbeat's, plus those it withholds."""
+    if GATEWAY_FLOOR_RELEASE is None:
+        return DEGRADATION_REASONS
+    return adopted_degradation_reasons() | SNAPSHOT_ONLY_REASONS
 
 
 DEGRADATION_REASONS_MAX = 16
@@ -119,6 +134,8 @@ def _wire_degradation_reasons(raw: Any) -> list[str]:
             logger.warning(
                 "[runtime-heartbeat] dropping non-string degradation reason %r", item
             )
+            continue
+        if item in SNAPSHOT_ONLY_REASONS:
             continue
         if item not in vocabulary:
             # Never emitted: a receiver is contractually required to refuse

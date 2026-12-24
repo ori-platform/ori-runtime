@@ -100,8 +100,7 @@ async def test_an_undeclared_device_is_named_from_its_acceptance(
     assert liveness["undeclared_device_ids"] == [DEVICE]
     assert snapshot["status"] == "degraded"
     assert snapshot["critical"] is False
-    # Adopted gateway first: no gateway accepts the token yet.
-    assert snapshot["degradation_reasons"] == []
+    assert snapshot["degradation_reasons"] == ["firmware_signing_domains_undeclared"]
 
 
 async def test_a_declaring_device_is_not_named(

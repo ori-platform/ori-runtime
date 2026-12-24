@@ -339,8 +339,19 @@ release is cut.
   discarded and counted at shutdown, and `drain` has one deadline. Readings
   that join an unresolved holder write one contributor row per trigger, not
   one per reading, and each joining event still forecloses while open. The
-  counts are held for runtime-health/v5's `event_intake` block, which this
-  release does not serve yet. Refs ori-runtime #661.
+  health socket reports the counts per sensor in runtime-health/v5's
+  `event_intake` block: `superseded` since the process started, and
+  `waiting_ms` for a reading now waiting. The block is local only, decides no
+  condition and never reaches a gateway. Refs ori-runtime #661.
+- **Health names three more conditions.** `degradation_reasons` now names
+  `firmware_signing_domains_undeclared` for a firmware device whose manifest
+  does not declare the signing domains and, for the firmware liveness and
+  alert outbox blocks, `subsystem_starting` while one is still starting and
+  `subsystem_state_unknown_critical` when one cannot be read. The heartbeat
+  carries the first two. It withholds the third, which is critical, because it
+  still publishes a local `critical` as `degraded` and a gateway refuses a
+  token more severe than the heartbeat's status. Severities are unchanged.
+  Refs ori-runtime #955.
 
 - **A phone approval reply needs its ask's reply code** (tier-c-approval/v2,
   tier-c-approvers/v2). Each phone ask, Tier B or Tier C, carries an
