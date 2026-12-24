@@ -2506,6 +2506,7 @@ def install_composed_release(
     preparer: OfflineReleasePreparer | None = None,
     health_verifier: RuntimeHealthVerifier | None = None,
     post_activation: PostActivation | None = None,
+    record_operator: Callable[[], Callable[[], None]] | None = None,
 ) -> ComposedInstallResult:
     """Compose release, config, unit, health, and enablement as one transaction."""
     config_path = layout.data / "ori.yaml"
@@ -2525,8 +2526,7 @@ def install_composed_release(
         expected_device_id=values.device_id,
     )
     rollbacks: list[Callable[[], None]] = []
-    # Lists, not nonlocals: install_release calls these steps, and a checker
-    # that cannot see those writes would treat the result below as unreachable.
+    # Lists, not nonlocals: a checker cannot see writes install_release makes.
     health: list[dict[str, object]] = []
     persistence: list[BootPersistence] = []
 
@@ -2556,6 +2556,8 @@ def install_composed_release(
                 )
             )
             rollbacks.append(service_manager.install_unit(rendered))
+            if record_operator is not None:
+                rollbacks.append(record_operator())
         except Exception:
             rollback_assets()
             raise
@@ -2570,11 +2572,9 @@ def install_composed_release(
             raise LinuxInstallError(
                 "service_start_failed", "system service is not enabled for boot"
             )
-        # Diagnostics run inside the transaction so that an installation which
-        # is not actually usable is rolled back rather than reported healthy.
+        # Diagnostics run inside the transaction, so an unusable installation is
+        # rolled back. The hook registers each undo as it goes.
         if post_activation is not None:
-            # The hook registers its own undo as it goes, so anything it has
-            # already changed is reverted if a later step fails.
             post_activation(release, rollbacks.append)
 
     install = install_release(

@@ -5,6 +5,16 @@ release is cut.
 
 ## Added
 
+- **A system install records the operator identity.** `--operator-uid <user id>`
+  on `ori install` and `ori-install-linux install` writes `operator-uid` at the
+  install root, so the runtime admits that user, besides root, to its operator
+  socket, where an uncertain Tier C dispatch is reconciled. It opens no access
+  to `/opt/ori`, so a non-root operator still cannot run the bridge installed
+  there. The value is only ever the one given: an invalid
+  one refuses the install before anything is changed, a run without it leaves
+  the file as it is, a rollback restores the earlier file, and uninstall removes
+  it. `ori doctor` reports `operator.identity` as `installed`, `missing` or
+  `invalid`, never the user ID; only `invalid` is a warning.
 - **Declined Tier C proposals are attested.** A proposal that closes as
   `proposal_expired`, `proposal_aborted_restart`, or, on a turned-down `yes`,
   `approval_binding_changed` or `proposal_blocked_uncertain_outcome`, is

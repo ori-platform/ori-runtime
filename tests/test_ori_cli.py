@@ -1229,6 +1229,7 @@ def test_every_exposed_option_is_forwarded(tmp_path: Path) -> None:
         location="Lagos",
         deployment_type="server",
         operator_contact="ops@example.com",
+        operator_uid="",
         service_user="ori-runtime",
         root="/opt/ori",
         allow_downgrade=True,
@@ -1251,6 +1252,8 @@ def test_every_exposed_option_is_forwarded(tmp_path: Path) -> None:
         ("--root", "/opt/ori"),
     ):
         assert argv[argv.index(option) + 1] == value, f"{option} not forwarded"
+    # Even an empty value reaches the installer that refuses it.
+    assert "--operator-uid=" in argv
     for flag in (
         "--unattended",
         "--generate-device-id",

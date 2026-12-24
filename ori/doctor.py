@@ -724,6 +724,51 @@ def check_permissions(identity: InstallIdentity) -> list[DoctorCheck]:
     ]
 
 
+def check_operator_identity(identity: InstallIdentity) -> list[DoctorCheck]:
+    """Whether the runtime has an operator identity to admit besides root.
+
+    Judged by the runtime's own reader, for the service account. The user ID is
+    never reported. A user-scope install can hold no operator identity, and an
+    unresolvable service account is `check_permissions`' failure.
+    """
+    from ori.operator_socket import (  # local import: only this check needs it
+        OPERATOR_UID_FILE,
+        read_operator_uid,
+    )
+
+    service = resolve_service_identity(identity)
+    if identity.scope != "system" or service is None:
+        return []
+    path = identity.install_root / OPERATOR_UID_FILE
+    accepted = read_operator_uid(identity.install_root, service_uid=service.uid)
+    if not os.path.lexists(path):
+        state, status = "missing", PASS
+        message = (
+            "No operator identity is installed; the operator socket admits root alone."
+        )
+        remedy = ""
+    elif accepted is None or not _grants(path, service, READ):
+        state, status = "invalid", WARN
+        message = (
+            f"The runtime does not accept {shown(path)}; the operator socket "
+            "admits root alone."
+        )
+        remedy = "Re-run the install with --operator-uid to replace it."
+    else:
+        state, status = "installed", PASS
+        message = "An operator identity is installed for the operator socket."
+        remedy = ""
+    return [
+        DoctorCheck(
+            name="operator.identity",
+            status=status,
+            message=message,
+            remedy=remedy,
+            details={"state": state},
+        )
+    ]
+
+
 def _integrity_violation(
     identity: InstallIdentity, service: ServiceIdentity
 ) -> tuple[Path, str] | None:
@@ -1091,6 +1136,7 @@ def run_doctor(
     checks.extend(check_service(identity, active))
     checks.extend(check_runtime(identity, expected_device_id, active))
     checks.extend(check_permissions(identity))
+    checks.extend(check_operator_identity(identity))
     return checks
 
 
