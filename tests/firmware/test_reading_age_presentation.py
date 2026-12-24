@@ -44,6 +44,7 @@ from tests.firmware.test_telemetry import (
     signed_envelope,
 )
 from tests.host_tier_c_approver import install
+from tests.targets import TargetedDispatcher
 from tests.test_action_dispatcher import FakeSkill, _result
 from tests.waiting import drained
 
@@ -116,7 +117,7 @@ async def _approval_body(
     clock.now += 2 * SECOND  # reasoning, before the request is composed
 
     sender = AsyncMock()
-    dispatcher = ActionDispatcher(
+    dispatcher = TargetedDispatcher(
         state_store=store,
         alert_sender=sender,
         config={"operator_contact": "+234800000000", "device_timezone": "UTC"},
@@ -216,7 +217,7 @@ def test_a_statement_that_cannot_be_composed_claims_no_time() -> None:
     def broken(_reading: Any, _timezone: str) -> str | None:
         raise RuntimeError("tracker unavailable")
 
-    dispatcher = ActionDispatcher(
+    dispatcher = TargetedDispatcher(
         state_store=None, alert_sender=AsyncMock(), measured_time=broken
     )
     body = dispatcher._format_approval_message(
@@ -248,7 +249,7 @@ def test_a_reading_that_reports_its_own_time_keeps_it_under_the_firmware_stateme
     from ori.network.events import SensorReading
 
     tracker = ReadingAgeTracker(LivenessTable(per_device_bound=8, total_bound=64))
-    dispatcher = ActionDispatcher(
+    dispatcher = TargetedDispatcher(
         state_store=None,
         alert_sender=AsyncMock(),
         measured_time=functools.partial(measured_statement, tracker),

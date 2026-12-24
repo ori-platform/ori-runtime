@@ -15,7 +15,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from ori.reasoning.action_dispatcher import ActionDispatcher, ActionTier, SkillContext
+from ori.reasoning.action_dispatcher import ActionTier, SkillContext
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.test_action_dispatcher import FakeSkill, _event, _mock_store, _result
 from tests.waiting import drained
 

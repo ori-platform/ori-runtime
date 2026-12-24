@@ -107,10 +107,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ori.actions.alert_delivery import AlertSendReceipt, InboundApprovalResponse
 from ori.actions.alert_failover import AlertFailoverSender
-from ori.actions.coap import CoAPAction, coap_backend_available
+from ori.actions.coap import (
+    CoAPAction,
+    CoAPCommandTarget,
+    coap_backend_available,
+)
 from ori.actions.commissioned_actuator import CommissionedActuator
 from ori.actions.logger import LoggerAction
-from ori.actions.process_manager import ProcessManagerAction
+from ori.actions.process_manager import ProcessManagerAction, ProcessTarget
 from ori.actions.relay import RelayAction
 from ori.actions.sms import SMSAction
 from ori.actions.system_control import SystemControlAction
@@ -120,6 +124,7 @@ from ori.gateway.firmware_commands import (
 )
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
 from ori.reasoning.action_registry import capability
+from ori.reasoning.action_targets import on_target, resolve_target
 from ori.reasoning.elevator import SkillContext
 from ori.runtime import OriRuntime
 from ori.security.approvers.forms import PhoneIngress
@@ -149,6 +154,7 @@ from tests.package_layout import (
     runtime_tree,
 )
 from tests.store_layout import state_store_classes, state_store_modules
+from tests.targets import ProcessHandle
 from tests.waiting import drained, latency_bounds_apply, settle
 
 
@@ -1422,7 +1428,7 @@ def _context(runtime: OriRuntime, *, source: str | None, approval: bool) -> Any:
     event.event_id = str(uuid.uuid4())
     event.context = {
         "terminate_process": {"pid": 40_000 + serial, "name": "boundary-probe"},
-        "reset_kernel_subsystem": "boundary-probe",
+        "reset_kernel_subsystem": "i2c-bcm2835",
     }
     skill = type(
         "_BoundarySkill",
@@ -1995,6 +2001,7 @@ def _fold(text: str) -> str:
     # it is folded only for that reason; the rest of the message is compared.
     text = re.sub(r"Measured: [^\\\n]*", "Measured: <measured>", text)
     text = re.sub(r"\b\d{1,2}:\d{2}\b", "<hh:mm>", text)
+    text = re.sub(r"pid 4\d{4}\b", "pid N", text)
     return re.sub(r"\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b", "<day>", text)
 
 
@@ -2090,10 +2097,10 @@ def _install_leaves(
         # per-context pid folded, so the same route from two sources must ask
         # for the same act.
         asked = sorted(
-            [(f"#{index}", value) for index, value in enumerate(args)]
-            + [
-                (key, "probe-pid" if key == "pid" else value)
-                for key, value in kwargs.items()
+            (key, "probe-process" if isinstance(value, ProcessTarget) else value)
+            for key, value in [
+                *((f"#{index}", value) for index, value in enumerate(args)),
+                *kwargs.items(),
             ]
         )
         _record(f"{_leaf}@{tag(_self)}{asked}")
@@ -2120,6 +2127,21 @@ def _install_leaves(
             name,
             functools.partialmethod(_accept, _leaf=f"{owner.__name__}.{name}"),
         )
+
+    # No process runs at a probe's pid, and CoAP is on only where its backend
+    # is installed.
+    monkeypatch.setattr(
+        CoAPAction,
+        "resolve",
+        lambda _self, name, _payload=None: CoAPCommandTarget(
+            name, "coap://192.0.2.10/probe", "POST", b"{}", b"{}"
+        ),
+    )
+    monkeypatch.setattr(
+        ProcessManagerAction,
+        "resolve",
+        lambda _self, pid, name: ProcessTarget(pid, name, ProcessHandle(pid)),
+    )
 
     real_command = CommissionedActuator.command
     real_log = LoggerAction.log_override
@@ -2298,9 +2320,9 @@ async def test_registered_executors_never_reach_the_confirmation_gate(
             label = f"executor {action} source={source or 'local'}"
             token = _open_window(label)
             try:
-                outcome = executor(
-                    action, _context(runtime, source=source, approval=False)
-                )
+                context = _context(runtime, source=source, approval=False)
+                target = resolve_target(dispatcher._resource_resolvers, action, context)
+                outcome = executor(action, on_target(context, target))
                 if asyncio.iscoroutine(outcome) or isinstance(outcome, asyncio.Future):
                     await outcome
             except Exception:

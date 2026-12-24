@@ -14,8 +14,8 @@ def pre_trigger_eval(context):
     Called before trigger condition evaluation.
     Computes write_rate_mb_per_min from cumulative disk_write_mb delta.
     Injects derived values into context so YAML conditions can use them.
-    Sets terminate_target_resolved from the executor's own target resolution,
-    so the Tier C trigger proposes only a termination that names a process.
+    Sets terminate_target_resolved when the event names one process, so the
+    Tier C trigger proposes only a termination that names a process.
     """
     pid, _name = process_target_from_context(context)
     context.derived["terminate_target_resolved"] = pid is not None

@@ -515,6 +515,16 @@ class WhatsAppAction:
         """Submit a business-initiated alert through an approved template."""
 
         begun = await begin_attempt("whatsapp")
+        if alert.sms_only:
+            logger.warning(
+                "WhatsAppAction.submit: the approval template cannot name the "
+                "whole target; not sent on WhatsApp"
+            )
+            refusal = AlertSendReceipt.refused(
+                channel="whatsapp", error="target_not_shown_whole"
+            )
+            settle_attempt(begun, refusal)
+            return refusal
         template_id = self._templates.get(alert.intent.value, "")
         if not template_id:
             logger.error(

@@ -68,8 +68,18 @@ from ori.reasoning.action_taken import (
     NO_EXECUTOR,
     NOT_PERFORMED,
     PROPOSAL_NOT_COMMITTED,
+    REFUSED_UNRESOLVED,
+    REPORTED_BY_EXECUTOR,
     SUPPRESSED,
     UNRECORDED_SUFFIX,
+)
+from ori.reasoning.action_targets import (
+    ActionTarget,
+    asked_action,
+    on_target,
+    resolve_target,
+    run_executor,
+    target_refusal,
 )
 from ori.reasoning.approval_ask import ApprovalAsk, SentAsk, submit_ask
 from ori.reasoning.approval_bounds import MAX_PROPOSAL_LIFETIME_S
@@ -79,7 +89,11 @@ from ori.reasoning.approval_replies import (
     names_another_proposal,
     storable_reply,
 )
-from ori.reasoning.approval_sms import compose_approval_sms, expiry_window
+from ori.reasoning.approval_sms import (
+    compose_approval_sms,
+    expiry_window,
+    visible_identifier,
+)
 from ori.reasoning.dispatch_plan import (
     is_informational as plan_is_informational,
 )
@@ -385,34 +399,19 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         self._binding_view = binding
 
     def register_resource_resolver(self, action: str, resolver: Any) -> None:
-        """Say what *action* drives on this device, resolved per dispatch.
+        """Say what *action* acts on, resolved per dispatch.
 
-        An action whose target is chosen at dispatch time — a CoAP command named
-        by the event, a process named by a hook — cannot have its resource read
-        from static configuration. The resolver is registered beside the
-        executor so one resolution answers both what will be driven and what was
-        admitted; a second, independent guess is how every configured CoAP
-        command came to be treated as one act.
+        *resolver* takes the dispatch's context and returns an ``ActionTarget``
+        or None: what the gate admits, an ask names and the executor acts on.
         """
         self._resource_resolvers[action] = resolver
 
-    def _resource_for(self, action: str, context: Any) -> Any:
+    def _resource_for(self, action: str, target: ActionTarget | None) -> Any:
         """What *action* drives here, or None when it drives nothing."""
         if self._resource_gate is None:
             return None
         binding = self._binding_view
-        parts: dict[str, Any] = {}
-        resolver = self._resource_resolvers.get(action)
-        if resolver is not None:
-            try:
-                resolved = resolver(context)
-            except Exception:
-                logger.exception(
-                    "ActionDispatcher: resource resolver failed for action=%r", action
-                )
-                resolved = None
-            if isinstance(resolved, dict):
-                parts = resolved
+        parts = {} if target is None else target.resource
         return resource_identity(
             action,
             zone_identity_key=getattr(binding, "zone_identity_key", None),
@@ -922,36 +921,37 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         # Resource admission. Contention is decided on the resource an action
         # drives, never on its name: two names can be one act, and one name can
         # be two acts on different zones.
-        identity = self._resource_for(action, context)
+        target = resolve_target(self._resource_resolvers, action, context)
+        context = on_target(context, target)
+        identity = self._resource_for(action, target)
         gate = self._resource_gate
+        awaits_operator = tier == ActionTier.HARD_PHYSICAL or (
+            tier == ActionTier.SOFT_PHYSICAL and self._tier_b_requires_approval(context)
+        )
+        # Governed: a CoAP command is refused there, never asked about.
+        governed = tier == ActionTier.HARD_PHYSICAL and is_physical(action)
+        refused = target_refusal(action, target, asks=awaits_operator and not governed)
         if identity is None and gate is not None and not plan_is_informational(action):
-            # The gate is configured and this action's resource could not be
-            # established. Executing anyway is the one shape of failure this
-            # boundary exists to prevent: an action that looks arbitrated and is
-            # not. Only an action the registry proves inert legitimately has no
-            # resource.
+            refused = refused or REFUSED_UNRESOLVED
+        if refused:
             logger.error(
-                "ActionDispatcher: refusing action=%r at Tier %s — its resource "
-                "could not be resolved, so it cannot be admitted against one",
+                "ActionDispatcher: refusing action=%r at Tier %s — %s",
                 action,
                 tier,
+                refused,
             )
             unresolved = ActionResult(
                 action_name=action,
                 tier=tier,
                 executed=False,
                 approved=None,
-                action_taken="refused_unresolved_resource",
+                action_taken=refused,
                 timestamp=now_ms(),
             )
             await self._record(unresolved, context, record)
             return unresolved
 
         gate_token: Any = None
-        # Bound before the branch that sets it: it is read below under a
-        # `gate_token is not None` guard that happens to short-circuit today,
-        # and a reader should not have to prove that to know this is safe.
-        awaits_operator = False
         if identity is not None and gate is not None:
             contributor = Contributor(
                 skill_name=str(
@@ -964,10 +964,6 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
                 tier_d_granted=tier == ActionTier.SAFETY_CRITICAL,
                 record_key=meta.key,
                 record_future=record,
-            )
-            awaits_operator = tier == ActionTier.HARD_PHYSICAL or (
-                tier == ActionTier.SOFT_PHYSICAL
-                and self._tier_b_requires_approval(context)
             )
             decision = await gate.request(
                 identity, tier, contributor, awaits_operator=awaits_operator
@@ -1077,11 +1073,9 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
                     )
 
             elif tier == ActionTier.HARD_PHYSICAL:
-                # Always approval workflow — no exception, no config override.
-                # A physical action is admitted under tier-c-approval/v1 on its
-                # commissioned zone; a host-state action stays on the existing
-                # workflow.
-                if is_physical(action):
+                # Always an approval workflow, whatever the config says: governed
+                # on its commissioned zone (tier-c-approval/v1), or the host-state one.
+                if governed:
                     action_result = await self._governed_approval_workflow(
                         action,
                         context,
@@ -1415,13 +1409,14 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
                     logger.info(
                         "ActionDispatcher: executing action %r (tier=%s)", action, tier
                     )
-                maybe_ok = await executor(action, context)
+                maybe_ok = await run_executor(
+                    executor, self._resource_resolvers, action, context
+                )
                 if maybe_ok == SUPPRESSED:
-                    # Deliberate non-action: nothing was attempted and nothing
-                    # went wrong, which is not what a bare False records.
+                    # Deliberate non-action, which a bare False does not record.
                     suppressed = True
-                elif maybe_ok in (NOT_PERFORMED, DISPATCH_OUTCOME_UNKNOWN):
-                    reported = maybe_ok
+                elif maybe_ok in REPORTED_BY_EXECUTOR:
+                    reported = str(maybe_ok)
                 elif maybe_ok is not False:
                     executed = True
             else:
@@ -1481,8 +1476,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             approved=None,  # no approval step for A/B/D
             action_taken=(
                 reported
-                if reported
-                else _action_taken(
+                or _action_taken(
                     action,
                     executed=executed,
                     suppressed=suppressed,
@@ -2704,9 +2698,15 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
         seconds: int,
     ) -> OutboundAlert:
         """The approval request for *ids* (device, proposal, whether Tier C), with
-        *seconds* left; a governed proposal's *row* adds its zone and expiry.
+        *seconds* left; it names the action's target, and a governed proposal's
+        *row* adds its zone and expiry.
         It carries the proposal's reply code, the same on every resend."""
         (device_id, proposal_id, tier_c), tz = ids, self._config.get("device_timezone")
+        zone = None if row is None else str(row["zone_id"])
+        action = asked_action(action, context)
+        named = visible_identifier(f"{action} on zone {zone}" if zone else action)
+        # The console's ask is this line; the other channels carry the message.
+        logger.info("ActionDispatcher: proposal_id=%s asks to %s", proposal_id, named)
         code = self._reply_codes.issue(proposal_id, self._proposal_deadlines)
         detected_at_ms = event_received_at_ms(context.event)
         message = self._format_approval_message(
@@ -2719,7 +2719,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             reply_code=code,
             received_at_ms=detected_at_ms,
             reading=context.event.reading if context.event else None,
-            zone=None if row is None else str(row["zone_id"]),
+            zone=zone,
             expires_at_ms=None if row is None else int(row["expires_at_ms"]),
         )
         # The provider template reads "Ori proposes {action} at {time}": the
@@ -2728,7 +2728,7 @@ class ActionDispatcher(PolicyAndCapability, ActionRecording):
             intent=AlertIntent.TIER_C_APPROVAL,
             sms_body=message,
             template_variables=(
-                action,
+                named,
                 self._config.get("device_location") or device_id,
                 self._format_local_time(detected_at_ms, tz or "Africa/Lagos"),
                 code,

@@ -31,6 +31,7 @@ from ori.reasoning.tier_c_safe_default_notice import (
 from ori.runtime._alert_text import resolve_notice_kind
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
+from tests.targets import FixedTarget
 from tests.test_tier_c_governed_approval import (
     _dispatcher,
     _event,
@@ -164,7 +165,7 @@ async def _host(
 
     dispatcher.register_executor(action, act)
     dispatcher.register_resource_resolver(
-        action, lambda _context: {"target": "pid:4242"}
+        action, lambda _context: FixedTarget(resource={"target": "pid:4242"})
     )
     await asyncio.wait_for(
         dispatcher.dispatch(

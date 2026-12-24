@@ -653,6 +653,33 @@ release is cut.
   into its answer is not supported. With causal memory enabled (it is off by
   default), an answer cached before the upgrade can still be replayed. Closes ori-runtime #1447.
 
+- **An approval ask names its target, and the act runs on that target only.**
+  The ask for `terminate_process`, `reset_kernel_subsystem` or a Tier B
+  `coap_command` named the action and the site, and the target was chosen again
+  after the reply. It is now resolved once, before the ask, which names it on
+  SMS, WhatsApp and the console: the pid and process name, the kernel subsystem,
+  or the CoAP command with its method, host and payload, and no credential it can
+  recognise. One that cannot be resolved is not asked about and runs nothing
+  (`refused_unresolved_resource`), and one that changed since is refused
+  (`refused_target_changed`); after an answered ask that spends the trigger's
+  cooldown, so the next reading does not ask again. A target that cannot be shown
+  whole and safely is not asked about (`refused_target_not_shown`): a process name
+  over 128 characters, with a non-ASCII or control character, or with no letter or
+  digit; a CoAP payload an event or reading chose that differs from the command's
+  configured one in more than its numbers, or one over 64 characters, with any but
+  letters, digits, single spaces and `_ . , : { } [ ] " + = - / %`, or holding a
+  word such as `token`, `password`, `key`, `pin`, `code`, `otp` or `psk`.
+  Configure one command per state instead of wording its payload in an event. A
+  governed relay ask already named its zone on SMS; the WhatsApp template, the console and the LAN
+  app's summary now name it too. An action and target that do not fit the
+  WhatsApp template's 64 characters are asked on SMS only, and a proposal that
+  does not fit the LAN summary is not shown there. The template body is
+  unchanged. Closes ori-runtime #1431.
+- **`terminate_process` compares the process start time.** A new process with
+  the same name at a reused pid passed the check and was terminated. The pid,
+  name and start time are now compared immediately before the signal, with or
+  without an ask. A process that has already ended is recorded as not
+  terminated, where it was recorded as executed. Closes ori-runtime #1433.
 - **A binding revision's changed field is decided by its canonical bytes**
   (commissioned-safety-binding/v3, ori-specs #883). A sensor field, actuator
   identity or mapping revised from `0.0` to `-0.0` is a change, so its proof

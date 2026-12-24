@@ -122,7 +122,7 @@ restart, a missed inbound poll, or a second device.
 | --- | --- |
 | `startup` | site (80), connected sensor count (4), active rule count (4) |
 | `tier_a_alert` | configured-risk category (64), site (80), timestamp (32) |
-| `tier_c_approval` | proposed action (64), site (80), timestamp (32), reply code (16), expiry (24) |
+| `tier_c_approval` | proposed action and its target (64), site (80), timestamp (32), reply code (16), expiry (24) |
 | `tier_c_escalation` | proposal ID (16), site (80), timestamp (32), safe-default outcome (16) |
 
 Submit these four exact English (`en`) utility templates. The names are
@@ -138,10 +138,18 @@ the contract the runtime currently emits:
 
 Use representative samples when Twilio asks for placeholder examples: `Ikeja
 Office`, `4`, `3`; `overcurrent`, `Ikeja Office`, `2026-08-29 17:00 WAT`;
-`open safety circuit`, `Ikeja Office`, `2026-08-29 17:00 WAT`, `AB12CD34`,
+`trip_relay on zone main-distribution`, `Ikeja Office`, `2026-08-29 17:00 WAT`, `AB12CD34`,
 `5 min, at 17:05`; and `AB12CD34`, `Ikeja Office`, `2026-08-29 17:05 WAT`, `completed`.
 Do not change wording after approval without versioning the template name and
 reviewing the matching runtime intent.
+
+The approval template's first variable names the action and the target the act
+will use: `trip_relay on zone main-distribution`, `terminate_process on pid 4242
+(Zoom)`, `reset_kernel_subsystem on i2c-bcm2835`, or a CoAP command with its
+method, host and payload. An ask whose action and target do not fit the 64
+characters whole and unaltered is not sent on WhatsApp, since a shortened target
+could read as another one: the runtime logs that and asks on SMS. With no SMS
+channel configured, nobody is asked, and the proposal ends undelivered.
 
 The approval template's fifth variable is the expiry as the SMS states it: the
 window in whole minutes, rounded down, and the local time it ends (`5 min, at

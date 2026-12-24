@@ -21,7 +21,6 @@ from ori.network.events import (
     SensorReading,
     StoredReading,
 )
-from ori.reasoning.action_dispatcher import ActionDispatcher
 from ori.reasoning.capability_posture import CapabilityPosture
 from ori.reasoning.elevator import IntelligenceElevator, SkillContext
 from ori.reasoning.local_llm import (
@@ -34,6 +33,7 @@ from ori.reasoning.rule_engine import RuleResult
 from ori.skills.loader import Skill, SkillLoader, Trigger
 from ori.state.store import StateStore
 from tests.host_tier_c_approver import install
+from tests.targets import TargetedDispatcher as ActionDispatcher
 from tests.waiting import drained
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
