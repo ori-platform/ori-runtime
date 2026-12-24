@@ -974,7 +974,7 @@ class TestAStoreThatWillNotAnswerIsReported:
         self, monkeypatch: Any
     ) -> None:
         monkeypatch.setattr(
-            "ori.reasoning.action_dispatcher._dispatcher._ATTESTATION_BOUND_S", 0.2
+            "ori.reasoning.action_dispatcher._recording._ATTESTATION_BOUND_S", 0.2
         )
         store = _RecordStore()
         signer = _Signer(block=True)

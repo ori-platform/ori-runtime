@@ -25,9 +25,13 @@ this document lands on (4,990 lines; the class runs 488–4990).
   package's re-exports as it holds `ori.runtime`'s.
 - **Step 2, the missing pins,** has landed. Every ordering below names the test
   that pins it.
-- **Step 3, the leaves,** has begun. Policy and capability is
-  `PolicyAndCapability` in `_policy.py`, a base of `ActionDispatcher`;
+- **Step 3, the leaves,** has landed. Policy and capability is
+  `PolicyAndCapability` in `_policy.py` and action recording is
+  `ActionRecording` in `_recording.py`, each a base of `ActionDispatcher`.
   `_sync_policy_led_state` stays in the core, because `__init__` calls it.
+  `_stamp_correlation_id` and `_RecordMeta` moved to the core, because
+  recording and the record writer both read them. The attestation messages are
+  logged under `ori.reasoning.action_dispatcher._recording`.
 
 ## The shape of the split
 
@@ -60,13 +64,15 @@ methods' own lines; module-level helpers are listed where they go.
 | 7 | Host-state approval workflow | Tier C host actions and Tier B with approval: ask, decide, act or run the safe default, resolve on any failure | `_approval_workflow` 1821–1901, `_record_decision_after_failure` 1903–1936, `_resolve_failed_approval` 1990–2023, `_run_approval_workflow` 3517–4035; `_ApprovalProgress` 370–381 | 668 | `_host_approval.py` |
 | 8 | Governed Tier C workflow | A physical Tier C action on a commissioned zone under `tier-c-approval/v1`: proposal row, admission transaction, live dispatch, outcome append | `tier_c_outcome_held_live` 2075–2082, `_governed_facts` 2084–2096, `_authority_now` 2098–2129, `_policy_inputs` 2131–2140, `_governed_notify` 2142–2169, `_close_now` 2171–2246, `_governed_approval_workflow` 2317–2509, `_run_governed_workflow` 2511–2975, `_governed_listen` 2977–3037, `_dispatch_admitted` 3039–3192, `_record_outcome` 3194–3263; `_PENDING_OUTCOME_CEILING` 137, `_MAX_REPLIES_PER_PROPOSAL` 141; the pre-act refusals, the dispatch marker and the live settlement are already in `tier_c_settlement.py` | 1,110 | `_governed.py` |
 | 9 | Tier C recovery and reconciliation | Settle a previous process's proposals at start, close open ones at stop, reconcile uncertain dispatches, report `action_records` | `action_records` 2027–2053, `action_records_degrade_health` 2055–2063, `mark_tier_c_recovery_failed` 2065–2073, `recover_tier_c_at_start` 3265–3363, `_recovery_context` 3365–3381, `_abort_open_proposal` 3383–3418, `close_open_proposals` 3420–3427, `reconcile_tier_c` 3429–3479, `reconcile_from_commissioned_feedback` 3481–3515 | 291 | `_recovery.py` |
-| 10 | Record writer | The ordered, bounded writer the records of acts go through, and the awaited writes the host-state workflow's decision and override records take before it reports; shutdown drain and loss accounting; the override, decision and rejection records | `pending_record_count` 780–782, `record_backlog` 784–793, `decision_records_lost` 795–797, `_note_decision_lost` 799–800, `drain_records` 802–810, `abandon_records` 812–835, `_defer_record` 837–881, `_record` 883–895, `_record_after_holder` 897–930, `_log_tier_d_override_for` 932–941, `_log_tier_d_override` 943–955, `_defer_tier_c_decision`, `_log_tier_c_decision` (a delegate to `tier_c_decision_record.log_tier_c_decision`), `_begin_override`, `_await_writes`, `_store_rejection_pattern` 4264–4340; `_receipt_audit_fields` 213–222, `_stamp_correlation_id` 301–308, `_RecordMeta` 361–367, `_RECORD_QUEUE_CEILING` 157 | 426 | `_records.py` |
+| 10 | Record writer | The ordered, bounded writer the records of acts go through, and the awaited writes the host-state workflow's decision and override records take before it reports; shutdown drain and loss accounting; the override, decision and rejection records | `pending_record_count` 780–782, `record_backlog` 784–793, `decision_records_lost` 795–797, `_note_decision_lost` 799–800, `drain_records` 802–810, `abandon_records` 812–835, `_defer_record` 837–881, `_record` 883–895, `_record_after_holder` 897–930, `_log_tier_d_override_for` 932–941, `_log_tier_d_override` 943–955, `_defer_tier_c_decision`, `_log_tier_c_decision` (a delegate to `tier_c_decision_record.log_tier_c_decision`), `_begin_override`, `_await_writes`, `_store_rejection_pattern` 4264–4340; `_receipt_audit_fields` 213–222, `_RECORD_QUEUE_CEILING` 157 | 426 | `_records.py` |
 | 11 | Action recording and attestation | What one action-log row holds, and signing it into the evidence chain | `_log_action` 4627–4804, `_build_firmware_registration_snapshot` 4806–4828, `_attest_action` 4830–4950, `_firmware_source_confirmed` 4952–4985, `_resolve_state_store` 4987–4990; `_input_attestation_evidence` 225–250, `_input_firmware_freshness` 253–275, `_ATTESTATION_BOUND_S` 153, `_INPUT_*` 165–166 | 360 | `_recording.py` |
 
 The core keeps `__init__` and the helpers more than one seam calls:
 `_generate_proposal_id` 194–196 (both workflows), `_cancelled_here` 324–331
-(host workflow, governed workflow, the governed listener), and
-`_holds_tier_d_authority` 474–485 (routing and execution).
+(host workflow, governed workflow, the governed listener),
+`_holds_tier_d_authority` 474–485 (routing and execution),
+`_stamp_correlation_id` 301–308 (writer, admission and recording), and
+`_RecordMeta` 361–367 (routing, admission, writer and recording).
 
 Calls that cross seams, which the split turns into calls between base classes
 on one instance: routing → admission (`_admit_and_run`), safe defaults, policy
@@ -75,7 +81,8 @@ writer; both workflows → conversation, execution, writer, policy
 (`_tier_c_comms_available`); governed and recovery → safe defaults
 (`_safe_default_intent`); recovery → governed (`_close_now`,
 `_governed_notify`); execution and routing → recording (`_log_action`, inline);
-writer → recording.
+writer and both workflows → recording (`_resolve_state_store`; the writer also
+`_log_action`).
 
 ## Shared state
 
