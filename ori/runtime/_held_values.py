@@ -28,6 +28,8 @@ _SECRET_MEMBER = re.compile(
     r"|authorization|credentials?|sim_pin)$",
     re.IGNORECASE,
 )
+#: Settings whose names read as a secret's and hold none.
+_NOT_SECRET = frozenset({"require_credentials"})
 # In a URL's query those two names mean a credential.
 _SECRET_PARAMETER = re.compile(r"key|appid", re.IGNORECASE)
 _NUMBER = re.compile(r"(?:whatsapp:)?\+?[\d\s().-]{7,}")
@@ -80,7 +82,7 @@ def held_secrets(config: object, environ: Mapping[str, str]) -> tuple[str, ...]:
     for name, value in _members(config):
         if name.endswith("_env"):
             found.add(environ.get(value, ""))
-        elif _SECRET_MEMBER.search(name):
+        elif _SECRET_MEMBER.search(name) and name not in _NOT_SECRET:
             found.add(value)
         found.update(_url_secrets(value))
     found |= {value.strip() for value in found}

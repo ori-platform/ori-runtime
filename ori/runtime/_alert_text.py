@@ -6,6 +6,7 @@
 import datetime as dt
 import hashlib
 import json
+import logging
 import re
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -15,6 +16,8 @@ from ori.config import Config
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_recovery_context import ProposalContext
 from ori.utils.time_utils import now_ms
+
+logger = logging.getLogger("ori.runtime")
 
 SETUP_NOTIFICATION_MAX_CHARS = 320
 #: A name or unit an app notice may show: one short token, never prose.
@@ -78,8 +81,17 @@ def app_text_from_context(ctx: SkillContext) -> str:
     """A triggered notice's `app` text: the runtime's words around typed fields.
 
     A message composed for SMS or WhatsApp can hold a model's, a hook's or a
-    device's own prose, which app-notice/v1 text never carries.
+    device's own prose, which app-notice/v1 text never carries. Never raises:
+    the notice's other channels are sent after it.
     """
+    try:
+        return _app_text(ctx)
+    except Exception:
+        logger.exception("[runtime] an app notice's text could not be composed")
+        return "Ori alert: a configured rule."
+
+
+def _app_text(ctx: SkillContext) -> str:
 
     def shown(value: object) -> str:
         text = str(value or "").strip()
@@ -98,9 +110,11 @@ def app_text_from_context(ctx: SkillContext) -> str:
     elif event.reading is not None:
         r = event.reading
         source = shown(r.sensor_id) or "a sensor"
+        number = isinstance(r.value, (int, float)) and not isinstance(r.value, bool)
         kind = shown(r.sensor_type)
         named.append(
-            f"{source}{f' ({kind})' if kind else ''} read {r.value} {shown(r.unit)}"
+            f"{source}{f' ({kind})' if kind else ''} "
+            + (f"read {r.value} {shown(r.unit)}" if number else "gave no number")
         )
     elif shown(event.sensor_id) != named[0]:
         named.append(shown(event.sensor_id))

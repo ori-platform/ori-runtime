@@ -905,6 +905,7 @@ def test_every_configured_secret_is_found_and_no_ordinary_word() -> None:
             {"password": 1234567890, "value_key": "temperature"},
             {"headers": {"Authorization": "Bearer abcdefgh"}},
         ],
+        "broker_posture": [{"require_credentials": 1}, {"require_credentials": "no"}],
         "sms": {"AT_API_KEY": "atsk_configured", "gsm_modem": {"sim_pin": 12345678}},
         "urls": [
             "http://weather.example/2.5?q=LagosIsland&appid=weather%2Bkey+1",
@@ -1040,6 +1041,31 @@ async def test_a_triggers_app_text_is_the_runtimes_own(
         if trigger == PROSE
         else "Ori alert: fuel_low: tank-1 (fuel_level) read 11.5 percent."
     )
+
+
+@pytest.mark.parametrize(
+    ("reading", "said"),
+    [
+        (PROSE, "generator_started: s (temperature) gave no number"),
+        (True, "generator_started: s (temperature) gave no number"),
+        ({"value": 1}, "a configured rule"),
+    ],
+    ids=["prose", "boolean", "not_a_reading"],
+)
+async def test_an_odd_reading_puts_no_prose_on_app_and_holds_no_sms(
+    rig: Rig, reading: object, said: str
+) -> None:
+    context = _context()
+    context.event.context["operator_message"] = "The tank is hot."
+    odd: Any = reading
+    if not isinstance(reading, dict):
+        odd = SensorReading("s", "temperature", odd, "celsius", 1, 1.0)
+    context.event.reading = odd
+    await _execute(rig, "sms", context)
+    (sent,) = await rows(rig.store, "SELECT message FROM alert_outbox")
+    assert sent["message"] == "The tank is hot."
+    (row,) = await notices(rig.store)
+    assert json.loads(row["record"])["body"]["text"] == f"Ori alert: {said}."
 
 
 async def test_an_app_text_without_a_reading_names_the_trigger_and_source(
