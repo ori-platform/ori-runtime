@@ -36,9 +36,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ori.actions.alert_delivery import InboundApprovalResponse
 from ori.network.events import OriEvent, ReasoningResult, SensorReading
-from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning import tier_c_admission as adm
 from ori.reasoning.action_dispatcher import ActionDispatcher
+from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
 from ori.reasoning.action_taken import NOT_PERFORMED
 from ori.reasoning.dispatch_plan import BindingView
 from ori.reasoning.elevator import SkillContext

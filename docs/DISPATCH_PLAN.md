@@ -846,7 +846,7 @@ The summary `CLAUDE.md` points to. The sections above hold the reasoning.
 
 ### The action dispatcher
 
-`ori/reasoning/action_dispatcher.py`. Tier B approval is decided by the matched
+`ori/reasoning/action_dispatcher/`. Tier B approval is decided by the matched
 trigger's `requires_approval` alone; a skill's `config` confers none. The approval message template is built there and in
 `ori/actions/whatsapp.py`; its
 `Measured:` line is the reading's own time as the device reported it, and

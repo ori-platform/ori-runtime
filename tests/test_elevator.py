@@ -1241,7 +1241,7 @@ class TestReasonAndDispatch:
             elevator = IntelligenceElevator()
 
             with patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 return_value="AB12CD34",
             ):
                 await elevator.reason_and_dispatch(event, skill, store, dispatcher)

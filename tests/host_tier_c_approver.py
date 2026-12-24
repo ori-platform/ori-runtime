@@ -17,8 +17,8 @@ from typing import Any
 import pytest
 
 from ori.actions.alert_delivery import InboundApprovalResponse
-from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning import tier_c_approvers
+from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
 from ori.security.approvers.forms import PhoneIngress
 
 APPROVER = "+2348012345678"

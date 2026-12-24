@@ -18,9 +18,9 @@ from unittest.mock import patch
 import pytest
 
 from ori.actions.alert_delivery import AlertSendReceipt
-from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning import approval_ask
 from ori.reasoning import tier_c_admission as adm
+from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
 from ori.reasoning.approval_ask import ApprovalAsk
 from ori.state.store import StateStore
 from tests.test_tier_c_governed_approval import (

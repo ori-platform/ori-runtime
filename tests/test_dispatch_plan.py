@@ -1353,7 +1353,7 @@ class TestTierDDoesNotWaitOnAnApproval:
             seen.append(gate.state_of(ZONE))
             return None
 
-        from ori.reasoning import action_dispatcher as dispatcher_module
+        from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
 
         monkeypatch.setattr(dispatcher_module, "next_approver_reply", watch_state)
 

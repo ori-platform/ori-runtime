@@ -3,9 +3,9 @@
 
 """Where a split package's code lives, for tests that patch it.
 
-``ori.config`` and ``ori.runtime`` are packages whose ``__init__`` only
-re-exports: the code runs in private modules under ``ori/config/`` and
-``ori/runtime/``. ``ori.skills.loader`` is a module that does the same for its
+``ori.config``, ``ori.runtime`` and ``ori.reasoning.action_dispatcher`` are
+packages whose ``__init__`` only re-exports: the code runs in private modules
+under ``ori/config/``, ``ori/runtime/`` and ``ori/reasoning/action_dispatcher/``. ``ori.skills.loader`` is a module that does the same for its
 sibling modules in ``ori/skills/``. Patching a name on the package rebinds the re-export and
 leaves the module that calls it untouched, so the patch does nothing and a
 test built on it checks nothing. A private module imports what it calls by
@@ -217,7 +217,12 @@ SKILL_LOADER = PackageLayout(
     owners_label="skill_loader_owners",
     siblings=SKILL_LOADER_SIBLINGS,
 )
-LAYOUTS: tuple[PackageLayout, ...] = (CONFIG, RUNTIME, SKILL_LOADER)
+DISPATCHER = PackageLayout(
+    "ori.reasoning.action_dispatcher",
+    min_modules=1,
+    owners_label="dispatcher_owners",
+)
+LAYOUTS: tuple[PackageLayout, ...] = (CONFIG, RUNTIME, SKILL_LOADER, DISPATCHER)
 _BY_NAME = {layout.name: layout for layout in LAYOUTS}
 
 
@@ -315,6 +320,14 @@ def patch_skill_loader(monkeypatch: Any, name: str, value: object) -> None:
     """``monkeypatch.setattr`` every binding a loader reader of *name* looks up."""
     for target in skill_loader_bindings(name):
         monkeypatch.setattr(target, value)
+
+
+# ── ori.reasoning.action_dispatcher ───────────────────────────────────────────
+
+
+def dispatcher_owners() -> dict[str, tuple[str, ...]]:
+    """Each name the dispatcher package exports -> every binding a caller reads."""
+    return DISPATCHER.owners()
 
 
 ROOT = Path(__file__).resolve().parents[1]

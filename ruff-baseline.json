@@ -312,8 +312,11 @@
     "ori/policy/remote_fetch.py": {
       "ANN401": 1
     },
-    "ori/reasoning/action_dispatcher.py": {
-      "ANN401": 62,
+    "ori/reasoning/action_dispatcher/_core.py": {
+      "ANN401": 4
+    },
+    "ori/reasoning/action_dispatcher/_dispatcher.py": {
+      "ANN401": 58,
       "PLR0911": 3,
       "PLR0912": 6,
       "SIM102": 3

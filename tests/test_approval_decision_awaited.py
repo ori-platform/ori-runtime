@@ -22,8 +22,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from ori.reasoning import action_dispatcher as dispatcher_module
 from ori.reasoning.action_dispatcher import ActionDispatcher, ActionTier
+from ori.reasoning.action_dispatcher import _dispatcher as dispatcher_module
 from ori.state.store import StateStore
 from tests.test_action_dispatcher import _context, _phone_reply, _result
 from tests.waiting import drained, wait_until

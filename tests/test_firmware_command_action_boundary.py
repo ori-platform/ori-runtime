@@ -379,7 +379,7 @@ SURFACE_TOUCHES: dict[str, str] = {
     "::active_anchor_epoch_id": (
         "a wire field name in a provisioning response object, not a read"
     ),
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._firmware_source_confirmed"
+    "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._firmware_source_confirmed"
     "::get_firmware_confirmation_status": (
         "evidence attestation of a firmware-sourced Tier C/D row, reached from "
         "_log_action after this action's executor has run; it decides whether "
@@ -393,7 +393,7 @@ SURFACE_TOUCHES: dict[str, str] = {
         "the grant side: drives evidence-store confirmation of a newly approved "
         "anchor epoch, which is where the gate belongs"
     ),
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._attest_action"
+    "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._attest_action"
     "::_firmware_source_confirmed": (
         "attestation, reached from _log_action after this action's executor has "
         "run; the call site of the classified read above"
@@ -739,26 +739,26 @@ PROVENANCE_TOUCHES: dict[str, str] = {
         "reads the zone's commissioned actuator identity, never a reading's, to "
         "report runtime-health/v4 backend_drivability; no dispatch reads it"
     ),
-    "ori/reasoning/action_dispatcher.py::_input_attestation_evidence::attestation": (
+    "ori/reasoning/action_dispatcher/_dispatcher.py::_input_attestation_evidence::attestation": (
         "copies the reading's attestation grade into the evidence row"
     ),
-    "ori/reasoning/action_dispatcher.py::_input_attestation_evidence::posture": (
+    "ori/reasoning/action_dispatcher/_dispatcher.py::_input_attestation_evidence::posture": (
         "copies the reading's posture into the evidence row"
     ),
-    "ori/reasoning/action_dispatcher.py::_input_firmware_freshness::firmware": (
+    "ori/reasoning/action_dispatcher/_dispatcher.py::_input_firmware_freshness::firmware": (
         "recognises a firmware reading to copy its freshness identity into the "
         "evidence row"
     ),
-    "ori/reasoning/action_dispatcher.py::_input_firmware_freshness"
+    "ori/reasoning/action_dispatcher/_dispatcher.py::_input_firmware_freshness"
     "::firmware_device_id": "copies the source device into the evidence row",
-    "ori/reasoning/action_dispatcher.py::_input_firmware_freshness::boot_id": (
+    "ori/reasoning/action_dispatcher/_dispatcher.py::_input_firmware_freshness::boot_id": (
         "copies the source boot into the evidence row"
     ),
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._log_action"
+    "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._log_action"
     "::_input_attestation_evidence": (
         "evidence row assembly, after this action's executor has run"
     ),
-    "ori/reasoning/action_dispatcher.py::ActionDispatcher._log_action"
+    "ori/reasoning/action_dispatcher/_dispatcher.py::ActionDispatcher._log_action"
     "::_input_firmware_freshness": (
         "evidence row assembly, after this action's executor has run"
     ),
@@ -1290,7 +1290,7 @@ def _runtime_gate_names() -> tuple[str, ...]:
                 reaching.add(name)
                 changed = True
     dispatcher = _class_methods(
-        "ori/reasoning/action_dispatcher.py", "ActionDispatcher"
+        "ori/reasoning/action_dispatcher/_dispatcher.py", "ActionDispatcher"
     )
     found.update(
         name for name, method in dispatcher.items() if GATE_QUERY in _names_in(method)
@@ -2379,7 +2379,8 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
         return current["id"]
 
     monkeypatch.setattr(
-        "ori.reasoning.action_dispatcher._generate_proposal_id", _next_proposal_id
+        "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
+        _next_proposal_id,
     )
     codes = itertools.count(1)
     monkeypatch.setattr(
@@ -2433,7 +2434,8 @@ async def test_every_dispatch_route_leaves_the_gate_alone(
         )
 
     monkeypatch.setattr(
-        "ori.reasoning.action_dispatcher.next_approver_reply", _approver_reply
+        "ori.reasoning.action_dispatcher._dispatcher.next_approver_reply",
+        _approver_reply,
     )
     # Comms available, so a Tier C proposal is sent rather than skipped, and
     # its delivery is compared across sources like any other leaf.

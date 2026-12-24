@@ -154,7 +154,7 @@ class TestTheHostStateWorkflow:
                 patch.object(dispatcher, "_tier_c_comms_available", return_value=True),
                 patch.object(dispatcher, "_listen_for_response", new=listen),
                 patch(
-                    "ori.reasoning.action_dispatcher._generate_proposal_id",
+                    "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                     return_value=PROPOSAL,
                 ),
             ):

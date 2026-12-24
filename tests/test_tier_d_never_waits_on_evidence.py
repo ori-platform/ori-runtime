@@ -973,7 +973,9 @@ class TestAStoreThatWillNotAnswerIsReported:
     async def test_a_signer_that_never_answers_leaves_its_row_pending(
         self, monkeypatch: Any
     ) -> None:
-        monkeypatch.setattr("ori.reasoning.action_dispatcher._ATTESTATION_BOUND_S", 0.2)
+        monkeypatch.setattr(
+            "ori.reasoning.action_dispatcher._dispatcher._ATTESTATION_BOUND_S", 0.2
+        )
         store = _RecordStore()
         signer = _Signer(block=True)
         _, dispatcher, ran = _build(store, signer=signer, approver=_Approver())

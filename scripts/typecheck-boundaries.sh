@@ -16,7 +16,7 @@ fi
   ori/network/events.py \
   ori/reasoning/rule_engine.py \
   ori/reasoning/action_registry.py \
-  ori/reasoning/action_dispatcher.py \
+  ori/reasoning/action_dispatcher/ \
   ori/skills/hooks_api.py \
   ori/skills/loader.py \
   ori/skills/_core.py \

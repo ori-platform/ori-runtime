@@ -407,7 +407,7 @@ async def test_two_open_governed_proposals_each_hear_their_own_reply(
 
         with (
             patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 side_effect=[MINE_ID, THEIRS_ID],
             ),
             patch(

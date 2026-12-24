@@ -1174,7 +1174,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
         try:
             dispatcher = await _dispatcher(store, _Operator(), [])
             with patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 side_effect=["AAAA0001", "BBBB0002", "CCCC0003", "DDDD0004"],
             ):
                 (outcome,) = await asyncio.gather(
@@ -1206,7 +1206,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
         try:
             dispatcher = await _dispatcher(store, operator, journal)
             with patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 side_effect=["AAAA0001", "BBBB0002"],
             ):
                 outcome = await _propose(dispatcher, store)
@@ -1229,7 +1229,7 @@ class TestAFailureAfterTheCommitClosesTheProposal:
         try:
             dispatcher = await _dispatcher(store, operator, journal)
             with patch(
-                "ori.reasoning.action_dispatcher._generate_proposal_id",
+                "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
                 side_effect=["AAAA0001", "AAAA0001", "BBBB0002"],
             ):
                 held = asyncio.create_task(_propose(dispatcher, store, timeout=300))
@@ -1613,7 +1613,7 @@ class TestNoiseNeverClosesAProposal:
         try:
             dispatcher = await _dispatcher(store, operator, journal)
             dispatcher._clock = lambda: clock["now"]
-            from ori.reasoning import action_dispatcher as module
+            from ori.reasoning.action_dispatcher import _dispatcher as module
 
             original = module.asyncio.sleep
 

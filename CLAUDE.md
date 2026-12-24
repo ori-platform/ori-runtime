@@ -116,7 +116,7 @@ and its `hooks.py` is refused.
 
 ## The Action Dispatcher
 
-`ori/reasoning/action_dispatcher.py`. Approval workflows, governed Tier C
+`ori/reasoning/action_dispatcher/`. Approval workflows, governed Tier C
 approval, restart and reconciliation: `docs/DISPATCH_PLAN.md` ("Dispatch order
 and the approval workflow in brief").
 

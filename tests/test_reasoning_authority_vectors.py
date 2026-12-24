@@ -752,7 +752,7 @@ async def _approval_run(
         event.context = {"__handler_trigger_name": trigger["name"]}
         ids = iter(["AAAA1111", "BBBB2222", "CCCC3333"])
         with patch(
-            "ori.reasoning.action_dispatcher._generate_proposal_id",
+            "ori.reasoning.action_dispatcher._dispatcher._generate_proposal_id",
             side_effect=lambda: next(ids),
         ):
             await elevator.reason_and_dispatch(event, skill, store, dispatcher)

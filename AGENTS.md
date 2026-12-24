@@ -19,7 +19,7 @@ monitoring system. Code that makes it more passive is going the wrong way.
 | Change event structure | `ori/network/events.py` |
 | Change deduplication | `ori/network/deduplicator.py` |
 | Change reasoning tier selection | `ori/reasoning/elevator.py` |
-| Change tier routing and approval | `ori/reasoning/action_dispatcher.py`, `docs/DISPATCH_PLAN.md` |
+| Change tier routing and approval | `ori/reasoning/action_dispatcher/`, `docs/DISPATCH_PLAN.md` |
 | Add an action | `ori/actions/`, `ori/reasoning/action_registry.py` |
 | Change skill loading | `ori/skills/` (one module per concern) |
 | Change persisted state | `ori/state/` (one module per domain; DDL in `_migrations.py`) |
