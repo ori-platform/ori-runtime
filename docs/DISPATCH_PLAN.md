@@ -1020,7 +1020,9 @@ absent marker proves nothing. Both raise a CRITICAL operator and audit event.
 An alert safe default settled at start, or resumed from a pending intent, is
 committed to the alert outbox and its first provider attempt left to the
 outbox loop, so the start waits on no provider; the obligation is the committed
-row, not acceptance or delivery. A graceful stop closes open proposals the same
+row, not acceptance or delivery. A `protection_degraded` notice is held in the
+outbox by its proposal, so one resumed after a restart is not queued beside the
+one the live attempt left. A graceful stop closes open proposals the same
 way, and its alert safe default is attempted inline. Nothing is written between
 the approval commit and the executor, so `approval_aborted_undispatched` is
 unreachable here. A store unreadable at recovery fails Tier C closed and nothing

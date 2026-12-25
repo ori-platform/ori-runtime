@@ -15,7 +15,7 @@ from typing import Any, Protocol
 from ori.network.events import ActionResult, ActionTier
 from ori.reasoning.elevator import SkillContext
 from ori.reasoning.tier_c_admission import REJECTED
-from ori.reasoning.tier_c_recovery_context import ProposalContext
+from ori.reasoning.tier_c_recovery_context import ProposalContext, proposal_context
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +28,9 @@ class _Executes(Protocol):
 
 def _safe_default(context: SkillContext, *, degraded: bool) -> ProposalContext:
     """*context*, marked as a safe default's, and ``protection_degraded`` if so."""
-    if isinstance(context, ProposalContext):
-        return dataclasses.replace(
-            context, safe_default=True, protection_degraded=degraded
-        )
-    fields = {
-        f.name: getattr(context, f.name) for f in dataclasses.fields(SkillContext)
-    }
-    return ProposalContext(**fields, safe_default=True, protection_degraded=degraded)
+    return dataclasses.replace(
+        proposal_context(context), safe_default=True, protection_degraded=degraded
+    )
 
 
 async def run_safe_default(

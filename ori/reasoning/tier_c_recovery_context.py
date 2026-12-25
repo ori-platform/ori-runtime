@@ -3,7 +3,7 @@
 
 """The context a Tier C proposal's notices are sent under."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
 from ori.actions.alert_delivery import NoticeDelivery
@@ -19,12 +19,24 @@ class ProposalContext(SkillContext):
     *protection_degraded* marks a safe default's notice as that mandatory kind
     (alert-delivery/v3 *Notices*), and *safe_default* any workflow's safe
     default, whose notice is not its trigger's own; only the dispatcher sets
-    them.
+    them. *proposal_id* is the proposal whose safe default this is, by which a
+    ``protection_degraded`` notice is held once: the live attempt and one
+    resumed after a restart name the same one.
     """
 
     notice_delivery: NoticeDelivery = NoticeDelivery.SEND_NOW
     protection_degraded: bool = False
     safe_default: bool = False
+    proposal_id: str = ""
+
+
+def proposal_context(context: SkillContext) -> ProposalContext:
+    """*context* as a `ProposalContext`, unchanged where it is one."""
+    if isinstance(context, ProposalContext):
+        return context
+    return ProposalContext(
+        **{f.name: getattr(context, f.name) for f in fields(SkillContext)}
+    )
 
 
 def recovery_context(
@@ -36,9 +48,9 @@ def recovery_context(
 ) -> ProposalContext:
     """A context for the proposal *row* names.
 
-    Its event time is the proposal's creation time, so a safe-default notice
-    attempted again after a restart, whichever path first attempted it, has
-    the same outbox identity and is held once.
+    Its event time is the proposal's creation time, so an optional notice first
+    attempted under this context and attempted again after a restart has the
+    same outbox identity. A ``protection_degraded`` one is held by its proposal.
     """
     at, received = now_ms(), 0
     created = row.get("created_at_ms")

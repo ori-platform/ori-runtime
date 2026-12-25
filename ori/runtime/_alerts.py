@@ -181,6 +181,7 @@ class AlertDelivery(RuntimeCore):
         delivery: NoticeDelivery = NoticeDelivery.SEND_NOW,
         notice_key: str = "",
         app_text: str | None = None,
+        proposal_id: str = "",
     ) -> bool | str:
         """Durably record an alert, then attempt provider acceptance.
 
@@ -197,7 +198,8 @@ class AlertDelivery(RuntimeCore):
         stored on the row: a mandatory notice passes no preference or cap and
         is never abandoned. Under `NoticeDelivery.QUEUE_ONLY` no attempt is made
         here: True only once the row is committed, and the outbox loop makes
-        the first attempt.
+        the first attempt. *proposal_id* names the Tier C proposal a
+        ``protection_degraded`` safe-default notice is held once for.
 
         The notice is raised on `app` too, once per *notice_key*, as *app_text*
         where the message can hold text the runtime did not write. A cap or a missing recipient
@@ -283,6 +285,8 @@ class AlertDelivery(RuntimeCore):
             action_tier=action_tier,
             trigger_name=trigger_name,
             original_ts=original_ts,
+            notice_kind=notice_kind,
+            proposal_id=proposal_id,
         )
         with self._first_attempt(alert_id) as attempt:
             return await self._first_send(
@@ -479,6 +483,7 @@ class AlertDelivery(RuntimeCore):
             action_tier="A",
             trigger_name=trigger_name,
             original_ts=alert_ts,
+            notice_kind=NoticeKind.PROTECTION_DEGRADED.value,
         )
         with self._first_attempt(alert_id) as attempt:
             return await self._first_safety_send(
